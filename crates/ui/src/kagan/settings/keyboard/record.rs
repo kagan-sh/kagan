@@ -1,6 +1,7 @@
 use crate::kagan::settings::state::Recorder;
 use gpui::{Context, Keystroke, Subscription, Window};
-use kg_domain::{FIXED_KEYS, KeymapAction, KeymapOp, Op, OpError};
+use kg_core::{FIXED_KEYS, KeymapAction};
+use kg_domain::{KeymapOp, Op, OpError};
 
 use super::caps::{parse, taken};
 use super::labels;
@@ -14,7 +15,7 @@ fn is_default(action: &str, key: &str) -> bool {
         return false;
     };
     let default =
-        kg_domain::default_chord(shortcut.name, kg_domain::KeyPlatform::host()).unwrap_or_default();
+        kg_core::default_chord(shortcut.name, kg_domain::KeyPlatform::host()).unwrap_or_default();
     !default.is_empty() && parse(key) == parse(&default)
 }
 

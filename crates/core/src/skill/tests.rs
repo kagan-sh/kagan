@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use kg_domain::{Skill, SkillSource};
+use kg_domain::SkillSource;
 
 use super::catalog::{Catalog, Loaded, materialize, place, shared, valid_name, write};
 
@@ -125,7 +125,7 @@ fn a_plugin_skill_cannot_replace_a_bundled_one() {
         skills: BTreeMap::new(),
         errors: Vec::new(),
     };
-    let (skill, body) = Skill::parse(
+    let (skill, body) = super::parse_skill(
         "kg-cli",
         "---\nname: kg-cli\ndescription: Real\n---\nReal.",
         SkillSource::Bundled,
@@ -182,7 +182,7 @@ fn a_user_or_project_skill_cannot_use_the_kg_prefix() {
 fn loaded(name: &str, path: Option<&str>, files: Vec<PathBuf>) -> Loaded {
     let text = format!("---\nname: {name}\ndescription: {name} does the thing\n---\nBody.");
     let (skill, body) =
-        Skill::parse(name, &text, SkillSource::Bundled, path.map(PathBuf::from)).unwrap();
+        super::parse_skill(name, &text, SkillSource::Bundled, path.map(PathBuf::from)).unwrap();
     Loaded {
         skill,
         body,
@@ -257,7 +257,8 @@ fn the_generated_skill_lists_each_command_with_its_usage_and_plugin() {
         text.contains("- `kg probe hang`, from dev.test.probe"),
         "{text}"
     );
-    let (skill, _) = Skill::parse("kg-plugin-commands", &text, SkillSource::Bundled, None).unwrap();
+    let (skill, _) =
+        super::parse_skill("kg-plugin-commands", &text, SkillSource::Bundled, None).unwrap();
     assert_eq!(skill.name, "kg-plugin-commands");
 }
 
@@ -312,159 +313,32 @@ fn a_loaded_skill_without_a_path_has_no_files() {
     assert!(loaded.paths().is_empty());
 }
 
-/// Every `kg …` written in a bundled skill is a command the CLI has, so a rename cannot leave a
-/// skill telling agents to run something that no longer exists.
-#[test]
-fn every_kg_command_named_in_a_bundled_skill_exists() {
-    use clap::Subcommand as _;
-    let mut root = kg_domain::with_parent_clear(kg_domain::with_self(
-        kg_domain::Op::augment_subcommands(clap::Command::new("kg")),
-    ))
-    .arg(global_json());
-    root.build();
-    let mut failures = Vec::new();
-    for (_, files) in super::BUNDLED {
-        for (path, text) in *files {
-            for span in code_spans(text) {
-                if let Some(rest) = span.strip_prefix("kg ")
-                    && let Err(unknown) = resolve(&root, rest)
-                {
-                    failures.push(format!("{path}: kg {rest} ({unknown})"));
-                }
-            }
-        }
-    }
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
-}
+const SKILL: &str = "\
+---
+name: demo
+description: Does one thing
+argument-hint: <path>
+---
 
-/// The `--json` the `kg` binary adds to every command; the `Op` tree alone does not carry it.
-fn global_json() -> clap::Arg {
-    clap::Arg::new("json")
-        .long("json")
-        .global(true)
-        .action(clap::ArgAction::SetTrue)
+Body
+";
+
+#[test]
+fn a_skill_reads_its_frontmatter_and_body() {
+    let (skill, body) =
+        super::parse_skill("demo", SKILL, SkillSource::User, None).expect("a skill");
+    assert_eq!(skill.name, "demo");
+    assert_eq!(skill.description, "Does one thing");
+    assert_eq!(skill.hint.as_deref(), Some("<path>"));
+    assert_eq!(body, "Body");
 }
 
 #[test]
-fn a_renamed_flag_in_a_skill_is_caught_and_a_real_one_passes() {
-    use clap::Subcommand as _;
-    let mut root = kg_domain::with_parent_clear(kg_domain::with_self(
-        kg_domain::Op::augment_subcommands(clap::Command::new("kg")),
-    ))
-    .arg(global_json());
-    root.build();
-    assert_eq!(resolve(&root, "thread get <id> --json"), Ok(()));
-    assert!(
-        resolve(&root, "thread get <id> --jsom").is_err(),
-        "a renamed flag must fail the skill check"
-    );
-}
-
-#[test]
-fn a_span_that_leaves_out_a_required_positional_is_caught() {
-    use clap::Subcommand as _;
-    let mut root = kg_domain::with_parent_clear(kg_domain::with_self(
-        kg_domain::Op::augment_subcommands(clap::Command::new("kg")),
-    ))
-    .arg(global_json());
-    root.build();
-    assert_eq!(
-        resolve(&root, "thread ask <id> <title> --option <id=label>"),
-        Ok(())
-    );
-    let error = resolve(&root, "thread ask <title> --option <id=label>").unwrap_err();
-    assert!(
-        error.contains("needs 2 positionals"),
-        "the id before the title is required, so a span without it must fail: {error}"
-    );
-}
-
-fn code_spans(text: &str) -> Vec<&str> {
-    let mut spans = Vec::new();
-    let mut fence = false;
-    for line in text.lines() {
-        if line.trim_start().starts_with("```") {
-            fence = !fence;
-            continue;
-        }
-        if fence {
-            spans.push(line.trim());
-        } else {
-            for (index, part) in line.split('`').skip(1).enumerate() {
-                if index % 2 == 0 {
-                    spans.push(part);
-                }
-            }
-        }
-    }
-    spans
-}
-
-/// True when `word` is one of the fixed values the command's own arguments accept, such as a
-/// `kg guide` chapter.
-fn is_a_value(command: &clap::Command, word: &str) -> bool {
-    command.get_arguments().any(|arg| {
-        arg.get_possible_values()
-            .iter()
-            .any(|value| value.get_name() == word)
-    })
-}
-
-fn resolve(root: &clap::Command, rest: &str) -> Result<(), String> {
-    let mut command = root;
-    let mut at_root = true;
-    let mut path = String::from("kg");
-    let mut supplied = 0;
-    let mut takes_value = false;
-    for word in rest.split_whitespace() {
-        if takes_value {
-            takes_value = false;
-            continue;
-        }
-        if let Some(flag) = word.strip_prefix("--") {
-            let (name, attached) = match flag.split_once('=') {
-                Some((name, _)) => (name, true),
-                None => (flag, false),
-            };
-            let Some(arg) = command
-                .get_arguments()
-                .find(|arg| arg.get_long() == Some(name))
-            else {
-                return Err(format!("`{path} --{name}` is not one of its flags"));
-            };
-            takes_value = !attached && arg.get_action().takes_values();
-            continue;
-        }
-        let plain = !word.starts_with('-')
-            && word
-                .bytes()
-                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-');
-        if plain && (!at_root || !matches!(word, "mcp" | "help")) {
-            if let Some(next) = command.find_subcommand(word) {
-                path.push(' ');
-                path.push_str(word);
-                command = next;
-                at_root = false;
-                continue;
-            }
-            if is_a_value(command, word) {
-                return Ok(());
-            }
-            return Err(format!("`{path} {word}` is not a command"));
-        }
-        supplied += 1;
-    }
-    let required = command
-        .get_arguments()
-        .filter(|arg| arg.is_positional() && arg.is_required_set())
-        .count();
-    // A bare command name in prose is a mention, not a call that leaves an argument out.
-    if supplied > 0 && supplied < required {
-        return Err(format!(
-            "`{path}` needs {required} positionals, this span gives {supplied}"
-        ));
-    }
-    Ok(())
+fn a_skill_refuses_a_mismatched_name_or_missing_frontmatter() {
+    assert!(super::parse_skill("other", SKILL, SkillSource::User, None).is_err());
+    assert!(super::parse_skill("demo", "Body", SkillSource::User, None).is_err());
+    let bad_hint = SKILL.replace("<path>", "\"two\\nlines\"");
+    assert!(super::parse_skill("demo", &bad_hint, SkillSource::User, None).is_err());
 }
 
 #[test]

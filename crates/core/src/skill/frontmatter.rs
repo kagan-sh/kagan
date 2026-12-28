@@ -1,10 +1,24 @@
 use serde_json::{Map, Value};
 
-mod error;
 mod flow;
 mod scalar;
 
-pub(super) use error::FrontmatterError;
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("line {line}: {kind}")]
+pub(super) struct FrontmatterError {
+    pub(super) line: usize,
+    pub(super) kind: String,
+}
+
+impl FrontmatterError {
+    pub(crate) fn at(line: usize, kind: impl Into<String>) -> Self {
+        Self {
+            line: line + 1,
+            kind: kind.into(),
+        }
+    }
+}
+
 use flow::{check_depth, insert};
 use scalar::{
     find_quote_close, parse_double_quoted, parse_plain_scalar, parse_quoted_body,

@@ -9,6 +9,7 @@ use crate::runtime::Runtime;
 use crate::workspace::{WorkspaceEvent, WorkspaceHandle};
 
 mod bundled;
+mod frontmatter;
 mod template;
 
 mod catalog;
@@ -272,7 +273,7 @@ async fn update(
         .skill
         .path
         .ok_or_else(|| OpError::Invalid("skill file is missing".into()))?;
-    Skill::parse(name, &text, source, None)?;
+    parse_skill(name, &text, source, None)?;
     runtime
         .spawn_blocking(move || {
             if let Some(expected) = expected
@@ -417,4 +418,75 @@ pub(crate) async fn load(
 }
 
 #[cfg(test)]
+#[path = "frontmatter_tests.rs"]
+mod frontmatter_tests;
+
+/// Parses a `SKILL.md` with YAML frontmatter into its record and body.
+///
+/// # Errors
+/// When frontmatter is missing, invalid, or names a different folder.
+pub fn parse_skill(
+    name: &str,
+    text: &str,
+    source: SkillSource,
+    path: Option<PathBuf>,
+) -> std::result::Result<(Skill, String), OpError> {
+    #[derive(serde::Deserialize)]
+    struct Header {
+        name: String,
+        description: String,
+        #[serde(default, rename = "argument-hint")]
+        argument_hint: Option<String>,
+    }
+    let text = text.replace("\r\n", "\n");
+    let (yaml, body) = text
+        .strip_prefix("---\n")
+        .and_then(|text| text.split_once("\n---\n"))
+        .ok_or_else(|| OpError::Invalid("SKILL.md needs YAML frontmatter".into()))?;
+    let value = frontmatter::parse(yaml).map_err(|error| OpError::Invalid(error.to_string()))?;
+    let header: Header =
+        serde_json::from_value(value).map_err(|error| OpError::Invalid(error.to_string()))?;
+    let valid = !name.is_empty()
+        && name.split('-').all(|part| {
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+        });
+    if header.name != name
+        || !valid
+        || header.description.trim().is_empty()
+        || header.description.chars().any(kg_domain::unsafe_char)
+    {
+        return Err(OpError::Invalid("skill name must match its lowercase hyphenated folder; description must be one nonempty line".into()));
+    }
+    let hint = header
+        .argument_hint
+        .map(|hint| hint.trim().to_owned())
+        .filter(|hint| !hint.is_empty());
+    if hint
+        .as_ref()
+        .is_some_and(|hint| hint.chars().any(kg_domain::unsafe_char))
+    {
+        return Err(OpError::Invalid("argument-hint must be one line".into()));
+    }
+    Ok((
+        Skill {
+            name: header.name,
+            description: header.description,
+            hint,
+            source,
+            path,
+        },
+        body.trim().to_owned(),
+    ))
+}
+
+#[cfg(test)]
 mod tests;
+
+#[cfg(any(test, feature = "test"))]
+#[must_use]
+pub fn bundled_skills() -> &'static [(&'static str, &'static [(&'static str, &'static str)])] {
+    BUNDLED
+}

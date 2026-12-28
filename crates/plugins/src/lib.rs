@@ -25,7 +25,8 @@ mod tests;
 #[cfg(any(test, feature = "test"))]
 pub use test_support::git_daemon_url;
 
-use kg_domain::{OpError, PluginId, ThemeFile};
+use kg_core::ThemeFile;
+use kg_domain::{OpError, PluginId};
 use serde_json::Value;
 use std::sync::Arc;
 
@@ -81,8 +82,8 @@ pub const KAGAN_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Whether `running` is at least `minimum`. `None` when either is not a semantic version.
 #[must_use]
 pub fn kagan_at_least(minimum: &str, running: &str) -> Option<bool> {
-    let minimum = kg_domain::semver::Version::parse(minimum).ok()?;
-    let running = kg_domain::semver::Version::parse(running).ok()?;
+    let minimum = kg_core::semver::Version::parse(minimum).ok()?;
+    let running = kg_core::semver::Version::parse(running).ok()?;
     Some(running >= minimum)
 }
 

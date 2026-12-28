@@ -253,7 +253,7 @@ pub(crate) fn workbench_theme_of(state: &ThemeState) -> kg_plugins::WorkbenchThe
     }
 }
 
-fn workbench_colors(palette: &kg_domain::Palette) -> kg_plugins::WorkbenchColors {
+fn workbench_colors(palette: &kg_core::Palette) -> kg_plugins::WorkbenchColors {
     kg_plugins::WorkbenchColors {
         bg: palette.bg.hex(),
         sky: palette.sky().hex(),
@@ -304,8 +304,8 @@ fn font_stack(family: &str, fallbacks: &str) -> String {
 }
 
 fn tokens(
-    palette: &kg_domain::Palette,
-    look: &kg_domain::Look,
+    palette: &kg_core::Palette,
+    look: &kg_core::Look,
     families: &Families,
 ) -> Vec<(&'static str, String)> {
     let colors = workbench_colors(palette);

@@ -46,14 +46,14 @@ pub fn load(path: &Path) -> Result<Vec<u8>, Error> {
             Error::Unreadable
         }
     })?;
-    let mut take = file.take((crate::SAVED_ICON_MAX_BYTES + 1) as u64);
+    let mut take = file.take((kg_domain::SAVED_ICON_MAX_BYTES + 1) as u64);
     let mut bytes = Vec::new();
     take.read_to_end(&mut bytes)
         .map_err(|_| Error::Unreadable)?;
     if bytes.is_empty() {
         return Err(Error::Empty);
     }
-    if bytes.len() > crate::SAVED_ICON_MAX_BYTES {
+    if bytes.len() > kg_domain::SAVED_ICON_MAX_BYTES {
         return Err(Error::TooLarge);
     }
     let text = std::str::from_utf8(&bytes).map_err(|_| Error::Invalid)?;

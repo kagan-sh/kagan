@@ -1,6 +1,8 @@
 use std::fmt;
 
-use crate::{KeyPlatform, expand_secondary};
+use kg_domain::KeyPlatform;
+
+use crate::expand_secondary;
 
 #[expect(
     clippy::struct_excessive_bools,

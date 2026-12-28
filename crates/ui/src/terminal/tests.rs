@@ -194,7 +194,7 @@ fn glyphs_reuse_cached_lines_until_a_key_changes(cx: &mut TestAppContext) {
             .terminal()
     });
     let mut changed_terminal = terminal;
-    changed_terminal.fg = kg_domain::Color::new(0x12_3456);
+    changed_terminal.fg = kg_core::Color::new(0x12_3456);
     let font_size = px(12.);
     let cell_width = px(8.);
     let mut glyphs = Glyphs::new(&grid, &family, font_size, terminal, cell_width);

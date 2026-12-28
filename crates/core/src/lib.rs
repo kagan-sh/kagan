@@ -4,7 +4,9 @@ mod attention;
 mod automation;
 mod blocking;
 mod bus;
+mod check;
 mod common;
+pub mod cron;
 mod diff;
 mod dispatch;
 mod end;
@@ -12,6 +14,8 @@ mod environment;
 mod host;
 pub mod http;
 mod instructions;
+pub mod keymap;
+pub mod keys;
 mod lifecycle;
 mod plugin_folder;
 mod preview;
@@ -19,10 +23,13 @@ mod private_data_folder;
 mod project;
 mod runtime;
 mod saved_prompt;
+pub mod semver;
 mod settings;
 mod skill;
+pub mod svg;
 #[cfg(test)]
 mod tests;
+mod theme;
 mod thread;
 mod workspace;
 
@@ -31,8 +38,18 @@ pub use bus::{
     CoreEvent, CoreEventBus, CoreEventItem, CoreEventSubscription, PreferenceBus, PreferenceItem,
     PreferenceSubscription, WorkspaceEvent, WorkspaceSnapshot,
 };
+pub use check::{CheckError, check};
+pub use cron::{Cron, CronError};
 pub use dispatch::asks_person;
 pub use dispatch::ui::UiJob;
+pub use keymap::{
+    CommandGroup, FIXED_KEYS, FixedKey, KeymapAction, SHORTCUTS, Shortcut, ShortcutGroup,
+    ShortcutScope, ShortcutWhen, conflict, default_chord, expand_secondary, overlaps,
+};
+pub use keys::{
+    InvalidKeystrokeError, Keystroke, Modifiers, PROGRAM_KEY, for_window, function_key, host_os,
+    is_known_key, os, parse_chord, parse_key,
+};
 pub use kg_domain::prefs::PreferenceChanged;
 pub use kg_process::{capture, lock, log};
 pub use plugin_folder::{plugin_data_dir, plugin_dir, plugin_log_file, plugins_dir};
@@ -41,7 +58,15 @@ pub use private_data_folder::private_data_folder;
 pub use runtime::{OrderedRuntime, Runtime, RuntimeTask, RuntimeTimer, tokio_runtime};
 #[cfg(any(test, feature = "test"))]
 pub use runtime::{RuntimeExecutor, RuntimeHandle, RuntimeOutcome};
-pub use skill::hash_tree;
+#[cfg(any(test, feature = "test"))]
+pub use settings::preference_help_keys;
+#[cfg(any(test, feature = "test"))]
+pub use skill::bundled_skills;
+pub use skill::{hash_tree, parse_skill};
+pub use theme::{
+    Color, Highlight, Look, MAX_THEME_BYTES, Palette, Radius, Space, TerminalColors, ThemeFile,
+    ThemeFileError, TypeSizes,
+};
 pub use workspace::entity::{Environment, Project, Thread};
 pub use workspace::waiting::{Approval, Requester};
 

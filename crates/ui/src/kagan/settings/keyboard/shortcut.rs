@@ -3,7 +3,7 @@ use gpui::{
     AnyElement, Context, ElementId, IntoElement as _, Keystroke, ParentElement as _, Styled as _,
     Window, div,
 };
-use kg_domain::KeymapAction;
+use kg_core::KeymapAction;
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy)]

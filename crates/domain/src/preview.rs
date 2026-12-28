@@ -1,27 +1,18 @@
 use std::path::PathBuf;
 
-use clap::Subcommand;
 use serde::{Deserialize, Serialize};
 
 use crate::ThreadId;
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Subcommand)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum PreviewOp {
-    /// Show one file in the Preview tab
     Show {
-        /// File to show. A relative name joins the thread's folder; without a thread it must be absolute
         path: String,
-        /// Thread whose folder a relative path joins (defaults to `KG_THREAD_ID`)
-        #[arg(long, env = "KG_THREAD_ID")]
         thread_id: Option<ThreadId>,
     },
-    /// Read the bytes of an image Preview can show
     Image {
-        /// File to read. A relative name joins the thread's folder; without a thread it must be absolute
         path: String,
-        /// Thread whose folder a relative path joins (defaults to `KG_THREAD_ID`)
-        #[arg(long, env = "KG_THREAD_ID")]
         thread_id: Option<ThreadId>,
     },
 }

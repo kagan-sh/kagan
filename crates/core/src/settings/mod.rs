@@ -291,3 +291,12 @@ mod limits_tests;
 #[cfg(test)]
 #[path = "review_wrap_test.rs"]
 mod review_wrap_tests;
+
+#[cfg(any(test, feature = "test"))]
+#[must_use]
+pub fn preference_help_keys() -> (Vec<&'static str>, Vec<&'static str>) {
+    (
+        PREFERENCES.iter().map(|(name, _)| *name).collect(),
+        LAYOUT.iter().map(|(name, _)| *name).collect(),
+    )
+}

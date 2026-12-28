@@ -8,7 +8,8 @@ use gpui::{
     Action, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, WeakEntity, Window, div, px, relative,
 };
-use kg_domain::{Link, Op, PluginOp, SHORTCUTS, SettingsOp, ShortcutWhen, SurfaceOp};
+use kg_core::{SHORTCUTS, ShortcutWhen};
+use kg_domain::{Link, Op, PluginOp, SettingsOp, SurfaceOp};
 use kg_kit::component::command::{Command, CommandGroup, CommandItem};
 use kg_kit::component::{ActiveTheme as _, Disableable as _, IndexPath, h_flex, v_flex};
 use kg_plugins::CommandWhen;

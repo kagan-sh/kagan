@@ -10,8 +10,8 @@ mod state;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use kg_core::semver::Version;
 use kg_core::{RuntimeTask, WorkspaceHandle};
-use kg_domain::semver::Version;
 use kg_domain::{OpError, UpdateState};
 
 use fetch::Asset;

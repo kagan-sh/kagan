@@ -154,7 +154,7 @@ pub(crate) trait SpaceScale: Styled {
 impl<E: Styled> SpaceScale for E {}
 
 /// The palette the window paints with, for the one page that shows every token.
-pub(crate) fn palette_tokens(cx: &App) -> kg_domain::Palette {
+pub(crate) fn palette_tokens(cx: &App) -> kg_core::Palette {
     ThemeState::global(cx).read(cx).palette.clone()
 }
 
@@ -236,7 +236,7 @@ pub(crate) use colors::{
     Tone, added, cursor_color, quiet_ink, terminal_color, terminal_ground, terminal_selection,
 };
 #[cfg(test)]
-use kg_domain::ThemeFile;
+use kg_core::ThemeFile;
 #[cfg(test)]
 use kg_kit::component::ThemeMode;
 #[cfg(test)]

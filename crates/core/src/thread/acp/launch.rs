@@ -1,7 +1,7 @@
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
-use kg_domain::semver::Version;
+use crate::semver::Version;
 use kg_domain::{OpError, ThreadId};
 
 use super::command::{resolve_acp_in, saved_as_acp};

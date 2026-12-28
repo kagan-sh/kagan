@@ -6242,11 +6242,7 @@ fn the_painted_title_keeps_the_cut_titles_whole_width(cx: &mut TestAppContext) {
     );
 }
 
-fn assert_row_truncates_title_tightly(
-    cx: &mut TestAppContext,
-    density: &str,
-    look: kg_domain::Look,
-) {
+fn assert_row_truncates_title_tightly(cx: &mut TestAppContext, density: &str, look: kg_core::Look) {
     let command =
         "/Users/someone/projects/kagan/target/debug/deps/chat_rows_9f8e7d6c5b4a_extra_long_target";
     let row_gap = f32::from(look.space.sm);
@@ -6289,10 +6285,10 @@ fn a_row_truncates_its_title_to_fit_its_layout_at_compact_density(cx: &mut TestA
     assert_row_truncates_title_tightly(
         cx,
         "compact",
-        kg_domain::Look {
+        kg_core::Look {
             row: 21,
             control: 18,
-            space: kg_domain::Space {
+            space: kg_core::Space {
                 xs: 3,
                 sm: 6,
                 md: 9,
@@ -6300,7 +6296,7 @@ fn a_row_truncates_its_title_to_fit_its_layout_at_compact_density(cx: &mut TestA
                 xl: 18,
                 xxl: 21,
             },
-            ..kg_domain::Look::default()
+            ..kg_core::Look::default()
         },
     );
 }
@@ -6310,10 +6306,10 @@ fn a_row_truncates_its_title_to_fit_its_layout_at_roomy_density(cx: &mut TestApp
     assert_row_truncates_title_tightly(
         cx,
         "roomy",
-        kg_domain::Look {
+        kg_core::Look {
             row: 35,
             control: 30,
-            space: kg_domain::Space {
+            space: kg_core::Space {
                 xs: 5,
                 sm: 10,
                 md: 15,
@@ -6321,7 +6317,7 @@ fn a_row_truncates_its_title_to_fit_its_layout_at_roomy_density(cx: &mut TestApp
                 xl: 30,
                 xxl: 35,
             },
-            ..kg_domain::Look::default()
+            ..kg_core::Look::default()
         },
     );
 }
@@ -7841,10 +7837,10 @@ fn a_videos_play_mark_sits_at_the_tile_centre_clear_of_its_remove_control(cx: &m
     check(cx, "default");
     cx.update(|cx| {
         crate::theme::set_look_for_test(
-            kg_domain::Look {
+            kg_core::Look {
                 row: 21,
                 control: 18,
-                space: kg_domain::Space {
+                space: kg_core::Space {
                     xs: 3,
                     sm: 6,
                     md: 9,

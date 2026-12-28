@@ -9,8 +9,9 @@ mod ops;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
+use kg_core::{PROGRAM_KEY, for_window, function_key, parse_chord};
 use kg_core::{Runtime, WorkspaceHandle};
-use kg_domain::{Keymap, OpError, PROGRAM_KEY, for_window, function_key, parse_chord};
+use kg_domain::{Keymap, OpError};
 
 const KEYMAP_FILE: &str = "keymap.json";
 const KEYMAP_MAX: u64 = 64 * 1024;
@@ -188,7 +189,7 @@ pub(crate) fn keymap_conflict(
         .filter(|(_, name, other)| name != action && context == *other)
         .map(|(keys, name, _)| (keys, name))
         .collect();
-    fixed_conflict(&entered, platform).or_else(|| kg_domain::conflict(&taken, &entered))
+    fixed_conflict(&entered, platform).or_else(|| kg_core::conflict(&taken, &entered))
 }
 
 pub(crate) fn fixed_owner(chord: &str, platform: kg_domain::KeyPlatform) -> Option<String> {
@@ -196,15 +197,15 @@ pub(crate) fn fixed_owner(chord: &str, platform: kg_domain::KeyPlatform) -> Opti
 }
 
 fn fixed_conflict(entered: &[String], platform: kg_domain::KeyPlatform) -> Option<String> {
-    kg_domain::FIXED_KEYS.iter().find_map(|key| {
+    kg_core::FIXED_KEYS.iter().find_map(|key| {
         let fixed = keys_for(key.chord(platform), platform)?;
-        kg_domain::overlaps(&fixed, entered).then(|| key.name.to_owned())
+        kg_core::overlaps(&fixed, entered).then(|| key.name.to_owned())
     })
 }
 
 fn context_for(action: &str, overrides: &Keymap) -> kg_domain::KeyContext {
     overrides.context_of(action).unwrap_or_else(|| {
-        kg_domain::SHORTCUTS
+        kg_core::SHORTCUTS
             .iter()
             .find(|shortcut| shortcut.name == action)
             .map_or(kg_domain::KeyContext::Window, |shortcut| {
@@ -217,10 +218,10 @@ fn effective(
     overrides: &Keymap,
     platform: kg_domain::KeyPlatform,
 ) -> Vec<(Vec<String>, String, kg_domain::KeyContext)> {
-    kg_domain::SHORTCUTS
+    kg_core::SHORTCUTS
         .iter()
         .filter_map(|shortcut| {
-            let default = kg_domain::default_chord(shortcut.name, platform).unwrap_or_default();
+            let default = kg_core::default_chord(shortcut.name, platform).unwrap_or_default();
             let context = context_for(shortcut.name, overrides);
             let chord = match overrides.binding(shortcut.name) {
                 Some("") => return None,
@@ -258,8 +259,7 @@ pub(crate) fn collisions(keymap: &Keymap, platform: kg_domain::KeyPlatform) -> V
     let mut found = Vec::new();
     for (at, (keys, name, context)) in bindings.iter().enumerate() {
         for (other_keys, other, other_context) in &bindings[at + 1..] {
-            if name != other && *context == *other_context && kg_domain::overlaps(keys, other_keys)
-            {
+            if name != other && *context == *other_context && kg_core::overlaps(keys, other_keys) {
                 let short = if other_keys.starts_with(keys) {
                     keys
                 } else {
@@ -286,7 +286,7 @@ pub(crate) fn keymap_warnings(
             if name != other
                 && context != other_context
                 && context.can_overlap(*other_context)
-                && kg_domain::overlaps(keys, other_keys)
+                && kg_core::overlaps(keys, other_keys)
             {
                 found.push((name.clone(), other.clone()));
             }

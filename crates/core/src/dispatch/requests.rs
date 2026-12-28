@@ -173,7 +173,7 @@ fn dispatch_inner(
     requester: Option<Requester>,
     origin: Option<MessageOrigin>,
 ) -> RuntimeTask<Result<OpResult>> {
-    if let Err(error) = kg_domain::check(&op) {
+    if let Err(error) = crate::check(&op) {
         return RuntimeTask::ready(Err(OpError::Invalid(error.to_string())));
     }
     if let Op::Thread(kg_domain::ThreadOp::Run(run)) = &op {
@@ -236,7 +236,7 @@ impl WorkspaceHandle {
             id: id.clone(),
             title: title.clone(),
         });
-        if let Err(error) = kg_domain::check(&op) {
+        if let Err(error) = crate::check(&op) {
             return RuntimeTask::ready(Err(OpError::Invalid(error.to_string())));
         }
         let submit = self.submit(Request::RenameOnce { id, title });

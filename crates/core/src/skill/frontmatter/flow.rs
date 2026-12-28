@@ -1,6 +1,6 @@
 use serde_json::{Map, Value};
 
-use super::error::FrontmatterError;
+use super::FrontmatterError;
 use super::scalar::{parse_double_quoted, parse_plain_scalar, parse_single_quoted};
 
 const MAX_DEPTH: usize = 128;

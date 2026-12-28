@@ -1,9 +1,6 @@
-use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 
-/// Which machine the window is on. `secondary` stays the command key on macOS and becomes Ctrl+Shift
-/// elsewhere; `primary` becomes Ctrl there.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ValueEnum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum KeyPlatform {
     Mac,
@@ -24,13 +21,10 @@ impl KeyPlatform {
     }
 }
 
-/// Where a saved binding applies. The window is the parent of every surface, so its bindings can
-/// fire while a deeper context holds the keyboard.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ValueEnum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum KeyContext {
     Window,
-    /// Reserved: the terminal program owns these keys.
     Terminal,
     Review,
     ReviewTree,

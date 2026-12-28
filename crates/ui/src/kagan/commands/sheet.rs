@@ -3,7 +3,8 @@ use gpui::{
     Context, InteractiveElement as _, ParentElement as _, SharedString, Styled as _, WeakEntity,
     div, px,
 };
-use kg_domain::{FIXED_KEYS, KeyPlatform, SHORTCUTS, ShortcutGroup};
+use kg_core::{FIXED_KEYS, SHORTCUTS, ShortcutGroup};
+use kg_domain::KeyPlatform;
 use kg_kit::component::StyledExt as _;
 use kg_kit::component::command::{Command, CommandGroup, CommandItem};
 use kg_kit::component::{ActiveTheme as _, IndexPath, v_flex};

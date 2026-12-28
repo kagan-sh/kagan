@@ -1,4 +1,5 @@
-use kg_domain::{AutomationOp, Clock, Cron, INTERVAL_MAX, Link, Op, OptionChoice, TimeFlags};
+use kg_core::Cron;
+use kg_domain::{AutomationOp, Clock, INTERVAL_MAX, Link, Op, OptionChoice, TimeFlags};
 
 use super::words::Missing;
 use crate::kagan::automations::draft::state::{Draft, Kind};

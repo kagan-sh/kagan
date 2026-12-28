@@ -1,6 +1,7 @@
 use super::chord_bindings;
 use gpui::TestAppContext;
-use kg_domain::{KeyPlatform, Keymap, SHORTCUTS};
+use kg_core::SHORTCUTS;
+use kg_domain::{KeyPlatform, Keymap};
 
 const SNAPSHOT: &str = include_str!("../../../tests/fixtures/keys.txt");
 
@@ -18,9 +19,8 @@ fn registered_actions_and_default_keymap_match_snapshot(cx: &mut TestAppContext)
         let mut keymap = SHORTCUTS
             .iter()
             .map(|shortcut| {
-                let chord = |platform| {
-                    kg_domain::default_chord(shortcut.name, platform).unwrap_or_default()
-                };
+                let chord =
+                    |platform| kg_core::default_chord(shortcut.name, platform).unwrap_or_default();
                 format!(
                     "{} {} mac={} windows={} linux={}",
                     shortcut.name,
@@ -67,7 +67,7 @@ fn every_shortcut_builds_an_action(cx: &mut TestAppContext) {
         let bound = SHORTCUTS
             .iter()
             .filter(|shortcut| {
-                !kg_domain::default_chord(shortcut.name, kg_domain::KeyPlatform::host())
+                !kg_core::default_chord(shortcut.name, kg_domain::KeyPlatform::host())
                     .unwrap_or_default()
                     .is_empty()
             })

@@ -1,7 +1,8 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
-use kg_domain::{KeyPlatform, SHORTCUTS, Shortcut, ShortcutGroup, ShortcutScope, default_chord};
+use kg_core::{SHORTCUTS, Shortcut, ShortcutGroup, ShortcutScope, default_chord};
+use kg_domain::KeyPlatform;
 
 const INTRO: &str = "\
 # Keyboard shortcuts

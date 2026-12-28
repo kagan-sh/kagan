@@ -9,7 +9,7 @@ pub(super) fn chord(action: &str) -> String {
 
 /// A written key text, such as a plugin manifest's `secondary-alt-y`, as this machine sends it.
 pub(super) fn pressed(key: &str) -> String {
-    kg_domain::expand_secondary(key, KeyPlatform::host())
+    kg_core::expand_secondary(key, KeyPlatform::host())
 }
 
 mod agent_rules;

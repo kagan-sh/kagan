@@ -3,7 +3,8 @@ use std::time::Duration;
 use gpui::{
     AnyWindowHandle, AppContext as _, ElementId, Pixels, Point, TestAppContext, point, px, size,
 };
-use kg_domain::{Color, Op, OpResult, PluginId, PluginOp, ThemeFile, ThemeOp};
+use kg_core::{Color, ThemeFile};
+use kg_domain::{Op, OpResult, PluginId, PluginOp, ThemeOp};
 use kg_kit::component::ActiveTheme as _;
 use serde_json::json;
 

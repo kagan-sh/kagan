@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 
+use kg_core::KeymapAction;
 use kg_core::RuntimeTask;
-use kg_domain::{KeyPlatform, KeymapAction, OpResult, PluginId, PluginKeymap, ProjectId, ThreadId};
+use kg_domain::{KeyPlatform, OpResult, PluginId, PluginKeymap, ProjectId, ThreadId};
 use serde_json::{Map, Value, json};
 
 use crate::ask::ask;
@@ -53,9 +54,9 @@ impl CommandContribution {
     }
 
     fn overlaps(&self, keys: &[String], platform: KeyPlatform) -> bool {
-        self.key.as_deref().is_some_and(|key| {
-            kg_domain::overlaps(&crate::keys::text_sequence(key, platform), keys)
-        })
+        self.key
+            .as_deref()
+            .is_some_and(|key| kg_core::overlaps(&crate::keys::text_sequence(key, platform), keys))
     }
 
     fn of(
@@ -417,7 +418,7 @@ pub(crate) async fn keymap(host: &PluginHostHandle, op: PluginKeymap) -> Result<
             Saved::Key(key) => {
                 // The window refuses a key that overlaps one of its own, so a plugin key may not either.
                 let entered = crate::keys::text_sequence(&key, platform);
-                let taken = kg_domain::conflict(&host.window_keys, &entered).or_else(|| {
+                let taken = kg_core::conflict(&host.window_keys, &entered).or_else(|| {
                     commands
                         .iter()
                         .filter(|item| item.plugin != plugin || item.id != command)

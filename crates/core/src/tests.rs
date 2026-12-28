@@ -12,6 +12,7 @@ mod details;
 mod diagnostics;
 mod diff;
 mod disk;
+mod domain;
 mod environment;
 #[cfg(unix)]
 mod extra;

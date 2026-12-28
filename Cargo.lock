@@ -4108,7 +4108,6 @@ name = "kg-core"
 version = "0.27.0"
 dependencies = [
  "async-channel",
- "clap",
  "dunce",
  "futures",
  "gpui-fast",
@@ -4135,11 +4134,9 @@ dependencies = [
 name = "kg-domain"
 version = "0.27.0"
 dependencies = [
- "clap",
  "proptest",
  "serde",
  "serde_json",
- "tempfile",
  "thiserror 2.0.24",
  "uuid",
 ]
@@ -4288,6 +4285,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "thiserror 2.0.24",
  "url",
  "windows 0.62.2",
 ]

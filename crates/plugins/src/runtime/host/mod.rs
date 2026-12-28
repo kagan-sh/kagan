@@ -2,8 +2,9 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use kg_core::ThemeFile;
 use kg_core::WorkspaceHandle;
-use kg_domain::{OpError, PluginId, ThemeFile, ThreadId};
+use kg_domain::{OpError, PluginId, ThreadId};
 use serde_json::{Map, Value};
 
 use crate::jobs::Jobs;

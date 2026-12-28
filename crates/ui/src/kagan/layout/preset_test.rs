@@ -1,5 +1,11 @@
+#![expect(
+    clippy::disallowed_methods,
+    reason = "temporary W0-B allowlist: UI filesystem call sites are cleaned up in W5"
+)]
+use kg_domain::prefs;
+
 use super::{LayoutDensity, LayoutPreset, LayoutPresetError, MAX_LAYOUT_BYTES};
-use crate::prefs;
+use crate::kagan::layout::presets::read_preset;
 
 #[test]
 fn an_empty_object_keeps_the_built_in_layout() {
@@ -90,7 +96,7 @@ fn reading_a_layout_preset_file_parses_its_json() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("focus.json");
     std::fs::write(&path, br#"{"name": "Focus", "density": "compact"}"#).unwrap();
-    let preset = LayoutPreset::read(&path).unwrap();
+    let preset = read_preset(&path).unwrap();
     assert_eq!(preset.display_name("focus"), "Focus");
     assert_eq!(preset.density, LayoutDensity::Compact);
 }
@@ -99,7 +105,7 @@ fn reading_a_layout_preset_file_parses_its_json() {
 fn reading_a_layout_preset_rejects_a_directory() {
     let dir = tempfile::tempdir().unwrap();
     assert!(matches!(
-        LayoutPreset::read(dir.path()),
+        read_preset(dir.path()),
         Err(LayoutPresetError::NotAFile)
     ));
 }
@@ -113,8 +119,5 @@ fn reading_a_layout_preset_rejects_an_oversized_file() {
         vec![b' '; usize::try_from(MAX_LAYOUT_BYTES).unwrap() + 1],
     )
     .unwrap();
-    assert!(matches!(
-        LayoutPreset::read(&path),
-        Err(LayoutPresetError::TooBig)
-    ));
+    assert!(matches!(read_preset(&path), Err(LayoutPresetError::TooBig)));
 }

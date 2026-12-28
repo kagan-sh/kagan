@@ -331,7 +331,7 @@ pub(super) fn read(root: &Path, source: SkillSource) -> Result<Loaded> {
     let mut files = Vec::new();
     files_in(root, root, &mut files)?;
     let text = std::fs::read_to_string(root.join("SKILL.md"))?;
-    let (skill, body) = Skill::parse(name, &text, source, Some(root.join("SKILL.md")))?;
+    let (skill, body) = super::parse_skill(name, &text, source, Some(root.join("SKILL.md")))?;
     files.sort();
     Ok(Loaded {
         skill,

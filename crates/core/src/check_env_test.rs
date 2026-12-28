@@ -1,5 +1,6 @@
-use super::{EnvOp, variable_name, variable_value};
-use crate::{Op, ProjectId, ThreadId, check};
+use kg_domain::{EnvOp, Op, ProjectId, ThreadId};
+
+use super::{check, variable_name, variable_value};
 
 #[test]
 fn names_follow_the_shell_and_skip_kagans_own() {

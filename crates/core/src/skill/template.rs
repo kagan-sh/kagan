@@ -24,7 +24,7 @@ pub(super) fn text(name: &str, template: SkillTemplate) -> String {
 
 #[cfg(test)]
 mod tests {
-    use kg_domain::{Skill, SkillSource, SkillTemplate};
+    use kg_domain::{SkillSource, SkillTemplate};
 
     use super::text;
 
@@ -37,8 +37,9 @@ mod tests {
             SkillTemplate::DebugTest,
         ] {
             let body = text("demo-skill", template);
-            let (skill, _) = Skill::parse("demo-skill", &body, SkillSource::User, None)
-                .unwrap_or_else(|error| panic!("{template:?}: {error}"));
+            let (skill, _) =
+                crate::skill::parse_skill("demo-skill", &body, SkillSource::User, None)
+                    .unwrap_or_else(|error| panic!("{template:?}: {error}"));
             assert_eq!(skill.name, "demo-skill");
         }
     }

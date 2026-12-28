@@ -1,4 +1,3 @@
-use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 
 /// The largest annotation body, in bytes.
@@ -6,9 +5,8 @@ pub const ANNOTATION_BODY_MAX: usize = 4096;
 /// The most active annotations one thread holds.
 pub const ANNOTATIONS_PER_THREAD_MAX: usize = 200;
 
-#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, Serialize, Deserialize, ValueEnum)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-#[value(rename_all = "kebab-case")]
 pub enum DiffScope {
     Uncommitted,
     Branch,
@@ -30,19 +28,16 @@ pub struct DiffNote {
     pub text: String,
 }
 
-#[derive(Clone, Copy, Debug, Default, Hash, PartialEq, Eq, Serialize, Deserialize, ValueEnum)]
+#[derive(Clone, Copy, Debug, Default, Hash, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-#[value(rename_all = "kebab-case")]
 pub enum DiffSide {
     Old,
     #[default]
     New,
 }
 
-/// How an agent annotation is styled.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ValueEnum)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-#[value(rename_all = "kebab-case")]
 pub enum AnnotationKind {
     #[default]
     Note,

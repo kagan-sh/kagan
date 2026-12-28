@@ -2,7 +2,8 @@
     clippy::disallowed_methods,
     reason = "temporary W0-B allowlist: theme converts core colors until W2/W5 replaces the palette"
 )]
-use kg_domain::{Color, DEFAULT_THEME, Look, Palette, TerminalColors, ThemeFile};
+use kg_core::{Color, Look, Palette, TerminalColors, ThemeFile};
+use kg_domain::DEFAULT_THEME;
 use kg_kit::component::ThemeMode;
 
 use crate::theme::state::{CatalogEntry, Source};

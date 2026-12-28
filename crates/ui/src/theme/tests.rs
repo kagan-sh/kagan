@@ -14,7 +14,7 @@ use kg_plugins::HostUi;
 use super::*;
 use crate::tests::kagan::{host_then, wait_until};
 use crate::theme::state::Families;
-use kg_domain::Color;
+use kg_core::Color;
 
 const NAMES: [Ansi; 16] = [
     Ansi::Black,
@@ -464,9 +464,9 @@ fn a_terminal_selection_changes_the_terminal_fill() {
 #[test]
 fn a_custom_look_projects_its_numbers() {
     let mut file = fjord();
-    file.look = kg_domain::Look {
-        radius: kg_domain::Radius { radius: 4 },
-        type_sizes: kg_domain::TypeSizes {
+    file.look = kg_core::Look {
+        radius: kg_core::Radius { radius: 4 },
+        type_sizes: kg_core::TypeSizes {
             caption: 10,
             body: 12,
             title: 14,
@@ -475,7 +475,7 @@ fn a_custom_look_projects_its_numbers() {
         },
         row: 24,
         control: 20,
-        ..kg_domain::Look::default()
+        ..kg_core::Look::default()
     };
     let theme = config(&file, ThemeMode::Dark, &Families::default());
     assert_eq!(theme.mono_font_size, gpui::px(11.));

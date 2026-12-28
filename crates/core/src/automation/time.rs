@@ -1,9 +1,61 @@
 use jiff::Span;
 use jiff::civil::{Date, Weekday};
 use jiff::tz::TimeZone;
-use kg_domain::{AutomationTime, Cron, Timestamp};
+use kg_domain::{AutomationTime, Clock, INTERVAL_MAX, TimeFlags, Timestamp};
+
+use crate::cron::Cron;
 
 const MINUTE_MS: i64 = 60_000;
+
+/// The one time the flags name, counted from now.
+///
+/// # Errors
+///
+/// No time flag, more than one, an interval outside 1 to 1440, or a cron expression that does not
+/// parse.
+pub(crate) fn time_flags(when: &TimeFlags, now: Timestamp) -> Result<AutomationTime, String> {
+    let interval = |minutes: u16, flag: &str| {
+        if (1..=INTERVAL_MAX).contains(&minutes) {
+            Ok(minutes)
+        } else {
+            Err(format!(
+                "{flag} must be whole minutes from 1 to {INTERVAL_MAX}"
+            ))
+        }
+    };
+    match (
+        when.every,
+        when.daily,
+        when.weekdays,
+        when.cron.as_deref(),
+        when.in_minutes,
+    ) {
+        (Some(minutes), None, None, None, None) => Ok(AutomationTime::Every {
+            minutes: interval(minutes, "--every")?,
+        }),
+        (None, Some(Clock { hour, minute }), None, None, None) => {
+            Ok(AutomationTime::Daily { hour, minute })
+        }
+        (None, None, Some(Clock { hour, minute }), None, None) => {
+            Ok(AutomationTime::Weekdays { hour, minute })
+        }
+        (None, None, None, Some(expression), None) => {
+            Cron::parse(expression).map_err(|error| error.to_string())?;
+            Ok(AutomationTime::Cron {
+                expression: expression.trim().to_owned(),
+            })
+        }
+        (None, None, None, None, Some(minutes)) => Ok(AutomationTime::Once {
+            at: Timestamp(
+                now.0
+                    .saturating_add(i64::from(interval(minutes, "--in")?).saturating_mul(60_000)),
+            ),
+        }),
+        _ => {
+            Err("an automation needs a time: --every, --daily, --weekdays, --cron, or --in".into())
+        }
+    }
+}
 
 // A cron expression that names no minute in a year names none ever: the calendar repeats.
 const SEARCH_DAYS: i64 = 366;

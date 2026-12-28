@@ -330,7 +330,7 @@ impl ThemeFile {
         if file.name.trim().is_empty() {
             return Err(ThemeFileError::BlankName);
         }
-        if file.name.chars().count() > MAX_NAME || file.name.chars().any(crate::unsafe_char) {
+        if file.name.chars().count() > MAX_NAME || file.name.chars().any(kg_domain::unsafe_char) {
             return Err(ThemeFileError::BadName);
         }
         check_look(&file.look)?;
@@ -390,8 +390,6 @@ fn in_range(
     })
 }
 
-// Checks what GPUI Kit's Zed `HighlightTheme` deserialization requires, so a theme that
-// passes also loads there, and names the field that is wrong.
 fn check_highlight(field: &str, value: &serde_json::Value) -> Result<(), ThemeFileError> {
     const COLOR: &str = "#RGB, #RGBA, #RRGGBB or #RRGGBBAA";
     let bad = ThemeFileError::Highlight;

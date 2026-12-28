@@ -1,8 +1,9 @@
 use std::path::Path;
 
 use gpui::{AppContext as _, ElementId, TestAppContext};
+use kg_core::Color;
 use kg_core::Workspace;
-use kg_domain::{Color, Op, OpResult, PluginId, PluginOp};
+use kg_domain::{Op, OpResult, PluginId, PluginOp};
 use serde_json::json;
 
 use super::{

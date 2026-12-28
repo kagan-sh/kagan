@@ -13,7 +13,7 @@ pub(crate) fn host_os() -> OperatingSystem {
     os(KeyPlatform::host())
 }
 
-fn convert(key: kg_domain::Keystroke) -> Keystroke {
+fn convert(key: kg_core::Keystroke) -> Keystroke {
     Keystroke {
         modifiers: Modifiers {
             control: key.modifiers.control,
@@ -28,14 +28,14 @@ fn convert(key: kg_domain::Keystroke) -> Keystroke {
 }
 
 pub(crate) fn parse_key(key: &str) -> Result<Keystroke, String> {
-    kg_domain::parse_key(key)
+    kg_core::parse_key(key)
         .map(convert)
         .map_err(|error| error.to_string())
 }
 
 #[cfg(test)]
 pub(crate) fn parse_chord(key: &str, platform: KeyPlatform) -> Result<Keystroke, String> {
-    kg_domain::parse_chord(key, platform)
+    kg_core::parse_chord(key, platform)
         .map(convert)
         .map_err(|error| error.to_string())
 }

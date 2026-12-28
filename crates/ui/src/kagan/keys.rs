@@ -11,7 +11,8 @@ use gpui::{
     is_unbind,
 };
 use kg_core::WorkspaceEvent;
-use kg_domain::{KeyPlatform, Keymap, SHORTCUTS, ShortcutScope};
+use kg_core::{SHORTCUTS, ShortcutScope};
+use kg_domain::{KeyPlatform, Keymap};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 

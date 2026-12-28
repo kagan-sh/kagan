@@ -1,9 +1,7 @@
 use std::path::PathBuf;
 
-use clap::Subcommand;
 use serde::{Deserialize, Serialize};
 
-use super::text::{TEXT_MAX, carried_text, over_cap};
 use crate::ThreadId;
 
 /// One fixed DOM action on a page, as the Browser tab and a web panel both run it.
@@ -18,240 +16,143 @@ pub enum PageAction<'a> {
     Scroll { dy: f32 },
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Subcommand)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum BrowserOp {
-    /// Give this thread the Browser tab's page and load a URL
     Open {
         url: String,
-        #[arg(long, value_name = "ID")]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tab: Option<u32>,
-        #[arg(env = "KG_THREAD_ID")]
         thread_id: ThreadId,
     },
-    /// The page this thread drives: thread, url, title, and whether the tab is drawn
     Status {
-        #[arg(long, value_name = "ID")]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tab: Option<u32>,
-        #[arg(env = "KG_THREAD_ID")]
         thread_id: ThreadId,
     },
-    /// Controls and text on the page, each control with a ref for the next command
     Snapshot {
-        #[arg(long, value_name = "ID")]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tab: Option<u32>,
-        #[arg(env = "KG_THREAD_ID")]
         thread_id: ThreadId,
     },
-    /// Load another URL in the page
     Goto {
         url: String,
-        #[arg(long, value_name = "ID")]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tab: Option<u32>,
-        #[arg(env = "KG_THREAD_ID")]
         thread_id: ThreadId,
     },
-    /// Go back in the page's history
     Back {
-        #[arg(long, value_name = "ID")]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tab: Option<u32>,
-        #[arg(env = "KG_THREAD_ID")]
         thread_id: ThreadId,
     },
-    /// Go forward in the page's history
     Forward {
-        #[arg(long, value_name = "ID")]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tab: Option<u32>,
-        #[arg(env = "KG_THREAD_ID")]
         thread_id: ThreadId,
     },
-    /// Load the page again
     Reload {
-        #[arg(long, value_name = "ID")]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tab: Option<u32>,
-        #[arg(env = "KG_THREAD_ID")]
         thread_id: ThreadId,
     },
-    /// Click the control with this ref
     Click {
-        #[arg(value_name = "ref")]
         #[serde(rename = "ref")]
         ref_id: u32,
-        #[arg(long, value_name = "ID")]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tab: Option<u32>,
-        #[arg(env = "KG_THREAD_ID")]
         thread_id: ThreadId,
     },
-    #[command(about = "Hover the control with this ref")]
     Hover {
-        #[arg(
-            value_name = "ref",
-            help = "The control's ref from the latest snapshot"
-        )]
         #[serde(rename = "ref")]
         ref_id: u32,
-        #[arg(long, value_name = "ID")]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tab: Option<u32>,
-        #[arg(env = "KG_THREAD_ID")]
         thread_id: ThreadId,
     },
-    /// Set a control's text, or read it from --file
     Fill {
-        #[arg(value_name = "ref")]
         #[serde(rename = "ref")]
         ref_id: u32,
-        /// The text. Omit it when `--file` is set
-        #[arg(required_unless_present = "file", conflicts_with = "file")]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         text: Option<String>,
-        /// Read the text from this path, or `-` for stdin
-        #[arg(long, value_name = "PATH")]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         file: Option<PathBuf>,
-        #[arg(long, value_name = "ID")]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tab: Option<u32>,
-        #[arg(long, env = "KG_THREAD_ID")]
         thread_id: ThreadId,
     },
-    /// Insert text into the focused control
     Type {
         text: String,
-        #[arg(long, value_name = "ID")]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tab: Option<u32>,
-        #[arg(env = "KG_THREAD_ID")]
         thread_id: ThreadId,
     },
-    /// Press enter, escape, tab, a letter, or an arrow
     Press {
         key: String,
-        #[arg(long, value_name = "ID")]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tab: Option<u32>,
-        #[arg(env = "KG_THREAD_ID")]
         thread_id: ThreadId,
     },
-    /// Choose a <select> option by value or label
     Select {
-        #[arg(value_name = "ref")]
         #[serde(rename = "ref")]
         ref_id: u32,
         option: String,
-        #[arg(long, value_name = "ID")]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tab: Option<u32>,
-        #[arg(env = "KG_THREAD_ID")]
         thread_id: ThreadId,
     },
-    /// Scroll the page by dy pixels
     Scroll {
-        #[arg(allow_hyphen_values = true)]
         dy: f32,
-        #[arg(long, value_name = "ID")]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tab: Option<u32>,
-        #[arg(env = "KG_THREAD_ID")]
         thread_id: ThreadId,
     },
-    #[command(about = "Wait for text, a selector, or the page to finish loading")]
     Wait {
-        #[arg(
-            long,
-            value_name = "SUBSTR",
-            help = "Wait until visible page text contains this"
-        )]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         text: Option<String>,
-        #[arg(
-            long,
-            value_name = "CSS",
-            help = "Wait until this CSS selector matches an element"
-        )]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         selector: Option<String>,
-        #[arg(
-            long,
-            value_name = "MS",
-            default_value_t = 10_000,
-            help = "How long to wait, in milliseconds (at most 30000)"
-        )]
         #[serde(default = "wait_timeout_default")]
         timeout_ms: u64,
-        #[arg(long, value_name = "ID")]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tab: Option<u32>,
-        #[arg(env = "KG_THREAD_ID")]
         thread_id: ThreadId,
     },
-    #[command(about = "Read captured console entries, clearing them with --clear")]
     Console {
-        #[arg(long)]
         #[serde(default)]
         clear: bool,
-        #[arg(long, value_name = "ID")]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tab: Option<u32>,
-        #[arg(env = "KG_THREAD_ID")]
         thread_id: ThreadId,
     },
-    #[command(about = "Evaluate a JavaScript expression in the page and return its JSON result")]
     Eval {
         js: String,
-        #[arg(long, value_name = "ID")]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tab: Option<u32>,
-        #[arg(env = "KG_THREAD_ID")]
         thread_id: ThreadId,
     },
-    #[command(about = "Capture only the Browser tab's page to a PNG")]
     Screenshot {
-        #[arg(long, help = "File to write. Omit to write under the data directory")]
         path: Option<PathBuf>,
-        #[arg(long, value_name = "ID")]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tab: Option<u32>,
-        #[arg(env = "KG_THREAD_ID")]
         thread_id: ThreadId,
     },
-    /// Stop driving; the page stays as the person's
     Close {
-        #[arg(env = "KG_THREAD_ID")]
         thread_id: ThreadId,
     },
-    #[command(about = "List the Browser's tabs")]
     Tabs {
-        #[arg(env = "KG_THREAD_ID")]
         thread_id: ThreadId,
     },
-    #[command(about = "Open a new Browser tab, optionally at a URL")]
     TabNew {
-        #[arg(long, value_name = "URL")]
         url: Option<String>,
-        #[arg(env = "KG_THREAD_ID")]
         thread_id: ThreadId,
     },
-    #[command(about = "Select the Browser tab with this id")]
     TabSelect {
-        #[arg(value_name = "id")]
         tab: u32,
-        #[arg(env = "KG_THREAD_ID")]
         thread_id: ThreadId,
     },
-    #[command(about = "Close a Browser tab; the active tab when id is omitted")]
     TabClose {
-        #[arg(long, value_name = "ID")]
         tab: Option<u32>,
-        #[arg(env = "KG_THREAD_ID")]
         thread_id: ThreadId,
     },
 }
@@ -411,31 +312,4 @@ pub struct BrowserControl {
     pub focused: bool,
     pub disabled: bool,
     pub checked: Option<bool>,
-}
-
-pub(super) fn check_page_action(action: &PageAction<'_>) -> Result<(), String> {
-    match action {
-        PageAction::Fill { text, .. } | PageAction::Type { text } if text.len() > TEXT_MAX => {
-            Err(over_cap())
-        }
-        PageAction::Type { text: "" } => Err("text must not be empty".into()),
-        PageAction::Press { key } if key.trim().is_empty() => Err("key must not be empty".into()),
-        PageAction::Scroll { dy } if !dy.is_finite() => Err("scroll must be a number".into()),
-        _ => Ok(()),
-    }
-}
-
-pub(super) fn browser_check(op: &BrowserOp) -> Result<(), String> {
-    match op {
-        BrowserOp::Open { url, .. }
-        | BrowserOp::Goto { url, .. }
-        | BrowserOp::TabNew { url: Some(url), .. }
-            if url.trim().is_empty() =>
-        {
-            Err("type a web address, such as example.com".into())
-        }
-        BrowserOp::Fill { text, file, .. } => carried_text(text.as_ref(), file.as_ref()),
-        BrowserOp::Eval { js, .. } if js.len() > TEXT_MAX => Err(over_cap()),
-        _ => op.action().as_ref().map_or(Ok(()), check_page_action),
-    }
 }

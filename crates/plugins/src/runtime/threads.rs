@@ -128,11 +128,11 @@ mod tests {
             .get("prompt")
             .and_then(serde_json::Value::as_str)
             .map(str::to_owned);
-        let refused = kg_domain::check(&spawn(args));
+        let refused = kg_core::check(&spawn(args));
         assert!(refused.is_err());
         assert_eq!(
             refused,
-            kg_domain::check(&cli_run(link, options, prompt.as_deref()))
+            kg_core::check(&cli_run(link, options, prompt.as_deref()))
         );
     }
 
@@ -297,9 +297,9 @@ mod tests {
         let mut args = minimal_spawn();
         args["link"] = json!("acp");
         args["prompt"] = json!(wide);
-        let refused = kg_domain::check(&spawn(args));
+        let refused = kg_core::check(&spawn(args));
         assert!(refused.is_err());
-        assert_eq!(refused, kg_domain::check(&cli));
+        assert_eq!(refused, kg_core::check(&cli));
     }
 
     #[test]

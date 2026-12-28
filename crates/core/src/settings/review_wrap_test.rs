@@ -1,4 +1,4 @@
-use super::{Kind, LAYOUT, PREFERENCES, kind, known_preference, preference_value};
+use super::{Kind, kind, known_preference, preference_value};
 
 #[test]
 fn each_window_layout_key_has_its_own_kind() {
@@ -30,42 +30,6 @@ fn only_a_known_preference_passes_the_check() {
     use kg_domain::prefs;
     assert!(known_preference(&format!("main.{}", prefs::LEFT_WIDTH)).is_ok());
     assert!(known_preference("main.not-a-setting").is_err());
-}
-
-#[test]
-fn guide_names_every_preference() {
-    let guide = include_str!("../../../../docs/customize.md");
-    let behaviour = include_str!("../../../../docs/behaviour.md");
-    let command =
-        <kg_domain::Op as clap::Subcommand>::augment_subcommands(clap::Command::new("kg"));
-    let help = command
-        .find_subcommand("preference")
-        .expect("preference command")
-        .get_about()
-        .expect("preference help")
-        .to_string();
-    for key in PREFERENCES.iter().map(|(name, _)| *name) {
-        assert!(guide.contains(&format!("`{key}`")), "guide missing {key}");
-        assert!(
-            behaviour.contains(&format!("`{key}`")),
-            "behaviour missing {key}"
-        );
-        assert!(help.contains(key), "help missing {key}");
-    }
-    for key in LAYOUT.iter().map(|(name, _)| *name) {
-        assert!(
-            guide.contains(&format!("`<window>.{key}`")),
-            "guide missing {key}"
-        );
-        assert!(
-            behaviour.contains(&format!("`<window>.{key}`")),
-            "behaviour missing {key}"
-        );
-        assert!(
-            help.contains(&format!("<window>.{key}")),
-            "help missing {key}"
-        );
-    }
 }
 
 #[test]

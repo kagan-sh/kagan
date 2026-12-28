@@ -12,7 +12,7 @@ be held on one page and debugged without an agent.
 | Crate | Truth it owns | Interface |
 | --- | --- | --- |
 | `kg-store` | SQLite schema, migrations, typed rows, append-only event log | `Store`; only `kg-core` depends on it |
-| `kg-domain` | IDs, records, statuses, `Op`/`OpResult`, grid DTOs, theme file format | pure data; no GPUI |
+| `kg-domain` | IDs, records, statuses, `Op`/`OpResult`, grid DTOs, preferences | pure data; no GPUI, clap or `std::fs` |
 | `kg-core` | One host: workspace, threads, environments, operations, event bus | `Workspace`/`WorkspaceHandle::dispatch` |
 | `kg-terminal` | PTY lifecycle, VTE parser, host-owned grid and scrollback | terminal ops, `View` |
 | `kg-process` | Owned process trees, timeouts, output caps, child env | process capture API |
@@ -32,7 +32,7 @@ The authoritative crate graph is the diagram in `docs/architecture.md`, checked 
    observes GPUI entities and never polls SQLite, touches the filesystem, spawns processes, or takes
    `Arc<Mutex<T>>`; clippy HIR bans enforce it. Every user-visible feature is an `Op` dispatched
    through `Workspace::dispatch`.
-2. **The graph holds.** `kg-domain` and `kg-plugins` reach no GPUI through normal dependencies;
+2. **The graph holds.** `kg-domain` and `kg-plugins` reach no GPUI through normal dependencies; `kg-domain` has no clap or filesystem access;
    `kg-core` reaches no GPUI including dev-dependencies (temporary allowlist: `gpui-fast` until
    W5-A); `kg-domain` and `kg-store` keep `#![forbid(unsafe_code)]`; dev-dependencies are checked.
 3. **No dead surface.** Every public module/entrypoint in `kg-ui`, `kg-core`, `kg-protocol`, and

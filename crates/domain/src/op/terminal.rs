@@ -1,27 +1,13 @@
-use clap::{Subcommand, ValueEnum};
 use serde::{Deserialize, Serialize};
 
 use crate::ThreadId;
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Subcommand)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum TerminalOp {
-    /// Open another terminal in the thread's folder, running the login shell
-    New {
-        #[arg(env = "KG_THREAD_ID")]
-        id: ThreadId,
-    },
-    /// The thread's extra terminals
-    List {
-        #[arg(env = "KG_THREAD_ID")]
-        id: ThreadId,
-    },
-    /// Close an extra terminal and end its shell
-    Close {
-        #[arg(env = "KG_THREAD_ID")]
-        id: ThreadId,
-        number: u32,
-    },
+    New { id: ThreadId },
+    List { id: ThreadId },
+    Close { id: ThreadId, number: u32 },
 }
 
 /// A terminal kagan opened beside a thread's program. Numbers are never reused within a thread.
@@ -33,8 +19,7 @@ pub struct ExtraTerminal {
     pub title: Option<String>,
 }
 
-/// How a terminal selection starts. `Extend` moves the end of the selection already there.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ValueEnum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SelectMode {
     Simple,

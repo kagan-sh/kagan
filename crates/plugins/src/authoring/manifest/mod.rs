@@ -1,7 +1,8 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use kg_domain::{PluginId, ThemeFile};
+use kg_core::ThemeFile;
+use kg_domain::PluginId;
 use serde::{Deserialize, Serialize};
 
 mod agent_text;
@@ -39,7 +40,7 @@ pub(crate) enum Error {
     #[error("{0}")]
     Json(#[from] serde_json::Error),
     #[error("{0}")]
-    Version(#[from] kg_domain::semver::Error),
+    Version(#[from] kg_core::semver::Error),
     #[error("{0}")]
     Io(#[from] std::io::Error),
     #[error("{0}")]

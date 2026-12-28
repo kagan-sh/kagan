@@ -1,8 +1,9 @@
 use gpui::App;
 use gpui::SharedString;
 use gpui::{Entity, FontFallbacks, Subscription, Task};
-use kg_domain::Look;
-use kg_domain::{Palette, ThemeFile, ThemeSettings};
+use kg_core::Look;
+use kg_core::{Palette, ThemeFile};
+use kg_domain::ThemeSettings;
 use kg_kit::component::ThemeMode;
 use std::path::PathBuf;
 

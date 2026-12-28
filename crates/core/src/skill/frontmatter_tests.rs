@@ -1,7 +1,9 @@
 use serde_json::json;
 
+use kg_domain::SkillSource;
+
 use super::frontmatter::parse;
-use super::{Skill, SkillSource};
+use super::parse_skill;
 
 fn skill(description: &str) -> String {
     format!("---\nname: demo\ndescription: {description}\n---\n\nBody\n")
@@ -148,7 +150,7 @@ fn frontmatter_error_lines_cover_remaining_paths() {
 
 #[test]
 fn frontmatter_parses_the_math_olympiad_skill() {
-    let (skill, body) = Skill::parse("math-olympiad", MATH_OLYMPIAD, SkillSource::Plugin, None)
+    let (skill, body) = parse_skill("math-olympiad", MATH_OLYMPIAD, SkillSource::Plugin, None)
         .expect("math-olympiad skill");
     assert_eq!(
         skill.description,
@@ -184,7 +186,7 @@ fn frontmatter_parses_quoted_scalars_and_comments() {
     assert_eq!(value["description"], json!("it's fine"));
     assert_eq!(value["hint"], json!("aA\n"));
     let (parsed, body) =
-        Skill::parse("demo", &skill("'it''s fine'"), SkillSource::User, None).expect("a skill");
+        parse_skill("demo", &skill("'it''s fine'"), SkillSource::User, None).expect("a skill");
     assert_eq!(parsed.description, "it's fine");
     assert_eq!(body, "Body");
 }
@@ -192,7 +194,7 @@ fn frontmatter_parses_quoted_scalars_and_comments() {
 #[test]
 fn frontmatter_parses_literal_and_folded_blocks() {
     let folded = "---\nname: demo\ndescription: >-\n  one line\n  two lines\n---\nBody";
-    let (parsed, _) = Skill::parse("demo", folded, SkillSource::User, None).expect("folded");
+    let (parsed, _) = parse_skill("demo", folded, SkillSource::User, None).expect("folded");
     assert_eq!(parsed.description, "one line two lines");
 
     let literal = "description: |\n  first\n  second\n";
@@ -216,7 +218,7 @@ fn frontmatter_parses_sequences_and_scalars() {
     assert_eq!(value["nested"]["count"], json!(12));
     assert_eq!(value["nested"]["ratio"], json!(1.5));
     assert_eq!(value["nested"]["items"], json!(["x"]));
-    let (parsed, _) = Skill::parse(
+    let (parsed, _) = parse_skill(
         "demo",
         "---\nname: demo\ndescription: Demo\ntags: [one, two]\n---\nBody",
         SkillSource::User,
@@ -231,7 +233,7 @@ fn frontmatter_parses_flow_collections_and_sequence_comments() {
     let value = parse("{name: demo, description: hi}").expect("flow mapping");
     assert_eq!(value["name"], json!("demo"));
     assert_eq!(value["description"], json!("hi"));
-    let (skill, _) = Skill::parse(
+    let (skill, _) = parse_skill(
         "demo",
         "---\n{name: demo, description: Flow}\n---\nBody",
         SkillSource::User,
@@ -289,7 +291,7 @@ fn frontmatter_refuses_malformed_yaml() {
         "---\nname: demo\ndescription: \"two\\nlines\"\n---\nBody",
     ] {
         assert!(
-            Skill::parse("demo", text, SkillSource::User, None).is_err(),
+            parse_skill("demo", text, SkillSource::User, None).is_err(),
             "{text:?} should fail"
         );
     }
