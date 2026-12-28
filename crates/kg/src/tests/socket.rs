@@ -979,11 +979,14 @@ use std::time::Duration;
 use kg_core::{CoreEvent, CoreEventBus, CoreEventSubscription, WorkspaceSnapshot};
 use kg_domain::{Event, EventKind, PendingInteraction, PendingInteractionId, ProjectId, Timestamp};
 use kg_protocol::{
-    AnswerTarget, Capabilities, ClientFrame, ClientHello, ClientRole, FrameReader, FrameResult,
-    GridSnapshot, HostEvent, HostFrame, MAX_FRAME_BYTES, NoiseHandshake, NoiseStream,
-    PROTOCOL_VERSION, ServerHello, SigningKeypair, Topic, encode_line,
+    AnswerTarget, Capabilities, ClientFrame, ClientHello, ClientRole, FrameResult, GridSnapshot,
+    HostEvent, HostFrame, NoiseStream, PROTOCOL_VERSION, ServerHello, SigningKeypair, Topic,
+    encode_line,
 };
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+use kg_protocol::{FrameReader, MAX_FRAME_BYTES, NoiseHandshake};
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 use crate::socket::v1::transport::{Transport, read_frame_async, write_frame_async};
 use crate::socket::v1::{Host, HostSnapshot};
 use crate::socket::{
@@ -1855,9 +1858,7 @@ fn os_thread_count() -> usize {
     }
     #[cfg(target_os = "linux")]
     {
-        std::fs::read_dir("/proc/self/task")
-            .map(|entries| entries.count())
-            .unwrap_or(0)
+        std::fs::read_dir("/proc/self/task").map_or(0, Iterator::count)
     }
 }
 
