@@ -165,16 +165,20 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) -> bool {
         let key = keystroke.key.as_str();
-        if !matches!(key, "up" | "down")
-            || !self.prompt.read(cx).focus_handle(cx).is_focused(window)
-        {
+        if !matches!(key, "up" | "down") {
             return false;
         }
-        let entries = history::entries(&self.transcript.rows);
         let (text, selection) = {
             let prompt = self.prompt.read(cx);
+            if !prompt.is_editable()
+                || prompt.is_composing()
+                || !prompt.focus_handle(cx).is_focused(window)
+            {
+                return false;
+            }
             (prompt.value().to_string(), prompt.selected_range())
         };
+        let entries = history::entries(&self.transcript.rows);
         let modifiers = keystroke.modifiers;
         let snapshot = history::Snapshot {
             text: &text,

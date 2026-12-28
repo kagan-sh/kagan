@@ -12,7 +12,7 @@ crate protocol 1879
 crate script 3912
 crate store 3351
 crate terminal 4054
-crate ui 87413
+crate ui 87415
 crate webview 7396
 max_impl Kagan 81
 max_impl ChatView 18

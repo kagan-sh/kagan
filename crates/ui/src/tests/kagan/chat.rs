@@ -1490,6 +1490,59 @@ fn up_and_down_arrows_recall_sent_prompts(cx: &mut TestAppContext) {
     assert!(!shows(cx, window, "chat-history"));
 }
 
+fn stopped_turns() -> Vec<EventKind> {
+    let mut events = vec![EventKind::Started];
+    events.extend(turns(2));
+    events.push(EventKind::Exited {
+        code: Some(0),
+        signal: None,
+    });
+    events
+}
+
+fn arrows_recall_nothing(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    click(cx, window, "chat-prompt");
+    wait_until(cx, |cx| focused_of(cx, window, "chat-prompt") == Some(true));
+    cx.simulate_keystrokes(window, "up");
+    cx.simulate_keystrokes(window, "down");
+    cx.run_until_parked();
+    assert_eq!(
+        value_of(cx, window, "chat-prompt").as_deref(),
+        Some(""),
+        "a read-only box takes no arrow recall"
+    );
+    assert!(!shows(cx, window, "chat-history"));
+}
+
+#[gpui::test]
+fn arrows_do_not_recall_history_in_a_stopped_prompt(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_chat_with(cx, stopped_turns());
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    assert_eq!(disabled(cx, window, "chat-prompt"), Some(true));
+    arrows_recall_nothing(cx, window);
+}
+
+#[gpui::test]
+fn arrows_do_not_recall_history_in_an_archived_prompt(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let id = seed_thread_in(
+        data.path(),
+        Some(kg_domain::EnvironmentId("env_kagan".into())),
+        stopped_turns(),
+    );
+    reveal(cx, window, &id);
+    wait_until(cx, |cx| shows(cx, window, "chat-start-again"));
+    cx.dispatch_action(window, crate::kagan::actions::ArchiveThread);
+    wait_until(cx, |cx| thread_record(cx, &id).archived_at.is_some());
+    click(cx, window, "archived");
+    wait_until(cx, |cx| shows(cx, window, &format!("thread-{}", id.0)));
+    click(cx, window, &format!("thread-{}", id.0));
+    wait_until(cx, |cx| {
+        hint_of(cx, window, "chat-prompt").as_deref() == Some("This thread is archived")
+    });
+    arrows_recall_nothing(cx, window);
+}
+
 #[gpui::test]
 fn deleting_a_thread_forgets_its_draft_and_keeps_another_threads(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
