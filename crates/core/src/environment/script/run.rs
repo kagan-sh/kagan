@@ -1,3 +1,7 @@
+#![expect(
+    clippy::disallowed_types,
+    reason = "temporary W0-B allowlist: std::process::Command call sites are cleaned up in W1 and W2"
+)]
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;

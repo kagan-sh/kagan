@@ -1,0 +1,85 @@
+# Review and delivery rules
+
+Read root `AGENTS.md` and the touched crate's `AGENTS.md` first. This page holds the review
+judgment and pull-request mechanics that are too detailed for the one-page map.
+
+## Judgment: UX, DX, AX
+
+Make the choice that improves the experience of the person, a developer, and an agent (UX, DX, AX)
+without degrading any. Review judges the better default, not the smaller diff.
+
+Before adding to the host or UI core, ask the **three-noes** test:
+
+1. Does kagan itself act on it?
+2. Can only the host see it?
+3. Can a plugin not do it correctly?
+
+Three noes mean it belongs in a plugin. A yes means it may belong in core, with a reason in review.
+
+## Tests, fixes, and hand mutation
+
+- A fix names its cause. If you cannot reproduce a bug, say so and change no code for it.
+- A `fix:` commit carries a regression test that fails on the code before the fix. Reviewers verify
+  this by hand: undo the fix by hand, run the test, see it fail, restore the fix.
+- A test must be able to fail when its behaviour breaks; `scripts/mutants-diff.sh` finds tests that
+  cannot. A test reads a `KG_*` or `KAGAN_*` variable only when it sets it itself; `test-env` is an
+  AST rule over tests, `#[test]`/`#[gpui::test]`/`#[cfg(*test*)]`, and `tests/` paths.
+- Tests match an error by its typed kind, never by another crate's message text. A test that starts
+  a shell is `#[cfg(unix)]`; keep its shared logic in an ungated test.
+- Windows: `cfg(windows)` code builds only in the `windows-clippy` and `windows-build` CI jobs, so a
+  clean macOS run proves nothing about Windows. `#[cfg(...)]` covers only the item below it; when
+  deleting a gated line check what the gate now covers. `python3 -I scripts/check.py wincheck` names
+  the four slips a Mac build cannot see; `scripts/wincheck.py --selftest` covers `cfg(not(windows))`.
+- A Windows-only failure has a cause; find it rather than changing behaviour to make the test pass.
+
+## Pull requests
+
+- The title is a Conventional Commit under 70 characters (`pr-title.yml`), because the squash commit
+  takes it. Open the PR as a draft; the person marks it ready. Before merging an epic into main, run
+  the macOS jobs by hand: `gh workflow run ci.yml --ref <branch>`.
+- The body follows `.github/PULL_REQUEST_TEMPLATE.md`. A `Closes #n` line, if any, comes first.
+  Never add, rename, or reorder headings (`## What`, `## Why`, `## How`, `## Notes`,
+  `## Test plan`). `python3 -I scripts/check.py pr-body` checks it; CI runs it in `pr-title.yml`.
+- The body reads in under a minute: about 6 sentences, 900 characters target, 1200 limit outside
+  comments (`What` says what is different for the person; `Why` the problem; `How` a decision the
+  diff cannot explain; `Notes` what was left alone; `Test plan` what a reviewer can repeat).
+- Write as the author: first person or plain declarative, what changed and why. Never describe the
+  person, the brief, an agent, or a session. Commit messages and PR bodies carry the change, not
+  tooling: never add `Co-authored-by`, `Generated with`, `Assisted-by`, `Created-by`, or
+  `Made-with` lines naming an AI tool, and never bypass `.githooks/commit-msg`.
+- A change to `kg-core`, `kg-domain`, or `kg-store` code in any PR type needs `docs/behaviour.md` or
+  a body line `Behaviour: unchanged, <at least 10 characters of real reason>`.
+  `python3 -I scripts/check.py behaviour` checks it; `pr-title.yml` runs it for every PR.
+
+## Screenshots and `Screens:`
+
+- A user-facing UI change (`crates/ui` outside test-only files and Markdown docs, `vendor/kit`,
+  `crates/webview`, `assets` except `assets/THIRD-PARTY-NOTICES.txt`) triggers the UI check. Changes
+  under `crates/ui/src/host_client.rs` and `crates/ui/src/host_client/` are non-visual plumbing and do
+  not trigger it.
+- Before a PR, run `sh scripts/smoke.sh --keep --scene <the scene that shows your change>` on macOS
+  and add a `Screens: <scene>` line. `pr-body` validates every scene name against
+  `scripts/smoke-scenes/*.sh` (comma or space separated). Offscreen screenshots omit webview pixels:
+  a `Screens:` line naming `browser` or `chat` must say `skipped` (for example
+  `Screens: chat (page pixels skipped)`).
+- Embed the after screenshot in the PR body as `![what changed](https://...)` or
+  `<img src="https://...">`. Only GitHub attachment hosts are accepted:
+  `https://github.com/user-attachments/...`, `user-images.githubusercontent.com`,
+  `private-user-images.githubusercontent.com`, and `objects.githubusercontent.com`. Local paths,
+  `file://`, fenced/backticked examples, and other hosts are refused.
+- Attach a fresh capture. A screenshot URL already appearing in `git log` (messages or added/removed
+  file content) is refused, so a copied old screenshot cannot stand in for a new proof.
+- Embedded images do not count toward the 1200-character prose limit. The check is
+  `python3 -I scripts/check.py pr-body` with `UI_CHANGED=1`.
+
+## Hooks and tools
+
+A fresh clone enables the hooks with `git config core.hooksPath .githooks`. `.githooks/pre-commit`
+runs `check.py fmt` and `check.py comments --staged` (needs the ast-grep version in
+`scripts/ast-grep-version`; install with `cargo install ast-grep --version <that> --locked`).
+`.githooks/pre-push` runs `python3 -I scripts/check.py all --no-jscpd --base <merge-base>` and refuses
+a dirty tree or a HEAD other than the one pushed; fetch `origin/main` first. Before READY run
+`python3 -I scripts/check.py all --base origin/main [body-file]`; a PR into a non-main branch passes
+`--base origin/<branch>` so its Cost line matches CI. Tools are pinned in
+`scripts/{typos,ast-grep,jscpd}-version`; a wrong version prints its install command. Do not bypass
+hooks with `--no-verify`.

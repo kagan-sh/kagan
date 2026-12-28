@@ -123,6 +123,11 @@ def source_lines(path):
 def cfg_of(attrs):
     """'unix' when gated to unix, 'other' when gated to anything else, None when ungated."""
     text = " ".join(a for a in attrs if "cfg(" in a)
+    if re.search(
+        r"cfg\((?:all\([^)]*)?\bnot\s*\(\s*(?:windows|target_os\s*=\s*\"windows\")\s*\)",
+        text,
+    ):
+        return "unix"
     if "not(unix)" not in text and "any(" not in text and re.search(r"cfg\((?:all\()?[^)]*\bunix\b", text):
         return "unix"
     if re.search(r"cfg\((?!test\b)", text):

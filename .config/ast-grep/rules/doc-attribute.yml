@@ -1,0 +1,10 @@
+id: doc-attribute
+language: rust
+severity: error
+message: "use a /// doc comment instead of #[doc = \"...\"]"
+rule:
+  any:
+    - kind: attribute_item
+      regex: '^#\s*!?\s*\[\s*doc\s*='
+    - kind: inner_attribute_item
+      regex: '^#\s*!?\s*\[\s*doc\s*='

@@ -1,3 +1,7 @@
+#![expect(
+    clippy::disallowed_methods,
+    reason = "temporary W0-B allowlist: UI filesystem and process call sites are cleaned up in W5"
+)]
 use gpui::{App, IntoElement as _, ParentElement as _, Styled as _, Window};
 use kg_domain::LayoutPreset;
 use kg_kit::component::h_flex;

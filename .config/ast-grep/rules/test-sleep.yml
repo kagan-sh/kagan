@@ -1,0 +1,13 @@
+id: test-sleep
+language: rust
+severity: error
+message: "tests wait for the condition with wait_until or a channel, not thread::sleep"
+rule:
+  kind: call_expression
+  has:
+    field: function
+    regex: '(?:^|::)(?:thread::)?sleep$'
+files:
+  - "crates/ui/src/tests/**"
+ignores:
+  - "**/support.rs"

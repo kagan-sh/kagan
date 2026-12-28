@@ -1,5 +1,9 @@
 //! The one card the composer's menus wear: the `+` list, the mode list, the model list, and the
 //! `/` and `@` lists.
+#![expect(
+    clippy::disallowed_methods,
+    reason = "temporary W0-B allowlist: theme converts core colors until W2/W5 replaces the palette"
+)]
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{

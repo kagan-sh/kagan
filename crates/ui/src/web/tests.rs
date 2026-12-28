@@ -1,3 +1,7 @@
+#![expect(
+    clippy::disallowed_methods,
+    reason = "temporary W0-B allowlist: UI filesystem and process call sites are cleaned up in W5"
+)]
 use super::{
     BRIDGE, MARKS, PageMessage, REFUSED_HOST, REFUSED_SCHEME, allowed, allows_navigation, csp,
     decode_page_message, mime, page_event, page_reply, page_url, panel_allows, panel_target,

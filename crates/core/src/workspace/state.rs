@@ -193,6 +193,7 @@ impl Workspace {
         );
         self.thread_indicator_with(thread, asked)
     }
+    #[cfg(test)]
     #[must_use]
     pub fn thread_runtime(&self, id: &ThreadId) -> Option<kg_domain::ThreadRuntime> {
         let thread = self.threads.get(id)?;
@@ -216,6 +217,7 @@ impl Workspace {
             forks,
         })
     }
+    #[cfg(test)]
     #[must_use]
     pub fn thread_runtimes(&self) -> HashMap<ThreadId, kg_domain::ThreadRuntime> {
         self.threads
@@ -223,6 +225,7 @@ impl Workspace {
             .filter_map(|id| self.thread_runtime(id).map(|runtime| (id.clone(), runtime)))
             .collect()
     }
+    #[cfg(test)]
     fn recovery_line(&self, id: &ThreadId) -> Option<String> {
         if !self.recovery(id) {
             return None;

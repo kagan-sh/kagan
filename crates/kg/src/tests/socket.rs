@@ -365,6 +365,10 @@ fn linked_bundle(root: &std::path::Path) -> (std::path::PathBuf, std::path::Path
     (link, app)
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "temporary W0-B allowlist: std::process::Command call sites are cleaned up in W1 and W2"
+)]
 fn envs(
     command: &std::process::Command,
 ) -> std::collections::BTreeMap<std::ffi::OsString, Option<std::ffi::OsString>> {
@@ -453,6 +457,10 @@ fn a_bare_start_keeps_the_socket_name_and_inherits_the_data_folder() {
     );
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "temporary W0-B allowlist: std::process::Command call sites are cleaned up in W1 and W2"
+)]
 #[cfg(unix)]
 #[test]
 fn a_failed_open_reports_its_stderr() {

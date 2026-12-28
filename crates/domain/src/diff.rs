@@ -20,7 +20,7 @@ pub enum DiffScope {
 #[serde(rename_all = "camelCase")]
 pub struct DiffNote {
     pub scope: DiffScope,
-    #[doc = "The commit, when the scope is a commit."]
+    /// The commit, when the scope is a commit.
     pub rev: Option<String>,
     pub path: String,
     #[serde(default)]
@@ -65,7 +65,7 @@ pub struct DiffAnnotation {
     pub body: String,
 }
 
-#[doc = "Formats notes as one user message."]
+/// Formats notes as one user message.
 #[must_use]
 pub fn format_notes(notes: &[DiffNote]) -> String {
     let mut text = String::from("Review notes\n");
@@ -163,14 +163,14 @@ pub struct RepoChanges {
     pub note: Option<RepoNote>,
 }
 
-#[doc = "Changed files for one scope."]
+/// Changed files for one scope.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiffList {
     pub files: Vec<DiffFile>,
     pub added: u32,
     pub removed: u32,
-    #[doc = "The base branch, when the scope is the branch."]
+    /// The base branch, when the scope is the branch.
     pub base: Option<String>,
     /// Whether the folder is a git repository. A folder that is not has no changes to list.
     pub repository: bool,

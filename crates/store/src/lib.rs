@@ -1,5 +1,6 @@
 //! SQLite: migrations, typed reads and writes, and the append-only event log.
 
+#![forbid(unsafe_code)]
 // Every fallible call returns `Error`: a SQLite failure, or `NotFound` from a write that names a missing row.
 #![expect(
     clippy::missing_errors_doc,

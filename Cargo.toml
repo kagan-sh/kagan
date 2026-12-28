@@ -9,18 +9,18 @@ license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
-kg-core = { path = "crates/core" }
-kg-domain = { path = "crates/domain" }
-kg-process = { path = "crates/process" }
-kg-script = { path = "crates/script" }
-kg-plugins = { path = "crates/plugins" }
-kg-store = { path = "crates/store" }
-kg-terminal = { path = "crates/terminal" }
-kg-ui = { path = "crates/ui" }
-kg-webview = { path = "crates/webview" }
-kg-watch = { path = "crates/watch" }
-kg-protocol = { path = "crates/protocol" }
-kg-kit = { path = "vendor/kit" }
+kg-core = { version = "=0.27.0", path = "crates/core" }
+kg-domain = { version = "=0.27.0", path = "crates/domain" }
+kg-process = { version = "=0.27.0", path = "crates/process" }
+kg-script = { version = "=0.27.0", path = "crates/script" }
+kg-plugins = { version = "=0.27.0", path = "crates/plugins" }
+kg-store = { version = "=0.27.0", path = "crates/store" }
+kg-terminal = { version = "=0.27.0", path = "crates/terminal" }
+kg-ui = { version = "=0.27.0", path = "crates/ui" }
+kg-webview = { version = "=0.27.0", path = "crates/webview" }
+kg-watch = { version = "=0.27.0", path = "crates/watch" }
+kg-protocol = { version = "=0.27.0", path = "crates/protocol" }
+kg-kit = { version = "=0.27.0", path = "vendor/kit" }
 
 anyhow = "=1.0.105"
 proptest = "=1.12.0"

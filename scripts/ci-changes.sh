@@ -14,8 +14,9 @@ while IFS= read -r path; do
     # Read by the Rust code or by the hygiene job.
     docs/CONTEXT.md | docs/architecture.md | docs/behaviour.md | docs/look.md | docs/plugin-api.md | \
       docs/customize.md | docs/self-extend.md | docs/ui-driver.md | docs/themes/* | book/src/cli.md | book/src/start.md | book/src/keys.md | book/src/keymap.example.json) skip=0 ;;
-    *.md | docs/* | book/* | LICENSE | .githooks/* | .github/ISSUE_TEMPLATE/* | .github/dependabot.yml | \
-      .github/workflows/docs.yml | .github/workflows/pr-title.yml | .github/workflows/release.yml | \
+    .config/* | .githooks/* | .github/workflows/pr-title.yml) skip=0 ;;
+    *.md | docs/* | book/* | LICENSE | .github/ISSUE_TEMPLATE/* | .github/dependabot.yml | \
+      .github/workflows/docs.yml | .github/workflows/release.yml | \
       scripts/brand-icons.sh | scripts/brand-marks.py | scripts/release-notes.py | scripts/release-version.sh | scripts/typos-version) ;;
     *) skip=0 ;;
   esac

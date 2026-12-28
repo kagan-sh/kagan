@@ -1,3 +1,7 @@
+#![expect(
+    clippy::disallowed_methods,
+    reason = "temporary W0-B allowlist: theme converts core colors until W2/W5 replaces the palette"
+)]
 use crate::theme::state::Families;
 use std::rc::Rc;
 use std::sync::Arc;

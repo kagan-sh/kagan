@@ -1,0 +1,9 @@
+id: test-sleep
+valid:
+  - |
+    fn wait() { park(); }
+invalid:
+  - |
+    fn wait() { std::thread::sleep(std::time::Duration::from_millis(1)); }
+  - |
+    fn wait() { thread::sleep(std::time::Duration::from_millis(1)); }

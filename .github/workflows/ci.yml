@@ -111,14 +111,33 @@ jobs:
           tool: typos@${{ steps.typos.outputs.version }}
       - run: python3 -I scripts/check.py typos
       - name: Glossary
-        run: python3 -I scripts/check.py glossary
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ -n "$BASE_REF" ]; then
+            python3 -I scripts/check.py glossary --base "origin/$BASE_REF"
+          else
+            python3 -I scripts/check.py glossary
+          fi
       - name: Leftover experiments
         run: python3 -I scripts/check.py leftover
+      - id: ast-grep-checks
+        name: ast-grep version
+        run: echo "version=$(tr -d '[:space:]' < scripts/ast-grep-version)" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: ast-grep@${{ steps.ast-grep-checks.outputs.version }}
       - name: Test env reads
         run: python3 -I scripts/check.py test-env
       - name: View colors
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          python3 -I scripts/check.py view-colors
+          if [ -n "$BASE_REF" ]; then
+            python3 -I scripts/check.py view-colors --base "origin/$BASE_REF"
+          else
+            python3 -I scripts/check.py view-colors
+          fi
           dir=$(mktemp -d)
           mkdir -p "$dir/crates/ui/src"
           # Each probe must fail for its own rule: the output has to name that rule.
@@ -150,7 +169,13 @@ jobs:
       - if: needs.scope.outputs.skip != 'true'
         env:
           npm_config_ignore_scripts: "true"
-        run: python3 -I scripts/check.py jscpd -- npx --yes "jscpd@$(tr -d '[:space:]' < scripts/jscpd-version)"
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ -n "$BASE_REF" ]; then
+            python3 -I scripts/check.py jscpd --base "origin/$BASE_REF" -- npx --yes "jscpd@$(tr -d '[:space:]' < scripts/jscpd-version)"
+          else
+            python3 -I scripts/check.py jscpd -- npx --yes "jscpd@$(tr -d '[:space:]' < scripts/jscpd-version)"
+          fi
       - if: needs.scope.outputs.skip != 'true'
         name: Copy guard selftest
         run: python3 -I scripts/check.py jscpd --selftest
@@ -172,7 +197,7 @@ jobs:
           trap 'rm -rf -- "${probe:?}"' EXIT
           mkdir -p "$probe/scripts" "$probe/.config" "$probe/crates/a/src"
           cp scripts/check.py "$probe/scripts/"
-          printf '%s\n' 'target 10' 'vendor_ceiling 0' 'allow_expect 0' > "$probe/.config/size-budget.txt"
+          printf '%s\n' 'allow_expect 10' 'vendor_ceiling 0' 'crate a 10' > "$probe/.config/size-budget.txt"
           printf 'fn a() {}\n' > "$probe/crates/a/src/lib.rs"
           cd "$probe"
           git init -q -b main
@@ -222,6 +247,21 @@ jobs:
           tool: ast-grep@${{ steps.ast-grep.outputs.version }}
       - name: Comment rules
         run: ast-grep test -c .config/sgconfig.yml --skip-snapshot-tests
+      - name: AST rules
+        run: python3 -I scripts/check.py ast-rules
+      - name: Reachability
+        run: python3 -I scripts/check.py reachability
+      - name: Test env reads
+        run: python3 -I scripts/check.py test-env
+      - name: Windows config slips
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ -n "$BASE_REF" ]; then
+            python3 -I scripts/check.py wincheck --base "origin/$BASE_REF"
+          else
+            python3 -I scripts/check.py wincheck
+          fi
       - name: Comment check
         env:
           BASE_REF: ${{ github.base_ref }}
@@ -271,8 +311,10 @@ jobs:
           printf 'fn zero() {}\n' > crates/a/src/zero.rs
           git add -A
           python3 -I scripts/check.py comments --base main
-          printf 'crates/a/src/lib.rs 1\ncrates/a/src/new.rs 1\n' > .config/comment-baseline.txt
+          printf 'crates/a/src/lib.rs 1\ncrates/a/src/zero.rs 0\n' > .config/comment-baseline.txt
           python3 -I scripts/check.py comments --base main
+          printf 'crates/a/src/lib.rs 1\ncrates/a/src/new.rs 1\n' > .config/comment-baseline.txt
+          if python3 -I scripts/check.py comments --base main; then echo "probe: a new file with a nonzero baseline passed"; exit 1; fi
           printf 'crates/a/src/lib.rs 2\n' > .config/comment-baseline.txt
           if python3 -I scripts/check.py comments --base main; then echo "probe: a raised baseline passed"; exit 1; fi
           printf 'crates/a/src/lib.rs 1\ncrates/a/src/zero.rs 1\n' > .config/comment-baseline.txt
@@ -298,7 +340,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       # The release build has no test cfg, so lint the product without --all-targets too.
-      - run: cargo clippy --workspace --locked -- -D warnings
+      - run: cargo clippy --workspace --lib --bins --locked -- -D warnings
 
   linux-build:
     needs: scope
@@ -441,7 +483,9 @@ jobs:
         run: sh scripts/browser.sh
       - name: Clippy
         if: '!cancelled()'
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        run: |
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo clippy --workspace --lib --bins --locked -- -D warnings
       - name: Intel Mac build check
         if: '!cancelled()'
         run: cargo check -p kg --target x86_64-apple-darwin --locked
@@ -571,7 +615,9 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: |
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo clippy --workspace --lib --bins --locked -- -D warnings
 
   # The ruleset requires the checks linux, macos and windows. Each passes only when every job
   # for its OS passed; a skipped job would otherwise count as a pass.

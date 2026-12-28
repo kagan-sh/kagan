@@ -1,3 +1,10 @@
+#![cfg_attr(
+    any(test, not(target_os = "macos")),
+    expect(
+        clippy::disallowed_methods,
+        reason = "temporary W0-B allowlist: UI filesystem and process call sites are cleaned up in W5"
+    )
+)]
 use std::sync::{
     Arc,
     atomic::{AtomicU64, Ordering::Relaxed},

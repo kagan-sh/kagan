@@ -1,3 +1,7 @@
+#![expect(
+    clippy::disallowed_types,
+    reason = "temporary W0-B allowlist: std::process::Command call sites are cleaned up in W1 and W2"
+)]
 #[test]
 fn the_build_script_writes_the_windows_icon_and_manifest() {
     let script = std::fs::read_to_string(std::path::Path::new(env!("OUT_DIR")).join("kagan.rc"))

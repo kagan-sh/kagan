@@ -9,7 +9,7 @@ impl super::Store {
         Ok(self
             .conn
             .prepare_cached("SELECT value FROM settings WHERE key = ?1")?
-            .query_row([key], |row| Ok(row.get::<_, Json<_>>(0)?.0))
+            .query_row([key], |row| Ok(row.get::<_, Json<_>>("value")?.0))
             .optional()?)
     }
 

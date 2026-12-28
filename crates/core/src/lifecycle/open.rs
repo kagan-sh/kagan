@@ -18,7 +18,10 @@ fn tell_parent(workspace: &mut Workspace, id: &ThreadId, news: News<'_>, cx: &mu
     crate::thread::notify::tell_parent(workspace, id, news, cx);
 }
 
-#[doc = "Opens the workspace on `data_dir` with `runtime`. The returned handle drives all workspace work.\n\n# Errors\nReturns an error if the data folder or database cannot be opened."]
+/// Opens the workspace on `data_dir` with `runtime`. The returned handle drives all workspace work.
+///
+/// # Errors
+/// Returns an error if the data folder or database cannot be opened.
 pub fn open_workspace(
     data_dir: PathBuf,
     cli: PathBuf,

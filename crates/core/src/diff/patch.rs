@@ -1,3 +1,10 @@
+#![cfg_attr(
+    test,
+    expect(
+        clippy::disallowed_types,
+        reason = "temporary W0-B allowlist: std::process::Command call sites are cleaned up in W1 and W2"
+    )
+)]
 use std::path::Path;
 
 use kg_domain::{

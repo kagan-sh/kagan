@@ -4292,7 +4292,6 @@ dependencies = [
  "kg-domain",
  "kg-kit",
  "kg-plugins",
- "kg-protocol",
  "kg-store",
  "kg-watch",
  "kg-webview",

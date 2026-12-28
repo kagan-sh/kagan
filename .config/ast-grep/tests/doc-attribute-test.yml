@@ -1,0 +1,18 @@
+id: doc-attribute
+valid:
+  - |
+    /// A proper doc comment.
+    pub fn open() {}
+  - |
+    #[doc(hidden)]
+    pub(crate) struct Hidden;
+invalid:
+  - |
+    #[doc = "An attribute doc comment."]
+    pub fn open() {}
+  - |
+    #![doc = "An inner attribute doc comment."]
+    pub fn open() {}
+  - |
+    #[doc = "A hidden note."]
+    pub struct Thing;
