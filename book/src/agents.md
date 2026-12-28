@@ -24,26 +24,8 @@ Chat supports `claude`, `codex`, `agy` (via `agy acp`), `opencode`, and `kimi`. 
 ### Antigravity CLI (`agy`)
 
 1. Install `agy` on `PATH` or at `~/.local/bin/agy`.
-2. Run `agy login`, or click **Sign in…** in Usage if your session expired.
+2. Run `agy login` if your session expired.
 3. Start a thread with `agy` as **Chat** or **Terminal**. `agy` chat threads connect to `kg mcp` automatically and launch with no extra flags, so `agy` does not receive kagan's native skill folders.
-
-## Provider usage
-
-Open **Usage** from **kagan → Usage**, press `Cmd+Alt+U` (`Ctrl+Shift+K, U` on Windows and Linux), or run:
-
-```bash
-kg usage show
-kg usage refresh
-```
-
-Providers:
-
-- **Claude**: runs your installed `claude` CLI briefly for current limits.
-- **Codex**: reads your local Codex sign-in file and queries `chatgpt.com`.
-- **Antigravity (`agy`)**: runs `agy usage --json` (10-second timeout) and shows 5-hour and weekly percentages and reset times. Hidden without `agy`; shows **Sign in…** when signed out or expired.
-- **OpenCode**: reads your OpenCode sign-in database or `auth.json` and queries `opencode.ai` for plan **Go**'s 5-hour, 7-day and monthly windows. Hidden without a sign-in; shows **Sign in…** (which runs `opencode auth login`) when the sign-in has expired.
-
-Nothing from Usage is saved. Refreshes cache for 2 minutes and throttle to one per 30 seconds. Disable in Settings → General or with `kg preference set usage-limits false`.
 
 ## Agent rules (`instructions.md`)
 

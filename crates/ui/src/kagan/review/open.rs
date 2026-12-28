@@ -84,8 +84,6 @@ impl Kagan {
                 rows: Vec::new(),
                 widest_row: None,
                 split: Vec::new(),
-                syntax: super::syntax::Syntax::default(),
-                syntax_revision: String::new(),
                 expanded: BTreeSet::new(),
                 filter,
                 _filter_watch: filter_watch,
@@ -178,13 +176,11 @@ impl Kagan {
         });
         let shown = crate::kagan::dispatch::send(op, cx);
         let window = review.window;
-        let renamed = review.renamed_from.clone();
         review.load = cx.spawn(async move |this, cx| {
             let shown = shown.await;
-            let syntax = fresh_syntax(&this, cx, &expect, &shown, renamed).await;
             _ = cx.update_window(window, |_, window, cx| {
                 _ = this.update(cx, |this, cx| {
-                    this.apply_review(&expect, shown, syntax, window, cx);
+                    this.apply_review(&expect, shown, window, cx);
                 });
             });
         });
@@ -194,7 +190,6 @@ impl Kagan {
         &mut self,
         expect: &ReadExpect,
         shown: Result<OpResult, OpError>,
-        syntax: Option<super::syntax::Syntax>,
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -227,10 +222,6 @@ impl Kagan {
                     review.cursor = super::lines::line_keys(&review.rows).first().copied();
                     review.anchor = review.cursor;
                 }
-                if let Some(syntax) = syntax {
-                    review.syntax = syntax;
-                    review.syntax_revision.clone_from(&view.revision);
-                }
                 review.notice = notice(&view);
                 let (text, _) = layout(&view);
                 review.hunks = hunk_rows(&review.rows, &view.hunks);
@@ -250,39 +241,6 @@ impl Kagan {
         self.invalidate_viewed(cx);
         cx.notify();
     }
-}
-
-async fn fresh_syntax(
-    this: &gpui::WeakEntity<Kagan>,
-    cx: &mut gpui::AsyncApp,
-    expect: &ReadExpect,
-    shown: &Result<OpResult, OpError>,
-    renamed: Option<String>,
-) -> Option<super::syntax::Syntax> {
-    let Ok(OpResult::DiffFile(view)) = shown else {
-        return None;
-    };
-    if view.path != expect.path || view.binary || view.truncated || view.too_large {
-        return None;
-    }
-    let kept = this
-        .read_with(cx, |kagan, _| {
-            kagan.screen.review().is_some_and(|review| {
-                review.path == expect.path && review.syntax_revision == view.revision
-            })
-        })
-        .unwrap_or(false);
-    if kept {
-        return None;
-    }
-    let view = view.clone();
-    let path = view.path.clone();
-    Some(
-        cx.background_spawn(
-            async move { super::syntax::captures(&view, &path, renamed.as_deref()) },
-        )
-        .await,
-    )
 }
 
 #[cfg(test)]
@@ -313,7 +271,7 @@ impl Kagan {
             removed: 0,
             hunks: Vec::new(),
         };
-        self.apply_review(&expect, Ok(OpResult::DiffFile(view)), None, window, cx);
+        self.apply_review(&expect, Ok(OpResult::DiffFile(view)), window, cx);
         self.screen
             .review()
             .and_then(|review| review.pending_scroll)

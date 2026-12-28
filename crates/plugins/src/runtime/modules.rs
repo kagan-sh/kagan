@@ -15,8 +15,6 @@ pub(crate) struct Bound<'a> {
     pub files: &'a crate::files::Held,
     pub processes: &'a Arc<crate::process::Processes>,
     pub downloads: Arc<crate::downloads::Network>,
-    pub watcher: &'a kg_watch::Watcher,
-    pub watches: &'a crate::runtime::watch::Watches,
     pub sidecar: &'a crate::sidecar::Sidecar,
     pub workspace: WorkspaceHandle,
     pub runtime: Runtime,
@@ -86,11 +84,7 @@ pub(crate) fn modules(
         Some(bound) => crate::sidecar::module(bound.sidecar),
         None => HostModule::new("kagan/sidecar").declarations(crate::sidecar::DECLARATIONS),
     };
-    let files = crate::files::module(
-        bound.map(|bound| &bound.files.read),
-        bound.map(|bound| (bound.watcher, bound.watches)),
-        data,
-    );
+    let files = crate::files::module(bound.map(|bound| &bound.files.read));
     let status = values.status.clone();
     let generation = values.generation;
     let secrets = values.secrets.clone();

@@ -85,7 +85,6 @@ fn new_host(
         command_states: BTreeMap::new(),
         started: false,
         started_waiters: Vec::new(),
-        watcher: kg_watch::Watcher::default(),
         active: BTreeMap::new(),
         previews: Previews::new(),
         next_activation: 0,

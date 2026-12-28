@@ -816,9 +816,9 @@ async fn a_failed_sweep_releases_earlier_worktree_claims(cx: &mut TestAppContext
         })
         .await;
     let db = fixture.dir.path().join("kagan.sqlite3");
-    rusqlite::Connection::open(&db)
+    kg_store::Store::open(&db)
         .unwrap()
-        .execute_batch(&format!(
+        .test_execute_batch(&format!(
             "CREATE TRIGGER fail_second_environment BEFORE UPDATE ON environments
              WHEN NEW.id = '{}' BEGIN SELECT RAISE(ABORT, 'injected sweep save failure'); END;",
             second_env.0
@@ -831,9 +831,9 @@ async fn a_failed_sweep_releases_earlier_worktree_claims(cx: &mut TestAppContext
         })
         .await;
     assert!(failed.is_err(), "{failed:?}");
-    rusqlite::Connection::open(&db)
+    kg_store::Store::open(&db)
         .unwrap()
-        .execute_batch("DROP TRIGGER fail_second_environment")
+        .test_execute_batch("DROP TRIGGER fail_second_environment")
         .unwrap();
     assert_eq!(
         environment_of(&first_env, cx).await.status,

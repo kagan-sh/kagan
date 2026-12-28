@@ -92,7 +92,7 @@ pub(crate) fn is_acp_program(program: &str, cx: &App) -> bool {
 }
 
 /// The bundled mark of the agent whose command name is `name`, for any surface that shows an
-/// agent, such as the picker or the usage popup.
+/// agent, such as the picker or the command list.
 pub(crate) fn command_mark(name: &str) -> Option<&'static str> {
     AGENT_MARKS
         .iter()

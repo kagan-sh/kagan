@@ -122,8 +122,7 @@ fn validate(op: &Op) -> Result<(), String> {
         | Op::Sidebar
         | Op::Notify(_)
         | Op::Diagnostics(_)
-        | Op::Update(_)
-        | Op::Usage(_) => Ok(()),
+        | Op::Update(_) => Ok(()),
         Op::Surface(op) => match op.act() {
             Some(act) => printable(act.id)
                 .ok_or_else(|| "surface id must be a plain name".into())

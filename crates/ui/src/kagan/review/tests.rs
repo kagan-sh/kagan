@@ -98,21 +98,6 @@ pub(crate) fn review_horizontal_offset(kagan: &Kagan) -> Option<f32> {
         .map(|review| review.scroll.offset().x.as_f32())
 }
 
-pub(crate) fn review_token(
-    kagan: &Kagan,
-    side: DiffSide,
-    line: u32,
-    byte: usize,
-) -> Option<String> {
-    let review = kagan.screen.review()?;
-    review
-        .syntax
-        .spans(side, line)
-        .iter()
-        .find(|(range, _)| range.contains(&byte))
-        .map(|(_, name)| (*name).to_owned())
-}
-
 pub(crate) fn open_diff_lines(kagan: &Kagan) -> Vec<String> {
     kagan
         .screen

@@ -27,7 +27,6 @@ pub(crate) mod changes;
 pub(crate) mod chat;
 pub(crate) mod commands;
 mod controls;
-mod design;
 mod details;
 pub(crate) mod dispatch;
 #[cfg(target_os = "macos")]
@@ -67,7 +66,6 @@ mod surface;
 mod tabs;
 mod throttle;
 mod update;
-mod usage;
 mod variables;
 pub(crate) mod web_panel;
 pub(crate) use web_panel::drop_plugin as drop_web_panel;
@@ -103,8 +101,8 @@ mod window;
 pub(crate) use crate::kagan::main_window::shows;
 pub(crate) use crate::kagan::main_window::{front, show_preview, with_front};
 pub(crate) use window::{
-    kagan_windows, show, show_automations, show_design, show_plugin_settings,
-    show_project_settings, show_settings, show_skills, start_plugin, start_skill, watch_waiting,
+    kagan_windows, show, show_automations, show_plugin_settings, show_project_settings,
+    show_settings, show_skills, start_plugin, start_skill, watch_waiting,
 };
 
 use std::collections::BTreeSet;

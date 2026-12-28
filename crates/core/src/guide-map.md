@@ -46,7 +46,7 @@ preference: `kg preference get`, `kg preference set`.
 notify: `kg notify test`.
 instructions: `kg instructions get`, `kg instructions set`, `kg instructions clear`. The agent rules, global or `--project`; see `kg guide customize`.
 
-ui: `kg ui snapshot`, `kg ui click`, `kg ui fill`, `kg ui type`, `kg ui press`, `kg ui select`, `kg ui key`, `kg ui attach`, `kg ui scroll`, `kg ui drag`, `kg ui drop`, `kg ui screenshot`, `kg ui resize`, `kg ui design`.
+ui: `kg ui snapshot`, `kg ui click`, `kg ui fill`, `kg ui type`, `kg ui press`, `kg ui select`, `kg ui key`, `kg ui attach`, `kg ui scroll`, `kg ui drag`, `kg ui drop`, `kg ui screenshot`, `kg ui resize`.
 
 browser: `kg browser open`, `kg browser status`, `kg browser snapshot`, `kg browser goto`, `kg browser back`, `kg browser forward`, `kg browser reload`, `kg browser click`, `kg browser hover`, `kg browser fill`, `kg browser type`, `kg browser press`, `kg browser select`, `kg browser scroll`, `kg browser wait`, `kg browser console`, `kg browser eval`, `kg browser screenshot`, `kg browser close`, `kg browser tabs`, `kg browser tab-new`, `kg browser tab-select`, `kg browser tab-close`.
 
@@ -56,7 +56,6 @@ preview: `kg preview show` prints one file with the same rules as the Preview ta
 
 diagnostics: `kg diagnostics export`.
 
-usage: `kg usage show` reads each signed-in provider's usage limits now, if the `usage-limits` preference is on (on when unset); `kg usage refresh` asks again. Nothing is saved.
 update: `kg update check` reads the GitHub release list now; `kg update status` prints the version, the install kind and what the last check found. Only a person installs, from the window.
 host: `kg host run`, `kg host install`, `kg host uninstall`, `kg host start`, `kg host stop`, `kg host status`, `kg host token`, `kg host pair`, `kg host devices`, `kg host revoke`.
 

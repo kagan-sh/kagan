@@ -18,13 +18,12 @@
 An agentic IDE for Claude Code, Codex, or any agent. Your agent writes the plugins. You approve them.
 
 <p align="center">
-  <img src="assets/readme/window.svg" alt="The kagan window: a thread list on the night sky with Archived, Automations, Skills, Plugins, Usage, and Settings in the sidebar footer, twin rounded cards for the active thread and its Changes and Details pane, and sidebar toggles at the top corners of the center header. A chat thread fixes a flaky test in its own worktree with the diff beside it. Then New plugin asks an agent for a kanban board, kagan shows what the plugin can do, and after Install the Plugins shelf lists Kanban as a page and the board opens." width="1000" />
+  <img src="assets/readme/window.svg" alt="The kagan window: a thread list on the night sky with Archived, Automations, Skills, Plugins and Settings in the sidebar footer, twin rounded cards for the active thread and its Changes and Details pane, and sidebar toggles at the top corners of the center header. A chat thread fixes a flaky test in its own worktree with the diff beside it. Then New plugin asks an agent for a kanban board, kagan shows what the plugin can do, and after Install the Plugins shelf lists Kanban as a page and the board opens." width="1000" />
 </p>
 
 - **Threads**: isolated git worktrees; Chat (ACP) for `claude`, `codex`, `agy`, `opencode`, `kimi`, or Terminal for any program.
 - **Review & Preview**: inline diff comments back to the agent; opt-in `Run scripts`.
 - **Automations**: plain-English schedules, run history, 3-failure auto-pause.
-- **Usage**: live limits for Claude, Codex, Antigravity (`agy`), OpenCode Go.
 - **Plugins**: JavaScript with per-power approval; nothing runs until you press Install.
 
 Works with 14 agent programs, including Antigravity CLI, OpenCode, Grok, and GitHub Copilot CLI. Free and open source. No account. No telemetry.

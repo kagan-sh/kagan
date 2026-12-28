@@ -1175,7 +1175,6 @@ mod permission {
         ),
         ("environment", &["get"]),
         ("project", &["get", "list"]),
-        ("usage", &["show"]),
         ("preference", &["get"]),
         ("plugin", &["list"]),
     ];

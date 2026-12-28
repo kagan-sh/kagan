@@ -1150,39 +1150,36 @@ async fn an_interrupted_recovery_rolls_back_and_the_next_start_retries(cx: &mut 
     drop(workspace);
     cx.run_until_parked();
     let db = dir.path().join("kagan.sqlite3");
-    kg_store::Store::open(&db)
-        .unwrap()
-        .set_thread_status(&id, ThreadStatus::Stopping, Timestamp(1))
+    let raw = kg_store::Store::open(&db).unwrap();
+    raw.set_thread_status(&id, ThreadStatus::Stopping, Timestamp(1))
         .unwrap();
-    rusqlite::Connection::open(&db)
-        .unwrap()
-        .execute_batch(
-            "CREATE TRIGGER abort_failed BEFORE INSERT ON events
-             WHEN json_extract(NEW.kind, '$.type') = 'failed'
-             BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
-        )
-        .unwrap();
+    raw.test_execute_batch(
+        "CREATE TRIGGER abort_failed BEFORE INSERT ON events
+         WHEN json_extract(NEW.kind, '$.type') = 'failed'
+         BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
+    )
+    .unwrap();
+    drop(raw);
     let interrupted = super::open_at(&dir, cx, |_| {}).await;
     assert!(interrupted.is_err());
-    let check = rusqlite::Connection::open(&db).unwrap();
-    let status: String = check
-        .query_row(
-            "SELECT status FROM threads WHERE id = ?1",
-            [id.0.as_str()],
-            |row| row.get(0),
+    let check = kg_store::Store::open(&db).unwrap();
+    assert_eq!(
+        check.thread(&id).unwrap().unwrap().status,
+        ThreadStatus::Stopping
+    );
+    let failed = check
+        .events(
+            &id,
+            kg_store::SeqRange::ALL,
+            None,
+            kg_domain::Order::Asc,
+            Some("failed"),
         )
         .unwrap();
-    assert_eq!(status, "stopping");
-    let failed: i64 = check
-        .query_row(
-            "SELECT COUNT(*) FROM events WHERE thread_id = ?1
-             AND json_extract(kind, '$.type') = 'failed'",
-            [id.0.as_str()],
-            |row| row.get(0),
-        )
+    assert!(failed.is_empty());
+    check
+        .test_execute_batch("DROP TRIGGER abort_failed")
         .unwrap();
-    assert_eq!(failed, 0);
-    check.execute_batch("DROP TRIGGER abort_failed").unwrap();
     drop(check);
     let _workspace = super::open_at(&dir, cx, |_| {}).await.unwrap();
     cx.run_until_parked();

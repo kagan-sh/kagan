@@ -142,24 +142,12 @@ pub(crate) trait SpaceScale: Styled {
         self.gap(px(space(SpaceStep::Sm, cx)))
     }
 
-    fn gap_xl(self, cx: &App) -> Self {
-        self.gap(px(space(SpaceStep::Xl, cx)))
-    }
-
     fn p_xl(self, cx: &App) -> Self {
         self.p(px(space(SpaceStep::Xl, cx)))
     }
 
     fn px_sm(self, cx: &App) -> Self {
         self.px(px(space(SpaceStep::Sm, cx)))
-    }
-
-    fn h_control(self, cx: &App) -> Self {
-        self.h(px(control_height(cx)))
-    }
-
-    fn min_h_row(self, cx: &App) -> Self {
-        self.min_h(px(row_height(cx)))
     }
 }
 

@@ -19,7 +19,6 @@ be held on one page and debugged without an agent.
 | `kg-protocol` | Version 1 wire frames, Noise, grid DTOs | framing/Noise types |
 | `kg-plugins` | Plugin manifests, grants, host modules, sidecars, panels | `PluginHost`, host hooks |
 | `kg-script` | QuickJS script host per plugin, GPUI-free | script runtime API |
-| `kg-watch` | Kernel folder watches | `Watcher` |
 | `kg-ui` | GPUI window, views, design tokens, theme, in-process `HostClient` | `kg_ui::init`, window ops |
 | `kg-webview` | macOS/Linux/Windows webview backends | webview surface |
 | `kg` | CLI parser, sockets, host service commands, MCP bridge | `kg` binary |

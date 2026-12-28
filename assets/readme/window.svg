@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" width="1200" height="720" role="img">
 <title>kagan: ask for a plugin, approve it, use it</title>
-<desc>A kagan v0.23 window in the Night sky design: centered macOS traffic lights and sidebar actions in the top chrome strip, Option A left and right sidebar toggle pills anchored at the corners of the center header, twin symmetric rounded cards for the active thread and right pane (Changes and Details), Antigravity CLI alongside Claude Code, Codex, and OpenCode, and the 2-Tier Quiet Dock sidebar footer with Add project, Archived, Automations, Skills, Plugins, and the Usage meter and Settings rail. A chat thread fixes a flaky test in its own worktree with its diff beside it, then New plugin asks an agent for a kanban board, kagan shows its permissions before Install, and the board opens as a page.</desc>
+<desc>A kagan v0.23 window in the Night sky design: centered macOS traffic lights and sidebar actions in the top chrome strip, Option A left and right sidebar toggle pills anchored at the corners of the center header, twin symmetric rounded cards for the active thread and right pane (Changes and Details), Antigravity CLI alongside Claude Code, Codex, and OpenCode, and the 2-Tier Quiet Dock sidebar footer with Add project, Archived, Automations, Skills, Plugins, and Settings rail. A chat thread fixes a flaky test in its own worktree with its diff beside it, then New plugin asks an agent for a kanban board, kagan shows its permissions before Install, and the board opens as a page.</desc>
 <style>
 svg{--sky:#0b1118;--page:#121a28;--surface:#0f1621;--raised:#1e2839;--ink:#ece9e1;--muted:#a3adb5;--faint:#6b7682;--line:#253042;--ember:#e07a4c;--on-ember:#0b1118;--needs:#ecc46e;--working:#8fc7d6;--failed:#ec959c;--added:#a8c98e;font-family:Inter,-apple-system,"Segoe UI",system-ui,sans-serif;text-rendering:geometricPrecision}
 @media (prefers-color-scheme:light){svg{--sky:#e6e0d3;--page:#f7f4ec;--surface:#efebe1;--raised:#e3ded2;--ink:#191d23;--muted:#59616b;--faint:#8b9199;--line:#d8d1c3;--ember:#a1400c;--on-ember:#f7f4ec;--needs:#8a6410;--working:#285f73;--failed:#a62f3c;--added:#3c6a2c}}
@@ -92,8 +92,6 @@ svg{--sky:#0b1118;--page:#121a28;--surface:#0f1621;--raised:#1e2839;--ink:#ece9e
 <g transform="translate(18 648)"><path d="M5.5 2.5a1.5 1.5 0 1 1 3 0h2a1 1 0 0 1 1 1v2a1.5 1.5 0 1 1 0 3v2a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1z"/></g>
 <!-- Plugins chevron ^ -->
 <path d="M214 657l3.5-3.5 3.5 3.5"/>
-<!-- Usage pie/gauge icon -->
-<g transform="translate(18 689)"><circle cx="7" cy="7" r="5.2"/><path d="M7 7V2.2M7 7l3.4 2.6"/></g>
 <!-- Settings gear icon -->
 <g transform="translate(152 689)"><circle cx="7" cy="7" r="2.1"/><path d="M7 1.8v1.4M7 10.8v1.4M1.8 7h1.4M10.8 7h1.4M3.3 3.3l1 1M9.7 9.7l1 1M10.7 3.3l-1 1M4.3 9.7l-1 1"/></g>
 </g>
@@ -110,10 +108,7 @@ svg{--sky:#0b1118;--page:#121a28;--surface:#0f1621;--raised:#1e2839;--ink:#ece9e
 <text class="s4" x="38" y="659">Plugins <tspan class="mono" font-size="11" fill="var(--muted)">1</tspan></text>
 </g>
 <path d="M12 677.5h216" stroke="var(--line)"/>
-<!-- Bottom utility rail: Usage + live meter bar on left, Settings on right -->
-<text x="38" y="700" font-size="12.5" fill="var(--ink)">Usage</text>
-<rect x="82" y="694" width="30" height="4" rx="2" fill="var(--raised)"/>
-<rect x="82" y="694" width="21" height="4" rx="2" fill="var(--needs)"/>
+<!-- Bottom utility rail: Settings on right -->
 <text x="172" y="700" font-size="12.5" fill="var(--ink)">Settings</text>
 
 <!-- A: twin symmetric rounded cards (center chat + right pane) -->

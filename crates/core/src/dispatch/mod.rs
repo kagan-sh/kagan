@@ -119,7 +119,6 @@ pub(crate) async fn execute(
         }
         Op::Diagnostics(op) => crate::dispatch::diagnostics::export(handle, op).await,
         Op::Update(op) => update_op(handle, op).await,
-        Op::Usage(op) => crate::usage::run(handle, &database, op).await,
         Op::Thread(op) => dispatch_thread(handle, database, op, requester, origin).await,
         Op::Automation(op) => crate::automation::run(handle, database, op, requester).await,
         Op::Section(op) => section(handle, database, op).await,
@@ -409,7 +408,6 @@ pub(crate) fn serialized(op: &Op) -> bool {
         | Op::Browser(_)
         | Op::Ui(_)
         | Op::Update(_)
-        | Op::Usage(_)
         | Op::SavedPrompt(
             kg_domain::SavedPromptOp::Search { .. }
             | kg_domain::SavedPromptOp::Send { .. }

@@ -17,7 +17,6 @@ pub(in crate::kagan) struct Prefs {
     pub(in crate::kagan) confirm_archive: bool,
     pub(in crate::kagan) notify: NotifyLevel,
     pub(in crate::kagan) plugin_status: bool,
-    pub(in crate::kagan) usage_limits: bool,
     pub(in crate::kagan) update_check: bool,
     pub(in crate::kagan) copy_on_select: bool,
     pub(in crate::kagan) links_in_tab: bool,

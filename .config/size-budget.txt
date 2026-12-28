@@ -1,27 +1,26 @@
 # Per-crate product Rust ceilings, allow_expect, vendor ceiling and impl-file ceilings, ratcheted with --base.
 # Raise a crate ceiling only with a Cost: line in the PR body; max_impl ceilings only go down.
 # Lower ceilings in the same PR that removes lines; new/renamed files start at 0.
-allow_expect 64
+allow_expect 59
 vendor_ceiling 67198
-crate core 36667
-crate domain 11775
-crate kg 8686
-crate plugins 21602
+crate core 35124
+crate domain 11650
+crate kg 8630
+crate plugins 21236
 crate process 753
 crate protocol 1879
 crate script 3912
 crate store 3351
 crate terminal 4054
-crate ui 95320
-crate watch 2327
+crate ui 87220
 crate webview 7396
-max_impl Kagan 82
-max_impl ChatView 19
+max_impl Kagan 81
+max_impl ChatView 18
 max_impl Workspace 17
-max_impl Page 13
+max_impl Page 8
 max_impl PluginHost 10
 max_impl WorkspaceHandle 9
-max_impl Platform 8
+max_impl Platform 4
 max_impl RawWebView 6
 max_impl Picker 5
 max_impl Screen 5
@@ -29,7 +28,7 @@ max_impl Sidebar 5
 max_impl Draft 4
 max_impl Drafts 4
 max_impl Error 4
-max_impl Kind 4
+max_impl Kind 3
 max_impl OpError 4
 max_impl Shared 4
 max_impl Slot 4
@@ -41,7 +40,7 @@ max_impl HostModule 3
 max_impl Loaded 3
 max_impl Manifest 3
 max_impl Program 3
-max_impl Request 3
+max_impl Request 2
 max_impl Reset 3
 max_impl Response 3
 max_impl Row 3
@@ -51,7 +50,7 @@ max_impl TerminalView 3
 max_impl AgentAnnotations 2
 max_impl Button 2
 max_impl Cache 2
-max_impl Card 2
+max_impl Card 1
 max_impl Cards 2
 max_impl Child 2
 max_impl Client 2
@@ -60,19 +59,18 @@ max_impl Cursor 2
 max_impl E 2
 max_impl Ending 2
 max_impl Facts 2
-max_impl Fence 2
+max_impl Fence 1
 max_impl Field 2
-max_impl Folder 2
+max_impl Folder 1
 max_impl Grid 2
 max_impl HostClient 2
 max_impl HostError 2
 max_impl HostState 2
-max_impl Inner 2
+max_impl Inner 1
 max_impl Job 2
 max_impl Layout 2
 max_impl MasterPty 2
 max_impl Menu 2
-max_impl Meridian 2
 max_impl NativeWebViewSurface 2
 max_impl Parser 2
 max_impl Place 2

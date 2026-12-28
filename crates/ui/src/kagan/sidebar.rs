@@ -2,10 +2,8 @@ use crate::kagan::sidebar::state::{
     ActivateRow, Collapse, EnterRow, Event, Expand, FocusNextRow, FocusPreviousRow, Fold, Kind,
     Layout, Row, Shows, Sidebar, thread_row,
 };
-use crate::kagan::usage::state::Usage;
 use std::collections::{BTreeMap, BTreeSet};
 
-use gpui::AppContext as _;
 use gpui::{
     App, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable as _, KeyBinding,
     ScrollHandle, Window, px,
@@ -62,7 +60,6 @@ impl Sidebar {
             list_menu: None,
             drag: None,
             drop: None,
-            usage: cx.new(|_| Usage::default()),
             drag_keys: None,
         }
     }

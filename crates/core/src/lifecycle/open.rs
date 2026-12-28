@@ -79,7 +79,6 @@ fn open_inner(
         let (requests, incoming) = async_channel::unbounded::<Envelope>();
         let bus = CoreEventBus::default();
         let preferences = crate::bus::PreferenceBus::default();
-        let usage = crate::usage::Cache::new(runtime.clone());
         let operations = OrderedRuntime::new(&runtime)?;
         let workspace = Workspace {
             pending: BTreeMap::new(),
@@ -104,7 +103,6 @@ fn open_inner(
             freeing_space: false,
             archived_delete_questions: BTreeSet::new(),
             diffs: crate::diff::Cache::new(),
-            usage,
             updater,
             saved_programs: Vec::new(),
             saved_icons: BTreeMap::new(),

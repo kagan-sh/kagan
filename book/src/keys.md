@@ -37,7 +37,6 @@ it, and Ctrl alone goes to the terminal program except the few chords the window
 | Cmd+8 | Ctrl+8 | Thread 8 | The window |
 | Cmd+9 | Ctrl+9 | Thread 9 | The window |
 | Cmd+, | Ctrl+, | Settings | The window |
-| Cmd+Alt+U | Ctrl+Shift+K, U | Provider usage | The window |
 | Cmd+Alt+K | Ctrl+Shift+K, K | Skills | The window |
 | Cmd+Alt+A | Ctrl+Shift+K, A | Automations | The window |
 | Cmd+B | Ctrl+Shift+B | Show or hide left sidebar | The window |
