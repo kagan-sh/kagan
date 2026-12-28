@@ -1569,13 +1569,12 @@ def cmd_crate_boundaries(root, out, err):
     gpui = frozenset({"gpui-fast", "kg-kit"})
     expected = {
         "kg": {"kg-core", "kg-domain", "kg-plugins", "kg-process", "kg-protocol", "kg-ui", "kg-kit"},
-        "kg-ui": {"kg-core", "kg-domain", "kg-plugins", "kg-watch", "kg-webview", "kg-kit"},
+        "kg-ui": {"kg-core", "kg-domain", "kg-plugins", "kg-webview", "kg-kit"},
         "kg-plugins": {
             "kg-core",
             "kg-domain",
             "kg-process",
             "kg-script",
-            "kg-watch",
         },
         "kg-script": set(),
         "kg-protocol": {"kg-domain", "kg-terminal"},
@@ -1585,7 +1584,6 @@ def cmd_crate_boundaries(root, out, err):
         "kg-process": set(),
         "kg-terminal": {"kg-process"},
         "kg-webview": {"kg-kit"},
-        "kg-watch": set(),
         "kg-kit": set(),
     }
     expected_dev = {
@@ -1600,7 +1598,6 @@ def cmd_crate_boundaries(root, out, err):
         "kg-process": set(),
         "kg-terminal": set(),
         "kg-webview": set(),
-        "kg-watch": set(),
         "kg-kit": set(),
     }
     workspace = set(expected)

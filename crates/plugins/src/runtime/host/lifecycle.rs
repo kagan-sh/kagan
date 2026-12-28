@@ -24,9 +24,8 @@ impl PluginHost {
         if let Some(ui) = HostUi::global(&()) {
             ui.unload(id);
         }
-        let watcher = self.watcher.clone();
         if let Some(active) = self.active.get_mut(id) {
-            active.close(&watcher);
+            active.close();
         }
     }
 }

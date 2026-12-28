@@ -30,7 +30,7 @@ Open-ended plugin? Read `references/design-and-prototype.md`: grill with `thread
 ## Runtime rules (kg-script)
 
 - **Entry:** ES module; default export ignored. Top-level `await` loop on `kagan/jobs` (`next`/`reply`/`fail`); 5 s sync load, 50 ms slice, 64 MiB, 1 MiB stack; heavy work `process.run`/`powers.sidecar`.
-- **I/O:** refused `node:*`, `buffer`, `zlib`, `net`, `url`, `websocket`; no `Buffer`; `process.env` empty; `process.dataDir` is data folder. `fetch`: `powers.fetch` grants only (HTTPS 443 or `http://127.0.0.1:<port>`, 8 MiB, 30 s). `fs/promises`: reads in roots, writes only `dataDir`, symlinks refused; `localStorage` sync JSON 1 MiB; never poll: `kagan/files` `watch`.
+- **I/O:** refused `node:*`, `buffer`, `zlib`, `net`, `url`, `websocket`; no `Buffer`; `process.env` empty; `process.dataDir` is data folder. `fetch`: `powers.fetch` grants only (HTTPS 443 or `http://127.0.0.1:<port>`, 8 MiB, 30 s). `fs/promises`: reads in roots, writes only `dataDir`, symlinks refused; `localStorage` sync JSON 1 MiB.
 - **Pages:** HTML on `kagan-plugin://<id>/`; CSP blocks frames/forms; no powers. `window.kagan.post`/`request` → `page` jobs; `kagan/panel` `post`/`load`; `.kagan-*` classes (`references/ui-controls.md`). `kg ui` refs `<panel-node-id>/<n>`, `panel.load` snapshot-only, page verbs need `kg plugin preview`, approvals stay native.
 - **Outdated:** floor before 0.27.0, `"view"`, `ui.overlay` or string `ui.settings` = never loaded (`kg plugin list --json` says `outdated`); `gpui-*` load error names 0.27.0; recover with `--safe-mode`, `kg plugin logs <id>`.
 
