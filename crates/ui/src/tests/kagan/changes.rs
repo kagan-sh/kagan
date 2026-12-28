@@ -1,8 +1,11 @@
 use std::path::{Path, PathBuf};
 
 use gpui::{AnyWindowHandle, TestAppContext};
-use kg_core::Workspace;
-use kg_domain::{Op, Project, RepoNote, ThreadId, ThreadOp};
+use kg_core::{Workspace, WorkspaceEvent};
+use kg_domain::{
+    Event, EventKind, Op, Project, ProjectId, RepoNote, ThreadId, ThreadOp, Timestamp, ToolOutcome,
+    TurnOutcome,
+};
 use kg_kit::component::ActiveTheme as _;
 
 use super::{
@@ -111,6 +114,46 @@ fn sections_render_with_counts_fold_and_pick_a_worktree(cx: &mut TestAppContext)
         value_of(cx, window, "changes-repo-stats-api").as_deref(),
         Some("+1 · 1")
     );
+}
+
+#[gpui::test]
+fn acp_tool_and_turn_events_refresh_the_open_changes(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let (id, repo) = repo_thread(cx, window, data.path());
+    wait_until(cx, |cx| shows(cx, window, "change-notes.txt"));
+    let emit = |cx: &mut TestAppContext, kind: EventKind| {
+        cx.update(|cx| {
+            Workspace::global(cx).update(cx, |_, cx| {
+                cx.emit(WorkspaceEvent::Event {
+                    event: Box::new(Event {
+                        thread_id: id.clone(),
+                        seq: 1,
+                        at: Timestamp(1),
+                        kind,
+                    }),
+                    project_id: ProjectId("prj_kagan".into()),
+                });
+            });
+        });
+    };
+    std::fs::write(repo.join("added.txt"), "new\n").unwrap();
+    emit(
+        cx,
+        EventKind::ToolEnded {
+            id: "tool-1".into(),
+            status: ToolOutcome::Ok,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "change-added.txt"));
+    std::fs::write(repo.join("second.txt"), "new\n").unwrap();
+    emit(
+        cx,
+        EventKind::TurnEnded {
+            outcome: TurnOutcome::Completed,
+            error: None,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "change-second.txt"));
 }
 
 #[gpui::test]

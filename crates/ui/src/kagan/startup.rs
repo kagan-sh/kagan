@@ -328,6 +328,12 @@ fn listen(
                 WorkspaceEvent::Event { event, .. } => {
                     this.sidebar
                         .update(cx, |sidebar, _| sidebar.invalidate_indicators());
+                    if this.shown_thread(cx).as_ref() == Some(&event.thread_id)
+                        && crate::kagan::changes::event_refreshes_views(&event.kind)
+                    {
+                        this.refresh_closed_changes(cx);
+                        this.refresh_event_views(cx);
+                    }
                     if this.saw_turn(event, cx) {
                         cx.notify();
                     }
@@ -341,6 +347,10 @@ fn listen(
                 WorkspaceEvent::Finished(id) => {
                     this.sidebar
                         .update(cx, |sidebar, _| sidebar.invalidate_indicators());
+                    if this.shown_thread(cx).as_ref() == Some(id) {
+                        this.refresh_open_views(cx);
+                        this.refresh_closed_changes(cx);
+                    }
                     this.waited(id, window, cx);
                 }
                 WorkspaceEvent::AutomationPaused(name, reason) => {
@@ -351,7 +361,7 @@ fn listen(
                     if this.shown_thread(cx).as_ref() == Some(id) {
                         this.refresh_local_link(cx);
                         this.refresh_closed_changes(cx);
-                        this.refresh_open_views(cx);
+                        this.refresh_event_views(cx);
                     }
                 }
                 WorkspaceEvent::Open

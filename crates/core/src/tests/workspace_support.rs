@@ -191,6 +191,57 @@ fn sweep_due_tracks_archived_threads_that_still_hold_state() {
     reset();
 }
 
+#[cfg(unix)]
+#[test]
+fn sweep_due_counts_an_archived_thread_with_open_extras() {
+    let project = ProjectId("project".into());
+    let seeded = project.clone();
+    let id = ThreadId("thr_extra".into());
+    let thread_id = id.clone();
+    let open = open(move |store, dir| {
+        let environment = Environment {
+            path: dir.to_path_buf(),
+            id: EnvironmentId("env_1".into()),
+            project_id: seeded.clone(),
+            status: EnvironmentStatus::Ready,
+            provider: EnvironmentProvider::Worktree,
+            branch: None,
+            base_branch: None,
+            retire_at: None,
+            error: None,
+        };
+        store.put_environment(&environment).unwrap();
+        let mut record = thread("thr_extra", &seeded);
+        record.environment_id = Some(environment.id.clone());
+        store.put_thread(&record).unwrap();
+    });
+    let handle = open.workspace.handle();
+    let opened = handle.dispatch(Op::Thread(kg_domain::ThreadOp::Terminal(
+        kg_domain::TerminalOp::New {
+            id: thread_id.clone(),
+        },
+    )));
+    assert!(matches!(
+        futures::executor::block_on(opened),
+        Ok(OpResult::Terminals(_))
+    ));
+    let at = Timestamp(100_000);
+    open.workspace.update(&mut (), |workspace, _cx| {
+        workspace
+            .threads
+            .get_mut(&thread_id)
+            .unwrap()
+            .record
+            .archived_at = Some(Timestamp(at.0 - GRACE));
+    });
+    assert!(
+        open.workspace
+            .read_with(&(), |workspace, ()| workspace.sweep_due(at)),
+        "an archived thread with an open extra terminal is due"
+    );
+    reset();
+}
+
 #[test]
 fn a_thread_event_patches_an_unheld_snapshot_in_place() {
     let project = ProjectId("project".into());

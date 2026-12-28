@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use gpui::{Context, DismissEvent, Focusable as _, KeyBinding, Task, Window};
-use kg_domain::{DiffFile, DiffOp, DiffQuery, DiffScope, Op, OpResult, ThreadId};
+use kg_domain::{DiffFile, DiffOp, DiffQuery, DiffScope, EventKind, Op, OpResult, ThreadId};
 use kg_kit::component::menu::PopupMenu;
 
 use super::Kagan;
@@ -55,6 +55,21 @@ pub(super) fn file_key(repo: Option<&str>, path: &str) -> String {
     }
 }
 
+pub(super) fn event_refreshes_views(kind: &EventKind) -> bool {
+    matches!(
+        kind,
+        EventKind::Tool(_)
+            | EventKind::ToolStarted { .. }
+            | EventKind::ToolEnded { .. }
+            | EventKind::TurnEnded { .. }
+            | EventKind::Exited { .. }
+            | EventKind::Stopped
+            | EventKind::Failed { .. }
+            | EventKind::Waiting
+            | EventKind::Idle
+    )
+}
+
 impl Changes {
     pub(super) fn new() -> Self {
         Self {
@@ -79,6 +94,7 @@ impl Changes {
             load: Task::ready(()),
             badge_thread: None,
             badge: Throttle::new(REFRESH),
+            views: Throttle::new(REFRESH),
         }
     }
 
@@ -184,6 +200,17 @@ impl Changes {
 }
 
 impl Kagan {
+    pub(super) fn refresh_event_views(&mut self, cx: &mut Context<Self>) {
+        if !self.changes.views.fire(
+            |this| &mut this.changes.views,
+            Self::refresh_event_views,
+            cx,
+        ) {
+            return;
+        }
+        self.refresh_open_views(cx);
+    }
+
     pub(super) fn refresh_open_views(&mut self, cx: &mut Context<Self>) {
         if !self.thread_visible(cx) {
             return;
