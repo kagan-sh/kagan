@@ -5,14 +5,14 @@ allow_expect 51
 vendor_ceiling 45962
 crate core 37110
 crate domain 5895
-crate kg 13704
+crate kg 14149
 crate plugins 17431
 crate process 773
-crate protocol 1911
+crate protocol 2177
 crate script 3343
 crate store 3350
 crate terminal 3779
-crate ui 87951
+crate ui 87958
 crate webview 7396
 max_impl Kagan 79
 max_impl ChatView 18

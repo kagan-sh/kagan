@@ -1,6 +1,5 @@
 //! Version 1 wire contract between a kagan host and its clients: single JSON
 //! lines bounded by [`MAX_FRAME_BYTES`].
-
 #![forbid(unsafe_code)]
 
 use std::collections::BTreeMap;
@@ -26,7 +25,7 @@ pub use crypto::{
     SigningKeypair, VerifyingPubkey,
 };
 pub use framing::FrameReader;
-pub use noise::NoiseStream;
+pub use noise::{NoiseHandshake, NoiseReader, NoiseSession, NoiseStream, NoiseWriter};
 pub use snapshot::{
     CompactGrid, CompactRow, GridAnsi, GridCell, GridColor, GridCursor, GridHyperlink, GridMeta,
     GridMotion, GridMouse, GridRowDiff, GridSelection, GridSnapshot, GridUpdate, GridWeight,
