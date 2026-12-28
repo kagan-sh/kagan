@@ -14,7 +14,7 @@ If a setup script fails, read the error on the New thread screen, fix the script
 
 ## Chat mode says `<program> has no ACP command`
 
-**Run as: Chat** needs an Agent Client Protocol (ACP) adapter: `claude`, `codex`, `agy`, `opencode`, or `kimi`. For other agents or custom commands, switch **Run as** to **Terminal**. See [Agents & usage](agents.md#chat-acp-vs-terminal).
+**Run as: Chat** needs an agent with an Agent Client Protocol (ACP) chat command: `claude`, `codex`, `agy`, `opencode`, or `kimi`. For other agents or custom commands, switch **Run as** to **Terminal**. See [Agents & usage](agents.md#chat-acp-vs-terminal).
 
 ## `agy` shows signed out or expired usage
 

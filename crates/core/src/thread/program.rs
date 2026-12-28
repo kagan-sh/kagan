@@ -13,8 +13,6 @@ pub(crate) enum ResolveError {
     NoCommand(String),
     #[error("program {0} was not found")]
     NotFound(String),
-    #[error("{0}")]
-    PicksOwn(String),
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -30,21 +28,11 @@ impl AcpForwardedOptions {
     }
 }
 
-#[derive(Clone, Debug)]
-pub(crate) struct AdapterRun {
-    pub(crate) stem: String,
-    pub(crate) adapter: kg_domain::NpmAdapter,
-    pub(crate) data_dir: Option<PathBuf>,
-    pub(crate) version: Option<String>,
-}
-
 pub(crate) struct ResolvedProgram {
     pub(crate) path: PathBuf,
     pub(crate) args: Vec<OsString>,
     pub(crate) forwarded: AcpForwardedOptions,
     pub(crate) unmapped: Vec<String>,
-    pub(crate) protocol: kg_domain::ChatProtocol,
-    pub(crate) adapter: Option<AdapterRun>,
 }
 
 /// The program named by `line`: words split on spaces, where single or double quotes keep spaces
@@ -71,7 +59,5 @@ pub(crate) fn resolve_program(
         args: args.into_iter().map(OsString::from).collect(),
         forwarded: AcpForwardedOptions::default(),
         unmapped: Vec::new(),
-        protocol: kg_domain::ChatProtocol::Acp,
-        adapter: None,
     })
 }

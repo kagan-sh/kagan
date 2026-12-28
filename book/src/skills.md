@@ -64,22 +64,7 @@ kagan reads only its own skill folders: built-in, plugin, `<data folder>/skills`
 ### Where each program looks
 
 - **Claude** gets the set as a plugin: `--plugin-dir` in a terminal thread, the session's plugin list in a chat.
-- **Codex** looks in `.agents/skills`; **OpenCode** in `.opencode/skills`.
 - **Kimi** gets `--skills-dir`. That flag replaces Kimi's own discovery, so kagan also passes Kimi's usual user and project roots.
 - **Pi** gets `--skill`.
 
-A chat whose agent launches through an ACP adapter takes no skills-folder flags: a `claude` chat gets skills through its session, while `agy` and `kimi` chats do not receive native skill folders. Recognized agents without a native skills-folder integration (such as `amp`, `aider`, `goose`, `qwen`, `copilot`, `grok`, or `droid`) and unrecognized custom programs get no kagan skill folders either.
-
-### Links kagan adds
-
-kagan adds a link only when the name is free, leaves your folders alone, removes only its own links, and never writes a program's global config.
-
-Each link gets its own `.git/info/exclude` line. Lines stay until you put a real folder at that name; a stale line only hides a name kagan once linked, and your folder removes it.
-
-On Windows, if the account cannot create a symlink, Codex or OpenCode starts without the links and the thread shows a warning.
-
-### Folders other programs also read
-
-Codex uses `.agents/skills`; Kimi and OpenCode in that repository also read it.
-
-A Codex or OpenCode program opened in the same repository outside kagan also sees links in `.agents/skills` or `.opencode/skills`. kagan has no per-run skills path for those programs that keeps their own skills separate. Two Codex or OpenCode threads in one folder share the links, so a later start repoints them. OpenCode may list a skill twice when a Codex thread linked it under `.agents/skills` and an OpenCode thread linked it under `.opencode/skills`. Kimi, Pi, and Claude do not add a repository folder.
+A chat takes no skills-folder flags: a `claude` chat gets skills through its session, while `agy`, `codex`, `opencode`, and `kimi` chats do not receive native skill folders. `codex` and `opencode` terminal threads get no kagan skill folders either. Recognized agents without a native skills-folder integration (such as `amp`, `aider`, `goose`, `qwen`, `copilot`, `grok`, or `droid`) and unrecognized custom programs get no kagan skill folders. kagan never writes a program's global config or adds links to your repository.

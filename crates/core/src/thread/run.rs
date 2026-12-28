@@ -5,8 +5,6 @@ use kg_domain::{
 
 use tokio::sync::oneshot;
 
-mod prepared;
-
 pub(crate) use prepared::PreparedRun;
 
 use super::acp::command::{resolve_acp_in, saved_as_acp};
@@ -68,7 +66,6 @@ async fn saved_name(database: &Database, line: &str) -> Result<Option<String>> {
 pub(crate) async fn prepare(handle: &WorkspaceHandle, run: Run) -> Result<PreparedRun> {
     let environment = handle.program_environment();
     let home = handle.program_home();
-    let data_dir = handle.read(|workspace, _| workspace.data_dir.clone())?;
     let database = handle.database()?;
     resolve_program(&run.program, environment.as_ref(), home.as_deref())
         .map_err(|error| OpError::Invalid(error.to_string()))?;
@@ -79,7 +76,6 @@ pub(crate) async fn prepare(handle: &WorkspaceHandle, run: Run) -> Result<Prepar
             direct_acp,
             environment.as_ref(),
             home.as_deref(),
-            Some(&data_dir),
         )
         .map_err(|error| OpError::Invalid(error.to_string()))?;
     }
@@ -429,5 +425,32 @@ mod tests {
 
         parents.insert(t1.clone(), t2.clone());
         assert!(super::check_thread_hierarchy(|id| parents.get(id), &t2, &t6).is_err());
+    }
+}
+
+mod prepared {
+    use kg_domain::{EventKind, ThreadId};
+
+    pub(crate) struct PreparedRun {
+        pub(super) thread_id: ThreadId,
+        pub(super) project: kg_domain::Project,
+        pub(crate) environment: crate::environment::Prepared,
+        pub(super) title: String,
+        pub(crate) title_locked: bool,
+        pub(super) program: String,
+        pub(super) link: kg_domain::Link,
+        pub(super) visibility: kg_domain::Visibility,
+        pub(super) parent_thread_id: Option<ThreadId>,
+        pub(super) quiet: bool,
+        pub(super) lifecycle_owner_thread_id: Option<ThreadId>,
+        pub(super) metadata: Option<kg_domain::Metadata>,
+        pub(crate) seed: Option<kg_store::Seed>,
+        pub(crate) seed_notice: Option<EventKind>,
+    }
+
+    impl PreparedRun {
+        pub(crate) fn thread_id(&self) -> &ThreadId {
+            &self.thread_id
+        }
     }
 }

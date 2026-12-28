@@ -583,7 +583,6 @@ async fn a_broken_agent_folder_starts_the_program_without_plugin_flags(cx: &mut 
 #[gpui::test]
 async fn a_codex_thread_gets_the_server_and_note_as_overrides(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    git_in(fixture.dir.path(), &["init"]);
     let run = fixture.dir.path().join("codex");
     let program = fake_agent(&run, "codex");
     let (id, _reap) = started(&fixture, &format!("{} --person-arg", program.display()), cx).await;
@@ -609,13 +608,9 @@ async fn a_codex_thread_gets_the_server_and_note_as_overrides(cx: &mut TestAppCo
     assert_eq!(args.last().map(String::as_str), Some("--person-arg"));
     assert!(has_pair(&args, "--disable", "multi_agent"), "{args:?}");
     assert!(has_pair(&args, "--disable", "multi_agent_v2"), "{args:?}");
-    let root = dunce::canonicalize(fixture.dir.path()).unwrap();
-    let skill = std::fs::read_to_string(root.join(".agents/skills/kg-threads/SKILL.md")).unwrap();
-    assert!(skill.contains("name: kg-threads"), "{skill}");
-    assert!(skill.contains("kg thread run"), "{skill}");
-    let exclude = std::fs::read_to_string(root.join(".git/info/exclude")).unwrap();
-    assert!(exclude.contains(".agents/skills/kg-threads"), "{exclude}");
     assert_eq!(env["KG_THREAD_ID"], id.0);
+    assert!(!fixture.dir.path().join(".agents/skills").exists());
+    assert!(!fixture.dir.path().join(".git/info/exclude").exists());
 }
 
 #[cfg(unix)]
@@ -745,11 +740,11 @@ fn write_skill_as(root: &Path, folder: &str, name: &str, body: &str) {
 
 #[cfg(unix)]
 #[gpui::test]
-async fn codex_and_kimi_share_workspace_links_without_touching_person_entries(
-    cx: &mut TestAppContext,
-) {
+async fn codex_creates_no_skill_links_and_kimi_gets_its_skills_dir(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     git_in(fixture.dir.path(), &["init"]);
+    let exclude_path = fixture.dir.path().join(".git/info/exclude");
+    let exclude_before = std::fs::read(&exclude_path).ok();
     write_skill(
         &fixture.dir.path().join("skills"),
         "user-skill",
@@ -767,32 +762,9 @@ async fn codex_and_kimi_share_workspace_links_without_touching_person_entries(
     let (codex_id, _codex_reap) = started(&fixture, codex_program.to_str().unwrap(), cx).await;
     ran(&codex_run);
     let root = dunce::canonicalize(fixture.dir.path()).unwrap();
-    assert!(root.join(".agents/skills/kg-threads/SKILL.md").exists());
-    assert!(root.join(".agents/skills/user-skill/SKILL.md").exists());
-    assert!(root.join(".agents/skills/mine/SKILL.md").exists());
-    let visible = std::fs::read_to_string(codex_run.join("out/agents-skills")).unwrap();
-    assert!(visible.lines().any(|line| line == "kg-cli"), "{visible}");
-    assert!(
-        visible.lines().any(|line| line == "user-skill"),
-        "{visible}"
-    );
-    let exclude = std::fs::read_to_string(root.join(".git/info/exclude")).unwrap();
-    assert!(
-        exclude
-            .lines()
-            .any(|line| line.trim() == ".agents/skills/kg-threads"),
-        "{exclude}"
-    );
-    assert!(
-        exclude
-            .lines()
-            .any(|line| line.trim() == ".agents/skills/user-skill"),
-        "{exclude}"
-    );
-    assert!(
-        !exclude.lines().any(|line| line.trim() == ".agents/skills/"),
-        "{exclude}"
-    );
+    assert!(!root.join(".agents/skills/kg-threads").exists());
+    assert!(!root.join(".agents/skills/user-skill").exists());
+    assert_eq!(std::fs::read(&exclude_path).ok(), exclude_before);
 
     let kimi_run = fixture.dir.path().join("kimi-run");
     let kimi_program = fake_agent(&kimi_run, "kimi");
@@ -812,7 +784,7 @@ async fn codex_and_kimi_share_workspace_links_without_touching_person_entries(
 
 #[cfg(unix)]
 #[gpui::test]
-async fn opencode_gets_the_composed_skills_in_its_own_folder(cx: &mut TestAppContext) {
+async fn opencode_creates_no_skill_links(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     write_skill(
         &fixture.dir.path().join("skills"),
@@ -827,14 +799,7 @@ async fn opencode_gets_the_composed_skills_in_its_own_folder(cx: &mut TestAppCon
     assert!(!args[1].is_empty());
     assert_eq!(args[2], "--person-arg");
     let root = dunce::canonicalize(fixture.dir.path()).unwrap();
-    let visible = std::fs::read_to_string(run.join("out/opencode-skills")).unwrap();
-    assert!(visible.lines().any(|line| line == "kg-cli"), "{visible}");
-    assert!(
-        visible.lines().any(|line| line == "user-skill"),
-        "{visible}"
-    );
-    assert!(root.join(".opencode/skills/kg-threads/SKILL.md").exists());
-    assert!(root.join(".opencode/skills/user-skill/SKILL.md").exists());
+    assert!(!root.join(".opencode").exists());
     assert!(!root.join(".agents").exists());
 }
 
@@ -900,33 +865,6 @@ async fn a_new_program_subcommand_line_gets_no_skill_integration(cx: &mut TestAp
 
 #[cfg(unix)]
 #[gpui::test]
-async fn start_again_refreshes_workspace_links_and_removes_stale_ones(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
-    git_in(fixture.dir.path(), &["init"]);
-    write_skill(&fixture.dir.path().join("skills"), "first", "first body");
-    let run = fixture.dir.path().join("codex-restart");
-    let program = fake_agent(&run, "codex");
-    let (id, _reap) = started(&fixture, program.to_str().unwrap(), cx).await;
-    ran(&run);
-    let root = dunce::canonicalize(fixture.dir.path()).unwrap();
-    assert!(root.join(".agents/skills/first/SKILL.md").exists());
-    stop_and_wait(&id, cx).await;
-    std::fs::remove_dir_all(fixture.dir.path().join("skills/first")).unwrap();
-    write_skill(&fixture.dir.path().join("skills"), "second", "second body");
-    std::fs::remove_file(run.join("out/env")).unwrap();
-    std::fs::remove_file(run.join("out/args")).unwrap();
-    op(Op::Thread(ThreadOp::StartAgain { id: id.clone() }), cx)
-        .await
-        .unwrap();
-    wait_for_status(&id, ThreadStatus::Active, cx).await;
-    ran(&run);
-    assert!(!root.join(".agents/skills/first").exists());
-    assert!(root.join(".agents/skills/second/SKILL.md").exists());
-    assert!(root.join(".agents/skills/kg-threads/SKILL.md").exists());
-}
-
-#[cfg(unix)]
-#[gpui::test]
 async fn kagan_user_and_project_skills_join_the_native_tree_with_decision_24(
     cx: &mut TestAppContext,
 ) {
@@ -958,20 +896,19 @@ async fn kagan_user_and_project_skills_join_the_native_tree_with_decision_24(
 
 #[cfg(unix)]
 #[gpui::test]
-async fn a_second_project_keeps_the_first_catalog_and_its_links(cx: &mut TestAppContext) {
+async fn a_second_project_keeps_the_first_catalog(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     write_skill(
         &fixture.dir.path().join(".kagan/skills"),
         "first-skill",
         "first body",
     );
-    let first_run = fixture.dir.path().join("codex-first");
-    let first_program = fake_agent(&first_run, "codex");
-    let (first_id, _first_reap) = started(&fixture, first_program.to_str().unwrap(), cx).await;
-    ran(&first_run);
-    let first_link = fixture.dir.path().join(".agents/skills/first-skill");
+    let first_run = fixture.dir.path().join("claude-first");
+    let (_first_id, _first_reap) = started(&fixture, &claude_line(&first_run), cx).await;
+    let (first_args, _) = ran(&first_run);
+    let first = PathBuf::from(&first_args[3]).join("skills");
     assert_eq!(
-        std::fs::read_to_string(first_link.join("SKILL.md")).unwrap(),
+        std::fs::read_to_string(first.join("first-skill/SKILL.md")).unwrap(),
         "---\nname: first-skill\ndescription: first-skill skill.\n---\n\nfirst body\n"
     );
 
@@ -989,52 +926,16 @@ async fn a_second_project_keeps_the_first_catalog_and_its_links(cx: &mut TestApp
         cx,
     )
     .await;
-    let second_run = second_dir.join("codex-second");
-    let second_program = fake_agent(&second_run, "codex");
-    let second_thread = expect_thread(
-        Op::Thread(ThreadOp::Run(Box::new(run_in(
-            second.id.clone(),
-            second_program.display().to_string(),
-        )))),
-        cx,
-    )
-    .await;
-    ran(&second_run);
-    assert!(
-        second_dir
-            .join(".agents/skills/second-skill/SKILL.md")
-            .exists()
-    );
+    let second_run = second_dir.join("claude-second");
+    let second_line = claude_line(&second_run);
+    let (_second_thread, _reap) = started_on(&second.id, &second_line, cx).await;
+    let (second_args, _) = ran(&second_run);
+    let second_plugin = PathBuf::from(&second_args[3]).join("skills");
+    assert!(second_plugin.join("second-skill/SKILL.md").exists());
+    assert!(!second_plugin.join("first-skill").exists());
     assert_eq!(
-        std::fs::read_to_string(first_link.join("SKILL.md")).unwrap(),
+        std::fs::read_to_string(first.join("first-skill/SKILL.md")).unwrap(),
         "---\nname: first-skill\ndescription: first-skill skill.\n---\n\nfirst body\n"
-    );
-    assert_ne!(first_id, second_thread.id);
-    assert!(first_link.is_symlink());
-}
-
-#[cfg(unix)]
-#[gpui::test]
-async fn a_failed_skill_link_warns_but_starts_the_program(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
-    std::fs::write(fixture.dir.path().join(".agents"), "not a folder").unwrap();
-    let run = fixture.dir.path().join("codex-link-failure");
-    let program = fake_agent(&run, "codex");
-    let (id, _reap) = started(&fixture, program.to_str().unwrap(), cx).await;
-    let (args, _env) = ran(&run);
-    let kg = std::env::current_exe().unwrap().display().to_string();
-    assert!(
-        args.contains(&format!("mcp_servers.kagan.command='{kg}'")),
-        "{args:?}"
-    );
-    let recorded = events(&id, cx).await;
-    assert!(
-        recorded.iter().any(|event| matches!(
-            &event.kind,
-            EventKind::Notice { severity: NoticeSeverity::Warning, text }
-                if text.contains("could not offer the composed skills")
-        )),
-        "{recorded:?}"
     );
 }
 

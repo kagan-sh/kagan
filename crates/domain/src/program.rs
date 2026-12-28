@@ -42,78 +42,11 @@ pub const AGENT_MARKS: &[(&str, &str)] = &[
     ("agy", "agents/antigravity.svg"),
 ];
 
-/// The protocol a program speaks that lets kagan open it as a chat.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ChatProtocol {
-    Acp,
-    PiRpc,
-}
-
-/// How a known agent is run as a chat and which protocol it speaks.
+/// How a known agent is run as a chat.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ChatCommand {
     pub program: &'static str,
     pub args: &'static [&'static str],
-    pub protocol: ChatProtocol,
-}
-
-/// An npm package kagan can run a chat agent through, with the version range it accepts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct NpmAdapter {
-    pub package: &'static str,
-    pub floor: &'static str,
-    pub max_major_exclusive: u64,
-}
-
-impl NpmAdapter {
-    /// The semver range this adapter accepts, as text.
-    #[must_use]
-    pub fn requirement(&self) -> String {
-        format!(">={} <{}.0.0", self.floor, self.max_major_exclusive)
-    }
-
-    /// Whether `version` is a release in the adapter's range, without prerelease or build metadata.
-    #[must_use]
-    pub fn accepts(&self, version: &str) -> bool {
-        if version.contains('+') {
-            return false;
-        }
-        let Ok(version) = crate::semver::Version::parse(version) else {
-            return false;
-        };
-        let Ok(floor) = crate::semver::Version::parse(self.floor) else {
-            return false;
-        };
-        !version.is_prerelease() && version >= floor && version.major < self.max_major_exclusive
-    }
-}
-
-const NPM_ADAPTERS: &[(&str, NpmAdapter)] = &[
-    (
-        "claude",
-        NpmAdapter {
-            package: "@agentclientprotocol/claude-agent-acp",
-            floor: "0.119.0",
-            max_major_exclusive: 1,
-        },
-    ),
-    (
-        "codex",
-        NpmAdapter {
-            package: "@agentclientprotocol/codex-acp",
-            floor: "2.10.0",
-            max_major_exclusive: 3,
-        },
-    ),
-];
-
-/// The npm adapter a known agent runs through, if it runs through one.
-#[must_use]
-pub fn npm_adapter(stem: &str) -> Option<NpmAdapter> {
-    NPM_ADAPTERS
-        .iter()
-        .find(|(known, _)| *known == stem)
-        .map(|(_, adapter)| *adapter)
 }
 
 /// The chat command of each known agent that opens as a chat.
@@ -123,7 +56,6 @@ pub const CHAT_COMMANDS: &[(&str, ChatCommand)] = &[
         ChatCommand {
             program: "npx",
             args: &["-y", "@agentclientprotocol/claude-agent-acp@0.119.0"],
-            protocol: ChatProtocol::Acp,
         },
     ),
     (
@@ -131,7 +63,6 @@ pub const CHAT_COMMANDS: &[(&str, ChatCommand)] = &[
         ChatCommand {
             program: "npx",
             args: &["-y", "@agentclientprotocol/codex-acp@2.10.0"],
-            protocol: ChatProtocol::Acp,
         },
     ),
     (
@@ -139,7 +70,6 @@ pub const CHAT_COMMANDS: &[(&str, ChatCommand)] = &[
         ChatCommand {
             program: "agy",
             args: &["acp"],
-            protocol: ChatProtocol::Acp,
         },
     ),
     (
@@ -147,7 +77,6 @@ pub const CHAT_COMMANDS: &[(&str, ChatCommand)] = &[
         ChatCommand {
             program: "kimi",
             args: &["acp"],
-            protocol: ChatProtocol::Acp,
         },
     ),
     (
@@ -155,15 +84,6 @@ pub const CHAT_COMMANDS: &[(&str, ChatCommand)] = &[
         ChatCommand {
             program: "opencode",
             args: &["acp"],
-            protocol: ChatProtocol::Acp,
-        },
-    ),
-    (
-        "pi",
-        ChatCommand {
-            program: "pi",
-            args: &["--mode", "rpc"],
-            protocol: ChatProtocol::PiRpc,
         },
     ),
 ];
@@ -373,8 +293,8 @@ mod tests {
     use proptest::prelude::*;
 
     use super::{
-        AGENT_MARKS, CHAT_COMMANDS, KNOWN_PROGRAMS, NPM_ADAPTERS, PROGRAM_INSTALL_FOLDERS,
-        SAVED_NAME_MAX, SplitProgramError, agent_mark, program_label, saved_name, split_program,
+        AGENT_MARKS, KNOWN_PROGRAMS, PROGRAM_INSTALL_FOLDERS, SAVED_NAME_MAX, SplitProgramError,
+        agent_mark, program_label, saved_name, split_program,
     };
 
     #[test]
@@ -451,24 +371,6 @@ mod tests {
                 .iter()
                 .all(|(command, _)| { KNOWN_PROGRAMS.iter().any(|(known, _)| known == command) })
         );
-    }
-
-    #[test]
-    fn every_npm_adapter_floor_matches_its_chat_command() {
-        for (stem, adapter) in NPM_ADAPTERS {
-            let command = CHAT_COMMANDS
-                .iter()
-                .find(|(known, _)| known == stem)
-                .map_or_else(
-                    || panic!("no chat command for {stem}"),
-                    |(_, command)| command,
-                );
-            let pinned = format!("{}@{}", adapter.package, adapter.floor);
-            assert!(
-                command.args.contains(&pinned.as_str()),
-                "{stem} does not pin {pinned}"
-            );
-        }
     }
 
     #[test]
