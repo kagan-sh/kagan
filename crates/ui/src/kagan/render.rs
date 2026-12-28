@@ -500,9 +500,6 @@ impl Kagan {
             crate::kagan::screen::state::Center::Automations { page, .. } => {
                 page.clone().into_any_element()
             }
-            crate::kagan::screen::state::Center::Design { page, .. } => {
-                page.clone().into_any_element()
-            }
             crate::kagan::screen::state::Center::Work(Shown::Thread(view)) => {
                 self.render_thread(view, cx).into_any_element()
             }

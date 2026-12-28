@@ -6,7 +6,6 @@ mod page;
 mod rows;
 mod search;
 mod split;
-mod syntax;
 #[cfg(test)]
 pub(crate) mod tests;
 mod text;
@@ -59,11 +58,6 @@ struct ReadExpect {
 }
 
 impl Review {
-    pub(super) fn clear_syntax(&mut self) {
-        self.syntax.clear();
-        self.syntax_revision.clear();
-    }
-
     pub(super) fn retarget(
         &mut self,
         scope: DiffScope,
@@ -81,7 +75,6 @@ impl Review {
         self.cursor = None;
         self.anchor = None;
         self.pending_scroll = None;
-        self.clear_syntax();
         self.expanded.clear();
         self.loading = false;
         self.generation = self.generation.wrapping_add(1);

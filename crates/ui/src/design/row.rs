@@ -23,7 +23,6 @@ pub(crate) struct Row {
     pub(crate) selected: bool,
     surface: Surface,
     focused: bool,
-    hovered: bool,
 }
 
 impl Row {
@@ -36,7 +35,6 @@ impl Row {
             selected: false,
             surface: Surface::List,
             focused: false,
-            hovered: false,
         }
     }
 
@@ -65,12 +63,6 @@ impl Row {
         self
     }
 
-    /// Pins the hover look, so the gallery can show it beside the other states.
-    pub(crate) fn hovered(mut self, hovered: bool) -> Self {
-        self.hovered = hovered;
-        self
-    }
-
     pub(crate) fn build(self, cx: &App) -> gpui::Stateful<Div> {
         let height = row_height(cx);
         let pad = space(SpaceStep::Sm, cx);
@@ -82,12 +74,10 @@ impl Row {
             } else {
                 (cx.theme().sidebar_accent, transparent)
             }
-        } else if self.hovered {
-            (hover, transparent)
         } else {
             (transparent, transparent)
         };
-        let shows_action = self.selected || self.focused || self.hovered;
+        let shows_action = self.selected || self.focused;
         let id = self.id;
         let title_id = format!("{id}-title");
         let mut row = div()

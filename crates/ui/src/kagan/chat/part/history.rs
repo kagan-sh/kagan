@@ -27,20 +27,13 @@ impl Transcript {
         if added == 0 {
             return 0;
         }
-        for mark in &mut self.messages {
-            mark.index += added;
-        }
         if let Some(range) = &mut self.dirty {
             range.start += added;
             range.end += added;
         }
-        let mut messages = prefix.messages;
-        messages.append(&mut self.messages);
-        self.messages = messages;
         let mut rows = prefix.rows;
         rows.append(&mut self.rows);
         self.rows = rows;
-        self.marks += 1;
         added
     }
 
@@ -61,13 +54,6 @@ impl Transcript {
         let delta = isize::try_from(added).unwrap_or(isize::MAX)
             - isize::try_from(old_rows).unwrap_or(isize::MAX);
         self.rows.splice(0..old_rows, prefix.rows);
-        self.messages.retain(|mark| mark.index >= old_rows);
-        for mark in &mut self.messages {
-            mark.index = mark.index.saturating_add_signed(delta);
-        }
-        let mut messages = prefix.messages;
-        messages.append(&mut self.messages);
-        self.messages = messages;
         if let Some(range) = &mut self.dirty {
             let map = |index: usize| {
                 if index < old_rows {
@@ -79,7 +65,6 @@ impl Transcript {
             range.start = map(range.start);
             range.end = map(range.end).max(range.start);
         }
-        self.marks += 1;
         (old_rows, added)
     }
 

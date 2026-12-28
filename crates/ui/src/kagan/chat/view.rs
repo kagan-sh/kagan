@@ -1,5 +1,4 @@
 use crate::design::note::ComposerNote;
-use crate::kagan::chat::meridian::state::Meridian;
 use crate::kagan::chat::option_menu::state::Menu;
 use crate::kagan::chat::part;
 use crate::kagan::chat::part::Transcript;
@@ -96,7 +95,6 @@ pub(crate) struct ChatView {
     // the height of the scroll track, which a tick's place in the transcript is mapped onto.
     pub(super) row_width: Option<f32>,
     pub(super) track_height: Option<f32>,
-    pub(super) meridian: Meridian,
     pub(super) ticker: Ticker,
     // The composer's column width at the last paint, so a card open over a column that moved asks
     // for the frame that redraws it at the new width.

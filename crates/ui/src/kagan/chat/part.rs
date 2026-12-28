@@ -10,18 +10,24 @@ use std::{
 };
 
 use kg_domain::{
-    Attachment, Event, EventKind, PendingInteractionId, PlanEntry, Role, ThreadCommand,
+    Attachment, Event, EventKind, PendingInteractionId, PlanEntry, Role, ThreadCommand, ThreadId,
     ThreadOption, Timestamp, ToolCall, ToolKind, ToolStatus, TurnOutcome, WorkKind,
 };
 
 mod diff;
-mod messages;
 mod rows;
 
 use super::kind;
 use crate::design::prose;
-pub(in crate::kagan::chat) use messages::{MessageMark, refs_of};
 use model::merge_range;
+
+pub(in crate::kagan::chat) fn refs_of(text: &str) -> Vec<ThreadId> {
+    kg_domain::bare_ids(text)
+        .into_iter()
+        .map(ThreadId)
+        .filter(|tid| tid.0.len() > 4 && tid.plain())
+        .collect()
+}
 pub(super) use model::{Boundary, Fold};
 
 const SETTLE_ROWS: usize = 32;
@@ -118,10 +124,6 @@ struct Stream {
 pub(super) struct Transcript {
     // Rows are shared with the renderer, so a frame never copies a body's output or a diff.
     pub(super) rows: Vec<Rc<Row>>,
-    // Every message in the transcript, rebuilt only where a change reached it, so a frame maps
-    // these instead of walking the rows.
-    pub(super) messages: Vec<MessageMark>,
-    pub(super) marks: u64,
     pub(super) usage: Option<(u64, u64)>,
     // The modes and options the agent offers, whole; the box's chip and its menu read this.
     pub(super) options: Vec<ThreadOption>,
@@ -147,8 +149,6 @@ pub(super) struct Transcript {
     group: Option<u64>,
     // The plan card over the box reads the turn's latest plan; the transcript draws no row for it.
     plan: Option<(u64, Vec<PlanEntry>)>,
-    #[cfg(test)]
-    pub(super) mark_builds: usize,
 }
 
 impl Transcript {
@@ -228,7 +228,6 @@ impl Transcript {
                 dirty.end = dirty.end.max(index + 1);
             }
         }
-        self.refresh_messages(dirty.start);
         Some(dirty)
     }
 
@@ -335,16 +334,11 @@ impl Transcript {
         fold
     }
 
-    // A row change is reported from the first row it touched, so only the marks from there on are
-    // rebuilt: a streamed chunk retakes the one line it rewrote, not the transcript.
-    fn refresh_messages(&mut self, from: usize) {
-        #[cfg(test)]
-        {
-            self.mark_builds += 1;
-        }
-        self.marks += 1;
-        self.messages.retain(|message| message.index < from);
-        self.messages.extend(messages::after(&self.rows, from));
+    pub(super) fn messages(&self) -> impl Iterator<Item = (u64, Role)> + '_ {
+        self.rows.iter().filter_map(|row| match &row.kind {
+            RowKind::Message { role, .. } => Some((row.id, *role)),
+            _ => None,
+        })
     }
 
     fn push(&mut self, row: Row) -> usize {

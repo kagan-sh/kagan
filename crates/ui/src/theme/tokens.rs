@@ -51,21 +51,6 @@ pub(crate) mod fixed {
     pub(crate) const LIST_OVERSCAN: usize = 3;
     /// The thumb while the pointer is on it or it is dragged.
     pub(crate) const SCROLL_THUMB_HOVER: f32 = 3.;
-    /// The meridian's hairline, measured from the transcript's right edge. The kit's thumb keeps
-    /// the 12 nearest the edge, so the line and its ticks stay clear of it.
-    pub(crate) const MERIDIAN_INSET: f32 = 24.;
-    /// The band the pointer aims at, left of the line and 8 points clear of the thumb.
-    pub(crate) const MERIDIAN_AIM: f32 = 20.;
-    pub(crate) const MERIDIAN_ANCHOR_STEP: f32 = 2.;
-    pub(crate) const MERIDIAN_BAND: f32 = 24.;
-    /// One tick: the diamond's side, and the distance below which two ticks merge.
-    pub(crate) const MERIDIAN_TICK: f32 = 6.;
-    pub(crate) const MERIDIAN_GAP: f32 = 8.;
-    /// The in-view bar across the line.
-    pub(crate) const MERIDIAN_BAR: f32 = 8.;
-    /// The ledger's card: its width and the height past which its list scrolls.
-    pub(crate) const LEDGER_WIDTH: f32 = 288.;
-    pub(crate) const LEDGER_MAX: f32 = 360.;
     /// The panels door and the `+N` gate at the end of a tab bar.
     pub(crate) const BAR_DOOR: f32 = 24.;
     pub(crate) const BAR_GATE: f32 = 32.;
@@ -82,7 +67,6 @@ pub(crate) mod fixed {
     /// One state mark's slot in a row.
     pub(crate) const MARK_SLOT: f32 = 16.;
     pub(crate) const PILL: f32 = 20.;
-    pub(crate) const TOOL: f32 = 16.;
     pub(crate) const RULE_HEIGHT: f32 = 16.;
     pub(crate) const KIND_COLUMN: f32 = 12.;
     /// The narrowest a theme tile may be before the grid wraps: four fit the settings row.
@@ -118,11 +102,6 @@ pub(crate) mod fixed {
     pub(crate) const PROTOTYPE_BYTES: usize = 64 * 1024;
     /// Live prototype frames held per window, oldest dropped past this.
     pub(crate) const PROTOTYPE_WARM: usize = 3;
-    pub(crate) const MERMAID_MIN_HEIGHT: f32 = 120.;
-    pub(crate) const MERMAID_MAX_HEIGHT: f32 = 520.;
-    pub(crate) const MERMAID_WIDTH: f32 = 640.;
-    pub(crate) const MERMAID_HEIGHT: f32 = 400.;
-    pub(crate) const MERMAID_CACHE: usize = 128;
     /// The widest label in the kit's popup menu: its 31.25rem cap less the menu's insets, because
     /// an element row does not shrink to that cap.
     pub(crate) const MENU_LABEL: f32 = 476.;

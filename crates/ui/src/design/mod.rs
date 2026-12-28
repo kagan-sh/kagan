@@ -1,7 +1,7 @@
 pub(crate) use crate::theme::palette::token_color;
 pub(crate) use crate::theme::{
     FOCUS_WIDTH, SpaceScale, SpaceStep, TypeScale, control_height, disabled_ink, fixed,
-    palette_tokens, radius, scrim, sky, space, terminal_ground, theme_summary,
+    palette_tokens, radius, scrim, sky, space, terminal_ground,
 };
 
 pub(crate) mod alpha;
@@ -34,9 +34,8 @@ pub(crate) use field::{
     FORM_LABEL, Field, FieldNote, flush_body, flush_input, inline_form, search_field,
 };
 
-/// The one serif style: the display size in the bundled Instrument Serif italic. Its three product
-/// callers are the welcome title, a page-filling `Empty` title, and kagan's name in About; the
-/// gallery's Display sample demonstrates it.
+/// The one serif style: the display size in the bundled Instrument Serif italic. Its product
+/// callers are the welcome title, a page-filling `Empty` title, and kagan's name in About.
 pub(crate) fn display_serif(cx: &gpui::App) -> gpui::Div {
     use crate::theme::TypeScale as _;
     use gpui::Styled as _;
@@ -413,15 +412,6 @@ pub(crate) mod prose {
         });
         built
     }
-}
-
-/// The gallery page's own columns: page geometry, not a theme size.
-pub(crate) mod gallery {
-    /// A swatch's box, and the wider column the token names need.
-    pub(crate) const SWATCH: f32 = 120.;
-    /// The meridian sample's box, and the ledger sample beside it.
-    pub(crate) const MERIDIAN: f32 = 200.;
-    pub(crate) const LEDGER: f32 = 240.;
 }
 
 /// The almanac page's own columns: page geometry, not a theme size.

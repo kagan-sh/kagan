@@ -4558,7 +4558,6 @@ Commands:
   drop        Release a drag that `kg ui drag --hold` left held, where the pointer is
   screenshot  Save a PNG without focusing the window
   resize      Resize an offscreen window, so a narrow state can be captured
-  design      Open the design gallery page in kagan's main window
   help        Print this message or the help of the given subcommand(s)
 
 Options:
@@ -4847,18 +4846,6 @@ Options:
       --window <WINDOW>
           [default: 0]
 
-  -h, --help
-          Print help
-```
-
-## `kg ui design`
-
-```text
-Open the design gallery page in kagan's main window
-
-Usage: kg ui design
-
-Options:
   -h, --help
           Print help
 ```

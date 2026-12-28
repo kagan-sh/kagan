@@ -161,7 +161,7 @@ fn words(said: Said<'_>, available: Option<f32>, cx: &mut App) -> Option<AnyElem
     )
 }
 
-// An agent's words can hold a prototype or Mermaid fence; the person's own words stay words.
+// An agent's words can hold a prototype fence; the person's own words stay words.
 fn words_view(
     id: u64,
     text: &SharedString,
@@ -184,12 +184,8 @@ fn words_view(
         prose::Blocks::Column(width) => width,
     };
     let prototype_thread = thread.clone();
-    let mermaid_thread = thread.clone();
     view.markdown_block_parser(move |node, parse| {
         super::prototype::claim(node, parse, &prototype_thread, id)
-    })
-    .markdown_block_parser(move |node, parse| {
-        super::mermaid::claim(node, parse, &mermaid_thread, id)
     })
     .markdown_block_renderer(super::prototype::NAME, move |node, window, cx| {
         // A frame is a block, so it keeps the transcript's column while the prose holds its
@@ -197,11 +193,6 @@ fn words_view(
         div()
             .w(px(column))
             .child(super::prototype::draw(node, window, cx))
-    })
-    .markdown_block_renderer(super::mermaid::NAME, move |node, _window, cx| {
-        div()
-            .w(px(column))
-            .child(super::mermaid::draw(node, column, cx))
     })
     .into_any_element()
 }

@@ -38,14 +38,6 @@ pub(crate) enum Error {
     ListLimit,
     #[error("{0}")]
     IoMessage(std::io::Error),
-    #[error("{} is not a file", .0.display())]
-    NotAFile(PathBuf),
-    #[error("the folder of {} is missing", .0.display())]
-    NoFolder(PathBuf),
-    #[error("a plugin may watch at most 16 files")]
-    TooManyWatches,
-    #[error("changed() is already waiting")]
-    AlreadyWaiting,
 }
 
 impl From<std::io::Error> for Error {
@@ -274,20 +266,6 @@ fn held_key(dir: &Dir) -> std::io::Result<(u32, u64)> {
     use std::os::windows::io::{AsHandle, OwnedHandle};
     let owned: OwnedHandle = dir.as_handle().try_clone_to_owned()?;
     file_key(&std::fs::File::from(owned))
-}
-
-#[cfg(unix)]
-pub(crate) fn root_file(dir: &Dir) -> std::io::Result<std::fs::File> {
-    use std::os::fd::{AsFd as _, OwnedFd};
-    let owned: OwnedFd = dir.as_fd().try_clone_to_owned()?;
-    Ok(std::fs::File::from(owned))
-}
-
-#[cfg(windows)]
-pub(crate) fn root_file(dir: &Dir) -> std::io::Result<std::fs::File> {
-    use std::os::windows::io::{AsHandle, OwnedHandle};
-    let owned: OwnedHandle = dir.as_handle().try_clone_to_owned()?;
-    Ok(std::fs::File::from(owned))
 }
 
 #[cfg(windows)]

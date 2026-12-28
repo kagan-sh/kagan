@@ -30,8 +30,6 @@ pub(crate) struct LoadRequest {
     pub(crate) processes: std::sync::Arc<crate::process::Processes>,
     pub(crate) downloads: crate::downloads::Downloads,
     pub(crate) sidecar: crate::sidecar::Sidecar,
-    pub(crate) watches: crate::runtime::watch::Watches,
-    pub(crate) watcher: kg_watch::Watcher,
     pub(crate) jobs: std::sync::Arc<Jobs>,
     pub(crate) settings: std::sync::Arc<Mutex<Map<String, Value>>>,
     pub(crate) secrets: crate::secret::Store,
@@ -43,7 +41,6 @@ pub(crate) struct Started {
     pub(crate) jobs: std::sync::Arc<Jobs>,
     pub(crate) processes: std::sync::Arc<crate::process::Processes>,
     pub(crate) downloads: crate::downloads::Downloads,
-    pub(crate) watches: crate::runtime::watch::Watches,
     pub(crate) sidecar: crate::sidecar::Sidecar,
     pub(crate) driver: Driver,
 }
@@ -186,10 +183,8 @@ async fn load_and_start(
                 id,
                 processes,
                 downloads,
-                watches: watch_set,
                 sidecar,
                 jobs,
-                watcher: _fs_watcher,
                 generation,
                 ..
             } = request;
@@ -207,7 +202,6 @@ async fn load_and_start(
                     jobs,
                     processes,
                     downloads,
-                    watches: watch_set,
                     sidecar,
                     driver,
                 }))
@@ -217,7 +211,6 @@ async fn load_and_start(
             request.sidecar.close();
             request.processes.close();
             request.downloads.close();
-            request.watches.close(&request.watcher);
             let _ = reply.try_send(Err(error));
         }
     }
@@ -236,8 +229,6 @@ async fn start_script(
         files: &held,
         processes: &request.processes,
         downloads: request.downloads.shared(),
-        watcher: &request.watcher,
-        watches: &request.watches,
         sidecar: &request.sidecar,
         workspace: host.workspace(),
         runtime: host.runtime(),

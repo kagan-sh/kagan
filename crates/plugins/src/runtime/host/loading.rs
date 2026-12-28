@@ -171,7 +171,6 @@ impl PluginHost {
         if let Err(error) = self.load_folders(id, &data) {
             return kg_core::RuntimeTask::ready(Err(error));
         }
-        let fs_watcher = self.watcher.clone();
         let Some(active) = self.active.get_mut(id) else {
             return kg_core::RuntimeTask::ready(Err(OpError::NotFound(format!(
                 "plugin {id} is not enabled"
@@ -184,7 +183,6 @@ impl PluginHost {
         let jobs = Jobs::new();
         let processes = Arc::new(process::Processes::default());
         let downloads = downloads::Downloads::default();
-        let watch_set = crate::runtime::watch::Watches::new();
         let sidecar = sidecar::Sidecar::new(
             id.clone(),
             data.clone(),
@@ -197,13 +195,11 @@ impl PluginHost {
         let generation = self.next_generation;
         active.generation = generation;
         let (waiter, receiver) = async_channel::bounded(1);
-        let cleanup_watcher = fs_watcher.clone();
         active.loading = Some(Loading {
             generation,
             waiters: vec![waiter],
             processes: processes.clone(),
             downloads: downloads.shared(),
-            watches: watch_set.clone(),
             sidecar: sidecar.clone(),
         });
         let request = LoadRequest {
@@ -217,8 +213,6 @@ impl PluginHost {
             processes: processes.clone(),
             downloads,
             sidecar,
-            watches: watch_set,
-            watcher: fs_watcher,
             jobs: jobs.clone(),
             settings: active.settings.clone(),
             secrets: self.secrets.clone(),
@@ -234,7 +228,7 @@ impl PluginHost {
                 .get_mut(id)
                 .and_then(|active| active.loading.take())
             {
-                loading.close(&cleanup_watcher);
+                loading.close();
             }
             return kg_core::RuntimeTask::ready(Err(OpError::Failed(
                 "the plugin engine is unavailable".into(),
@@ -271,7 +265,6 @@ impl PluginHost {
         _cx: &mut HostCx,
     ) -> Result<Arc<Jobs>> {
         let unloaded = || OpError::Failed(format!("plugin {id} was unloaded while loading"));
-        let watcher = self.watcher.clone();
         let stale = self.quitting
             || self
                 .active
@@ -280,7 +273,6 @@ impl PluginHost {
                 .is_none_or(|loading| loading.generation != generation);
         if stale {
             started.sidecar.close();
-            started.watches.close(&watcher);
             started.processes.close();
             started.downloads.close();
             return Err(unloaded());
@@ -289,7 +281,6 @@ impl PluginHost {
             jobs,
             processes,
             downloads,
-            watches,
             sidecar,
             driver,
         } = started;
@@ -302,7 +293,6 @@ impl PluginHost {
             sidecar.close();
             processes.close();
             downloads.close();
-            watches.close(&watcher);
             return Err(unloaded());
         };
         active.loaded = Some(Loaded {
@@ -311,7 +301,6 @@ impl PluginHost {
             processes,
             downloads,
             sidecar,
-            watches,
         });
         let waiters = active
             .loading
@@ -345,13 +334,12 @@ fn fail_open(
     }
     let runtime = host.runtime();
     let waiters = host.update(&mut (), |host, cx| {
-        let watcher = host.watcher.clone();
         let waiters = host
             .active
             .get_mut(id)
             .and_then(|active| active.loading.take())
             .map_or_else(Vec::new, |loading| {
-                loading.close(&watcher);
+                loading.close();
                 loading.waiters
             });
         host.command_states.remove(id);
