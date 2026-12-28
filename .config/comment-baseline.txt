@@ -247,7 +247,7 @@ crates/ui/src/kagan/events.rs 6
 crates/ui/src/kagan/files.rs 1
 crates/ui/src/kagan/header.rs 2
 crates/ui/src/kagan/host.rs 4
-crates/ui/src/kagan/keys.rs 7
+crates/ui/src/kagan/keys.rs 5
 crates/ui/src/kagan/layout.rs 2
 crates/ui/src/kagan/layout/fit.rs 13
 crates/ui/src/kagan/layout/layer.rs 12
@@ -382,8 +382,6 @@ crates/ui/src/ui_registry.rs 7
 crates/ui/src/web.rs 14
 crates/ui/src/web_page.rs 15
 crates/ui/src/web_page/pool.rs 2
-crates/watch/src/lib.rs 1
-crates/watch/src/windows.rs 3
 crates/webview/src/macos/capture.rs 1
 crates/webview/src/pending.rs 2
 crates/webview/src/view.rs 4
