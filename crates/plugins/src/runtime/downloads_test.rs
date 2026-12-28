@@ -208,7 +208,7 @@ fn names(data: &Path) -> Vec<String> {
                     path.strip_prefix(data)
                         .unwrap()
                         .to_string_lossy()
-                        .into_owned(),
+                        .replace('\\', "/"),
                 );
             }
         }
