@@ -47,11 +47,13 @@ pub(super) async fn persist(
             Ok(true) => {
                 // A closed workspace has nothing to remember it in.
                 let _ = handle.update(|workspace, cx| {
-                    if remember(workspace, &id, seq, loss) {
-                        cx.emit(WorkspaceEvent::Changed);
-                    }
+                    let remembered = remember(workspace, &id, seq, loss);
                     mark_saved(workspace, &id, seq);
-                    workspace.touch();
+                    if remembered {
+                        workspace.changed(cx);
+                    } else {
+                        workspace.touch();
+                    }
                 });
             }
             Ok(false) => {
@@ -201,10 +203,10 @@ impl Pass {
         if let Some((spin, deadline)) = updated {
             match spin {
                 Some(Spin::Opened) => {
-                    cx.emit(WorkspaceEvent::Changed);
+                    workspace.emit_changed(cx);
                     self.started.push(id.clone());
                 }
-                Some(Spin::Resumed) => cx.emit(WorkspaceEvent::Changed),
+                Some(Spin::Resumed) => workspace.emit_changed(cx),
                 Some(Spin::Closed) => {
                     self.waited
                         .push((id.clone(), super::turn::ended(run.stopping)));
@@ -400,7 +402,7 @@ fn poll_extras(
         });
     }
     if closed {
-        cx.emit(WorkspaceEvent::Changed);
+        workspace.emit_changed(cx);
     }
     let following = workspace
         .runs

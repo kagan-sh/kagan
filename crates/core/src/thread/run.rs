@@ -257,8 +257,7 @@ pub(crate) async fn commit(handle: &WorkspaceHandle, prepared: PreparedRun) -> R
         workspace
             .threads
             .insert(record.id.clone(), crate::Thread::new(record));
-        workspace.touch();
-        cx.emit(crate::WorkspaceEvent::Changed);
+        workspace.changed(cx);
         thread_id
     })?;
     let stops = super::halt::stops(handle, &thread_id)?;

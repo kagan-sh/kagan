@@ -180,12 +180,12 @@ fn tokio_run_answers_with_its_thread_when_refresh_skips_stale_load() {
             .expect("touch");
         let _ = refresh_release.try_send(());
     }
+    let _ = refresh_release.try_send(());
     let outcome = runtime.block_on(async {
         tokio::time::timeout(Duration::from_secs(10), running)
             .await
             .expect("the run answers")
     });
-    let _ = refresh_release.try_send(());
     let OpResult::Thread(thread) = outcome.expect("the run keeps its thread") else {
         panic!("thread");
     };
@@ -200,6 +200,51 @@ fn tokio_run_answers_with_its_thread_when_refresh_skips_stale_load() {
         .expect("the next operation answers")
     });
     assert!(matches!(seen, Ok(OpResult::Thread(_))), "{seen:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn adding_a_project_runs_git_off_the_sqlite_worker() {
+    let runtime = threads();
+    let dir = tempfile::tempdir().expect("temp dir");
+    seed_project(dir.path());
+    let workspace = open(&runtime, dir.path());
+    let handle = workspace.handle();
+    let folder = dir.path().join("new-project");
+    std::fs::create_dir_all(&folder).expect("project folder creates");
+    let folder = dunce::canonicalize(&folder).expect("folder resolves");
+    let entered = dir.path().join("git-entered");
+    let git = script(
+        dir.path(),
+        "slow-git",
+        &format!("touch '{}'\nsleep 1\nexit 0", entered.display()),
+    );
+    crate::host::git::set_program(&folder, "git", Some(git.into()));
+    let adding = handle.dispatch(Op::Project(kg_domain::ProjectOp::Add {
+        path: folder.clone(),
+    }));
+    runtime.block_on(wait_for(
+        || entered.exists(),
+        "the project's git command starts",
+    ));
+    let listed = runtime.block_on(async {
+        tokio::time::timeout(
+            Duration::from_millis(400),
+            handle.dispatch(Op::Project(kg_domain::ProjectOp::List)),
+        )
+        .await
+    });
+    crate::host::git::set_program(&folder, "git", None);
+    assert!(
+        matches!(listed, Ok(Ok(OpResult::Projects(_)))),
+        "the SQLite worker stayed busy while git ran: {listed:?}"
+    );
+    let added = runtime.block_on(async {
+        tokio::time::timeout(Duration::from_secs(5), adding)
+            .await
+            .expect("the project add finishes")
+    });
+    assert!(matches!(added, Ok(OpResult::Project(_))), "{added:?}");
 }
 
 #[cfg(unix)]

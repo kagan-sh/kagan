@@ -21,14 +21,24 @@ fn fixture() -> PathBuf {
 }
 
 // The app under test can only be a real `kg`: the preview is a hidden kagan, and a test binary
-// cannot answer its socket. CI's test archive holds the workspace binary at this path.
+// cannot answer its socket. Build it on demand when a single-crate test run did not.
 fn kg_binary() -> PathBuf {
-    let kg = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/debug/kg");
-    assert!(
-        kg.is_file(),
-        "build the app before this test: cargo build -p kg (looked for {})",
-        kg.display()
-    );
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let kg = root.join("target/debug/kg");
+    if !kg.is_file() {
+        let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+        let output = std::process::Command::new(cargo)
+            .args(["build", "-p", "kg", "--locked"])
+            .current_dir(&root)
+            .output()
+            .expect("cargo builds kg");
+        assert!(
+            output.status.success(),
+            "building kg failed:\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    assert!(kg.is_file(), "kg was not built at {}", kg.display());
     kg
 }
 

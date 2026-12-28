@@ -204,7 +204,17 @@ async fn a_saved_fjord_choice_survives_a_restart(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn a_shortcut_is_saved_in_the_keymap_file(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
+    let before = fixture
+        .workspace
+        .read_with(cx, |workspace, _| workspace.snapshot().generation);
     set_new_thread_ok(FREE, cx).await;
+    let after = fixture
+        .workspace
+        .read_with(cx, |workspace, _| workspace.snapshot().generation);
+    assert!(
+        after > before,
+        "saving a keymap advances the snapshot generation"
+    );
     let path = fixture.dir.path().join("keymap.json");
     let text = std::fs::read_to_string(&path).expect("the keymap file is written");
     let saved: Keymap = serde_json::from_str(&text).expect("the keymap file is JSON");
@@ -623,7 +633,17 @@ async fn the_keymap_file_reloads_without_a_restart(cx: &mut TestAppContext) {
     let path = fixture.dir.path().join("keymap.json");
     let edited = json!({ "version": 1, "bindings": { "window": { "NewThread": "f11" } } });
     std::fs::write(&path, serde_json::to_string_pretty(&edited).unwrap()).unwrap();
+    let before = fixture
+        .workspace
+        .read_with(cx, |workspace, _| workspace.snapshot().generation);
     fixture.workspace.update(cx, Workspace::reload_keymap);
+    let after = fixture
+        .workspace
+        .read_with(cx, |workspace, _| workspace.snapshot().generation);
+    assert!(
+        after > before,
+        "reloading the keymap advances the snapshot generation"
+    );
     let binding = key_binding("NewThread", cx);
     assert_eq!(binding.as_deref(), Some("f11"));
 }

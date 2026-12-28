@@ -309,7 +309,7 @@ pub enum ThreadOp {
         /// One of the values the agent offers for it
         value: String,
     },
-    /// Archive a thread (`--self` for the thread that runs it)
+    /// Archive a thread (`--self` for the thread that runs it; a named id equal to `KG_THREAD_ID` also needs `--self`)
     Archive {
         /// The thread. Required unless `--self` is given
         #[arg(env = "KG_THREAD_ID")]

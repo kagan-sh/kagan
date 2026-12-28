@@ -87,6 +87,55 @@ async fn add_search_star_and_delete_round_trip(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+async fn saved_prompt_changes_advance_the_snapshot_generation(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let generation = |cx: &mut TestAppContext| {
+        fixture
+            .workspace
+            .read_with(cx, |workspace, _| workspace.snapshot().generation)
+    };
+    let before_add = generation(cx);
+    let prompt = added("Notes", "old", cx).await;
+    let after_add = generation(cx);
+    assert!(after_add > before_add, "add announces a change");
+    op(
+        Op::SavedPrompt(SavedPromptOp::Star {
+            id: prompt.id.clone(),
+            starred: true,
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    let after_star = generation(cx);
+    assert!(after_star > after_add, "star announces a change");
+    op(
+        Op::SavedPrompt(SavedPromptOp::Edit {
+            id: prompt.id.clone(),
+            title: "Notes".into(),
+            body: "new".into(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    let after_edit = generation(cx);
+    assert!(after_edit > after_star, "edit announces a change");
+    let deleting = cx.update(|cx| {
+        crate::Workspace::dispatch(
+            Op::SavedPrompt(SavedPromptOp::Delete {
+                id: prompt.id.clone(),
+            }),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    approve_pending(cx).await;
+    deleting.await.unwrap();
+    assert!(generation(cx) > after_edit, "delete announces a change");
+}
+
+#[gpui::test]
 async fn add_refuses_a_body_with_no_text_and_keeps_line_breaks(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     for body in ["  \n", "\u{1}\u{2}"] {

@@ -214,7 +214,7 @@ fn standalone(
             },
         );
         cx.emit(crate::WorkspaceEvent::Open);
-        cx.emit(crate::WorkspaceEvent::Changed);
+        workspace.emit_changed(cx);
     });
     if let Err(error) = inserted {
         return (id, RuntimeTask::ready(Err(error)));
@@ -225,7 +225,7 @@ fn standalone(
         let reply = await_reply(requester.as_ref(), answered, || async {
             let _ = handle.update(|workspace, cx| {
                 workspace.pending.remove(&asked_id);
-                cx.emit(crate::WorkspaceEvent::Changed);
+                workspace.emit_changed(cx);
             });
             Ok(())
         })
@@ -293,7 +293,7 @@ impl Workspace {
                 .try_send(reply)
                 .map_err(|_| OpError::Failed("the approval was cancelled".into()))?;
         }
-        cx.emit(crate::WorkspaceEvent::Changed);
+        self.emit_changed(cx);
         Ok(OpResult::Done)
     }
 }
@@ -313,7 +313,7 @@ impl Workspace {
                 option: InteractionOption::DECLINE.into(),
                 fields: BTreeMap::new(),
             });
-            cx.emit(crate::WorkspaceEvent::Changed);
+            self.emit_changed(cx);
         }
     }
 }

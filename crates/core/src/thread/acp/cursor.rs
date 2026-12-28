@@ -109,21 +109,15 @@ pub(super) async fn cursor_event(
             .and_then(|run| run.acp.as_mut())
             .and_then(|acp| acp.prompted.take())
     })?;
-    match prompted {
-        Some(seq) => {
-            handle.update(|workspace, _| {
-                if let Some(acp) = workspace.runs.get_mut(id).and_then(|run| run.acp.as_mut()) {
-                    acp.placed.insert(cursor.message.clone(), seq);
-                }
-            })?;
-            place_cursor(handle, id, seq, &cursor).await
+    let Some(seq) = prompted else {
+        return Ok(());
+    };
+    handle.update(|workspace, _| {
+        if let Some(acp) = workspace.runs.get_mut(id).and_then(|run| run.acp.as_mut()) {
+            acp.placed.insert(cursor.message.clone(), seq);
         }
-        None => handle.update(|workspace, _| {
-            if let Some(acp) = workspace.runs.get_mut(id).and_then(|run| run.acp.as_mut()) {
-                acp.unplaced = Some(cursor);
-            }
-        }),
-    }
+    })?;
+    place_cursor(handle, id, seq, &cursor).await
 }
 
 pub(super) async fn place_cursor(

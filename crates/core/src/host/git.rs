@@ -117,6 +117,7 @@ fn run(
     ]);
     command.args(args);
     command.env("GIT_TERMINAL_PROMPT", "0");
+    command.env("LC_ALL", "C");
     if let Some(index) = index {
         command.env("GIT_INDEX_FILE", index);
     }
@@ -452,5 +453,19 @@ mod tests {
                 "status"
             ]
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn git_runs_in_the_c_locale() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("git");
+        std::fs::write(&script, "#!/bin/sh\nprintf '%s\\n' \"$LC_ALL\"\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        super::set_program(dir.path(), "git", Some(script));
+        let output = super::git(dir.path(), &["status"]).unwrap();
+        super::set_program(dir.path(), "git", None);
+        assert_eq!(output.trim(), "C");
     }
 }

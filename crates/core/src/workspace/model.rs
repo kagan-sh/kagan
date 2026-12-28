@@ -49,6 +49,7 @@ pub(crate) enum Hold {
     Rewind,
     Restart,
     EventSaved,
+    Prompt,
 }
 
 #[cfg(any(test, feature = "test"))]
@@ -275,6 +276,16 @@ impl Workspace {
         self.database_task.take();
         self.pending.clear();
         self.runs.clear();
+    }
+
+    pub(crate) fn changed(&mut self, cx: &mut WorkspaceCx) {
+        self.touch();
+        cx.emit(WorkspaceEvent::Changed);
+    }
+
+    pub(crate) fn emit_changed(&mut self, cx: &mut WorkspaceCx) {
+        self.invalidate_snapshot();
+        cx.emit(WorkspaceEvent::Changed);
     }
 }
 

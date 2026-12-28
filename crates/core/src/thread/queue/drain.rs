@@ -1,7 +1,7 @@
 use kg_domain::{OpResult, QueuedMessage, ThreadId};
 
 use crate::host::database::Result;
-use crate::thread::acp::prompt;
+use crate::thread::acp::queued_prompt;
 use crate::workspace::{Hold, WorkspaceHandle};
 
 use super::rows::Next;
@@ -61,12 +61,16 @@ pub(crate) async fn send_row(
     }
     // A test pauses here, between the row leaving the queue and its prompt, to send or to crash.
     handle.hold(Hold::Queue).await;
-    // Nothing may queue behind a row that is about to open the turn itself.
+    let result = queued_prompt(
+        handle,
+        id,
+        &row.text,
+        row.attachments.clone(),
+        row.origin.clone(),
+    )
+    .await;
     release(handle, id);
-    let text = row.text.clone();
-    let attachments = row.attachments.clone();
-    let origin = row.origin.clone();
-    match prompt(handle, id, &text, attachments, origin).await {
+    match result {
         Ok(result) => Ok(result),
         Err(error) => {
             restore(handle, id, at, row);

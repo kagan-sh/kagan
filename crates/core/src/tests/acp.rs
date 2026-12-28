@@ -6555,6 +6555,178 @@ async fn sending_a_waiting_message(
 }
 
 #[gpui::test]
+async fn acp_prompt_is_saved_before_the_agent_is_asked(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_prompt_order"], &[holding()]);
+    let id = started(&fixture, &agent, cx).await;
+    let (release, entered) = hold_step(&fixture, crate::workspace::Hold::EventSaved, cx);
+    let sending = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::Input {
+                id: id.clone(),
+                terminal: None,
+                attachments: Vec::new(),
+                text: "save me first".into(),
+            }),
+            cx,
+        )
+    });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        cx.run_until_parked();
+        if entered.try_recv().is_ok() {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the prompt never reached its save hold"
+        );
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(20));
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let store = kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3")).unwrap();
+    let stored = store
+        .events(&id, kg_store::SeqRange::ALL, None, Order::Asc, None)
+        .unwrap();
+    assert!(
+        stored.iter().any(|event| matches!(
+            &event.kind,
+            EventKind::Message { role: Role::User, text, .. } if text == "save me first"
+        )),
+        "the user message is persisted before the RPC goes: {stored:?}"
+    );
+    assert!(
+        stored
+            .iter()
+            .any(|event| matches!(event.kind, EventKind::TurnStarted)),
+        "turn.started is persisted before the RPC goes: {stored:?}"
+    );
+    for _ in 0..10 {
+        cx.run_until_parked();
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(20));
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(
+        !agent.path("prompt").exists(),
+        "the agent was asked before the prompt was saved"
+    );
+    drop_step(&fixture, crate::workspace::Hold::EventSaved, cx);
+    release.try_send(()).ok();
+    drive(&sending, cx);
+    sending.await.unwrap();
+    wait_for_condition(cx, "the agent never received the prompt", || {
+        agent.path("prompt").exists()
+    });
+    stop(&id, cx).await;
+}
+
+#[gpui::test]
+async fn a_draining_prompt_holds_its_send_claim_until_the_turn_opens(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(
+        &["ses_send_claim"],
+        &[holding(), turn(&["two reply"], "end_turn")],
+    );
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "one", cx).await;
+    said(&id, "two", cx).await;
+    let (release, entered) = hold_step(&fixture, crate::workspace::Hold::Prompt, cx);
+    op(Op::Thread(ThreadOp::Cancel { id: id.clone() }), cx)
+        .await
+        .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        cx.run_until_parked();
+        if entered.try_recv().is_ok() {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the draining prompt never reached its hold"
+        );
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(20));
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let handle = fixture.workspace.handle();
+    assert!(
+        !handle
+            .read_thread(&id, |thread| thread.turn.open())
+            .unwrap(),
+        "the prompt is held before opening its turn"
+    );
+    assert!(
+        crate::thread::queue::draining(&handle, &id),
+        "the drain keeps its sending claim until the turn opens"
+    );
+    drop_step(&fixture, crate::workspace::Hold::Prompt, cx);
+    release.try_send(()).ok();
+    wait_for_users(&id, &["one", "two"], cx).await;
+    stop(&id, cx).await;
+}
+
+#[gpui::test]
+async fn stop_flushes_buffered_thought_chunks(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(
+        &["ses_flush_chunks"],
+        &[json!({
+            "updates": [
+                {"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": "one "}},
+                {"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": "two "}},
+            ],
+            "hold": true,
+        })],
+    );
+    let id = started(&fixture, &agent, cx).await;
+    send(&id, "go", cx).await;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        cx.run_until_parked();
+        let store = kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3")).unwrap();
+        let logged = store
+            .events(&id, kg_store::SeqRange::ALL, None, Order::Asc, None)
+            .unwrap();
+        if logged.iter().any(|event| {
+            matches!(
+                &event.kind,
+                EventKind::Thought { text, .. } if text.contains("one ")
+            )
+        }) {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the first thought chunk never reached the log"
+        );
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(1));
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    for _ in 0..10 {
+        cx.run_until_parked();
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(1));
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    stop(&id, cx).await;
+    let thoughts: String = kinds_of(&id, cx)
+        .await
+        .into_iter()
+        .filter_map(|kind| match kind {
+            EventKind::Thought { text, .. } => Some(text),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        thoughts.contains("two "),
+        "Stop flushed the buffered thought chunk: {thoughts:?}"
+    );
+}
+
+#[gpui::test]
 async fn stop_while_a_waiting_message_is_sent_puts_it_back(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (_agent, id, release) = sending_a_waiting_message(&fixture, cx).await;

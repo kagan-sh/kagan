@@ -2,50 +2,30 @@ use std::collections::BTreeSet;
 
 use kg_domain::ThreadId;
 use kg_store::Store;
-use serde_json::Value;
 use tokio::sync::OwnedMutexGuard;
 
 use crate::common::missing;
 use crate::host::database::Result;
 use crate::workspace::WorkspaceHandle;
 
-const RESUME_THREADS: &str = "resume-threads";
-
 pub(crate) fn resume_threads(store: &Store) -> kg_store::Result<BTreeSet<ThreadId>> {
-    let Some(value) = store.setting(RESUME_THREADS)? else {
-        return Ok(BTreeSet::new());
-    };
-    let Some(ids) = value.as_array() else {
-        return Ok(BTreeSet::new());
-    };
-    Ok(ids
-        .iter()
-        .filter_map(|id| id.as_str().map(|id| ThreadId(id.to_owned())))
-        .collect())
+    Ok(store.resting_threads()?.into_iter().collect())
 }
 
 pub(crate) fn set_resume_threads(store: &Store, ids: &BTreeSet<ThreadId>) -> kg_store::Result<()> {
-    let value = Value::Array(ids.iter().map(|id| Value::String(id.0.clone())).collect());
-    store.set_setting(RESUME_THREADS, &value)
+    store.set_resting_threads(&ids.iter().cloned().collect::<Vec<_>>())
 }
 
 pub(crate) fn remember_resume(store: &Store, ids: &[ThreadId]) -> kg_store::Result<()> {
-    let mut remembered = resume_threads(store)?;
-    remembered.extend(ids.iter().cloned());
-    set_resume_threads(store, &remembered)
+    for id in ids {
+        store.set_thread_resting(id, true)?;
+    }
+    Ok(())
 }
 
 pub(crate) fn forget_resume(store: &Store, ids: &[ThreadId]) -> kg_store::Result<()> {
-    if ids.is_empty() {
-        return Ok(());
-    }
-    let mut remembered = resume_threads(store)?;
-    let before = remembered.len();
     for id in ids {
-        remembered.remove(id);
-    }
-    if remembered.len() != before {
-        set_resume_threads(store, &remembered)?;
+        store.set_thread_resting(id, false)?;
     }
     Ok(())
 }
@@ -93,15 +73,7 @@ pub(crate) async fn clear_many(handle: &WorkspaceHandle, ids: &[ThreadId]) -> Re
 }
 
 pub(crate) async fn mark(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
-    handle.update(|workspace, cx| {
-        if let Some(thread) = workspace.threads.get_mut(id)
-            && !thread.resting
-        {
-            thread.resting = true;
-            workspace.touch();
-            cx.emit(crate::WorkspaceEvent::Changed);
-        }
-    })?;
+    handle.update(|workspace, cx| workspace.mark_resting(id, cx))?;
     let database = handle.database()?;
     let ids = vec![id.clone()];
     database

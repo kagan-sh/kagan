@@ -49,7 +49,6 @@ async fn refresh_loop(handle: &WorkspaceHandle) {
 }
 
 async fn run_refreshes(handle: &WorkspaceHandle) -> Result<()> {
-    let mut retried = false;
     loop {
         let (target, generation) = handle
             .update(|workspace, _| (workspace.refresh.calls, workspace.refresh.generation))?;
@@ -63,15 +62,9 @@ async fn run_refreshes(handle: &WorkspaceHandle) -> Result<()> {
             Some(apply(workspace, loaded, cx))
         })?;
         let Some(unshown) = applied else {
-            if !retried {
-                retried = true;
-                continue;
-            }
-            handle.update(|workspace, _| reply(workspace, target))?;
             runtime.timer(STALE_SETTLE).await;
             continue;
         };
-        retried = false;
         restore_unshown(handle, unshown).await?;
         let done = handle.update(|workspace, _| {
             reply(workspace, target);
@@ -210,8 +203,7 @@ pub(crate) async fn refresh_saved(handle: &WorkspaceHandle) -> Result<()> {
         workspace.saved_programs = saved;
         workspace.saved_icons = icons;
         workspace.saved_icon_stamps = stamps;
-        workspace.touch();
-        cx.emit(crate::WorkspaceEvent::Changed);
+        workspace.changed(cx);
     })?;
     Ok(())
 }

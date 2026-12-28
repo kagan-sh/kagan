@@ -170,18 +170,36 @@ fn thread_target(matches: &clap::ArgMatches) -> Result<(), OpError> {
         return Ok(());
     };
     let named = leaf.value_source("id") == Some(ValueSource::CommandLine);
-    match (named, leaf.get_flag("self_thread")) {
-        (true, true) => Err(OpError::Invalid(format!(
-            "kg thread {verb} takes a thread id or --self, not both"
-        ))),
-        (false, false) => Err(OpError::Invalid(format!(
-            "kg thread {verb} needs a thread id; {SELF_HINT}"
-        ))),
-        (false, true) if !leaf.get_one::<ThreadId>("id").is_some_and(ThreadId::plain) => {
-            Err(OpError::Invalid(NO_CALLER.into()))
+    let self_flag = leaf.get_flag("self_thread");
+    match (named, self_flag) {
+        (true, true) => {
+            return Err(OpError::Invalid(format!(
+                "kg thread {verb} takes a thread id or --self, not both"
+            )));
         }
-        _ => Ok(()),
+        (false, false) => {
+            return Err(OpError::Invalid(format!(
+                "kg thread {verb} needs a thread id; {SELF_HINT}"
+            )));
+        }
+        (false, true) if !leaf.get_one::<ThreadId>("id").is_some_and(ThreadId::plain) => {
+            return Err(OpError::Invalid(NO_CALLER.into()));
+        }
+        _ => {}
     }
+    if verb == "archive"
+        && named
+        && leaf
+            .get_one::<ThreadId>("id")
+            .zip(env_id("KG_THREAD_ID"))
+            .is_some_and(|(target, caller)| target.0 == caller)
+    {
+        return Err(OpError::Invalid(
+            "kg thread archive refuses to archive the thread that runs this command; pass --self to archive it"
+                .into(),
+        ));
+    }
+    Ok(())
 }
 
 fn parent_target(matches: &clap::ArgMatches) -> Result<(), OpError> {

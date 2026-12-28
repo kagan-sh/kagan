@@ -312,7 +312,106 @@ CREATE INDEX IF NOT EXISTS events_thread_type_seq
     ON events(thread_id, json_extract(kind, '$.type'), seq);
 ",
     ),
+    Migration::Guarded {
+        sql: "ALTER TABLE threads ADD COLUMN resting INTEGER NOT NULL DEFAULT 0;",
+        table: "threads",
+        column: "resting",
+    },
+    Migration::Sql(
+        r"
+UPDATE threads SET resting = 1
+WHERE id IN (
+    SELECT json_each.value
+    FROM settings, json_each(settings.value)
+    WHERE settings.key = 'resume-threads'
+      AND json_valid(settings.value)
+      AND json_each.type = 'text'
+);
+DELETE FROM settings WHERE key = 'resume-threads';
+",
+    ),
+    Migration::Sql(
+        r"
+ALTER TABLE terminal_screens RENAME TO terminal_screens_without_rowid;
+CREATE TABLE terminal_screens (
+    thread_id TEXT PRIMARY KEY REFERENCES threads(id) ON DELETE CASCADE,
+    started_seq INTEGER NOT NULL,
+    cols INTEGER NOT NULL,
+    rows INTEGER NOT NULL,
+    replay BLOB NOT NULL,
+    history_dropped INTEGER NOT NULL,
+    screen_kept INTEGER NOT NULL
+);
+INSERT INTO terminal_screens
+    (thread_id, started_seq, cols, rows, replay, history_dropped, screen_kept)
+SELECT thread_id, started_seq, cols, rows, replay, history_dropped, screen_kept
+FROM terminal_screens_without_rowid;
+DROP TABLE terminal_screens_without_rowid;
+",
+    ),
+    Migration::Sql(
+        r"
+CREATE TABLE automation_runs_new (
+    automation_id TEXT NOT NULL REFERENCES automations(id) ON DELETE CASCADE,
+    thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+    started_at INTEGER NOT NULL,
+    manual INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (automation_id, thread_id)
+);
+INSERT INTO automation_runs_new (automation_id, thread_id, started_at, manual)
+SELECT automation_id, thread_id, started_at, manual FROM automation_runs
+WHERE thread_id IN (SELECT id FROM threads);
+DROP TABLE automation_runs;
+ALTER TABLE automation_runs_new RENAME TO automation_runs;
+CREATE INDEX IF NOT EXISTS automation_runs_thread ON automation_runs(thread_id);
+CREATE INDEX IF NOT EXISTS automation_runs_started
+    ON automation_runs(automation_id, started_at DESC, thread_id DESC);
+",
+    ),
 ];
+
+#[cfg(test)]
+pub(crate) fn migrations_fingerprint(migrations: &[Migration<'_>]) -> String {
+    use sha2::{Digest as _, Sha256};
+
+    let mut hasher = Sha256::new();
+    for (index, migration) in migrations.iter().enumerate() {
+        hasher.update(b"\0migration\0");
+        hasher.update((index as u64).to_le_bytes());
+        match migration {
+            Migration::Sql(sql) => {
+                hasher.update(b"sql\0");
+                hasher.update(sql.as_bytes());
+            }
+            Migration::Guarded { sql, table, column } => {
+                hasher.update(b"guarded\0");
+                hasher.update(table.as_bytes());
+                hasher.update(b"\0");
+                hasher.update(column.as_bytes());
+                hasher.update(b"\0");
+                hasher.update(sql.as_bytes());
+            }
+            Migration::Step(step) => {
+                let name = if std::ptr::fn_addr_eq(
+                    *step,
+                    repair_thread_columns as fn(&Connection) -> Result<()>,
+                ) {
+                    "repair_thread_columns"
+                } else if std::ptr::fn_addr_eq(
+                    *step,
+                    rebuild_automations as fn(&Connection) -> Result<()>,
+                ) {
+                    "rebuild_automations"
+                } else {
+                    "unknown"
+                };
+                hasher.update(b"step\0");
+                hasher.update(name.as_bytes());
+            }
+        }
+    }
+    kg_domain::hex::encode(&hasher.finalize())
+}
 
 // An automation now holds a time, an environment and agent options, so the table is rebuilt once
 // and its old minutes and time columns go with the old shape. The runs are copied to a table with

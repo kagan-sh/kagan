@@ -48,7 +48,7 @@ impl View {
     /// An ANSI redraw of the screen as it is now.
     #[must_use]
     pub fn screen(&self) -> String {
-        lock(&self.shared.screen).draw()
+        self.shared.drained(Screen::draw)
     }
 
     /// The screen as the window draws it. An ended program no longer asks for the mouse, so wheel

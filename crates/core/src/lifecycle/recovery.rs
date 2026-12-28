@@ -193,15 +193,7 @@ async fn rest_program(handle: &WorkspaceHandle, id: &ThreadId, starting: bool) -
     if status != ThreadStatus::Idle {
         crate::thread::status::status(handle, id, ThreadStatus::Idle).await?;
     }
-    handle.update(|workspace, cx| {
-        if let Some(thread) = workspace.threads.get_mut(id)
-            && !thread.resting
-        {
-            thread.resting = true;
-            workspace.touch();
-            cx.emit(crate::WorkspaceEvent::Changed);
-        }
-    })?;
+    handle.update(|workspace, cx| workspace.mark_resting(id, cx))?;
     Ok(())
 }
 
@@ -236,9 +228,8 @@ async fn note_unresumed(handle: &WorkspaceHandle, id: &ThreadId, starting: bool)
         thread.record = record;
     })?;
     handle.update(|workspace, cx| {
-        workspace.touch();
         workspace.run_mut(id).end = Some(end);
-        cx.emit(crate::WorkspaceEvent::Changed);
+        workspace.changed(cx);
     })?;
     Ok(())
 }

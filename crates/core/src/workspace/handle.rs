@@ -238,10 +238,7 @@ impl WorkspaceHandle {
     }
 
     pub(crate) fn changed(&self) -> Result<()> {
-        self.update(|workspace, cx| {
-            workspace.touch();
-            cx.emit(WorkspaceEvent::Changed);
-        })
+        self.update(Workspace::changed)
     }
 
     pub(crate) fn link(&self, id: &ThreadId) -> Result<Link> {
@@ -467,8 +464,7 @@ impl WorkspaceHandle {
             if let Some(thread) = workspace.threads.get_mut(&raised.thread_id) {
                 thread.record.latest_attention_at = created_at;
             }
-            workspace.touch();
-            cx.emit(WorkspaceEvent::Changed);
+            workspace.changed(cx);
         })?;
         Ok(raised)
     }

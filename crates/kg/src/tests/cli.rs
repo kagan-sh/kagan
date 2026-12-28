@@ -678,6 +678,20 @@ fn self_names_the_thread_that_runs_the_command() {
 }
 
 #[test]
+fn archiving_the_callers_own_named_thread_needs_the_self_flag() {
+    let _thread = set_env("KG_THREAD_ID", std::ffi::OsStr::new("thr_self"));
+    let Err(error) = check_target(&["thread", "archive", "thr_self"]) else {
+        panic!("archive accepted the caller's own thread id without --self");
+    };
+    assert!(
+        matches!(&error, OpError::Invalid(message) if message.contains("--self")),
+        "{error}"
+    );
+    assert_eq!(check_target(&["thread", "archive", "--self"]), Ok(()));
+    assert_eq!(check_target(&["thread", "archive", "thr_other"]), Ok(()));
+}
+
+#[test]
 fn an_id_and_self_together_are_refused() {
     let _thread = set_env("KG_THREAD_ID", std::ffi::OsStr::new("thr_self"));
     let Err(OpError::Invalid(message)) = check_target(&["thread", "archive", "thr_1", "--self"])

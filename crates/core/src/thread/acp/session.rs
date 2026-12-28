@@ -6,7 +6,7 @@ use super::event::{Replay, Restored, SessionSupport};
 use super::link::AcpCommand;
 use super::link::{Edit, EditOutcome};
 use super::option::{agent_options, carried, default_mode, kept, last_options, mode_name, settled};
-use super::prompt::send_turn;
+use super::prompt::edit_turn;
 use crate::host::database::Result;
 use crate::thread::status::status;
 use crate::workspace::WorkspaceHandle;
@@ -106,7 +106,7 @@ pub(super) async fn session_opened(
 
 async fn send_edit(handle: &WorkspaceHandle, id: &ThreadId, edit: Edit) -> Result<()> {
     let lead = edit_lead(&edit);
-    let result = send_turn(
+    let result = edit_turn(
         handle,
         id,
         &edit.text,

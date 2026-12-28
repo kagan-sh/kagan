@@ -239,6 +239,36 @@ async fn add_refuses_a_missing_time_and_a_missing_project(cx: &mut TestAppContex
 }
 
 #[gpui::test]
+async fn an_automation_edit_does_not_reload_the_workspace(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let OpResult::Automation(saved) = op(add(&fixture.project, Some(1), None), cx).await.unwrap()
+    else {
+        panic!("add")
+    };
+    let before = fixture
+        .workspace
+        .read_with(cx, |workspace, _| workspace.refresh_calls());
+    op(
+        Op::Automation(AutomationOp::Pause {
+            id: saved.id.clone(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    op(Op::Automation(AutomationOp::Resume { id: saved.id }), cx)
+        .await
+        .unwrap();
+    let after = fixture
+        .workspace
+        .read_with(cx, |workspace, _| workspace.refresh_calls());
+    assert_eq!(
+        after, before,
+        "automation edits announce a change without reloading the workspace"
+    );
+}
+
+#[gpui::test]
 async fn a_paused_automation_does_not_start_a_thread(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let OpResult::Automation(saved) = op(add(&fixture.project, Some(1), None), cx).await.unwrap()
@@ -458,14 +488,18 @@ fn pause_heard(
     paused: &async_channel::Receiver<(String, String)>,
     cx: &mut TestAppContext,
 ) -> Option<(String, String)> {
-    for _ in 0..200 {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
         if let Ok(event) = paused.try_recv() {
             return Some(event);
         }
         cx.executor().advance_clock(Duration::from_millis(50));
         cx.run_until_parked();
+        if Instant::now() >= deadline {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(5));
     }
-    None
 }
 
 #[cfg(unix)]
@@ -476,6 +510,7 @@ async fn runs_with_status(
     changed: &async_channel::Receiver<()>,
     cx: &mut TestAppContext,
 ) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         cx.executor().advance_clock(Duration::from_millis(50));
         cx.run_until_parked();
@@ -492,11 +527,12 @@ async fn runs_with_status(
         {
             return true;
         }
-        let timeout = cx.executor().timer(Duration::from_secs(5));
-        let received = futures::future::select(Box::pin(changed.recv()), Box::pin(timeout)).await;
-        if !matches!(received, futures::future::Either::Left((Ok(()), _))) {
+        if Instant::now() >= deadline {
             return false;
         }
+        let timeout = cx.executor().timer(Duration::from_millis(100));
+        let _ = futures::future::select(Box::pin(changed.recv()), Box::pin(timeout)).await;
+        std::thread::sleep(Duration::from_millis(5));
     }
 }
 

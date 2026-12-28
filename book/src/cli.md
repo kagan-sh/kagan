@@ -652,7 +652,7 @@ Commands:
   details               The thread's folder, program, branch, base branch and last commits, read from git without fetching
   links                 http and https links printed in the thread's terminals: the program's, then each extra one. A link printed again moves to the end
   option                Choose one of the agent's modes or options, as the thread lists them
-  archive               Archive a thread (`--self` for the thread that runs it)
+  archive               Archive a thread (`--self` for the thread that runs it; a named id equal to `KG_THREAD_ID` also needs `--self`)
   unarchive             Bring back an archived thread
   delete                Delete a thread and its history for good (`--self` for the thread that runs it)
   delete-archived       Delete each archived thread and its history for good
@@ -1350,7 +1350,7 @@ Options:
 ## `kg thread archive`
 
 ```text
-Archive a thread (`--self` for the thread that runs it)
+Archive a thread (`--self` for the thread that runs it; a named id equal to `KG_THREAD_ID` also needs `--self`)
 
 Usage: kg thread archive [OPTIONS] <ID>
 

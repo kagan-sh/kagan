@@ -3,10 +3,10 @@ use std::ffi::OsString;
 use kg_domain::{EnvironmentStatus, ExtraTerminal, OpError, OpResult, TerminalOp, ThreadId};
 use kg_terminal::{Launch, Terminal, View};
 
+use crate::Workspace;
 use crate::common::missing;
 use crate::host::database::Result;
 use crate::workspace::WorkspaceHandle;
-use crate::{Workspace, WorkspaceEvent};
 
 pub(crate) const MAX_EXTRA_TERMINALS: usize = 8;
 
@@ -32,7 +32,7 @@ pub(super) async fn run(handle: &WorkspaceHandle, op: TerminalOp) -> Result<OpRe
                 .position(|(n, _)| *n == number)
                 .ok_or_else(|| missing("terminal", &number))?;
             open.remove(index);
-            cx.emit(WorkspaceEvent::Changed);
+            workspace.emit_changed(cx);
             Ok(OpResult::Done)
         })?,
     }
@@ -100,7 +100,7 @@ async fn open(handle: &WorkspaceHandle, id: ThreadId) -> Result<OpResult> {
         let number = extras.last;
         extras.open.push((number, terminal));
         super::terminal::follow_terminals(workspace, cx);
-        cx.emit(WorkspaceEvent::Changed);
+        workspace.emit_changed(cx);
         OpResult::Terminals(vec![ExtraTerminal {
             number,
             title: None,

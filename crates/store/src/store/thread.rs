@@ -411,6 +411,34 @@ impl super::Store {
         found(changed, "thread", id)
     }
 
+    pub fn resting_threads(&self) -> Result<Vec<ThreadId>> {
+        let mut statement = self
+            .conn
+            .prepare_cached("SELECT id FROM threads WHERE resting != 0 ORDER BY id")?;
+        let ids = statement
+            .query_map([], |row| Ok(row.get::<_, Text<_>>("id")?.0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(ids)
+    }
+
+    pub fn set_thread_resting(&self, id: &ThreadId, resting: bool) -> Result<()> {
+        self.conn.execute(
+            "UPDATE threads SET resting = ?2 WHERE id = ?1",
+            params![Text(id), resting],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_resting_threads(&self, ids: &[ThreadId]) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute("UPDATE threads SET resting = 0 WHERE resting != 0", [])?;
+        for id in ids {
+            tx.execute("UPDATE threads SET resting = 1 WHERE id = ?1", [Text(id)])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn set_title(&self, id: &ThreadId, title: &str) -> Result<()> {
         let changed = self.conn.execute(
             "UPDATE threads SET title = ?2, title_locked = 1 WHERE id = ?1",
