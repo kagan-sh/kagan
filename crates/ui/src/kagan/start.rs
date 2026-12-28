@@ -28,8 +28,6 @@ fn setup_script(setup: &PinnedSetup) -> Option<(&str, bool)> {
 }
 
 impl Reuse {
-    // The ended thread's folder, when core would run a new thread in it: the thread is not
-    // archived, and the folder must exist, belong to the thread's project, and be ready.
     pub(super) fn of(thread: &ThreadId, cx: &App) -> Option<Self> {
         let client = crate::HostClient::global(cx);
         let record = client.thread(thread, cx)?;
@@ -76,7 +74,6 @@ impl StartState {
         self.link.unwrap_or(kg_domain::Link::Acp)
     }
 
-    // The name the person typed, or none to keep the program's name.
     pub(super) fn title_text(&self, cx: &App) -> Option<String> {
         let text = self.title.as_ref()?.read(cx).value().trim().to_owned();
         (!text.is_empty()).then_some(text)
@@ -107,7 +104,6 @@ impl StartState {
 }
 
 impl StartState {
-    // The ended thread the screen came from, so leaving the screen returns to it.
     pub(super) fn take_reuse_thread(&mut self) -> Option<ThreadId> {
         self.reuse.take().map(|reuse| reuse.thread)
     }
@@ -120,14 +116,12 @@ impl StartState {
         self.ask.as_ref().map(Ask::focus)
     }
 
-    // Where the ask leads when it is left: the welcome window unless Settings opened it.
     pub(super) fn ask_back(&self) -> AskBack {
         self.ask
             .as_ref()
             .map_or(AskBack::Welcome, |ask| ask.back_to)
     }
 
-    // The ask is the start screen's, so leaving that screen drops its words and title too.
     pub(super) fn clear_ask(&mut self) {
         self.ask = None;
         self.ask_note = None;
@@ -135,8 +129,6 @@ impl StartState {
         self.back = None;
     }
 
-    // Another project for the plugin ask: its words and title stay, the project's own
-    // branches and setup are read again.
     pub(super) fn follow_project(&mut self) {
         self.pick = BranchPick::Current;
         self.intent = ProjectIntent::Current;
@@ -176,8 +168,6 @@ fn project_kind(project: &ProjectId, cx: &App) -> Option<ProjectKind> {
         .map(|project| project.kind)
 }
 
-// Waits for the new thread to show its prompt, then pastes the text once the screen settles.
-// Returns false when it did not paste, after 15 seconds or when the paste fails.
 async fn follow_prompt(id: ThreadId, text: String, cx: &mut AsyncApp) -> bool {
     let started = Instant::now();
     let mut previous = None;
@@ -227,8 +217,6 @@ pub(super) use menu::{BRANCH_CONTEXT, CloseBranchMenu};
 pub(in crate::kagan) use render::form_width;
 
 pub(crate) const START_CONTEXT: &str = "NewThreadScreen";
-// The form's controls. Enter is theirs (a focused button activates itself), so this context
-// stops the screen's Enter binding from reaching them.
 pub(crate) const CONTROLS_CONTEXT: &str = "NewThreadControls";
 
 actions!(kagan, [LeaveStart, StartThread]);
@@ -243,12 +231,10 @@ impl Kagan {
 }
 
 impl Kagan {
-    // Enter starts the thread only when Start is enabled, the same test that draws it enabled.
     pub(super) fn start_thread(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Shown::Start(project) = self.screen.shown() else {
             return;
         };
-        // The script has no answer yet: the default is Run.
         if let Some((project, hash)) = self.setup_pending() {
             crate::kagan::person::with_person_action(|action| {
                 self.choose_setup(project, hash, true, action, window, cx);
@@ -272,14 +258,10 @@ impl Kagan {
             && self.picker.read(cx).command(cx).is_ok()
     }
 
-    // Escape first closes an open branch menu, then an open program card, and leaves the screen only
-    // when neither was open. The title keeps its words because closing a card does not reload it.
     pub(super) fn escape_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.close_project_picker(window, cx) {
             return;
         }
-        // Escape unwinds one layer: the branch menu over the screen closes before the setup's
-        // answer is given.
         if self.close_branch_menu(window, cx) {
             cx.notify();
             return;
@@ -289,7 +271,6 @@ impl Kagan {
                 .update(cx, |picker, cx| picker.close_list(window, cx));
             return;
         }
-        // A setup script with no answer yet: Escape says Skip and starts without it.
         if let Some((project, hash)) = self.setup_pending() {
             crate::kagan::person::with_person_action(|action| {
                 self.choose_setup(project, hash, false, action, window, cx);
@@ -299,8 +280,6 @@ impl Kagan {
         self.leave_start(window, cx);
     }
 
-    // Cancel leaves the screen, and a branch menu open over it closes with it. The thread that was
-    // shown when the screen opened comes back, with the control that opened it.
     pub(super) fn leave_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.start.project_picker = None;
         self.close_branch_menu(window, cx);
@@ -313,14 +292,11 @@ impl Kagan {
             Some(thread) => self.select(thread, window, cx),
             None => self.show_work(Shown::Nothing, window, cx),
         }
-        // The page the ask left is the one the person was reading, and its section list keeps the
-        // keyboard. Deferred, so the start screen's own focus restore no longer applies.
         if ask_back == AskBack::Installed {
             cx.defer_in(window, |this, window, cx| {
                 this.manage_plugins(window, cx);
             });
         }
-        // `+` opens over the thread the person was on, so Cancel puts it back.
         if let Some(thread) = self.start.back.take()
             && self.record(&thread, cx).is_some()
         {
@@ -334,7 +310,6 @@ impl Kagan {
         cx.notify();
     }
 
-    // The script failed and was not changed since, so Start runs the setup again.
     pub(super) fn setup_retry_pending(&self) -> bool {
         self.start
             .setup_failure
@@ -352,8 +327,6 @@ impl Kagan {
         }
     }
 
-    // Tab walks the form and scrolls the control it lands on into view, so the foot is reachable
-    // without a pointer even when the form is taller than the page.
     pub(super) fn start_next_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         window.focus_next(cx);
         self.reveal_start(window, cx);
@@ -406,7 +379,6 @@ impl Kagan {
         let Some(reuse) = Reuse::of(thread, cx) else {
             return;
         };
-        // The folder is the only choice here, so the branches are not read.
         self.open_start(&reuse.project, window, cx);
         self.start.reuse = Some(reuse);
         cx.notify();

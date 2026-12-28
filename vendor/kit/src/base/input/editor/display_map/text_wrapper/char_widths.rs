@@ -1,12 +1,3 @@
-//! Wrapping lines with tabs and non-ASCII text by summing per-character widths.
-//!
-//! In a monospace font the width of a line is the sum of the advances of its characters, so a
-//! line made only of characters that never combine with a neighbor can be measured without
-//! shaping every prefix of it. New characters are shaped once, many to a shaping call, and each
-//! distinct line is compared with the shaper once, so a wrong sum is caught before a break could
-//! move. Lines of printable ASCII and tabs share one such comparison, because their widths come
-//! from the checked monospace table.
-
 use std::{
     collections::HashMap,
     hash::{DefaultHasher, Hash, Hasher},
@@ -16,60 +7,44 @@ use std::{
 use gpui::{Pixels, px};
 
 use super::monospace::{MonospaceWidths, TABLE_CHARS, is_printable_ascii};
-use crate::base::input::tab_stops::next_tab_stop;
 
-/// Capacity, in entries, above which a wrap pass releases the line buffers.
 const MAX_RETAINED_ENTRIES: usize = 64 * 1024;
 
-/// Checked lines remembered before the record is cleared.
 const MAX_CHECKED_LINES: usize = 1 << 20;
 
-/// How far a character's eight-fold run may differ from eight times its single advance, in pixels.
+fn next_tab_stop(x: f64, stop: f64) -> f64 {
+    if stop <= 0. {
+        return x;
+    }
+    stop * ((x / stop).floor() + 1.)
+}
+
 const ADVANCE_TOLERANCE: f64 = 0.01;
 
-/// Copies of a new character shaped in a row to measure it.
 const RUN_CHARS: usize = 8;
 
-/// New characters measured by one shaping call. Glyph positions are `f32`, so a longer batch
-/// would round the positions near its end by more than `ADVANCE_TOLERANCE` allows.
 const BATCH_CHARS: usize = 16;
 
-/// Largest difference, in pixels, between a summed and a shaped line width that passes the check.
 const LINE_TOLERANCE: f32 = 0.01;
 
-/// Share of a line's width that the check also allows, for long lines. The shaper adds glyph
-/// positions in `f32`, whose rounding grows with the width: at about 1000 px it passes
-/// `LINE_TOLERANCE`. This share keeps the allowance near a few `f32` steps at any width, so it
-/// absorbs that rounding and stays far below one column for lines of normal length. Only a
-/// line tens of thousands of columns long allows several pixels.
 const LINE_TOLERANCE_RATIO: f32 = 1e-5;
 
-/// Advances of single characters in one font, and the lines already checked against the shaper.
 #[derive(Default)]
 pub(super) struct CharWidths {
-    /// Advance of one printable ASCII character, set from the monospace table.
     ascii: Option<f64>,
-    /// Advance of each other eligible character. `None` marks a character that failed the check.
     others: HashMap<char, Option<f64>>,
     checks: LineChecks,
-    /// Result of the one check that covers every line of printable ASCII and tabs. `None` until
-    /// the first such line.
     ascii_tabs_check: Option<bool>,
-    /// `prefix[i]` is the summed advance of the characters before byte `i`, tabs counted as 0.
     prefix: Vec<f64>,
-    /// Byte offsets of the tabs in the line, in order.
     tabs: Vec<usize>,
-    /// Characters of the line that have no entry in `others` yet.
     unmeasured: Vec<char>,
 }
 
 impl CharWidths {
-    /// Forget everything. Call when the font, the font size, or the tab size changes.
     pub(super) fn clear(&mut self) {
         *self = Self::default();
     }
 
-    /// Drop the line buffers when a very long line has grown them past the retained limit.
     pub(super) fn release_excess(&mut self) {
         if self.prefix.capacity() > MAX_RETAINED_ENTRIES {
             self.prefix = Vec::new();
@@ -82,10 +57,6 @@ impl CharWidths {
         }
     }
 
-    /// Widths for `line`, or `None` when the line must be shaped.
-    ///
-    /// `shaped` returns the shaped width of a string after tab expansion. `glyph_starts` returns
-    /// the x position of each glyph of a string, followed by the width of the string.
     pub(super) fn line_widths(
         &mut self,
         line: &str,
@@ -113,10 +84,6 @@ impl CharWidths {
         passed.then(|| self.view(tab_stop))
     }
 
-    /// Fill `prefix` and `tabs` for `line`, measuring characters not seen before.
-    ///
-    /// Returns whether the line is only printable ASCII and tabs, or `None` when the line holds a
-    /// character that must be shaped.
     fn fill_prefix(
         &mut self,
         line: &str,
@@ -135,10 +102,6 @@ impl CharWidths {
         }
     }
 
-    /// Fill `prefix` and `tabs` from the advances already known.
-    ///
-    /// When the line has characters with no advance yet, they are left in `unmeasured` and the
-    /// buffers are not complete.
     fn sum_known(&mut self, line: &str) -> Summed {
         let Some(ascii) = self.ascii else {
             return Summed::Ineligible;
@@ -177,7 +140,6 @@ impl CharWidths {
         }
     }
 
-    /// Measure the characters in `unmeasured`, several to a shaping call.
     fn measure_new(
         &mut self,
         shaped: &mut impl FnMut(&str) -> Pixels,
@@ -197,15 +159,6 @@ impl CharWidths {
         self.unmeasured = new;
     }
 
-    /// Measure every character of `batch` with one shaping call.
-    ///
-    /// The shaped text is a run of each character, with a space between runs. The last glyph of a
-    /// run stands next to a space or the end of the text, so its advance is the advance of the
-    /// character on its own. A character whose run is not `RUN_CHARS` times that advance changes
-    /// width next to itself and is rejected.
-    ///
-    /// Returns false, having recorded nothing, when the shaper did not return one glyph per
-    /// character, because the glyphs cannot be matched to characters then.
     fn measure_batch(
         &mut self,
         batch: &[char],
@@ -234,7 +187,6 @@ impl CharWidths {
         true
     }
 
-    /// Measure `c` with two shaping calls, on its own and as a run.
     fn measure_alone(&mut self, c: char, shaped: &mut impl FnMut(&str) -> Pixels) {
         let mut text = c.to_string();
         let one = f64::from(f32::from(shaped(&text)));
@@ -243,23 +195,12 @@ impl CharWidths {
         self.record(c, one, run);
     }
 
-    /// Record the advance of `c` from its width alone and as a run of `RUN_CHARS`.
     fn record(&mut self, c: char, one: f64, run: f64) {
         let count = RUN_CHARS as f64;
         let passed = one > 0.0 && (run - count * one).abs() <= ADVANCE_TOLERANCE;
         self.others.insert(c, passed.then_some(run / count));
     }
 
-    /// Whether lines of printable ASCII and tabs are measured correctly.
-    ///
-    /// Their widths come from the monospace table, which is already checked against the shaper,
-    /// and from tab stop arithmetic. Only the arithmetic is new, so the first such line is
-    /// compared with the shaper and its result stands for the rest.
-    ///
-    /// That holds only while this arithmetic and the shaped path's tab expansion end every tab
-    /// on the same stop, which both get from [`next_tab_stop`]. A change to either must keep
-    /// them on that one function, or later lines can measure a stop off without a check
-    /// catching it.
     fn passes_ascii_tabs_check(
         &mut self,
         line: &str,
@@ -274,8 +215,6 @@ impl CharWidths {
         passed
     }
 
-    /// Whether the summed width of `line` matches its shaped width, shaping it once per distinct
-    /// text. The result does not depend on the wrap width.
     fn passes_line_check(
         &mut self,
         line: &str,
@@ -293,7 +232,6 @@ impl CharWidths {
         passed
     }
 
-    /// Whether the summed width of `line`, whose prefix sums are filled, equals its shaped width.
     fn matches_shaper(
         &self,
         line: &str,
@@ -314,17 +252,12 @@ impl CharWidths {
     }
 }
 
-/// What `CharWidths::sum_known` found in a line.
 enum Summed {
-    /// Every character has an advance, and the buffers are filled.
     Done { ascii_and_tabs: bool },
-    /// The line holds a character that must be shaped.
     Ineligible,
-    /// The line holds eligible characters that are not measured yet.
     Unmeasured,
 }
 
-/// Widths of the substrings of one line.
 pub(super) struct LineWidths<'a> {
     prefix: &'a [f64],
     tabs: &'a [usize],
@@ -332,7 +265,6 @@ pub(super) struct LineWidths<'a> {
 }
 
 impl LineWidths<'_> {
-    /// Width of `line[range]` measured as a string of its own, so tab stops count from `range.start`.
     pub(super) fn width(&self, range: Range<usize>) -> Pixels {
         let first = self.tabs.partition_point(|&tab| tab < range.start);
         let last = self.tabs.partition_point(|&tab| tab < range.end);
@@ -348,14 +280,12 @@ impl LineWidths<'_> {
     }
 }
 
-/// Lines already compared with the shaper, keyed by a hash of their text.
 #[derive(Default)]
 struct LineChecks {
     results: HashMap<u64, bool>,
 }
 
 impl LineChecks {
-    /// Whether `line` must be compared with the shaper now. Always true for a line not seen before.
     fn needs_check(&self, key: u64) -> bool {
         !self.results.contains_key(&key)
     }
@@ -368,10 +298,6 @@ impl LineChecks {
     }
 }
 
-/// Whether `c` is one grapheme cluster on its own that never combines with a neighbor.
-///
-/// A line made only of these characters is wrapped by summed widths. Everything else, such as
-/// emoji, combining marks, and joining scripts, stays on the shaped path.
 pub(super) fn is_fast_char(c: char) -> bool {
     matches!(
         c,
@@ -387,10 +313,6 @@ pub(super) fn is_fast_char(c: char) -> bool {
             | '\u{0451}'
             | '\u{2010}'..='\u{2027}'
             | '\u{2030}'..='\u{203A}'
-            // Arrows, math operators, key symbols (⌘ ⌥ ⌃ ⏎), and box drawing
-            // and geometric shapes, without the characters drawn as emoji by default
-            // (⌚ ⌛ ⏩-⏳ ⏸-⏺ ◽ ◾). Notes and changelogs use them often, and a line with
-            // one of them was shaped prefix by prefix again at every new wrap width.
             | '\u{2190}'..='\u{22FF}'
             | '\u{2300}'..='\u{2319}'
             | '\u{231C}'..='\u{23E8}'

@@ -92,7 +92,6 @@ pub(super) fn open_saved_prompts(_: &OpenSavedPrompts, _: &mut Window, cx: &mut 
     main_window::dispatch(WindowOp::SavedPrompts, cx);
 }
 
-// The two keys the welcome buttons do not already print, looked up from the live bindings.
 pub(super) fn welcome_hints(cx: &App) -> AnyElement {
     let hints: Vec<String> = [
         ("Command list", &OpenCommandList as &dyn Action),
@@ -116,7 +115,6 @@ pub(super) fn welcome_hints(cx: &App) -> AnyElement {
 
 impl Kagan {
     fn open_commands(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
-        // One panel at a time: the list takes the keyboard, so every chat's card or list goes.
         let embeds = super::chat::shown_threads(None, cx);
         let chats: Vec<_> = self
             .shown_chat()
@@ -183,14 +181,11 @@ impl Kagan {
             self.search_saved("", window, cx);
         }
         if mode == Mode::Threads {
-            // The palette opens on the recent threads, not on "No threads match.".
             self.find_threads("", window, cx);
         }
         cx.notify();
     }
 
-    // The layer's field changed: a list that asks the workspace for its rows searches again, and
-    // a list that filters its own rows only has to be drawn again.
     fn query_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(list) = self.commands.as_ref() else {
             return;
@@ -253,8 +248,6 @@ struct LayerKeys {
     enter: Vec<(FocusHandle, EnterAction)>,
 }
 
-// One list for the Tab ring and the buttons that take Enter, so a new stop cannot be added to
-// one without the other.
 fn layer_keys(list: &CommandList, window: &mut Window, cx: &mut App) -> LayerKeys {
     let field = list.query.read(cx).focus_handle(cx);
     let entries: Vec<(FocusHandle, Option<EnterAction>)> = match (&list.mode, &list.draft) {
@@ -271,7 +264,6 @@ fn layer_keys(list: &CommandList, window: &mut Window, cx: &mut App) -> LayerKey
                     Some(EnterAction::Cancel),
                 ),
             ];
-            // A Save the draft still waits on takes no Tab: Enter there would do nothing.
             if list.draft_waiting(draft, cx).is_none() {
                 entries.push((
                     crate::design::tab_stop(window, cx, "saved-prompt-save-focus"),
@@ -288,7 +280,6 @@ fn layer_keys(list: &CommandList, window: &mut Window, cx: &mut App) -> LayerKey
                 ),
                 (field, None),
             ];
-            // No row is selected on an empty list, so there is no `…` to stop on.
             if list.state.read(cx).selected_index().is_some() {
                 entries.push((
                     crate::design::tab_stop(window, cx, "saved-prompt-menu-focus"),
@@ -307,8 +298,6 @@ fn layer_keys(list: &CommandList, window: &mut Window, cx: &mut App) -> LayerKey
     LayerKeys { stops, enter }
 }
 
-// The card's frame and the keys every mode shares; the Tab ring and Enter targets stay with
-// the mode's own key list.
 fn layer_card(id: &'static str, mode: Mode, cx: &mut Context<Kagan>) -> gpui::Stateful<gpui::Div> {
     design::overlay::card(id, cx)
         .key_context("CommandList")
@@ -342,7 +331,6 @@ fn layer_card(id: &'static str, mode: Mode, cx: &mut Context<Kagan>) -> gpui::St
         }))
         .on_mouse_down_out(
             cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
-                // A toast is above the layer and its press is not a press outside the card.
                 if let Some(stack) = crate::ui_registry::bounds(window, "toast-stack")
                     && stack.contains(&event.position)
                 {
@@ -394,8 +382,6 @@ pub(super) fn layer(
         list.mode,
         cx,
     )
-    // The search field owns PageUp and PageDown and can only move its own cursor with them, so a
-    // page of rows is out of reach until the card takes the keys first.
     .when(paged, move |card| {
         card.capture_key_down(move |event: &KeyDownEvent, window, cx| {
             let down = match event.keystroke.key.as_str() {
@@ -442,8 +428,6 @@ pub(super) fn layer(
         Content::List(command, _) => (*command).into_any_element(),
         Content::Draft(view) => view,
     };
-    // A nested element carries the saved-prompt key scope, so the card's CommandList context
-    // stays in the stack for its Tab ring.
     let body = if list.mode == Mode::Saved {
         div()
             .key_context(saved::CONTEXT)
@@ -453,8 +437,6 @@ pub(super) fn layer(
         body
     };
     let card = card.child(body);
-    // The layer starts at the window's own origin now, so the card's 48 points are measured
-    // from the body's top, below the title bar.
     let top = kg_kit::component::TITLE_BAR_HEIGHT;
     Some(design::overlay::frame(card, top, cx))
 }

@@ -5,7 +5,7 @@ use gpui::{
 };
 use kg_domain::{Link, Project};
 use kg_kit::component::ActiveTheme as _;
-use kg_kit::component::menu::{DropdownMenu as _, PopupMenu};
+use kg_kit::component::menu::PopupMenu;
 use kg_kit::component::{h_flex, v_flex};
 
 use super::list::Pick;
@@ -179,7 +179,7 @@ fn project_picker(
     let focus = open.edit.project_focus.clone();
     let trigger = quiet_as("button-automation-project-quiet", shown.clone(), &focus, cx)
         .tooltip("Project")
-        .dropdown_menu(menu);
+        .menu(menu);
     div()
         .id("automation-project")
         .ui_report_as(Facts {

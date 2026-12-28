@@ -11,7 +11,7 @@ use gpui::{
     Styled as _, Window, div, px,
 };
 use kg_domain::{Op, Role, ThreadOp};
-use kg_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
+use kg_kit::component::{ActiveTheme as _, v_flex};
 
 impl ChatView {
     pub(super) fn open_confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -68,34 +68,35 @@ impl ChatView {
         let focus = cx.focus_handle().tab_stop(true);
         let confirm_focus = focus.clone();
         let cancel_weak = weak.clone();
-        window.open_alert_dialog(cx, move |dialog, _, cx| {
-            let ok = weak.clone();
-            let cancel = cancel_weak.clone();
-            dialog
-                .title("Edit and rerun this message?")
-                .description(prompt.clone())
-                .footer(confirm_footer(
+        let shown = prompt.clone();
+        let ok = weak.clone();
+        crate::design::modal::Modal::new()
+            .title("Edit and rerun this message?")
+            .body(move |_, _| shown.clone().into_any_element())
+            .footer(move |_, cx| {
+                confirm_footer(
                     "edit-rerun",
                     "Edit and rerun",
                     &confirm_focus,
                     cx.theme().danger,
                     cx.theme().danger_foreground,
                     cx,
-                ))
-                .on_ok(move |_, window, cx| {
-                    _ = ok.update(cx, |this, cx| {
-                        crate::kagan::person::with_person_action(|action| {
-                            this.confirm_sent(action, window, cx);
-                        });
+                )
+                .into_any_element()
+            })
+            .on_ok(move |window, cx| {
+                _ = ok.update(cx, |this, cx| {
+                    crate::kagan::person::with_person_action(|action| {
+                        this.confirm_sent(action, window, cx);
                     });
-                    true
-                })
-                .on_cancel(move |_, window, cx| {
-                    _ = cancel.update(cx, |this, cx| this.refocus_editor(window, cx));
-                    true
-                })
-        });
-        drop(focus);
+                });
+                true
+            })
+            .on_cancel(move |window, cx| {
+                _ = cancel_weak.update(cx, |this, cx| this.refocus_editor(window, cx));
+                true
+            })
+            .open(window, cx);
     }
 
     fn confirm_sent(

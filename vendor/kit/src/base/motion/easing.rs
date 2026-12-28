@@ -2,7 +2,6 @@ use std::{fmt, num::NonZeroU32, rc::Rc, sync::Arc};
 
 use crate::base::animation::{cubic_bezier, unclamped_cubic_bezier};
 
-/// The point at which a stepped easing jumps.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum StepPosition {
     JumpStart,
@@ -11,7 +10,6 @@ pub enum StepPosition {
     JumpBoth,
 }
 
-/// One output and its optional input position in a CSS-like `linear()` curve.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LinearStop {
     pub output: f32,
@@ -34,11 +32,8 @@ impl LinearStop {
     }
 }
 
-/// Invalid easing configuration.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum EasingError {
-    /// Retained for source compatibility. New validation reports
-    /// [`Self::InvalidBezierControlPoint`].
     #[deprecated(note = "use InvalidBezierControlPoint")]
     InvalidBezierX,
     InvalidBezierControlPoint,
@@ -61,7 +56,6 @@ impl fmt::Display for EasingError {
 
 impl std::error::Error for EasingError {}
 
-/// A cheap, cloneable CSS-compatible easing policy.
 #[derive(Clone, Default)]
 pub enum Easing {
     Linear,
@@ -175,17 +169,6 @@ impl Easing {
         ))
     }
 
-    /// Map elapsed `progress`, clamped to `0..=1`, through the curve.
-    ///
-    /// The output may leave `0..=1`: a cubic Bézier with y control points
-    /// outside that range anticipates or overshoots, and linear stops or a
-    /// custom curve may do the same. Clamp the result where it drives an
-    /// opacity or a color.
-    ///
-    /// A curve built directly rather than through [`Self::steps`] or
-    /// [`Self::linear_stops`] may have nothing to sample: `LinearStops` with
-    /// no stops, or one `JumpNone` step, which has no jump. Such a curve
-    /// samples as [`Self::Linear`].
     #[inline]
     pub fn sample(&self, progress: f32) -> f32 {
         let progress = progress.clamp(0.0, 1.0);

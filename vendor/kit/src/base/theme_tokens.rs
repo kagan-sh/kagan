@@ -1,8 +1,3 @@
-//! Semantic design tokens shared by application-owned components.
-//!
-//! These tokens describe visual roles and scales. They intentionally do not
-//! contain component names such as `button`, `table`, or `sidebar`.
-
 use gpui::{BoxShadow, FontWeight, Hsla, Pixels, SharedString, hsla, point, px, rgba};
 use serde::{Deserialize, Serialize};
 
@@ -36,11 +31,6 @@ pub struct ColorTokens {
     pub border: Hsla,
     pub input: Hsla,
     pub ring: Hsla,
-    /// Background painted behind selected text.
-    ///
-    /// Selection quads are painted under the glyphs, so this is a translucent
-    /// wash that leaves the text legible. It carries a serde default so
-    /// palettes written before the token existed still load.
     #[serde(default = "ColorTokens::default_selection")]
     pub selection: Hsla,
 }
@@ -52,7 +42,6 @@ impl Default for ColorTokens {
 }
 
 impl ColorTokens {
-    /// Default light palette, aligned with gpui-component's Default Light theme.
     pub fn light() -> Self {
         Self {
             background: hsla(0., 0., 1., 1.),
@@ -76,7 +65,6 @@ impl ColorTokens {
         }
     }
 
-    /// Default dark palette, aligned with gpui-component's Default Dark theme.
     pub fn dark() -> Self {
         Self {
             background: hsla(0., 0., 0.039, 1.),
@@ -100,7 +88,6 @@ impl ColorTokens {
         }
     }
 
-    /// The selection color a palette falls back to when it predates the token.
     fn default_selection() -> Hsla {
         Self::light().selection
     }
@@ -165,7 +152,6 @@ pub struct TextStyleToken {
 }
 
 impl Default for TextStyleToken {
-    /// The body text style, matching [`TypographyTokens::md`].
     fn default() -> Self {
         text_style(16., 24.)
     }

@@ -10,14 +10,6 @@ use crate::base::{TextSelectionHandle, TextSelectionRegistration, TextSelectionR
 
 type RevealHandlerFn = dyn Fn(Bounds<Pixels>, &mut Window, &mut App);
 
-/// Plain text that participates in the window-scoped [`TextSelection`](crate::base::TextSelection).
-///
-/// Use [`Self::new`] for an independent run, or [`Self::with_handle`] when
-/// several elements form one selectable document.
-///
-/// Applications must render one [`crate::base::TextSelectionLayer`] above their
-/// content and call [`crate::base::init`] during startup. Selection and copy then
-/// work without depending on `gpui-component`.
 pub struct SelectableText {
     id: ElementId,
     handle: Option<TextSelectionHandle>,
@@ -30,17 +22,13 @@ pub struct SelectableText {
     reveal_handler: Option<Box<RevealHandlerFn>>,
 }
 
-/// The range last revealed by a [`SelectableText`], so a reveal only runs
-/// when the requested range changes.
 struct RevealedRange(Range<usize>);
 
 impl SelectableText {
-    /// Creates a run that owns its own selection.
     pub fn new(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Self {
         Self::build(id.into(), None, text.into())
     }
 
-    /// Creates a run that joins the document `handle` belongs to.
     pub fn with_handle(
         id: impl Into<ElementId>,
         handle: TextSelectionHandle,
@@ -63,21 +51,16 @@ impl SelectableText {
         }
     }
 
-    /// Places this run in reading order among the others sharing its handle.
     pub fn document_order(mut self, order: u64) -> Self {
         self.document_order = order;
         self
     }
 
-    /// Sets the text style the run is laid out and painted with.
     pub fn text_style(mut self, style: TextStyleRefinement) -> Self {
         self.text_style = Some(style);
         self
     }
 
-    /// Styles ranges of the text, such as the matches of a search, as
-    /// [`StyledText::with_highlights`] does. The ranges are UTF-8 offsets, in
-    /// order and without overlap.
     pub fn highlights(
         mut self,
         highlights: impl IntoIterator<Item = (Range<usize>, HighlightStyle)>,
@@ -86,25 +69,16 @@ impl SelectableText {
         self
     }
 
-    /// Overrides the selection background, which defaults to the theme's
-    /// `colors.selection` token.
     pub fn selection_color(mut self, color: Hsla) -> Self {
         self.selection_color = Some(color);
         self
     }
 
-    /// Request that the visual line containing the start of this UTF-8 byte
-    /// range scroll into view. The line is revealed once when the range is
-    /// first supplied or changes, matching `TextViewState::reveal_range`, so
-    /// the user can scroll away afterwards. Invalid ranges are ignored.
     pub fn reveal_range(mut self, range: Range<usize>) -> Self {
         self.reveal_range = Some(range);
         self
     }
 
-    /// Receive the requested line's bounds in window coordinates during
-    /// prepaint, for containers that manage scrolling through a custom handle.
-    /// Without a handler, the element requests GPUI autoscroll.
     pub fn on_reveal(
         mut self,
         handler: impl Fn(Bounds<Pixels>, &mut Window, &mut App) + 'static,
@@ -173,10 +147,8 @@ impl SelectableText {
     }
 }
 
-/// What a run that owns its selection keeps between frames.
 struct OwnedSelection {
     handle: TextSelectionHandle,
-    // A drag changes the selection without a frame of its own.
     _refresh: Subscription,
 }
 

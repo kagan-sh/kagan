@@ -4,7 +4,6 @@ use ropey::{LineType, Rope, RopeSlice};
 use sum_tree::Bias;
 use unicode_segmentation::{GraphemeCursor, GraphemeIncomplete, UnicodeSegmentation};
 
-/// Parser-independent byte/row/column position used for incremental edits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Point {
     pub row: usize,
@@ -17,7 +16,6 @@ impl Point {
     }
 }
 
-/// Parser-independent description of an incremental text replacement.
 #[derive(Debug, Clone, Copy)]
 pub struct InputEdit {
     pub start_byte: usize,
@@ -28,7 +26,6 @@ pub struct InputEdit {
     pub new_end_position: Point,
 }
 
-/// A zero-based line and character position.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct Position {
     pub line: u32,
@@ -47,7 +44,6 @@ impl From<(u32, u32)> for Position {
     }
 }
 
-/// An iterator over the lines of a `Rope`.
 pub struct RopeLines<'a> {
     rope: &'a Rope,
     row: usize,
@@ -55,7 +51,6 @@ pub struct RopeLines<'a> {
 }
 
 impl<'a> RopeLines<'a> {
-    /// Create a new `RopeLines` iterator.
     pub fn new(rope: &'a Rope) -> Self {
         let end_row = rope.lines_len();
         Self {
@@ -95,200 +90,45 @@ impl<'a> Iterator for RopeLines<'a> {
 impl std::iter::ExactSizeIterator for RopeLines<'_> {}
 impl std::iter::FusedIterator for RopeLines<'_> {}
 
-/// An extension trait for [`Rope`] to provide additional utility methods.
 pub trait RopeExt {
-    /// Start offset of the line at the given row (0-based) index.
-    ///
-    /// # Example
-    ///
-    /// ```
-    /// use crate::base::input::{Rope, RopeExt};
-    ///
-    /// let rope = Rope::from("Hello\nWorld\r\nThis is a test 中文\nRope");
-    /// assert_eq!(rope.line_start_offset(0), 0);
-    /// assert_eq!(rope.line_start_offset(1), 6);
-    /// ```
     fn line_start_offset(&self, row: usize) -> usize;
 
-    /// Line the end offset (including `\n`) of the line at the given row (0-based) index.
-    ///
-    /// Return the end of the rope if the row is out of bounds.
-    ///
-    /// ```
-    /// use crate::base::input::{Rope, RopeExt};
-    /// let rope = Rope::from("Hello\nWorld\r\nThis is a test 中文\nRope");
-    /// assert_eq!(rope.line_end_offset(0), 5); // "Hello\n"
-    /// assert_eq!(rope.line_end_offset(1), 12); // "World\r\n"
-    /// ```
     fn line_end_offset(&self, row: usize) -> usize;
 
-    /// Return a line slice at the given row (0-based) index. including `\r` if present, but not `\n`.
-    ///
-    /// ```
-    /// use crate::base::input::{Rope, RopeExt};
-    /// let rope = Rope::from("Hello\nWorld\r\nThis is a test 中文\nRope");
-    /// assert_eq!(rope.slice_line(0).to_string(), "Hello");
-    /// assert_eq!(rope.slice_line(1).to_string(), "World\r");
-    /// assert_eq!(rope.slice_line(2).to_string(), "This is a test 中文");
-    /// assert_eq!(rope.slice_line(6).to_string(), ""); // out of bounds
-    /// ```
     fn slice_line(&self, row: usize) -> RopeSlice<'_>;
 
-    /// Return a slice of rows in the given range (0-based, end exclusive).
-    ///
-    /// If the range is out of bounds, it will be clamped to the valid range.
-    ///
-    /// ```
-    /// use crate::base::input::{Rope, RopeExt};
-    /// let rope = Rope::from("Hello\nWorld\r\nThis is a test 中文\nRope");
-    /// assert_eq!(rope.slice_lines(0..2).to_string(), "Hello\nWorld\r");
-    /// assert_eq!(rope.slice_lines(1..3).to_string(), "World\r\nThis is a test 中文");
-    /// assert_eq!(rope.slice_lines(2..5).to_string(), "This is a test 中文\nRope");
-    /// assert_eq!(rope.slice_lines(3..10).to_string(), "Rope");
-    /// assert_eq!(rope.slice_lines(5..10).to_string(), ""); // out of bounds
-    /// ```
     fn slice_lines(&self, rows_range: Range<usize>) -> RopeSlice<'_>;
 
-    /// Return an iterator over all lines in the rope.
-    ///
-    /// Each line slice includes `\r` if present, but not `\n`.
-    ///
-    /// ```
-    /// use crate::base::input::{Rope, RopeExt};
-    /// let rope = Rope::from("Hello\nWorld\r\nThis is a test 中文\nRope");
-    /// let lines: Vec<_> = rope.iter_lines().map(|r| r.to_string()).collect();
-    /// assert_eq!(lines, vec!["Hello", "World\r", "This is a test 中文", "Rope"]);
-    /// ```
     fn iter_lines(&self) -> RopeLines<'_>;
 
-    /// Return the number of lines in the rope.
-    ///
-    /// ```
-    /// use crate::base::input::{Rope, RopeExt};
-    /// let rope = Rope::from("Hello\nWorld\r\nThis is a test 中文\nRope");
-    /// assert_eq!(rope.lines_len(), 4);
-    /// ```
     fn lines_len(&self) -> usize;
 
-    /// Return the length of the row (0-based) in characters, including `\r` if present, but not `\n`.
-    ///
-    /// If the row is out of bounds, return 0.
-    ///
-    /// ```
-    /// use crate::base::input::{Rope, RopeExt};
-    /// let rope = Rope::from("Hello\nWorld\r\nThis is a test 中文\nRope");
-    /// assert_eq!(rope.line_len(0), 5); // "Hello"
-    /// assert_eq!(rope.line_len(1), 6); // "World\r"
-    /// assert_eq!(rope.line_len(2), 21); // "This is a test 中文"
-    /// assert_eq!(rope.line_len(4), 0); // out of bounds
-    /// ```
     fn line_len(&self, row: usize) -> usize;
 
-    /// Replace the text in the given byte range with new text.
-    ///
-    /// # Panics
-    ///
-    /// - If the range is not on char boundary.
-    /// - If the range is out of bounds.
-    ///
-    /// ```
-    /// use crate::base::input::{Rope, RopeExt};
-    /// let mut rope = Rope::from("Hello\nWorld\r\nThis is a test 中文\nRope");
-    /// rope.replace(6..11, "Universe");
-    /// assert_eq!(rope.to_string(), "Hello\nUniverse\r\nThis is a test 中文\nRope");
-    /// ```
     fn replace(&mut self, range: Range<usize>, new_text: &str);
 
-    /// Get char at the given offset (byte).
-    ///
-    /// - If the offset is in the middle of a multi-byte character will panic.
-    /// - If the offset is out of bounds, return None.
     fn char_at(&self, offset: usize) -> Option<char>;
 
-    /// Get the byte offset from the given line, column [`Position`] (0-based).
-    ///
-    /// The column is in characters.
     fn position_to_offset(&self, line_col: &Position) -> usize;
 
-    /// Get the line, column [`Position`] (0-based) from the given byte offset.
-    ///
-    /// The column is in characters.
     fn offset_to_position(&self, offset: usize) -> Position;
 
-    /// Get point (row, column) from the given byte offset.
-    ///
-    /// The column is in bytes.
     fn offset_to_point(&self, offset: usize) -> Point;
 
-    /// Get byte offset from the given point (row, column).
-    ///
-    /// The column is 0-based in bytes.
     fn point_to_offset(&self, point: Point) -> usize;
 
-    /// Get the word byte range at the given byte offset (0-based).
     fn word_range(&self, offset: usize) -> Option<Range<usize>>;
 
-    /// Get word at the given byte offset (0-based).
     fn word_at(&self, offset: usize) -> String;
 
-    /// Convert offset in UTF-16 to byte offset (0-based).
-    ///
-    /// Runs in O(log N) time.
     fn offset_utf16_to_offset(&self, offset_utf16: usize) -> usize;
 
-    /// Convert byte offset (0-based) to offset in UTF-16.
-    ///
-    /// Runs in O(log N) time.
     fn offset_to_offset_utf16(&self, offset: usize) -> usize;
 
-    /// Get a clipped offset (avoid in a char boundary).
-    ///
-    /// - If Bias::Left and inside the char boundary, return the ix - 1;
-    /// - If Bias::Right and in inside char boundary, return the ix + 1;
-    /// - Otherwise return the ix.
-    ///
-    /// ```
-    /// use crate::base::input::{Rope, RopeExt};
-    /// use sum_tree::Bias;
-    ///
-    /// let rope = Rope::from("Hello 中文🎉 test\nRope");
-    /// assert_eq!(rope.clip_offset(5, Bias::Left), 5);
-    /// // Inside multi-byte character '中' (3 bytes)
-    /// assert_eq!(rope.clip_offset(7, Bias::Left), 6);
-    /// assert_eq!(rope.clip_offset(7, Bias::Right), 9);
-    /// ```
     fn clip_offset(&self, offset: usize, bias: Bias) -> usize;
 
-    /// Convert offset in characters to byte offset (0-based).
-    ///
-    /// Run in O(n) time.
-    ///
-    /// # Example
-    ///
-    /// ```
-    /// use crate::base::input::{Rope, RopeExt};
-    /// let rope = Rope::from("a 中文🎉 test\nRope");
-    /// assert_eq!(rope.char_index_to_offset(0), 0);
-    /// assert_eq!(rope.char_index_to_offset(1), 1);
-    /// assert_eq!(rope.char_index_to_offset(3), "a 中".len());
-    /// assert_eq!(rope.char_index_to_offset(5), "a 中文🎉".len());
-    /// ```
     fn char_index_to_offset(&self, char_index: usize) -> usize;
 
-    /// Convert byte offset (0-based) to offset in characters.
-    ///
-    /// Run in O(n) time.
-    ///
-    /// # Example
-    ///
-    /// ```
-    /// use crate::base::input::{Rope, RopeExt};
-    /// let rope = Rope::from("a 中文🎉 test\nRope");
-    /// assert_eq!(rope.offset_to_char_index(0), 0);
-    /// assert_eq!(rope.offset_to_char_index(1), 1);
-    /// assert_eq!(rope.offset_to_char_index(3), 3);
-    /// assert_eq!(rope.offset_to_char_index(4), 3);
-    /// ```
     fn offset_to_char_index(&self, offset: usize) -> usize;
 }
 
@@ -469,15 +309,10 @@ impl RopeExt for Rope {
     }
 }
 
-/// Whether `c` continues a word: a letter, digit, `_`, or a combining mark.
-///
-/// A combining mark belongs to the character it modifies, so a word read for
-/// hover or go-to-definition keeps it instead of stopping at the base letter.
 fn is_word_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_' || unicode_bidi::bidi_class(c) == unicode_bidi::BidiClass::NSM
 }
 
-/// The start of the grapheme cluster before `offset`, or of the cluster `offset` is inside.
 pub(crate) fn previous_grapheme_boundary(rope: &Rope, offset: usize) -> usize {
     let offset = rope.clip_offset(offset, Bias::Right);
     if offset == 0 {
@@ -500,7 +335,6 @@ pub(crate) fn previous_grapheme_boundary(rope: &Rope, offset: usize) -> usize {
     }
 }
 
-/// The end of the grapheme cluster at `offset`, or of the cluster `offset` is inside.
 pub(crate) fn next_grapheme_boundary(rope: &Rope, offset: usize) -> usize {
     let offset = rope.clip_offset(offset, Bias::Left);
     if offset >= rope.len() {
@@ -523,19 +357,12 @@ pub(crate) fn next_grapheme_boundary(rope: &Rope, offset: usize) -> usize {
     }
 }
 
-/// The start byte offset of the previous word before `offset`.
-///
-/// Matches `UnicodeSegmentation::split_word_bound_indices` over `rope[..offset]`,
-/// scanning only the local chunks around `offset` instead of materializing the
-/// full prefix into a `String`.
 pub(crate) fn previous_word_start(rope: &Rope, offset: usize) -> usize {
     let mut end = rope.clip_offset(offset, Bias::Left);
     if end == 0 {
         return 0;
     }
 
-    // Skip trailing ASCII whitespace without allocating. Keeping the chunk lets
-    // the common single-chunk path avoid a second rope lookup.
     let (chunk, chunk_start) = loop {
         let (chunk, chunk_start) = rope.chunk(end - 1);
         let bytes = &chunk.as_bytes()[..end - chunk_start];
@@ -549,7 +376,6 @@ pub(crate) fn previous_word_start(rope: &Rope, offset: usize) -> usize {
         }
     };
 
-    // Fast path: segment inside the current chunk without allocating.
     let local_end = end - chunk_start;
     if let Some(local_start) = find_previous_word_start_in_slice(&chunk[..local_end], || {
         is_after_newline(rope, chunk_start)
@@ -557,9 +383,6 @@ pub(crate) fn previous_word_start(rope: &Rope, offset: usize) -> usize {
         return chunk_start + local_start;
     }
 
-    // Slow path: the word or its UAX #29 lookbehind context crosses the chunk
-    // boundary. Grow a local window backwards exponentially until a proven
-    // UAX #29 barrier or document start is reached.
     const INITIAL_WINDOW: usize = 256;
     let mut window_len = (end - chunk_start).saturating_add(INITIAL_WINDOW);
     let mut buf = String::new();
@@ -581,11 +404,6 @@ pub(crate) fn previous_word_start(rope: &Rope, offset: usize) -> usize {
     }
 }
 
-/// The end byte offset of the next word after `offset`.
-///
-/// Matches `UnicodeSegmentation::split_word_bound_indices` over `rope[offset..]`,
-/// scanning only the local chunks around `offset` instead of materializing the
-/// full suffix into a `String`.
 pub(crate) fn next_word_end(rope: &Rope, offset: usize) -> usize {
     let len = rope.len();
     let mut cursor = rope.clip_offset(offset, Bias::Left);
@@ -593,9 +411,6 @@ pub(crate) fn next_word_end(rope: &Rope, offset: usize) -> usize {
         return len;
     }
 
-    // Skip leading ASCII whitespace without allocating. Keep the byte offset of
-    // the last skipped whitespace character so a following non-ASCII Extend /
-    // Format / ZWJ (e.g. `" \u{0301}"`) still merges under UAX #29 WB4.
     let mut last_ws: Option<usize> = None;
     let (chunk, chunk_start) = loop {
         let (chunk, chunk_start) = rope.chunk(cursor);
@@ -617,14 +432,11 @@ pub(crate) fn next_word_end(rope: &Rope, offset: usize) -> usize {
         }
     };
 
-    // Non-whitespace ASCII bytes never attach to a preceding ASCII whitespace
-    // character under UAX #29, so they can start directly at `cursor`.
     let scan_start = match last_ws {
         Some(ws_pos) if !chunk.as_bytes()[cursor - chunk_start].is_ascii() => ws_pos,
         _ => cursor,
     };
 
-    // Fast path: segment inside the current chunk without allocating.
     if scan_start >= chunk_start {
         let local = &chunk[scan_start - chunk_start..];
         let at_eof = chunk_start + chunk.len() == len;
@@ -633,7 +445,6 @@ pub(crate) fn next_word_end(rope: &Rope, offset: usize) -> usize {
         }
     }
 
-    // Slow path: the word or its UAX #29 lookahead crosses the chunk boundary.
     const INITIAL_WINDOW: usize = 256;
     let mut window_len = (chunk_start + chunk.len())
         .saturating_sub(scan_start)
@@ -683,8 +494,6 @@ fn find_previous_word_start_in_slice(
     let mut bounds = UnicodeSegmentation::split_word_bound_indices(slice);
     let (target_start, target_word) = bounds.rfind(|(_, s)| !s.trim_start().is_empty())?;
 
-    // ASCII whitespace immediately before `target_start` unconditionally resets
-    // UAX #29 word context (including lookbehind-2 and Regional Indicator parity).
     if target_start > 0 && slice.as_bytes()[target_start - 1].is_ascii_whitespace() {
         return Some(target_start);
     }
@@ -693,10 +502,6 @@ fn find_previous_word_start_in_slice(
         return Some(target_start);
     }
 
-    // Three preceding segments ensure both lookbehind-2 base characters lie
-    // inside `slice` even if segment 0 started mid-Extend. Regional Indicator
-    // runs also require a non-RI segment strictly after segment 0 to anchor
-    // their pairing parity.
     let target_is_ri = target_word
         .chars()
         .next()
@@ -731,8 +536,6 @@ fn find_next_word_end_in_slice(slice: &str, at_eof: bool) -> Option<usize> {
         return Some(end);
     }
 
-    // Confirm trailing text past `slice` cannot extend `word` (e.g. WB6/WB7b/WB12
-    // lookahead of two base characters, or `word` continuing across the cut).
     let Some((_, next1)) = bounds.next() else {
         return None;
     };

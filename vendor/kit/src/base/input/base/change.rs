@@ -2,8 +2,6 @@ use std::fmt::Debug;
 
 use crate::base::input::Selection;
 
-/// One text replacement, in the coordinates of the document as it stood
-/// immediately before the replacement was applied.
 #[derive(Debug, PartialEq, Clone)]
 pub(super) struct Change {
     pub(crate) old_range: Selection,
@@ -27,8 +25,6 @@ impl Change {
         }
     }
 
-    /// The same change as it would read after `delta` bytes were inserted
-    /// (positive) or removed (negative) ahead of it.
     pub(super) fn shifted(&self, delta: isize) -> Self {
         let shift = |offset: usize| (offset as isize + delta).max(0) as usize;
         Self {

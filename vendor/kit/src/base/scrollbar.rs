@@ -17,7 +17,6 @@ use gpui::{
 };
 use serde::{Deserialize, Serialize};
 
-/// The width of the scrollbar (THUMB_ACTIVE_INSET * 2 + THUMB_ACTIVE_WIDTH)
 const WIDTH: Pixels = px(4. * 2. + 8.);
 const MIN_THUMB_SIZE: Pixels = px(48.);
 
@@ -29,11 +28,6 @@ const THUMB_ACTIVE_WIDTH: Pixels = px(8.);
 const THUMB_ACTIVE_RADIUS: Pixels = Pixels::ZERO;
 const THUMB_ACTIVE_INSET: Pixels = px(4.);
 
-/// How long visibility is held after the last activity, when the styled layer
-/// projects no [`ScrollbarMotion`] of its own.
-///
-/// This is a visibility hold rather than motion: without it [`ScrollbarMode::Scrolling`]
-/// could never reveal the scrollbar.
 const DEFAULT_IDLE: Duration = Duration::from_secs(2);
 
 fn clamp_thumb_radius(radius: Pixels, bounds: Bounds<Pixels>) -> Pixels {
@@ -42,15 +36,11 @@ fn clamp_thumb_radius(radius: Pixels, bounds: Bounds<Pixels>) -> Pixels {
         .min(bounds.size.height / 2.)
 }
 
-/// Scrollbar show mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Hash, Default)]
 pub enum ScrollbarMode {
-    /// Show scrollbar when scrolling, will fade out after idle.
     #[default]
     Scrolling,
-    /// Show scrollbar on hover.
     Hover,
-    /// Always show scrollbar.
     Always,
 }
 
@@ -64,19 +54,12 @@ impl ScrollbarMode {
     }
 }
 
-/// A trait for scroll handles that can get and set offset.
 pub trait ScrollbarHandle: 'static {
-    /// Bounds of the viewport the scrollbar overlays.
     fn viewport_bounds(&self) -> Bounds<Pixels>;
-    /// Get the current offset of the scroll handle.
     fn offset(&self) -> Point<Pixels>;
-    /// Set the offset of the scroll handle.
     fn set_offset(&self, offset: Point<Pixels>);
-    /// The full size of the content, including padding.
     fn content_size(&self) -> Size<Pixels>;
-    /// Called when start dragging the scrollbar thumb.
     fn start_drag(&self) {}
-    /// Called when end dragging the scrollbar thumb.
     fn end_drag(&self) {}
 }
 
@@ -156,7 +139,6 @@ struct ScrollbarStateInner {
     drag_pos: Point<Pixels>,
     last_scroll_offset: Point<Pixels>,
     last_scroll_time: Option<Instant>,
-    // Last update offset
     last_update: Instant,
     drag_update_scheduled: bool,
     drag_update_generation: u64,
@@ -256,8 +238,6 @@ impl WidthAnimation {
         })
     }
 
-    /// Move toward `target` over `duration`. A zero duration adopts the target
-    /// immediately, which is how reduced motion and a motionless theme arrive here.
     fn set_target(&mut self, target: Pixels, duration: Duration, now: Instant) -> (Pixels, bool) {
         if duration.is_zero() || !self.initialized {
             self.transition.settle(target, now);
@@ -270,23 +250,13 @@ impl WidthAnimation {
     }
 }
 
-/// How a scrollbar becomes visible.
-///
-/// The styled layer chooses the choreography; Base only plays it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ScrollbarEntrance {
-    /// Fade in without moving.
     #[default]
     Fade,
-    /// Slide in from the nearest edge while fading.
     SlideAndFade,
 }
 
-/// Motion tokens used by [`Scrollbar`].
-///
-/// Base installs no motion of its own: every transition duration defaults to
-/// zero, so visibility and thumb width snap. Product timing belongs to the
-/// styled layer, which projects it through [`crate::base::ScrollbarTheme`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ScrollbarMotion {
     idle: Duration,
@@ -311,37 +281,31 @@ impl Default for ScrollbarMotion {
 }
 
 impl ScrollbarMotion {
-    /// How long visibility is held after the last scroll, drag, or hover.
     pub fn with_idle(mut self, idle: Duration) -> Self {
         self.idle = idle;
         self
     }
 
-    /// How long the scrollbar takes to become fully visible.
     pub fn with_enter(mut self, enter: Duration) -> Self {
         self.enter = enter;
         self
     }
 
-    /// How long the scrollbar takes to fade away once the idle hold expires.
     pub fn with_exit(mut self, exit: Duration) -> Self {
         self.exit = exit;
         self
     }
 
-    /// How long the thumb takes to reach a new width.
     pub fn with_expand(mut self, expand: Duration) -> Self {
         self.expand = expand;
         self
     }
 
-    /// Which entrance choreography to play.
     pub fn with_entrance(mut self, entrance: ScrollbarEntrance) -> Self {
         self.entrance = entrance;
         self
     }
 
-    /// Which entrance choreography to play when hover reveals the thumb.
     pub fn with_thumb_hover_entrance(mut self, entrance: ScrollbarEntrance) -> Self {
         self.thumb_hover_entrance = entrance;
         self
@@ -430,10 +394,6 @@ impl VisibilityAnimation {
         }
     }
 
-    /// Reverse or start a transition toward `visible`.
-    ///
-    /// The leg runs for `enter` or `exit` scaled by the distance still to cover,
-    /// so an interrupted transition keeps its speed instead of restarting.
     fn set_visible(
         &mut self,
         visible: bool,
@@ -445,9 +405,6 @@ impl VisibilityAnimation {
         let target = if visible { 1.0 } else { 0.0 };
         let full_duration = if visible { enter } else { exit };
         if full_duration.is_zero() {
-            // A motionless policy — reduced motion, an always-visible scrollbar,
-            // or a theme that projects no motion — adopts the target outright,
-            // even if a transition was in flight when the policy changed.
             self.opacity.settle(target, now);
             self.position.settle(target, now);
             self.entrance = entrance;
@@ -554,7 +511,6 @@ impl ScrollbarState {
             .spawn(cx, async move |cx| {
                 cx.background_executor().timer(delay).await;
                 let mut inner = state.get();
-                // A release or new drag supersedes the pending trailing update.
                 if !inner.drag_update_scheduled || inner.drag_update_generation != generation {
                     return;
                 }
@@ -636,48 +592,34 @@ impl ScrollbarStateInner {
     }
 }
 
-/// Scrollbar axis.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScrollbarAxis {
-    /// Vertical scrollbar.
     Vertical,
-    /// Horizontal scrollbar.
     Horizontal,
-    /// Show both vertical and horizontal scrollbars.
     Both,
 }
 
-/// Where the scrollbars sit in the viewport.
-///
-/// A single-axis scrollbar uses only the part of the placement for its axis.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ScrollbarPlacement {
-    /// Vertical scrollbar on the right, horizontal scrollbar at the bottom.
     #[default]
     BottomRight,
-    /// Vertical scrollbar on the left, horizontal scrollbar at the bottom.
     BottomLeft,
-    /// Vertical scrollbar on the right, horizontal scrollbar at the top.
     TopRight,
-    /// Vertical scrollbar on the left, horizontal scrollbar at the top.
     TopLeft,
 }
 
 impl ScrollbarPlacement {
-    /// Return true if the vertical scrollbar is on the left.
     #[inline]
     pub fn is_left(&self) -> bool {
         matches!(self, Self::BottomLeft | Self::TopLeft)
     }
 
-    /// Return true if the horizontal scrollbar is at the top.
     #[inline]
     pub fn is_top(&self) -> bool {
         matches!(self, Self::TopRight | Self::TopLeft)
     }
 }
 
-/// Paint-only styles for a scrollbar track.
 #[derive(Clone, Default)]
 pub struct ScrollbarTrackStyle {
     background: Option<Hsla>,
@@ -704,7 +646,6 @@ impl ScrollbarTrackStyle {
 
 impl FluentBuilder for ScrollbarTrackStyle {}
 
-/// Paint-only styles for a scrollbar thumb.
 #[derive(Clone, Default)]
 pub struct ScrollbarThumbStyle {
     background: Option<Background>,
@@ -743,7 +684,6 @@ impl ScrollbarThumbStyle {
 
 impl FluentBuilder for ScrollbarThumbStyle {}
 
-/// Typed paint styles supported by [`Scrollbar`].
 #[derive(Clone, Default)]
 pub struct ScrollbarStyles {
     track: ScrollbarTrackStyle,
@@ -810,31 +750,26 @@ impl From<Axis> for ScrollbarAxis {
 }
 
 impl ScrollbarAxis {
-    /// Return true if the scrollbar axis is vertical.
     #[inline]
     pub fn is_vertical(&self) -> bool {
         matches!(self, Self::Vertical)
     }
 
-    /// Return true if the scrollbar axis is horizontal.
     #[inline]
     pub fn is_horizontal(&self) -> bool {
         matches!(self, Self::Horizontal)
     }
 
-    /// Return true if the scrollbar axis is both vertical and horizontal.
     #[inline]
     pub fn is_both(&self) -> bool {
         matches!(self, Self::Both)
     }
 
-    /// Return true if the scrollbar has vertical axis.
     #[inline]
     pub fn has_vertical(&self) -> bool {
         matches!(self, Self::Vertical | Self::Both)
     }
 
-    /// Return true if the scrollbar has horizontal axis.
     #[inline]
     pub fn has_horizontal(&self) -> bool {
         matches!(self, Self::Horizontal | Self::Both)
@@ -845,14 +780,11 @@ impl ScrollbarAxis {
         match self {
             Self::Vertical => vec![Axis::Vertical],
             Self::Horizontal => vec![Axis::Horizontal],
-            // This should keep Horizontal first, Vertical is the primary axis
-            // if Vertical not need display, then Horizontal will not keep right margin.
             Self::Both => vec![Axis::Horizontal, Axis::Vertical],
         }
     }
 }
 
-/// Scrollbar control for scroll-area or a uniform-list.
 pub struct Scrollbar {
     pub(crate) id: ElementId,
     axis: ScrollbarAxis,
@@ -861,21 +793,13 @@ pub struct Scrollbar {
     scroll_handle: Rc<dyn ScrollbarHandle>,
     scroll_size: Option<Size<Pixels>>,
     viewport_bounds: Option<Bounds<Pixels>>,
-    // Scroll range may use a smaller viewport than the padded track bounds.
     scroll_viewport_size: Option<Size<Pixels>>,
     use_layout_bounds: bool,
-    /// Maximum frames per second for scrolling by drag. Default is 120 FPS.
-    ///
-    /// This is used to limit the update rate of the scrollbar when it is
-    /// being dragged for some complex interactions for reducing CPU usage.
     max_fps: usize,
     styles: ScrollbarStyles,
 }
 
 impl Scrollbar {
-    /// Create a new scrollbar.
-    ///
-    /// This will have both vertical and horizontal scrollbars.
     #[track_caller]
     pub fn new<H: ScrollbarHandle + Clone>(scroll_handle: &H) -> Self {
         let caller = Location::caller();
@@ -894,48 +818,31 @@ impl Scrollbar {
         }
     }
 
-    /// Create with horizontal scrollbar.
     #[track_caller]
     pub fn horizontal<H: ScrollbarHandle + Clone>(scroll_handle: &H) -> Self {
         Self::new(scroll_handle).axis(ScrollbarAxis::Horizontal)
     }
 
-    /// Create with vertical scrollbar.
     #[track_caller]
     pub fn vertical<H: ScrollbarHandle + Clone>(scroll_handle: &H) -> Self {
         Self::new(scroll_handle).axis(ScrollbarAxis::Vertical)
     }
 
-    /// Set a specific element id, default is the [`Location::caller`].
-    ///
-    /// NOTE: In most cases, you don't need to set a specific id for scrollbar.
     pub fn id(mut self, id: impl Into<ElementId>) -> Self {
         self.id = id.into();
         self
     }
 
-    /// Set the scrollbar show mode [`ScrollbarMode`].
-    ///
-    /// If unset, the current application theme projection is used.
     pub fn mode(mut self, mode: ScrollbarMode) -> Self {
         self.mode = Some(mode);
         self
     }
 
-    /// Set a special scroll size of the content area, default is None.
-    ///
-    /// Default will sync the `content_size` from `scroll_handle`.
     pub fn scroll_size(mut self, scroll_size: Size<Pixels>) -> Self {
         self.scroll_size = Some(scroll_size);
         self
     }
 
-    /// Override the viewport bounds that this scrollbar overlays.
-    ///
-    /// Most scroll containers should rely on the bounds reported by their
-    /// scroll handle. Custom-painted viewports, such as the text editor, can
-    /// use this when their visible bounds differ from the handle's layout
-    /// bounds.
     pub fn viewport_bounds(mut self, bounds: Bounds<Pixels>) -> Self {
         self.viewport_bounds = Some(bounds);
         self
@@ -946,11 +853,6 @@ impl Scrollbar {
         self
     }
 
-    /// Use the scrollbar element's layout bounds as its viewport.
-    ///
-    /// This is useful for composite widgets whose scrollbar viewport excludes
-    /// fixed headers or columns and is therefore defined by a positioned
-    /// overlay container rather than by the underlying scroll handle.
     pub fn viewport_from_layout(mut self) -> Self {
         self.use_layout_bounds = true;
         self
@@ -966,16 +868,11 @@ impl Scrollbar {
         })
     }
 
-    /// Set scrollbar axis.
     pub fn axis(mut self, axis: impl Into<ScrollbarAxis>) -> Self {
         self.axis = axis.into();
         self
     }
 
-    /// Set the scrollbar placement, default is [`ScrollbarPlacement::BottomRight`].
-    ///
-    /// When both scrollbars are shown, the horizontal track ends before the
-    /// vertical one, on the vertical scrollbar's side.
     pub fn placement(mut self, placement: ScrollbarPlacement) -> Self {
         self.placement = placement;
         self
@@ -986,18 +883,12 @@ impl Scrollbar {
         self
     }
 
-    /// Set maximum frames per second for scrolling by drag. Default is 120 FPS.
-    ///
-    /// If you have very high CPU usage, consider reducing this value to improve performance.
-    ///
-    /// Available values: 30..120
     #[doc(hidden)]
     pub fn max_fps(mut self, max_fps: usize) -> Self {
         self.max_fps = max_fps.clamp(30, 120);
         self
     }
 
-    // Get the width of the scrollbar.
     #[doc(hidden)]
     pub const fn width() -> Pixels {
         WIDTH
@@ -1011,8 +902,6 @@ impl Scrollbar {
             .unwrap_or(WIDTH)
     }
 
-    /// The width the scrollbar takes from the edge it sits on: its track, or
-    /// its active thumb where that reaches further.
     pub(crate) fn full_width(&self, cx: &App) -> Pixels {
         let (_, _, _, width, inset, _, _) = self.style_for_active(cx);
         self.track_width(cx).max(inset + width)
@@ -1087,21 +976,6 @@ impl Scrollbar {
         )
     }
 
-    /// The thumb colour a scrollbar falls back to when nothing has overridden
-    /// it, taken from the active theme rather than fixed.
-    ///
-    /// It used to be literal black at these alphas. That reads as an ordinary
-    /// grey thumb on a light surface and as very nearly nothing at all on a
-    /// dark one, and no palette an application installed could change it:
-    /// `Theme` carries `scrollbar` beside `tokens` rather than derived from
-    /// them, so a theme swap moved every token except the ones the scrollbar
-    /// actually paints with.
-    ///
-    /// `foreground` is the token that already means "ink on this surface" and
-    /// already flips with the appearance, so on a light theme this stays within
-    /// a hair of the old constant and on a dark one it becomes visible. An
-    /// explicit `ScrollbarStyles` still wins: this is the bottom of the
-    /// cascade, not a new top of it.
     fn thumb_default_background(cx: &App, alpha: f32) -> Background {
         cx.theme().tokens.colors.foreground.alpha(alpha).into()
     }
@@ -1243,7 +1117,6 @@ pub struct AxisPrepaintState {
     bg: Hsla,
     border: Hsla,
     thumb_bounds: Bounds<Pixels>,
-    // Bounds of thumb to be rendered.
     thumb_fill_bounds: Bounds<Pixels>,
     thumb_bg: Background,
     geometry: ThumbGeometry,
@@ -1254,8 +1127,6 @@ pub struct AxisPrepaintState {
     visibility_requested: bool,
 }
 
-/// The same longitudinal geometry drives painting, track clicks and dragging.
-/// `length` excludes the inset, while `travel` excludes the full logical thumb.
 #[derive(Clone, Copy)]
 struct ThumbGeometry {
     origin: Pixels,
@@ -1368,8 +1239,6 @@ impl Element for Scrollbar {
         let base_theme = cx.theme();
         let mode = self.mode.unwrap_or(base_theme.scrollbar.mode());
         let motion = base_theme.scrollbar.motion();
-        // Always-visible scrollbars skip visibility motion but still animate
-        // their activity width. Reduced motion snaps every channel.
         let reduce_motion = cx.reduce_motion();
         let (enter, exit) = if !mode.is_always() && !reduce_motion {
             (motion.enter(), motion.exit())
@@ -1437,10 +1306,6 @@ impl Element for Scrollbar {
             .scroll_size
             .unwrap_or(self.scroll_handle.content_size());
         let scroll_viewport_size = self.scroll_viewport_size.unwrap_or(hitbox.size);
-        // The horizontal track ends before the vertical one only when the
-        // vertical scrollbar is actually shown. Reserving its width otherwise
-        // leaves a dead gap at the end of a horizontally overflowing area that
-        // has nothing to scroll vertically.
         let shows_vertical =
             self.axis.has_vertical() && scroll_size.height > scroll_viewport_size.height;
 
@@ -1466,14 +1331,12 @@ impl Element for Scrollbar {
                     )
                 };
 
-            // The horizontal scrollbar is set avoid overlapping with the vertical scrollbar, if the vertical scrollbar is visible.
             let margin = if shows_vertical && !is_vertical {
                 track_width
             } else {
                 px(0.)
             };
 
-            // Hide scrollbar, if the scroll area is smaller than the container.
             if scroll_area_size <= scroll_viewport_size {
                 continue;
             }
@@ -1611,11 +1474,9 @@ impl Element for Scrollbar {
                 }
             };
 
-            // The clickable area of the thumb
             let thumb_bounds =
                 Bounds::from_anchor_and_size(thumb_anchor, thumb_origin, thumb_size(track_width));
 
-            // The actual render area of the thumb
             let thumb_fill_bounds =
                 Bounds::from_anchor_and_size(thumb_anchor, thumb_origin, thumb_size(thumb_width));
 
@@ -1728,7 +1589,6 @@ impl Element for Scrollbar {
                             fill(painted_thumb_bounds, painted_thumb_bg).corner_radii(radius),
                         );
                     };
-                    // GPUI Fast keeps the layer bounds to record scroll layers.
                     #[cfg(feature = "gpui-fast")]
                     window.paint_layer(hitbox_bounds, paint);
                     #[cfg(not(feature = "gpui-fast"))]
@@ -1751,8 +1611,6 @@ impl Element for Scrollbar {
                         }
                     });
 
-                    // A thumb follows the finger, unlike content panning. Claim
-                    // this touch before the window turns it into wheel deltas.
                     window.on_mouse_event({
                         let state = scrollbar_state.clone();
                         let scroll_handle = self.scroll_handle.clone();
@@ -1804,9 +1662,6 @@ impl Element for Scrollbar {
 
                     if is_visible {
                         window.on_mouse_event({
-                            // The hitbox rather than the bounds, so that an
-                            // element above the bar (a menu, a dialog) keeps
-                            // the press.
                             let bar_hitbox = state.bar_hitbox.clone();
                             let state = scrollbar_state.clone();
                             let scroll_handle = self.scroll_handle.clone();
@@ -1819,13 +1674,10 @@ impl Element for Scrollbar {
                                     cx.stop_propagation();
 
                                     if thumb_bounds.contains(&event.position) {
-                                        // click on the thumb bar, set the drag position
                                         let pos = event.position - thumb_bounds.origin;
 
                                         scroll_handle.start_drag();
                                         state.set(state.get().drag_at(axis, pos, executor_now(cx)));
-                                        // Active styling can change the inset or minimum length.
-                                        // Keep the original grab point under the pointer on that frame.
                                         scroll_handle.set_offset(active_geometry.drag_offset(
                                             axis,
                                             event.position,
@@ -1833,8 +1685,6 @@ impl Element for Scrollbar {
                                             scroll_handle.offset(),
                                         ));
                                     } else {
-                                        // click on the scrollbar, jump to the position
-                                        // Set the thumb bar center to the click position
                                         let center =
                                             point(geometry.length / 2., geometry.length / 2.);
                                         scroll_handle.set_offset(geometry.drag_offset(
@@ -1859,10 +1709,7 @@ impl Element for Scrollbar {
 
                         move |event: &MouseMoveEvent, _, window, cx| {
                             let mut notify = false;
-                            // When is hover to show mode or it was visible,
-                            // we need to update the hovered state and increase the last_scroll_time.
                             let need_hover_to_update = is_hover_to_show || is_visible;
-                            // Update hovered state for scrollbar
                             let bar_hovered = bar_hitbox.is_hovered(window);
                             if bar_hovered && need_hover_to_update {
                                 let hover_changed = state.get().hovered_axis != Some(axis);
@@ -1873,7 +1720,6 @@ impl Element for Scrollbar {
                                 notify = true;
                             }
 
-                            // Update hovered state for scrollbar thumb
                             if tracks_thumb_hover(mode, is_visible)
                                 && bar_hovered
                                 && thumb_bounds.contains(&event.position)
@@ -1890,9 +1736,7 @@ impl Element for Scrollbar {
                                 }
                             }
 
-                            // Move thumb position on dragging
                             if state.get().dragged_axis == Some(axis) && event.dragging() {
-                                // Stop the event propagation to avoid selecting text or other side effects.
                                 cx.stop_propagation();
 
                                 let offset = active_geometry.drag_offset(
@@ -1902,7 +1746,6 @@ impl Element for Scrollbar {
                                     scroll_handle.offset(),
                                 );
                                 if scroll_handle.offset() != offset {
-                                    // Coalesce rendering, never discard the newest pointer position.
                                     scroll_handle.set_offset(offset);
                                     notify = true;
                                 }

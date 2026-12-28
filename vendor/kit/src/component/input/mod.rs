@@ -1,4 +1,3 @@
-mod clear_button;
 mod input;
 mod state;
 mod textarea;
@@ -15,10 +14,7 @@ pub use crate::base::input::{
     SelectToStartOfLine, Selection, ShowCharacterPalette, TabSize, TextareaMode, TextareaState,
     Undo, WrappingIndent,
 };
-pub use crate::base::input::{CorrectSpelling, LearnSpelling, Misspelling, SpellChecker};
 pub use crate::base::input::{CursorBlink, InputBase, InputStyles};
 pub use input::*;
 pub use state::AnyInputState;
 pub use textarea::Textarea;
-
-pub(crate) use clear_button::*;

@@ -7,7 +7,7 @@ use gpui::{
 use kg_core::{WorkspaceEvent, grouped};
 use kg_domain::{INSTRUCTIONS_MAX, InstructionsOp, Op, OpError, OpResult, ProjectId};
 use kg_kit::component::input::{InputEvent, Textarea, TextareaState};
-use kg_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _, h_flex, v_flex};
+use kg_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 
 use crate::kagan::controls::note;
 use crate::theme::{SpaceStep, TypeScale as _, space, type_body};
@@ -296,9 +296,10 @@ impl Render for RulesEditor {
 pub(super) fn open_project(project: ProjectId, window: &mut Window, cx: &mut App) {
     let editor = cx.new(|cx| RulesEditor::new(Some(project), window, cx));
     let shown = editor.clone();
-    window.open_dialog(cx, move |dialog, _, _| {
-        dialog.title("Agent rules").child(shown.clone())
-    });
+    crate::design::modal::Modal::new()
+        .title("Agent rules")
+        .body(move |_, _| shown.clone().into_any_element())
+        .open(window, cx);
     let handle = editor.read(cx).text.read(cx).focus_handle(cx);
     window.focus(&handle, cx);
 }

@@ -141,7 +141,7 @@ impl RenderOnce for Kbd {
             .unwrap_or_else(|| SharedString::from(Self::format(&self.stroke)));
         div()
             .text_color(cx.theme().muted_foreground)
-            .bg(cx.theme().tokens.muted)
+            .bg(cx.theme().muted)
             .py(px(2.))
             .px(px(4.))
             .min_w(px(20.))

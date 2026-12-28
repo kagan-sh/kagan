@@ -86,11 +86,8 @@ pub(super) fn entries(kagan: &Kagan, groups: &[Group], cx: &App) -> Vec<Entry> {
     if query.is_empty() {
         return listed.into_iter().map(Entry::Category).collect();
     }
-    // A row found by its title comes before one found by a note or a key, so a page whose name the
-    // person typed is not outranked by a note that happens to hold the word.
     let mut out: Vec<(u8, Entry)> = Vec::new();
     for group in groups {
-        // The position among this section's groups; settings_activate adds the Questions block.
         let at = groups
             .iter()
             .filter(|item| item.section == group.section)
@@ -105,8 +102,6 @@ pub(super) fn entries(kagan: &Kagan, groups: &[Group], cx: &App) -> Vec<Entry> {
             if !row.matches(&query) || title.is_empty() {
                 continue;
             }
-            // A shortcut lives on the Keyboard page, but its action lives on the page that draws
-            // the control. The result names that page so the two agree.
             let target = page_of(&row.id, groups).unwrap_or_else(|| Target {
                 section: group.section.clone(),
                 group: group.key.clone(),
@@ -131,8 +126,6 @@ pub(super) fn entries(kagan: &Kagan, groups: &[Group], cx: &App) -> Vec<Entry> {
             ));
         }
     }
-    // A section answers to its own name, and the plugin sections to the "Plugins" heading they
-    // sit under in the list.
     for item in &listed {
         let named = item.label.to_lowercase().contains(&query);
         let plugin = matches!(item.section, Category::Plugin(_)) && "plugins".starts_with(&query);
@@ -144,8 +137,6 @@ pub(super) fn entries(kagan: &Kagan, groups: &[Group], cx: &App) -> Vec<Entry> {
     out.into_iter().map(|(_, entry)| entry).collect()
 }
 
-// Where a settings command's shortcut row opens: the page that draws its control, the group and
-// row to mark there, and the group's position in the page.
 struct Target {
     section: Category,
     group: SharedString,
@@ -153,7 +144,6 @@ struct Target {
     at: usize,
 }
 
-// The NewTheme action belongs to Appearance, not to the Keyboard page's list.
 fn page_of(row: &str, groups: &[Group]) -> Option<Target> {
     let (section, group, marked) = match row {
         "setting-row-NewTheme" | "setting-row-OpenThemes" => {
@@ -176,7 +166,6 @@ fn page_of(row: &str, groups: &[Group]) -> Option<Target> {
     })
 }
 
-// The chosen section stays stored while its plugin is away, so it returns after a reload.
 pub(super) fn shown(section: &Category, cx: &App) -> Category {
     if listed(cx).iter().any(|item| item.section == *section) {
         section.clone()
@@ -185,8 +174,6 @@ pub(super) fn shown(section: &Category, cx: &App) -> Category {
     }
 }
 
-// The section the content column shows: the covered one, or, while a search has results, the page
-// of the result the list has highlighted.
 pub(super) fn preview(kagan: &Kagan, entries: &[Entry], cx: &App) -> Category {
     if kagan.settings.query.read(cx).value().trim().is_empty() {
         return shown(&kagan.settings.section, cx);
@@ -214,8 +201,6 @@ pub(super) fn section_position(section: &Category, cx: &App) -> usize {
 }
 
 impl Kagan {
-    // Both searches go back to empty, and so does the Keyboard page's All | Changed choice: a page
-    // never opens on the list the last visit narrowed.
     pub(super) fn forget_searches(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.settings
             .query
@@ -238,7 +223,6 @@ impl Kagan {
         self.settings.cursor = section_position(&section, cx);
         self.settings.section = section;
         self.settings.marked = None;
-        // A recorder belongs to the Keyboard rows, so another section takes the keys back.
         self.stop_recording();
         ThemeState::global(cx).update(cx, ThemeState::end_preview);
         self.forget_searches(window, cx);
@@ -257,8 +241,6 @@ impl Kagan {
             Entry::Result {
                 section, at, row, ..
             } => {
-                // Questions, when it is shown, is child 0 of the content column; the section
-                // heading is always next, the Keyboard page's tools follow it, and then groups.
                 let questions =
                     usize::from(!crate::HostClient::global(cx).approvals(cx).is_empty());
                 let tools = usize::from(section == Category::Keyboard);
@@ -273,9 +255,6 @@ impl Kagan {
         }
     }
 
-    // A result's row can sit below the bottom of its group's frame; the group is scrolled to and
-    // then the measured row is brought into view. It keeps its mark for a moment, so the jump is
-    // seen and then the page is itself again.
     fn reveal_row(
         &mut self,
         row: &SharedString,
@@ -288,8 +267,6 @@ impl Kagan {
         let row_bottom = crate::ui_registry::bounds(window, row).map(|row| row.bottom());
         let group_top = scroll.bounds_for_item(at).map(|group| group.top());
         if let (Some(group_top), Some(row_bottom)) = (group_top, row_bottom) {
-            // The group's top goes to the view's top; when the row still hangs past the bottom,
-            // the view scrolls that far further.
             let room = px(space(SpaceStep::Sm, cx));
             let over = (row_bottom - group_top - view.size.height + room).max(px(0.));
             self.scroll_to(view.top() - group_top - over, cx);
@@ -307,7 +284,6 @@ impl Kagan {
         .detach();
     }
 
-    // The content's top goes to `y`, within the range the page can scroll.
     fn scroll_to(&self, y: Pixels, cx: &mut Context<Self>) {
         let scroll = &self.settings.scroll;
         scroll.set_offset(point(
@@ -317,10 +293,6 @@ impl Kagan {
         cx.notify();
     }
 
-    // Tab can land on a control below the fold, where the person sees no ring and no caret. The
-    // control the keyboard reached is brought in with the same 8-point room a search result gets.
-    // A row's control can be shorter than the row and its note can hang below the line the id
-    // names, so the whole row is what comes into view, never the control alone.
     pub(super) fn reveal_focus(&self, window: &Window, cx: &mut Context<Self>) {
         let Some(focus) = window.focused(cx) else {
             return;
@@ -332,7 +304,6 @@ impl Kagan {
         };
         let scroll = &self.settings.scroll;
         let view = scroll.bounds();
-        // The section list and the header sit beside or above the page, so they never scroll it.
         if control.left() < view.left() || control.right() > view.right() {
             return;
         }
@@ -342,8 +313,6 @@ impl Kagan {
     }
 }
 
-// The settings row a control sits in, its note included. A key row's note is drawn under the
-// line the row's id names, so the note is measured beside the line rather than inside it.
 fn row_bounds(window: &Window, focus: &gpui::FocusHandle) -> Option<Bounds<Pixels>> {
     let element = crate::ui_registry::snapshots(window)
         .into_iter()
@@ -359,7 +328,6 @@ fn row_bounds(window: &Window, focus: &gpui::FocusHandle) -> Option<Bounds<Pixel
     Some(bounds)
 }
 
-// How long a search result's row keeps its mark after the page jumps to it.
 const MARK: std::time::Duration = std::time::Duration::from_secs(2);
 
 fn list_rows(
@@ -416,14 +384,12 @@ pub(super) fn sidebar(
         .focus_handle(cx)
         .is_focused(window)
         && !kagan.settings.query.read(cx).value().trim().is_empty();
-    // The ring is for keyboard focus only, so a mouse click leaves no ring behind.
     let ring = (focus.is_focused(window) || typing) && window.last_input_was_keyboard();
     let len = entries.len();
     let cursor = kagan.settings.cursor.min(len.saturating_sub(1));
     let open = entries.get(cursor).cloned();
     let rows = list_rows(kagan, entries, ring, cursor, cx);
     let line = cx.theme().border;
-    // The scrolling part is inside the list, so the list keeps its id and its role.
     let list = v_flex()
         .id("settings-sections")
         .track_focus(&focus)
@@ -459,7 +425,6 @@ pub(super) fn sidebar(
                 .gap(px(space(SpaceStep::Sm, cx)))
                 .key_context(CONTEXT_SECTIONS)
                 .capture_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
-                    // Captured before the search box, which would otherwise take Up and Down itself.
                     let bottom = len.saturating_sub(1);
                     let target = match event.keystroke.key.as_str() {
                         "down" => (cursor + 1).min(bottom),

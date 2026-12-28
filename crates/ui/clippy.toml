@@ -48,7 +48,6 @@ disallowed-methods = [
     { path = "std::fs::hard_link", reason = "Only the host reads and writes files; the window talks to the workspace" },
     { path = "std::fs::read_link", reason = "Only the host reads and writes files; the window talks to the workspace", allow-invalid = true },
     { path = "std::process::Command::new", reason = "Only the host spawns programs; the window talks to the workspace" },
-    { path = "kg_kit::component::button::Button::new", reason = "Build buttons through crate::design::Button" },
     { path = "gpui::rgb", reason = "Colors come from Workbench theme tokens" },
     { path = "gpui::rgba", reason = "Colors come from Workbench theme tokens" },
     { path = "gpui::hsla", reason = "Colors come from Workbench theme tokens" },

@@ -1,30 +1,11 @@
-//! An input's or a text view's text as AccessKit text runs.
-//!
-//! AccessKit gives an assistive client a field's text, caret and selection only when the
-//! field's node has `Role::TextRun` children (`accesskit_consumer` `supports_text_ranges`):
-//! the macOS adapter then answers `AXNumberOfCharacters`, `AXSelectedTextRange` and the text
-//! range calls, the AT-SPI adapter offers the Text interface, and the UIA adapter offers the
-//! Text pattern. Without runs a screen reader cannot read what was typed.
-//!
-//! The runs are captured at render time from the editor's text and active selection and
-//! pushed as synthetic children with `a11y_synthetic_children`. A character is a grapheme
-//! cluster, as the editor moves its caret. Character positions come from the previous frame's
-//! layout and are given only while that layout holds exactly the current text, so a run is
-//! never described with another text's geometry; the next frame brings them. A multi-line
-//! editor gets one run per line (a line keeps its line break), without character positions:
-//! its layout covers only the visible, possibly wrapped, lines.
 use super::{InputBaseState, kind::InputModeKind};
 use crate::base::input::{Rope, RopeExt as _};
 use gpui::{Bounds, Pixels, Window, accesskit};
 use sum_tree::Bias;
 use unicode_segmentation::UnicodeSegmentation as _;
 
-/// Multi-line editors above this many UTF-8 bytes expose only an excerpt around
-/// the caret, without the full value or whole-document SetValue, so assistive
-/// technology does not copy multi-megabyte documents every frame (#4086).
 pub(super) const FULL_ACCESSIBILITY_TEXT_LIMIT: usize = 1024 * 1024;
 
-// Keep the number of possible text nodes bounded even for mostly empty lines.
 const MAX_ACCESSIBILITY_EXCERPT_BYTES: usize = 4 * 1024;
 
 impl<M: InputModeKind> InputBaseState<M> {
@@ -38,10 +19,6 @@ impl<M: InputModeKind> InputBaseState<M> {
             .is_none_or(|limit| self.text.len() <= limit)
     }
 
-    /// The runs for this frame, or None where the field gives no text: no accessibility
-    /// client, or a masked or unexposed value.
-    /// `full_text` shares the copy made for the accessible value. Large bounded
-    /// fields copy only their excerpt and leave the full value absent.
     pub(super) fn accessibility_text_runs(
         &self,
         full_text: Option<&str>,
@@ -62,8 +39,6 @@ impl<M: InputModeKind> InputBaseState<M> {
             let limit = self.accessibility_text_limit()?;
             return capture_excerpt(&self.text, selection, limit, scale);
         };
-        // The previous frame's layout describes this text only while its one line has
-        // exactly this text's length.
         let has_layout = !self.is_multi_line()
             && self.last_layout.as_ref().is_some_and(|layout| {
                 layout.lines.len() == 1
@@ -92,32 +67,23 @@ fn capture_excerpt(
     A11yTextRuns::capture(&excerpt, Some(selection), scale, |_| None)
 }
 
-/// AccessKit's per-run lists hold `u8`s, so a run holds at most this many characters.
 const RUN_CHARACTERS: usize = u8::MAX as usize;
 
-/// One run's share of the field's text.
 struct Run {
     text: String,
     character_lengths: Vec<u8>,
     word_starts: Vec<u8>,
-    /// Each character's left edge and advance, in physical pixels, relative to `bounds.x0`.
     geometry: Option<(Vec<f32>, Vec<f32>)>,
     bounds: Option<accesskit::Rect>,
-    /// The index of this run's first character in the whole text.
     start: usize,
-    /// Whether the next run continues this run's line (a line longer than one run).
     continues: bool,
 }
 
-/// The field's text runs and its selection, as character positions in those runs.
 pub(crate) struct A11yTextRuns {
     runs: Vec<Run>,
-    /// The (anchor, focus) character indices, or None where nothing is selected and there
-    /// is no caret, as in read-only text.
     selection: Option<(usize, usize)>,
 }
 
-/// One grapheme of the field: its bytes in the text and, when known, its laid-out bounds.
 pub(crate) struct Grapheme<'a> {
     pub(crate) text: &'a str,
     pub(crate) is_word_start: bool,
@@ -125,16 +91,12 @@ pub(crate) struct Grapheme<'a> {
 }
 
 impl A11yTextRuns {
-    /// `selection` is the active selection as byte offsets (anchor, focus), or None; `bounds_of`
-    /// gives a byte range's laid-out bounds in window coordinates, or None.
     pub(crate) fn capture(
         text: &str,
         selection: Option<(usize, usize)>,
         scale: f32,
         bounds_of: impl Fn(std::ops::Range<usize>) -> Option<Bounds<Pixels>>,
     ) -> Option<Self> {
-        // Stream the text one line at a time: only the current line's graphemes are held, so
-        // a large document costs its runs, not a record per grapheme of the whole text.
         let mut runs: Vec<Run> = Vec::new();
         let mut start = 0;
         let mut line: Vec<Grapheme<'_>> = Vec::new();
@@ -155,13 +117,9 @@ impl A11yTextRuns {
             line.clear();
         };
         for (offset, grapheme) in text.grapheme_indices(true) {
-            // A grapheme longer than a u8 of bytes cannot be described; expose nothing rather
-            // than a run whose lengths do not add up to its text.
             if grapheme.len() > usize::from(u8::MAX) {
                 return None;
             }
-            // A word starts at the first character after whitespace, so trailing whitespace
-            // stays with the word before it (AccessKit's `word_starts` convention).
             let is_space = grapheme.chars().all(char::is_whitespace);
             let is_word_start = was_space && !is_space && offset != 0;
             was_space = is_space;
@@ -176,8 +134,6 @@ impl A11yTextRuns {
         }
         flush(&mut line, &mut runs, &mut start);
         if runs.last().is_none_or(Run::ends_line) {
-            // An empty field, or a text ending in a line break, still has a caret after its
-            // last character, and a caret needs a run to sit in.
             let mut run = Run::new(&[], false, scale);
             run.start = start;
             runs.push(run);
@@ -272,7 +228,6 @@ impl Run {
         self.character_lengths.len()
     }
 
-    /// Whether this run ends its line with a line break.
     fn ends_line(&self) -> bool {
         self.text.ends_with(['\n', '\r'])
     }
@@ -282,16 +237,12 @@ fn is_line_break(grapheme: &str) -> bool {
     matches!(grapheme, "\n" | "\r\n" | "\r")
 }
 
-/// The grapheme index at byte `offset`, counting a grapheme the offset falls inside as before it.
 fn character_index(text: &str, offset: usize) -> usize {
     text.grapheme_indices(true)
         .take_while(|(start, _)| *start < offset)
         .count()
 }
 
-/// The position of the `index`-th character of the whole text, in its run. An index at the
-/// end of a run that does not end in a line break sits at that run's end, never at the start
-/// of the next run; after a line break it sits at the start of the next line.
 fn position(runs: &[Run], ids: &[accesskit::NodeId], index: usize) -> accesskit::TextPosition {
     let last = runs.len() - 1;
     let run = runs
@@ -307,7 +258,6 @@ fn position(runs: &[Run], ids: &[accesskit::NodeId], index: usize) -> accesskit:
     }
 }
 
-/// The physical-pixel rectangle around every bounds in `all`.
 fn union(all: &[Bounds<Pixels>], scale: f32) -> Option<accesskit::Rect> {
     let first = all.first()?;
     let mut rect = *first;

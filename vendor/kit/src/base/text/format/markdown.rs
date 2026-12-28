@@ -20,12 +20,6 @@ use crate::base::text::{
     },
 };
 
-/// Run the `markdown` parser, catching a panic inside it.
-///
-/// `markdown` 1.0.0 panics on some inputs (wooorm/markdown-rs#275), and the
-/// text being parsed often comes from outside the app, so the panic must not
-/// take the app down. Nothing the parser holds outlives the call. Returns
-/// `None` when the parser panicked.
 fn to_mdast(source: &str, options: &ParseOptions) -> Option<Result<Node, SharedString>> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         markdown::to_mdast(source, options)
@@ -34,8 +28,6 @@ fn to_mdast(source: &str, options: &ParseOptions) -> Option<Result<Node, SharedS
     .map(|result| result.map_err(|e| SharedString::from(e.to_string())))
 }
 
-/// A tree that shows `source` as plain text, one paragraph keeping its line
-/// breaks, for a source the parser can't handle.
 fn plain_text_root(source: &str) -> Node {
     let mut children = Vec::new();
     let mut offset = 0;
@@ -79,7 +71,6 @@ fn plain_text_root(source: &str) -> Node {
     })
 }
 
-/// Parse Markdown into a tree of nodes.
 pub(crate) fn parse(source: &str, cx: &mut NodeContext) -> Result<ParsedDocument, SharedString> {
     let options = cx.markdown_extensions.parse_options();
     let mut root = match to_mdast(source, &options) {
@@ -93,15 +84,6 @@ pub(crate) fn parse(source: &str, cx: &mut NodeContext) -> Result<ParsedDocument
     Ok(ast_to_document(source, root, cx))
 }
 
-/// Math parsing is on by default, so prose that merely contains two dollar
-/// signs ("$5 and $10") parses as an inline math node. When no plugin claims
-/// such a node, the text between the dollars must stay ordinary Markdown:
-/// emphasis, inline HTML and links inside it render as they would anywhere
-/// else, and inline HTML tags may pair with tags outside the span. Re-parse
-/// the node's source without the math constructs and, when it holds any
-/// markup, splice the result into its parent with positions shifted back into
-/// the document. Plain prose keeps the literal node, whose atomic source
-/// mapping the selection tests rely on.
 fn flatten_unclaimed_math(node: &mut Node, source: &str, options: &ParseOptions) {
     let Some(children) = node.children_mut() else {
         return;
@@ -149,9 +131,6 @@ fn reparse_as_prose(node: &Node, source: &str, options: &ParseOptions) -> Option
     Some(children)
 }
 
-/// A cheap gate before re-parsing: every inline construct starts with one of
-/// these bytes (tags, emphasis, code, links, images, escapes, entities,
-/// strikethrough) or is a GFM autolink literal.
 fn may_hold_inline_markup(literal: &str) -> bool {
     literal.bytes().any(|byte| {
         matches!(
@@ -183,16 +162,9 @@ fn shift_positions(node: &mut Node, origin: &Point) {
 enum InlineGroup<'a> {
     Node(&'a Node),
     Marked(TextMark, &'a [Node]),
-    /// A `<q>`: its children between the open and close tag nodes, drawn in
-    /// quotation marks.
     Quoted(&'a Node, &'a [Node], &'a Node),
 }
 
-/// CommonMark hands each raw inline tag over as its own `Html` node, so
-/// `<strong>x</strong>` arrives as three siblings and the tags alone carry no
-/// text. Pair the formatting tags this renderer knows with their closing tag
-/// among the siblings and treat what lies between as a marked run, the same
-/// way `**x**` is handled.
 fn inline_groups(children: &[Node]) -> Vec<InlineGroup<'_>> {
     let mut groups = Vec::with_capacity(children.len());
     let mut ix = 0;
@@ -227,9 +199,6 @@ thread_local! {
     static QUOTE_DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// Draws a `<q>` in quotation marks, as a browser does with `open-quote` and
-/// `close-quote`: double marks outside, single ones for a `<q>` inside
-/// another. Each mark maps back to its tag in the source.
 fn parse_quoted(
     source: &str,
     paragraph: &mut Paragraph,
@@ -366,8 +335,6 @@ fn matching_close_tag(children: &[Node], open: usize, name: &str) -> Option<usiz
     None
 }
 
-/// The quotation marks of a `<q>` nested in `depth` others: double outside,
-/// single inside, alternating as the English quote pairs of CSS `quotes`.
 fn quote_marks(depth: usize) -> (&'static str, &'static str) {
     if depth % 2 == 0 {
         ("\u{201C}", "\u{201D}")
@@ -376,14 +343,10 @@ fn quote_marks(depth: usize) -> (&'static str, &'static str) {
     }
 }
 
-/// Default `<mark>` background when the tag has no usable color.
 fn default_mark_color() -> Hsla {
     gpui::rgb(0xfef08a).into()
 }
 
-/// Resolve a `<mark>` color from raw `color` / `style` attribute values.
-///
-/// `color` wins, then `style="background-color: …"`.
 fn mark_color_from_values(color: Option<&str>, style: Option<&str>) -> Option<Hsla> {
     if let Some(value) = color
         && let Some(color) = parse_mark_color(value.trim())
@@ -440,15 +403,6 @@ fn parse_inline_children(
     normalize_inline_boundaries(paragraph)
 }
 
-/// Drops a text node's leading white space when the previous rendered
-/// character is white space or a line break, so a run folded inside its node
-/// stays one space across a dropped HTML comment, and nothing follows a
-/// `<br>` or a hard break indented by the space the line ending became
-/// (#3710). Returns the paragraph's rendered text.
-///
-/// The source mapping shifts with the trim: the removed white space's
-/// segments and marks drop or shrink with it, so selection and copy still
-/// land on the source the surviving characters were drawn from.
 fn normalize_inline_boundaries(paragraph: &mut Paragraph) -> String {
     let mut at_line_start = true;
     let mut previous_white_space = false;
@@ -456,25 +410,17 @@ fn normalize_inline_boundaries(paragraph: &mut Paragraph) -> String {
 
     for node in &mut paragraph.children {
         if node.image.is_some() {
-            // Unknown rendered width: keep the white space around it.
             at_line_start = false;
             previous_white_space = false;
             continue;
         }
         if node.text == "\n" {
-            // A rendered line break, from `<br>` or a hard break. White
-            // space held before it is trailing and goes with the line. The
-            // marks on it change nothing: a newline has no glyphs, and the
-            // run after it is trimmed whether or not the break is marked.
             at_line_start = true;
             previous_white_space = false;
             text.push('\n');
             continue;
         }
         let leading = node.text.len() - node.text.trim_start_matches([' ', '\t']).len();
-        // Inline code keeps its white space, so the fold stops where a code
-        // mark begins: `` x `  y` `` keeps the span's leading spaces even
-        // though the run before it ends with one (#3710 review).
         let code_start = node
             .marks
             .iter()
@@ -499,8 +445,6 @@ fn normalize_inline_boundaries(paragraph: &mut Paragraph) -> String {
     text
 }
 
-/// Removes the first `count` bytes of white space from the node's text,
-/// shifting its marks and source segments over the removed range.
 fn trim_leading_white_space(node: &mut InlineNode, count: usize) {
     let old_text = std::mem::take(&mut node.text);
     node.text = old_text[count..].into();
@@ -518,23 +462,16 @@ fn trim_leading_white_space(node: &mut InlineNode, count: usize) {
 
     for segment in &mut node.source_segments {
         if segment.rendered.end <= count {
-            // Wholly inside the dropped white space.
             segment.rendered = 0..0;
             continue;
         }
         let rendered_end = segment.rendered.end - count;
         if segment.rendered.start >= count {
-            // Wholly after it: the source stays, the bytes shift.
             segment.rendered = (segment.rendered.start - count)..rendered_end;
         } else if segment.linear {
-            // Straddling the cut. Linear segments map byte for byte, so the
-            // dropped bytes also drop from the source; a merged run keeps
-            // drawing the survivors from the bytes they came from.
             segment.source.start += count;
             segment.rendered = 0..rendered_end;
         } else {
-            // A non-linear segment straddling the cut has no exact mapping
-            // for its survivors; drop it rather than guess.
             segment.rendered = 0..0;
         }
     }
@@ -543,14 +480,6 @@ fn trim_leading_white_space(node: &mut InlineNode, count: usize) {
     });
 }
 
-/// Joins the lines of a text run at its soft breaks: each line ending
-/// becomes a space, or, with the spaces and tabs around it, nothing when the
-/// characters on both sides are East Asian wide (see
-/// [`is_east_asian_wide`]). Chinese and Japanese put no spaces between
-/// words, so a paragraph wrapped in the source must not gain one where it was
-/// wrapped. This is CSS Text 3's segment break transformation, which drops
-/// the break between two such characters; CommonMark leaves the choice to
-/// the renderer.
 fn join_soft_breaks(text: &str) -> (String, Vec<Range<usize>>) {
     let mut joined = String::with_capacity(text.len());
     let mut breaks: Vec<Range<usize>> = Vec::new();
@@ -590,31 +519,25 @@ fn join_soft_breaks(text: &str) -> (String, Vec<Range<usize>>) {
     (joined, breaks)
 }
 
-/// Whether `c` belongs to a script written without spaces between words, as
-/// CSS Text 3 decides it for segment breaks: East Asian Width F, W or H in the
-/// Han, kana, Bopomofo and Yi blocks and in fullwidth and CJK punctuation.
-/// Hangul is excluded, because Korean puts spaces between words.
 fn is_east_asian_wide(c: char) -> bool {
     matches!(
         u32::from(c),
-        0x2E80..=0x2FFF // CJK and Kangxi radicals, ideographic description
-            | 0x3000..=0x303E // CJK symbols and punctuation
-            | 0x3041..=0x312F // Hiragana, Katakana, Bopomofo
-            | 0x3190..=0x33FF // Kanbun to CJK compatibility
-            | 0x3400..=0x4DBF // CJK Unified Ideographs Extension A
-            | 0x4E00..=0xA4CF // CJK Unified Ideographs, Yi
-            | 0xF900..=0xFAFF // CJK Compatibility Ideographs
-            | 0xFE30..=0xFE4F // CJK compatibility forms
-            | 0xFF01..=0xFF60 // Fullwidth forms
-            | 0xFF61..=0xFF9F // Halfwidth CJK punctuation and Katakana
-            | 0xFFE0..=0xFFE6 // Fullwidth signs
-            | 0x1AFF0..=0x1B2FF // Kana supplements and extensions
-            | 0x20000..=0x3FFFD // CJK Unified Ideographs Extensions B and later
+        0x2E80..=0x2FFF
+            | 0x3000..=0x303E
+            | 0x3041..=0x312F
+            | 0x3190..=0x33FF
+            | 0x3400..=0x4DBF
+            | 0x4E00..=0xA4CF
+            | 0xF900..=0xFAFF
+            | 0xFE30..=0xFE4F
+            | 0xFF01..=0xFF60
+            | 0xFF61..=0xFF9F
+            | 0xFFE0..=0xFFE6
+            | 0x1AFF0..=0x1B2FF
+            | 0x20000..=0x3FFFD
     )
 }
 
-/// Appends text while folding runs of spaces and tabs to one space, including
-/// a run continued from the end of the existing text (#3710).
 fn push_collapsed_white_space(collapsed: &mut String, text: &str) {
     let mut in_white_space = collapsed.ends_with(' ');
     for ch in text.chars() {
@@ -640,8 +563,6 @@ fn parse_table_row(source: &str, table: &mut Table, node: &mdast::TableRow, cx: 
             _ => {}
         };
     });
-    // GFM fixes the column count with the header/delimiter. Leave missing
-    // cells implicit; the renderer places them on the shared column grid.
     row.children.truncate(table.column_aligns.len());
     table.children.push(row);
 }
@@ -661,11 +582,6 @@ fn parse_table_cell(
     row.children.push(table_cell);
 }
 
-/// Push a text run with its existing `marks` plus `new_mark` across the full
-/// run.
-///
-/// If the last mark already covers the full run, merge into it. Otherwise add a
-/// new full-run mark. Empty runs are skipped so callers can flush freely.
 fn push_merged(
     paragraph: &mut Paragraph,
     text: String,
@@ -694,13 +610,6 @@ fn push_merged(
     paragraph.push(node);
 }
 
-/// Parse `children` and apply `mark` across each emitted text run.
-///
-/// Nested child marks are kept and shifted to match the combined text for the
-/// current run, which lets nested emphasis like `**_x_**` render as both bold
-/// and italic. Inline images split the run and are emitted as sibling image
-/// nodes. The return value is the plain text from all children, for callers that
-/// need to pass text back to their parent node.
 fn merge_children_with_mark(
     source: &str,
     paragraph: &mut Paragraph,
@@ -728,10 +637,6 @@ fn merge_children_with_mark(
         text.push_str(&child_text);
 
         for mut node in child_paragraph.children {
-            // A rendered line break ends the run: the white space after it
-            // is folded like any other line start by
-            // `normalize_inline_boundaries`, which only sees the break when
-            // it is a node of its own.
             if node.text == "\n" {
                 push_merged(
                     paragraph,
@@ -771,9 +676,6 @@ fn merge_children_with_mark(
                     image.link = Some(link_mark);
                 }
 
-                // GPUI InteractiveText does not support inline images, so
-                // flush the accumulated text run and emit the image as its
-                // own sibling InlineNode.
                 push_merged(
                     paragraph,
                     std::mem::take(&mut merged_text),
@@ -816,9 +718,6 @@ fn source_segments(
 
     let mut segments = aligned_source_segments(raw, rendered, span.start, true, true);
 
-    // The text node of an escaped character starts after its backslash. The
-    // backslash and the character map as a whole; the rest of the run stays
-    // linear.
     if include_preceding_escape
         && let Some(previous) = local_start.checked_sub(1)
         && source.as_bytes().get(previous) == Some(&b'\\')
@@ -859,8 +758,6 @@ fn aligned_source_segments(
     let mut source_positions = None;
     let mut entity_cursor = None;
     let mut entity = None;
-    // Only the final LF may absorb source-only text before it. Find the
-    // preceding line boundary once instead of recounting the suffix per LF.
     let final_line_start = raw
         .strip_suffix('\n')
         .and_then(|prefix| prefix.rfind('\n'))
@@ -881,8 +778,6 @@ fn aligned_source_segments(
                     rendered: rendered_start..rendered_end,
                     source: (source_offset + raw_cursor)
                         ..(source_offset + raw_cursor + *source_len),
-                    // Even when the decoded characters take as many bytes as the
-                    // entity, as `∾̳` and `&acE;` do, they are not one for one.
                     linear: false,
                 },
             );
@@ -898,8 +793,6 @@ fn aligned_source_segments(
         let rendered_end = rendered_start + rendered_char.len_utf8();
         let remainder = &raw[raw_cursor..];
         if rendered_char == ' ' && raw_cursor >= whitespace_end {
-            // Reuse this boundary while consuming a run of literal spaces.
-            // Otherwise a long horizontal-whitespace run also costs O(n^2).
             whitespace_end = raw_cursor
                 + remainder
                     .bytes()
@@ -932,9 +825,6 @@ fn aligned_source_segments(
         {
             (source_start - raw_cursor, rendered_char.len_utf8())
         } else {
-            // Decoded entities and other source-only syntax have no exact
-            // rendered-byte mapping. Leave a rendered gap for this
-            // character, but keep aligning later characters in the node.
             rendered_start = rendered_end;
             continue;
         };
@@ -970,9 +860,6 @@ fn source_char_offset(
         return Some(raw_cursor + offset);
     }
 
-    // Successful searches advance raw_cursor, so their scans do not overlap.
-    // A missing character does not advance it. Index the remaining source only
-    // after the first miss so later gaps cannot repeatedly scan that suffix.
     let mut indexed = BTreeMap::<char, Vec<usize>>::new();
     for (offset, character) in raw[raw_cursor..].char_indices() {
         indexed
@@ -984,9 +871,6 @@ fn source_char_offset(
     None
 }
 
-/// Pushes `segment`, merging it into the previous one when both are linear and
-/// adjacent, so that a merged run still maps byte for byte. Any other segment
-/// is kept whole on its own.
 fn push_source_segment(segments: &mut Vec<SourceSegment>, segment: SourceSegment) {
     if let Some(previous) = segments.last_mut()
         && previous.linear
@@ -1178,28 +1062,7 @@ fn parse_paragraph(
             text.push_str(&parse_inline_children(source, paragraph, &val.children, cx));
         }
         Node::Text(val) => {
-            // A CommonMark *soft* break lives inside this value as a plain
-            // line ending. The renderer treats a newline in a text run as a
-            // line break, so a paragraph hard-wrapped in the source would
-            // render one visual line per source line instead of reflowing to
-            // the available width. Collapse soft breaks to spaces, or join them
-            // without one between CJK characters, unless the caller asked to
-            // keep them. *Hard* breaks never reach here, they arrive as their
-            // own Node::Break. Code never reaches here either.
-            //
-            // mdast hands the line ending over exactly as the source wrote it,
-            // so a CRLF document still carries its carriage return here. Take
-            // the CR with the newline: dropping only the newline would strand
-            // the CR in the middle of the reflowed line. A kept break is one
-            // `\n`, so the carriage return does not land in the run either.
-            //
-            // Runs of spaces and tabs then fold to one space, the way
-            // `white-space: normal` draws them (#3710); the source mapping
-            // re-aligns over the folded bytes on its own. Leading runs at a
-            // line break — after `<br>` or a hard break — are dropped by
-            // `normalize_inline_boundaries`, which sees the nodes whole.
             let (mut joined, soft_break_ranges) = join_soft_breaks(&val.value);
-            // A kept break is the joined break turned back into a line ending.
             let soft_break_ranges = if cx.markdown_extensions.has_breaks() {
                 for range in soft_break_ranges.iter().rev() {
                     joined.replace_range(range.clone(), "\n");
@@ -1294,19 +1157,10 @@ fn parse_paragraph(
             }
         }
         Node::Break(_) => {
-            // Hard line break (trailing two spaces / backslash). Mirror the
-            // inline-HTML <br> path: emit a newline inline node so the break
-            // renders instead of silently concatenating adjacent lines.
             text.push('\n');
             paragraph.push(mapped_inline(source, "\n", node, cx));
         }
         Node::InlineMath(raw) => {
-            // Math parsing is on by default, so ordinary prose that merely
-            // contains dollar signs ("spent $5 and $10") arrives here as a
-            // math node whenever no inline plugin claimed it. Emitting
-            // `raw.value` would drop the delimiters and restyle the run as
-            // code, silently rewriting what the author typed. Fall back to the
-            // original source so unclaimed math stays literal.
             text = parse_cx
                 .node_source(node)
                 .map(str::to_string)
@@ -1337,8 +1191,6 @@ fn parse_paragraph(
         }
         Node::FootnoteReference(reference) => {
             match cx.footnotes.reference(&reference.identifier, span) {
-                // Its number, raised and linked to the footnote, standing for
-                // the whole `[^label]` it was written as.
                 Some((number, _)) => {
                     text = number.to_string();
                     let link = LinkMark {
@@ -1362,9 +1214,6 @@ fn parse_paragraph(
                             )]),
                     );
                 }
-                // The parser only makes a reference of `[^label]` when a
-                // footnote is defined as `label`, so this keeps what was
-                // written should that ever not hold.
                 None => {
                     text = parse_cx
                         .node_source(node)
@@ -1401,25 +1250,16 @@ fn parse_paragraph(
     text
 }
 
-/// The footnotes of a Markdown document while it is converted: the
-/// definitions taken out of the tree, numbered in the order they are first
-/// referenced, as GFM numbers them.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct Footnotes {
-    /// Each footnote by its normalized identifier. The first definition of an
-    /// identifier wins, as with link definitions.
     footnotes: HashMap<String, Footnote>,
-    /// The identifiers of the referenced footnotes, the footnote numbered `n`
-    /// at `n - 1`.
     numbered: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
 struct Footnote {
     definition: mdast::FootnoteDefinition,
-    /// Its number, once it is referenced.
     number: Option<usize>,
-    /// Where each reference to it was written, in the order they were met.
     references: Vec<Option<Span>>,
 }
 
@@ -1441,10 +1281,6 @@ impl Footnotes {
         }
     }
 
-    /// Records a reference to the footnote `identifier`, written at `span`.
-    /// Returns the footnote's number and which reference to it this is, both
-    /// counting from 1, or `None` when no footnote is defined as
-    /// `identifier`.
     fn reference(&mut self, identifier: &str, span: Option<Span>) -> Option<(usize, usize)> {
         let footnote = self.footnotes.get_mut(identifier)?;
         let number = *footnote.number.get_or_insert_with(|| {
@@ -1455,8 +1291,6 @@ impl Footnotes {
         Some((number, footnote.references.len()))
     }
 
-    /// Takes out the content of the footnote numbered `number`, with where its
-    /// definition was written, or `None` when no footnote has that number.
     fn take_numbered(&mut self, number: usize) -> Option<(Vec<Node>, Option<Position>)> {
         let identifier = self.numbered.get(number.checked_sub(1)?)?;
         let definition = &mut self.footnotes.get_mut(identifier)?.definition;
@@ -1466,7 +1300,6 @@ impl Footnotes {
         ))
     }
 
-    /// How many references there are to the footnote numbered `number`.
     fn reference_count(&self, number: usize) -> usize {
         number
             .checked_sub(1)
@@ -1474,9 +1307,6 @@ impl Footnotes {
             .map_or(0, |footnote| footnote.references.len())
     }
 
-    /// Where each footnote link's target was written, by the fragment the
-    /// link names: each referenced footnote, and each reference to one.
-    /// `offset` is where the parsed text starts in the document.
     fn targets(self, offset: usize) -> HashMap<SharedString, Span> {
         let mut targets = HashMap::new();
         for (ix, identifier) in self.numbered.iter().enumerate() {
@@ -1503,15 +1333,10 @@ impl Footnotes {
     }
 }
 
-/// The fragment a footnote reference links to, the footnote numbered
-/// `number`.
 fn footnote_fragment(number: usize) -> String {
     format!("fn-{number}")
 }
 
-/// The fragment the back link to a reference links to: the `nth` reference to
-/// the footnote numbered `number`, counting from 1. The first goes without its
-/// count, as in GFM.
 fn footnote_reference_fragment(number: usize, nth: usize) -> String {
     match nth {
         1 => format!("fnref-{number}"),
@@ -1519,8 +1344,6 @@ fn footnote_reference_fragment(number: usize, nth: usize) -> String {
     }
 }
 
-/// Takes every footnote definition out of `node`, in document order, wherever
-/// it is written: GFM draws them at the end, and only those referenced.
 fn take_footnote_definitions(node: &mut Node, definitions: &mut Vec<mdast::FootnoteDefinition>) {
     let Some(children) = node.children_mut() else {
         return;
@@ -1531,7 +1354,6 @@ fn take_footnote_definitions(node: &mut Node, definitions: &mut Vec<mdast::Footn
             let Node::FootnoteDefinition(mut definition) = children.remove(ix) else {
                 unreachable!();
             };
-            // A definition nested in another one is still its own footnote.
             let mut nested = Vec::new();
             for child in &mut definition.children {
                 take_footnote_definitions(child, &mut nested);
@@ -1545,12 +1367,7 @@ fn take_footnote_definitions(node: &mut Node, definitions: &mut Vec<mdast::Footn
     }
 }
 
-/// The referenced footnotes as the numbered list GFM ends a document with,
-/// each followed by a `↩` link back to each of its references (`↩²` for the
-/// second one), or `None` when none is referenced.
 fn footnote_list(source: &str, cx: &mut NodeContext) -> Option<BlockNode> {
-    // Converting a footnote may reference one not numbered yet, which is
-    // numbered after the others and converted in its turn.
     let mut items = Vec::new();
     while let Some((children, position)) = cx.footnotes.take_numbered(items.len() + 1) {
         let span = new_span(position, cx);
@@ -1564,8 +1381,6 @@ fn footnote_list(source: &str, cx: &mut NodeContext) -> Option<BlockNode> {
         return None;
     }
 
-    // Only now is every reference known: a later footnote can refer back to
-    // an earlier one.
     let children = items
         .into_iter()
         .enumerate()
@@ -1599,10 +1414,6 @@ fn footnote_list(source: &str, cx: &mut NodeContext) -> Option<BlockNode> {
     })
 }
 
-/// The `↩` links back to each of the `references` to the footnote numbered
-/// `number`, the second and later ones with their count raised, as in GFM.
-/// `leading_space` puts a space before the first link too, to follow the text
-/// of the footnote.
 fn back_links(number: usize, references: usize, leading_space: bool) -> InlineNode {
     let mut text = String::new();
     let mut marks = Vec::with_capacity(references * 2);
@@ -1626,8 +1437,6 @@ fn back_links(number: usize, references: usize, leading_space: bool) -> InlineNo
     InlineNode::new(text).marks(marks)
 }
 
-/// Definitions may follow their references or live inside a container. The
-/// parser normalizes identifiers; CommonMark uses the first definition.
 fn collect_definitions(node: &Node, definitions: &mut BTreeMap<String, LinkMark>) {
     if let Node::Definition(def) = node {
         definitions
@@ -1645,11 +1454,8 @@ fn collect_definitions(node: &Node, definitions: &mut BTreeMap<String, LinkMark>
     }
 }
 
-/// How an HTML block leaves a `<div>` open for the blocks after it.
 enum HtmlBlockDiv {
-    /// Opens a `<div>` it does not close, with the alignment of its `align`.
     Open(Option<TextAlign>),
-    /// Is the `</div>` closing one.
     Close,
 }
 
@@ -1702,9 +1508,6 @@ fn ast_to_document(source: &str, mut root: mdast::Node, cx: &mut NodeContext) ->
     };
 
     let has_surfaces = cx.markdown_extensions.has_block_surfaces();
-    // The `align` of each `<div>` an HTML block opened and a later one
-    // closes, as in a README's `<div align="center">`, a blank line, Markdown,
-    // then `</div>`. The Markdown between them is aligned as in a browser.
     let mut open_divs: Vec<Option<TextAlign>> = vec![];
     let mut blocks = root
         .children
@@ -1751,8 +1554,6 @@ fn ast_to_document(source: &str, mut root: mdast::Node, cx: &mut NodeContext) ->
     }
 }
 
-/// A top-level blockquote, which is a block surface when it opens with the
-/// marker of a registered one.
 fn blockquote_to_node(
     source: &str,
     mut quote: mdast::Blockquote,
@@ -1773,12 +1574,6 @@ fn blockquote_to_node(
     }
 }
 
-/// Removes the marker line that names a registered block surface from the
-/// start of `quote`, and returns that name.
-///
-/// As in a GitHub alert, the marker `[!name]` is alone on the first line of
-/// the first paragraph, and the lines after it are that paragraph's text. The
-/// name matches ASCII-case-insensitively.
 fn take_surface_marker(
     source: &str,
     quote: &mut mdast::Blockquote,
@@ -1794,9 +1589,6 @@ fn take_surface_marker(
         Some((line, rest)) => (line.strip_suffix('\r').unwrap_or(line), Some(rest)),
         None => (text.value.as_str(), None),
     };
-    // An escaped `\[` or a character reference reads as the same text, but
-    // writes a literal, so the marker must appear as is in the source. The
-    // text of an escape starts after its backslash.
     let start = text.position.as_ref()?.start.offset;
     if source.get(..start)?.ends_with('\\') || !source.get(start..)?.starts_with(line) {
         return None;
@@ -1804,8 +1596,6 @@ fn take_surface_marker(
     let name = line.strip_prefix("[!")?.strip_suffix(']')?;
     let name = cx.markdown_extensions.block_surface_name(name)?;
     match rest {
-        // The next line goes on in this text, which starts after the line's
-        // blockquote marker in the source.
         Some(rest) => {
             let rest = rest.to_string();
             let position = text.position.as_mut()?;
@@ -1821,7 +1611,6 @@ fn take_surface_marker(
                 paragraph.children.remove(0);
             }
         }
-        // The marker ends the paragraph or a hard break ends its line.
         None => match paragraph.children.get(1) {
             None => {
                 paragraph.children.clear();
@@ -1832,7 +1621,6 @@ fn take_surface_marker(
             Some(_) => return None,
         },
     }
-    // The paragraph starts where its first remaining child does.
     match paragraph.children.first() {
         Some(first) => {
             if let Some(start) = first.position().map(|first| first.start.clone())
@@ -1857,11 +1645,6 @@ fn new_span(pos: Option<markdown::unist::Position>, cx: &NodeContext) -> Option<
     })
 }
 
-/// The `[ ]` / `[x]` marker of a task list item, which mdast does not keep.
-///
-/// The marker opens the item's first paragraph. Before it in the item come
-/// only the list marker, whitespace, line prefixes and link reference
-/// definitions, so it is the first `[` after the definitions.
 fn task_marker_span(source: &str, item: &mdast::ListItem, cx: &NodeContext) -> Option<Span> {
     item.checked?;
     let mut from = item.position.as_ref()?.start.offset;

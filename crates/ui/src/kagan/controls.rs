@@ -300,8 +300,6 @@ pub(super) fn control(
     div().id(id).ui_observe_as(facts).child(child)
 }
 
-// A named control whose button tracks its own focus handle, so the wrapper reports the focus
-// without adding a focusable node of its own, and blocks the window's drag area behind it.
 pub(super) fn reported(
     id: impl Into<gpui::ElementId>,
     facts: Facts,
@@ -327,7 +325,6 @@ pub(super) fn note(
         .into_any_element()
 }
 
-// The menu, under the button it is wrapped in.
 pub(super) fn menu_popup(
     menu: &Entity<PopupMenu>,
     layer: impl Into<SharedString>,
@@ -337,7 +334,6 @@ pub(super) fn menu_popup(
     menu_popup_at(menu, layer.into(), id.into(), label.into(), Side::Below)
 }
 
-// The menu over the button, for a row near the bottom of its card.
 pub(super) fn menu_popup_above(
     menu: &Entity<PopupMenu>,
     layer: impl Into<SharedString>,
@@ -372,28 +368,17 @@ fn menu_popup_at(
     }))
 }
 
-// The side of its button a menu opens on when there is room for it there.
 #[derive(Clone, Copy)]
 enum Side {
     Below,
     Above,
 }
 
-// A menu beside the button whose box it fills: its right edge on the button's right edge, under
-// the button or over it. Horizontally it stays inside the window by moving to its left edge, never
-// by moving beside the button: a row's `...` sits near the list's left edge, and off macOS the
-// menu's key column spells its chords in words ("Ctrl+Shift+C" where macOS draws "⇧⌘C"), which
-// makes the menu wider than the room to its left. A button with no room on its preferred side gets
-// the other side, so the menu does not cover the button the pointer is on, where a click would run
-// a row. A window shorter than the menu plus the button leaves neither side room; the menu is then
-// clamped inside the window and covers the button, because an item past the window cannot be read
-// or clicked.
 struct MenuPlacement {
     side: Side,
     child: AnyElement,
 }
 
-// The vertical room a menu has on one side of its button, and whether the menu fits there.
 #[derive(Clone, Copy)]
 struct Room {
     y: Pixels,
@@ -453,8 +438,6 @@ impl Element for MenuPlacement {
         cx: &mut App,
     ) -> (LayoutId, LayoutId) {
         let child = self.child.request_layout(window, cx);
-        // The node fills the button, so `bounds` in `prepaint` is the button's box while the
-        // child keeps its own size at the node's origin.
         let style = Style {
             position: Position::Absolute,
             size: Size::full(),
@@ -492,8 +475,6 @@ impl Element for MenuPlacement {
     }
 }
 
-// The id part of a program's row or menu item. A saved program is keyed by its name, which is
-// unique, because one line can be saved under several names and a known command can equal a line.
 pub(crate) fn program_key(program: &Program) -> String {
     match program.source {
         ProgramSource::Saved => format!("saved-{}", program.label),
@@ -533,8 +514,6 @@ pub(super) fn keys_text<'a>(strokes: impl IntoIterator<Item = &'a Keystroke>) ->
         .join(" ")
 }
 
-// The same keys as a person might type them into a search box: the displayed caps, and each
-// chord spelled with words, joined by a dash or a space.
 pub(super) fn search_words(strokes: &[Keystroke]) -> String {
     let mut words = String::new();
     for key in strokes {
@@ -588,8 +567,6 @@ pub(super) fn act<A: Action + Clone>(
         .into_any_element()
 }
 
-// A key press keeps focus on the button; a mouse press moves focus to `focus`, because a press
-// does not focus a button.
 pub(super) fn send<A: Action + Clone>(
     name: impl Into<String>,
     label: &'static str,
@@ -607,9 +584,6 @@ pub(super) fn send<A: Action + Clone>(
         .into_any_element()
 }
 
-// The footer a confirm dialog opens on. The filled commit holds the keyboard, so its focus ring is
-// drawn two points inside the fill in the label's colour; at the element's edge the ring would be
-// the dialog's own surface, which is that colour, and the focused button would look unfocused.
 pub(super) fn confirm_footer(
     prefix: &'static str,
     label: &'static str,

@@ -1,43 +1,40 @@
-#![expect(
-    clippy::disallowed_methods,
-    reason = "temporary W0-B allowlist: design wraps the kit button until W2 replaces it"
-)]
 use std::rc::Rc;
 
 use gpui::{
-    App, ClickEvent, Context, ElementId, FocusHandle, IntoElement, RenderOnce, SharedString,
-    Styled as _, Window,
+    App, ClickEvent, Context, FocusHandle, IntoElement, KeyDownEvent, RenderOnce, SharedString,
+    Window,
 };
-use kg_kit::component::button::{Button, ButtonVariants as _};
-use kg_kit::component::menu::{DropdownMenu as _, PopupMenu};
-use kg_kit::component::{Disableable as _, Icon, Selectable as _, Sizable as _};
+use kg_kit::component::Icon;
+use kg_kit::component::menu::PopupMenu;
 
-use crate::design::disabled_ink;
+use super::button::{Button, Kind};
+use crate::design::fixed;
 
 type Pressed = dyn Fn(&ClickEvent, &mut Window, &mut App);
+type KeyDown = dyn Fn(&KeyDownEvent, &mut Window, &mut App);
 type Menu = dyn Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static;
 
 #[derive(Clone, Copy)]
-enum Kind {
+enum KindChoice {
     Quiet,
     Primary,
     Secondary,
 }
 
-/// A 24-point icon button with one action, its name, and its tooltip.
 #[derive(IntoElement)]
 pub(crate) struct IconButton {
     id: SharedString,
     icon: Icon,
     label: SharedString,
     tooltip: SharedString,
-    kind: Kind,
+    kind: KindChoice,
     selected: bool,
     loading: bool,
     reason: Option<SharedString>,
     focus: Option<FocusHandle>,
     tab_stop: bool,
     on_click: Option<Rc<Pressed>>,
+    on_key_down: Option<Rc<KeyDown>>,
     menu: Option<Rc<Menu>>,
 }
 
@@ -47,7 +44,7 @@ impl IconButton {
         icon: impl Into<Icon>,
         label: impl Into<SharedString>,
     ) -> Self {
-        Self::with_kind(Kind::Quiet, id, icon, label)
+        Self::with_kind(KindChoice::Quiet, id, icon, label)
     }
 
     pub(crate) fn primary(
@@ -55,7 +52,7 @@ impl IconButton {
         icon: impl Into<Icon>,
         label: impl Into<SharedString>,
     ) -> Self {
-        Self::with_kind(Kind::Primary, id, icon, label)
+        Self::with_kind(KindChoice::Primary, id, icon, label)
     }
 
     pub(crate) fn secondary(
@@ -63,11 +60,11 @@ impl IconButton {
         icon: impl Into<Icon>,
         label: impl Into<SharedString>,
     ) -> Self {
-        Self::with_kind(Kind::Secondary, id, icon, label)
+        Self::with_kind(KindChoice::Secondary, id, icon, label)
     }
 
     fn with_kind(
-        kind: Kind,
+        kind: KindChoice,
         id: impl Into<SharedString>,
         icon: impl Into<Icon>,
         label: impl Into<SharedString>,
@@ -85,14 +82,15 @@ impl IconButton {
             focus: None,
             tab_stop: true,
             on_click: None,
+            on_key_down: None,
             menu: None,
         }
     }
 
-    pub(crate) fn tooltip(mut self, tooltip: impl Into<SharedString>) -> Self {
-        self.tooltip = tooltip.into();
-        self
-    }
+    setters!(
+        tooltip(tooltip: impl Into<SharedString>) => tooltip = tooltip.into(),
+        disabled(reason: impl Into<SharedString>) => reason = Some(reason.into()),
+    );
 
     pub(crate) fn selected(mut self) -> Self {
         self.selected = true;
@@ -104,72 +102,51 @@ impl IconButton {
         self
     }
 
-    pub(crate) fn disabled(mut self, reason: impl Into<SharedString>) -> Self {
-        self.reason = Some(reason.into());
-        self
-    }
-
-    pub(crate) fn focus(mut self, focus: &FocusHandle) -> Self {
-        self.focus = Some(focus.clone());
-        self
-    }
-
-    /// Keeps the button out of the Tab order; it still takes a click.
     pub(crate) fn skip_tab(mut self) -> Self {
         self.tab_stop = false;
         self
     }
 
-    pub(crate) fn on_click(
-        mut self,
-        on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-    ) -> Self {
-        self.on_click = Some(Rc::new(on_click));
-        self
-    }
-
-    pub(crate) fn menu(
-        mut self,
-        menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
-    ) -> Self {
-        self.menu = Some(Rc::new(menu));
-        self
-    }
+    common_button_methods!();
 }
 
 impl RenderOnce for IconButton {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let focus = self.focus.clone().unwrap_or_else(|| {
-            crate::design::tab_stop(window, cx, ElementId::Name(self.id.clone()))
-        });
-        let mut button = Button::new(ElementId::Name(self.id))
-            .small()
-            .icon(self.icon)
-            .accessibility_label(self.label)
-            .tooltip(self.tooltip)
-            .selected(self.selected)
-            .loading(self.loading)
-            .tab_stop(self.tab_stop)
-            .track_focus(&focus);
-        if let Some(reason) = self.reason {
-            button = button
-                .disabled(true)
-                .tooltip(reason)
-                .text_color(disabled_ink(cx));
-        }
-        button = match self.kind {
-            Kind::Quiet => button.ghost(),
-            Kind::Primary => button.primary(),
-            Kind::Secondary => button.outline(),
+    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
+        let kind = match self.kind {
+            KindChoice::Quiet => Kind::Quiet,
+            KindChoice::Primary => Kind::Primary,
+            KindChoice::Secondary => Kind::Secondary,
         };
+        let mut button = Button::with_kind(kind, self.id, "")
+            .silent()
+            .square(fixed::ICON_SLOT)
+            .icon(self.icon)
+            .accessible_name(self.label)
+            .tooltip(self.tooltip);
+        if self.selected {
+            button = button.selected();
+        }
+        if self.loading {
+            button = button.loading();
+        }
+        if let Some(reason) = self.reason {
+            button = button.disabled(reason);
+        }
+        if let Some(focus) = self.focus {
+            button = button.focus(&focus);
+        }
+        if !self.tab_stop {
+            button = button.skip_tab();
+        }
         if let Some(on_click) = self.on_click {
             button = button.on_click(move |event, window, cx| on_click(event, window, cx));
         }
-        match self.menu {
-            Some(menu) => button
-                .dropdown_menu(move |menu_popup, window, cx| menu(menu_popup, window, cx))
-                .into_any_element(),
-            None => button.into_any_element(),
+        if let Some(handler) = self.on_key_down {
+            button = button.on_key_down(move |event, window, cx| handler(event, window, cx));
         }
+        if let Some(menu) = self.menu {
+            button = button.menu(move |menu_popup, window, cx| menu(menu_popup, window, cx));
+        }
+        button
     }
 }

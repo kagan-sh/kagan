@@ -223,8 +223,6 @@ fn opening_the_command_list_hides_the_browser_page_and_restores_it(cx: &mut Test
 
 #[gpui::test]
 fn a_confirmation_dialog_hides_the_browser_page_and_restores_it(cx: &mut TestAppContext) {
-    use kg_kit::component::WindowExt as _;
-
     let (kagan, window, _data) = open(cx);
     driven_browser(cx, window, &kagan);
     let paint = |cx: &mut TestAppContext| {
@@ -235,11 +233,10 @@ fn a_confirmation_dialog_hides_the_browser_page_and_restores_it(cx: &mut TestApp
         cx.run_until_parked();
     };
     cx.update_window(window, |_, window, cx| {
-        window.open_alert_dialog(cx, |dialog, _, _| {
-            dialog
-                .title("Archive thread?")
-                .description("A dialog over the window.")
-        });
+        crate::design::modal::Modal::new()
+            .title("Archive thread?")
+            .description_text("A dialog over the window.")
+            .open(window, cx);
     })
     .unwrap();
     cx.run_until_parked();
@@ -249,8 +246,10 @@ fn a_confirmation_dialog_hides_the_browser_page_and_restores_it(cx: &mut TestApp
         "the browser page paints over the confirmation dialog"
     );
 
-    cx.update_window(window, |_, window, cx| window.close_dialog(cx))
-        .unwrap();
+    cx.update_window(window, |_, window, cx| {
+        crate::design::modal::close(window, cx);
+    })
+    .unwrap();
     cx.run_until_parked();
     paint(cx);
     assert!(

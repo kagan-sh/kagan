@@ -47,6 +47,7 @@ pub fn init(cx: &mut App) {
         gpui::NoAction,
         Some("List > Input"),
     )]);
+    crate::design::modal::init(cx);
     kagan::install_keys(cx);
     HostClient::global(cx)
         .subscribe_workspace_app(cx, |event, cx| {

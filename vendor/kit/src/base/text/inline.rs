@@ -38,19 +38,12 @@ use crate::base::{
     text_selection::{SelectionLayout, project_selection_lines},
 };
 
-/// The style applied to one range of inline text.
-///
-/// A [`HighlightStyle`] carries no font family, so the family an inline code
-/// span is set in rides beside it; `None` keeps the family of the enclosing
-/// text style.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct InlineHighlight {
     pub(super) style: HighlightStyle,
     pub(super) font_family: Option<SharedString>,
     pub(super) font_size_scale: Option<f32>,
-    /// Typography and box refinements for an inline code span.
     pub(super) code_style: Option<StyleRefinement>,
-    /// Vertical offset in multiples of the fragment font size. Positive shifts up.
     pub(super) baseline_shift_em: Option<f32>,
 }
 
@@ -64,7 +57,6 @@ impl InlineHighlight {
             .unwrap_or(body * self.font_size_scale.unwrap_or(1.))
     }
 
-    /// Insets used by shaping, wrapping, painting, and table measurement alike.
     pub(super) fn code_insets(&self, font_size: Pixels, rem_size: Pixels) -> Edges<Pixels> {
         if self.code_style.is_none() {
             return Edges::default();
@@ -107,7 +99,6 @@ impl InlineHighlight {
         insets
     }
 
-    /// Layers `other` over `self`, the way [`HighlightStyle::highlight`] does.
     fn highlight(mut self, other: &InlineHighlight) -> Self {
         self.style = self.style.highlight(other.style);
         if other.font_family.is_some() {
@@ -138,9 +129,6 @@ impl From<HighlightStyle> for InlineHighlight {
     }
 }
 
-/// Merges two highlight lists over one text into non-overlapping ranges,
-/// cutting at every endpoint of every input range. Same sweep as
-/// [`gpui::combine_highlights`], for [`InlineHighlight`] payloads.
 pub(super) fn combine_highlights(
     a: impl IntoIterator<Item = (Range<usize>, InlineHighlight)>,
     b: impl IntoIterator<Item = (Range<usize>, InlineHighlight)>,
@@ -177,9 +165,6 @@ pub(super) fn combine_highlights(
     combined
 }
 
-/// Builds the [`TextRun`]s for `text_len` bytes of inline text: each
-/// highlight refines `default_style` over its range, and a highlight that
-/// names a font family shapes its run in that family.
 pub(super) fn text_runs(
     text_len: usize,
     default_style: &TextStyle,
@@ -193,7 +178,6 @@ pub(super) fn text_runs(
         }
         let mut style = default_style.clone().highlight(highlight.style);
         if let Some(code) = &highlight.code_style {
-            // Font size is handled by the shaped fragment, not by a TextRun.
             style.font_features = code
                 .text
                 .font_features
@@ -214,8 +198,6 @@ pub(super) fn text_runs(
     runs
 }
 
-/// `highlights` with the link at `range` recolored to `color`, keeping each
-/// part's own alpha.
 fn hovered_link_highlights(
     highlights: &[(Range<usize>, InlineHighlight)],
     range: &Range<usize>,
@@ -243,8 +225,6 @@ pub(super) fn code_insets(
         .unwrap_or_default()
 }
 
-/// Splits text into contiguous ranges sharing one font size. GPUI runs can
-/// vary the font but not its size, so each range needs its own shaped line.
 pub(super) fn text_size_ranges(
     text_len: usize,
     highlights: &[(Range<usize>, InlineHighlight)],
@@ -285,46 +265,30 @@ pub(super) fn text_size_ranges(
         .collect()
 }
 
-/// A inline element used to render a inline text and support selectable.
-///
-/// All text in TextView (including the CodeBlock) used this for text rendering.
 pub(super) struct Inline {
     text: SharedString,
     links: Rc<Vec<(Range<usize>, LinkMark)>>,
     highlights: Vec<(Range<usize>, InlineHighlight)>,
     styled_text: StyledText,
-    /// The resolved style from a parent deferred layout, when there is one.
     text_style: Option<TextStyle>,
     paint_origin: Option<Point<Pixels>>,
     selection_bounds: Option<Bounds<Pixels>>,
-    /// What a triple click selects, when the text is one row of a wrapped
-    /// inline flow: the whole paragraph, as its first and last rows.
     paragraph_rows: Option<ParagraphRows>,
     selection_source: Option<(Arc<Mutex<InlineState>>, Range<usize>)>,
     link_click_handler: Option<Arc<LinkClickHandlerFn>>,
     link_tooltip: bool,
-    /// What this frame's layout was shaped with, to hand the shaped text to
-    /// the next frame (see [`RetainedLayout`]).
     retained_key: Option<(Vec<TextRun>, TextStyle, f32)>,
-    /// The shaped text is in the table, not in `styled_text`, until paint
-    /// takes it back.
     handed_over: bool,
 
     state: Arc<Mutex<InlineState>>,
 }
 
-/// The inline text state, used RefCell to keep the selection state.
 #[derive(Debug, Default)]
 pub(crate) struct InlineState {
-    /// The text that actually rendering, matched with selection.
     pub(super) text: SharedString,
     pub(super) selection: Option<Selection>,
     pub(super) selection_rows: Option<Box<selection_paint::Rows>>,
-    /// UI owners of retained layouts; cleanup metadata is not document state.
     pub(super) cleanup_senders: Vec<Sender<()>>,
-    /// The link under the pointer and the color it is laid out in, when the
-    /// text view gives hovered links a color of their own. Written where the
-    /// pointer is read (paint and mouse moves) and read by the next layout.
     pub(super) hovered_link: Option<(Range<usize>, Hsla)>,
 }
 
@@ -334,73 +298,27 @@ impl PartialEq for InlineState {
     }
 }
 
-/// One frame's [`StyledText`], kept for the next frame's [`Inline`] of the
-/// same [`InlineState`].
-///
-/// A [`TextLayout`] remembers the size and the shaped lines of its last
-/// measurement and answers a repeated measure at the same wrap width from
-/// them, but a fresh `StyledText` every frame throws that away, so every
-/// frame of a scroll paid for a line wrapper, a shaping-cache lookup that
-/// hashes the whole paragraph, and the allocations around them for every
-/// visible paragraph. Handing the same `StyledText` to the next frame makes
-/// those measurements hits. A layout is only reused when the text, the runs
-/// (colors, fonts) and the text style (font size, line height) it was
-/// shaped with are unchanged; a different wrap width misses inside
-/// `TextLayout` and reshapes as before.
-///
-/// `StyledText` is main-thread only (an `Rc` inside), while `InlineState`
-/// travels through the background parse, so the layouts live in a
-/// thread-local table keyed by the state's address, with a `Weak` to tell a
-/// live state from a reused address.
 struct RetainedLayout {
     state: Weak<Mutex<InlineState>>,
     styled_text: StyledText,
     text: SharedString,
     runs: Vec<TextRun>,
     text_style: TextStyle,
-    /// Line heights snap to device pixels, so text shaped at another scale
-    /// factor (the window moved to another display) is not reused.
     scale_factor: f32,
 }
 
-/// Whether `Inline` hands its shaped text to the next frame at all.
-///
-/// Zed's GPUI (`gpui-pre`) carries a text element's measurement to the next
-/// frame by itself: a layout node measured from the same text, runs and style
-/// takes over the lines its previous frame's element measured, and Taffy keeps
-/// the node's cached sizes. That hand-over keeps the previous frame's
-/// `TextLayout` in the node, so a `StyledText` handed over by `Inline` as well
-/// is shared with it. Laid out in another node — `uniform_list` lays its first
-/// item out a second time to measure it — the other node's measurement (or a
-/// sizing probe's) is written into that shared layout, and the node that
-/// paints takes it over with sizes Taffy no longer measures again: the text
-/// is painted wrapped for another width (#4368). GPUI Fast carries a
-/// measurement over only to a node keyed by the element tree, never to one
-/// laid out during prepaint, where `uniform_list` lays out the items it
-/// paints; it still relies on this hand-over across frames.
 const HAND_OVER_SHAPED_TEXT: bool = cfg!(feature = "gpui-fast");
 
 thread_local! {
     static RETAINED_LAYOUTS: RefCell<HashMap<usize, RetainedLayout>> = RefCell::new(HashMap::new());
-    /// [`DROPPED_STATES`] when this thread's table was last swept.
     static SWEPT_AT_DROPS: Cell<usize> = const { Cell::new(0) };
 }
 
-/// How many [`InlineState`]s have been dropped. States drop on whichever
-/// thread lets go of them last (the background parse included), so this is a
-/// global count; each thread's table remembers the count it last swept at
-/// ([`SWEPT_AT_DROPS`]), so that one thread's sweep does not use up another's.
 static DROPPED_STATES: AtomicUsize = AtomicUsize::new(0);
 
-/// Owns the App's retained-layout notifications and foreground sweep task.
 struct RetainedLayoutCleanup {
-    /// Closed before teardown so late state drops cannot wake the task.
     sender: Sender<()>,
-    /// Cancelled while its executor is still alive.
     _task: Task<()>,
-    // App drops its executors before globals. Closing the channel can wake
-    // the task, so keep its scheduler alive until after channel/task teardown;
-    // otherwise the wake drops the receiver under the channel's event lock.
     _executor: ForegroundExecutor,
 }
 
@@ -408,8 +326,6 @@ impl Global for RetainedLayoutCleanup {}
 
 impl Drop for RetainedLayoutCleanup {
     fn drop(&mut self) {
-        // Release the local task's channel waker on its owning thread before
-        // cancelling it. Another app's drops must not wake a retired executor.
         self.sender.close();
     }
 }
@@ -420,8 +336,6 @@ pub(super) fn init(cx: &mut App) {
     }
     sweep_retained_layouts();
 
-    // One pending notification is enough to sweep every dead entry. In
-    // particular, closing a document must not require another Inline to draw.
     let (sender, receiver) = bounded(1);
     let task = cx.foreground_executor().spawn(async move {
         while receiver.recv().await.is_ok() {
@@ -439,11 +353,9 @@ pub(super) fn state_key(state: &Arc<Mutex<InlineState>>) -> usize {
     Arc::as_ptr(state) as usize
 }
 
-/// Takes the layout retained for `state`, if the previous frame left one.
 fn take_retained_layout(state: &Arc<Mutex<InlineState>>) -> Option<RetainedLayout> {
     RETAINED_LAYOUTS.with(|layouts| {
         let retained = layouts.borrow_mut().remove(&state_key(state))?;
-        // The address may belong to a new state by now.
         retained
             .state
             .upgrade()
@@ -452,9 +364,6 @@ fn take_retained_layout(state: &Arc<Mutex<InlineState>>) -> Option<RetainedLayou
     })
 }
 
-/// Whether the table already holds a layout for `state`: every entry left
-/// by the previous frame is taken at layout time, so one that is present
-/// afterwards was put there this frame, by another element of the same state.
 fn has_retained_layout(state: &Arc<Mutex<InlineState>>) -> bool {
     RETAINED_LAYOUTS.with(|layouts| layouts.borrow().contains_key(&state_key(state)))
 }
@@ -462,10 +371,7 @@ fn has_retained_layout(state: &Arc<Mutex<InlineState>>) -> bool {
 fn sweep_retained_layouts() {
     RETAINED_LAYOUTS.with(|layouts| {
         let mut layouts = layouts.borrow_mut();
-        // Read before sweeping: a state dropped during the sweep wakes another
-        // cleanup and must not be acknowledged by this pass.
         let dropped = DROPPED_STATES.load(Ordering::Acquire);
-        // Live layouts cannot be reclaimed, regardless of the table's size.
         if dropped != SWEPT_AT_DROPS.get() {
             layouts.retain(|_, retained| retained.state.strong_count() > 0);
             SWEPT_AT_DROPS.set(dropped);
@@ -498,8 +404,6 @@ fn retain_layout(
 
 impl Drop for InlineState {
     fn drop(&mut self) {
-        // A state can drop on the parser thread after its last frame. Wake
-        // the UI owners even when there will be no further layout hand-over.
         DROPPED_STATES.fetch_add(1, Ordering::Release);
         for sender in &self.cleanup_senders {
             _ = sender.try_send(());
@@ -508,8 +412,6 @@ impl Drop for InlineState {
 }
 
 impl InlineState {
-    /// Records the hovered link to lay out in its hover color; `true` when
-    /// that changed, so the text has to be laid out again.
     fn set_hovered_link(&mut self, hovered: Option<(Range<usize>, Hsla)>) -> bool {
         if self.hovered_link == hovered {
             return false;
@@ -518,14 +420,11 @@ impl InlineState {
         true
     }
 
-    /// Save actually rendered text for selected text to use.
     pub(crate) fn set_text(&mut self, text: SharedString) {
         self.text = text;
     }
 }
 
-/// The native lines and placement of a completed paint. `TextLayout::clone`
-/// shares mutable measurement state; these immutable shaped lines do not.
 struct PaintedSelectionLayout {
     lines: smallvec::SmallVec<[Arc<gpui::WrappedLineLayout>; 1]>,
     bounds: Bounds<Pixels>,
@@ -544,7 +443,6 @@ impl PaintedSelectionLayout {
     }
 }
 
-/// Targets the document-owned source state, never an ephemeral flow fragment.
 pub(super) struct InlineSelectionProjection {
     source: Weak<Mutex<InlineState>>,
     range: Range<usize>,
@@ -582,15 +480,6 @@ impl InlineSelectionProjection {
 }
 
 impl Inline {
-    /// Hands the shaped text to the next frame (see [`RetainedLayout`]).
-    /// Called after prepaint, so an element that is laid out but never
-    /// painted (scrolled out of view) keeps its layout too; paint takes it
-    /// back for the duration of painting.
-    ///
-    /// When another element of the same state already handed one over this
-    /// frame (the same document shown twice), this one keeps its own: the
-    /// table holds one layout per state, and an element must never be left
-    /// to paint without its shaped text.
     fn retain_styled_text(&mut self, cx: &App) {
         if !HAND_OVER_SHAPED_TEXT
             || self.handed_over
@@ -618,8 +507,6 @@ impl Inline {
         self.handed_over = true;
     }
 
-    /// Takes the shaped text back from the table for painting. `false` when
-    /// it is gone, in which case there is nothing to paint with.
     fn reclaim_styled_text(&mut self) -> bool {
         if !self.handed_over {
             return true;
@@ -662,13 +549,11 @@ impl Inline {
         }
     }
 
-    /// Use the resolved style captured by a deferred parent layout.
     pub(super) fn text_style(mut self, text_style: TextStyle) -> Self {
         self.text_style = Some(text_style);
         self
     }
 
-    /// Preserve the shared inline-flow baseline through GPUI's element-bound snapping.
     pub(super) fn paint_origin(mut self, origin: Point<Pixels>) -> Self {
         self.paint_origin = Some(origin);
         self
@@ -693,7 +578,6 @@ impl Inline {
         self
     }
 
-    /// Get link at given mouse position.
     fn link_for_position(
         layout: &TextLayout,
         links: &Vec<(Range<usize>, LinkMark)>,
@@ -717,7 +601,6 @@ impl Inline {
             return;
         };
         self.link_tooltip = !self.links.is_empty();
-        // Hit testing is unavailable during prepaint, as with native GPUI tooltips.
         let position = window.mouse_position();
         if !self.link_tooltip
             || window.last_input_was_keyboard()
@@ -765,15 +648,12 @@ impl Inline {
         });
     }
 
-    /// Records the hovered link to lay out in its hover color; `true` when
-    /// that changed, so the text has to be laid out again.
     fn set_hovered_link(state: &Mutex<InlineState>, hovered: Option<(Range<usize>, Hsla)>) -> bool {
         state
             .lock()
             .is_ok_and(|mut state| state.set_hovered_link(hovered))
     }
 
-    /// Get the range of the link at given mouse position.
     fn link_range_for_position(
         layout: &TextLayout,
         links: &[(Range<usize>, LinkMark)],
@@ -786,7 +666,6 @@ impl Inline {
             .map(|(range, _)| range.clone())
     }
 
-    /// Paint selected bounds for debug.
     #[allow(unused)]
     fn paint_selected_bounds(&self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
         window.paint_quad(gpui::PaintQuad {
@@ -879,19 +758,6 @@ impl Inline {
         )
     }
 
-    /// One box per laid-out row, from the row's start to its last character,
-    /// clipped to `mask_bounds`.
-    ///
-    /// Walks the wrapped line layouts rather than every character:
-    /// [`TextLayout::position_for_index`] scans a line's rows and glyphs on
-    /// each call, so a per-character walk cost O(chars × glyphs) for every
-    /// selectable inline on every frame — the largest single cost of painting
-    /// a long chat message while it scrolls.
-    ///
-    /// A row followed by another row (a wrap or a newline) is extended by half
-    /// a line height past its last glyph: the character walk gave that width
-    /// to a character whose successor sits on the next row, and the selection
-    /// geometry was tuned against it.
     fn text_line_bounds(
         text_layout: &PaintedSelectionLayout,
         line_height: Pixels,
@@ -977,9 +843,6 @@ impl Element for Inline {
                     .request_layout(global_element_id, inspector_id, window, cx);
             return (layout_id, ());
         }
-        // Reuse the previous frame's shaped text when it was shaped from the
-        // same text, runs, style and scale factor; `StyledText` consumes its
-        // runs on every layout, so they are handed over again either way.
         let scale_factor = window.scale_factor();
         let retained = take_retained_layout(&self.state).filter(|retained| {
             retained.text == self.text
@@ -1012,10 +875,6 @@ impl Element for Inline {
         self.styled_text
             .prepaint(id, inspector_id, bounds, &mut (), window, cx);
 
-        // Report this element's laid-out extent so an ancestor TextView with
-        // `max_lines` can snap its clip to a whole-line boundary. The state
-        // stack only holds an entry during prepaint when that view set
-        // `max_lines`, so this is a no-op otherwise.
         if let Some(text_view_state) = GlobalState::global(cx).text_view_state() {
             let state = text_view_state.read(cx);
             if state.max_lines.is_some()
@@ -1049,15 +908,11 @@ impl Element for Inline {
         let current_view = window.current_view();
         let hitbox = prepaint;
         if !self.reclaim_styled_text() {
-            // Cannot happen (only this element takes what it handed over,
-            // and a live state is never swept); skip the frame rather than
-            // paint an unmeasured placeholder.
             return;
         }
         let text_layout = self.styled_text.layout().clone();
         _ = text_layout.paint_background(window, cx);
 
-        // layout selections
         let (is_selectable, is_selection, selection) =
             self.layout_selections(&text_layout, &bounds, cx);
 
@@ -1086,10 +941,6 @@ impl Element for Inline {
             window.set_cursor_style(CursorStyle::IBeam, &hitbox);
         }
 
-        // link cursor pointer. Only text under the pointer reads where the pointer
-        // is: under GPUI's retained views, reading it makes the text depend on
-        // every pointer move, so a transcript of markdown would be drawn again
-        // whenever the pointer moved anywhere.
         let hovered_link = hitbox
             .is_hovered(window)
             .then(|| {
@@ -1100,9 +951,6 @@ impl Element for Inline {
             window.set_cursor_style(CursorStyle::PointingHand, &hitbox);
         }
 
-        // The hovered link's color is laid out, so a change shows next frame.
-        // Mouse moves record it as they happen; this catches the link under a
-        // pointer that did not move, such as after a scroll.
         let link_hover = if self.links.is_empty() {
             None
         } else {
@@ -1111,8 +959,6 @@ impl Element for Inline {
                 (style.link_hover() != style.link()).then(|| style.link_hover())
             })
         };
-        // `state` is already locked for this paint; locking `self.state`
-        // again here would deadlock.
         if state.set_hovered_link(hovered_link.clone().zip(link_hover)) {
             cx.notify(current_view);
         }
@@ -1173,9 +1019,6 @@ impl Element for Inline {
                 let mask_bounds = window.content_mask().bounds;
                 let mut text_bounds =
                     Self::text_line_bounds(&copy_layout, text_layout.line_height(), mask_bounds);
-                // A one-row fragment of a taller line box (one raised by a
-                // tall inline image) hits as text across the whole line, as
-                // a browser line does, not only across its glyph box.
                 if let Some(row) = self.selection_bounds
                     && let [bounds] = text_bounds.as_mut_slice()
                 {
@@ -1242,10 +1085,6 @@ impl Element for Inline {
                         return;
                     }
 
-                    // A finger selects read-only text with a long press only;
-                    // a double tap selects nothing here, neither the mouse's
-                    // plain word nor the window layer's touch selection. The
-                    // handles and the menu on a double tap belong to `Input`.
                     if event.click_count == 2 && GlobalState::is_touch_press(cx) {
                         GlobalState::suppress_text_selection(cx);
                         return;
@@ -1272,8 +1111,6 @@ impl Element for Inline {
 
                     let selected_text = text[range.clone()].to_string();
 
-                    // This renderer owns multi-click selection. Prevent the
-                    // window selection layer from handling the same press.
                     GlobalState::suppress_text_selection(cx);
 
                     if let Ok(mut inline_state) = inline_state.lock() {
@@ -1295,9 +1132,6 @@ impl Element for Inline {
             });
         }
 
-        // Mouse move: repaint only when the pointer enters, leaves or moves
-        // between links, so the link cursor follows it. Hovering plain text
-        // changes nothing painted.
         if !self.links.is_empty() {
             window.on_mouse_event({
                 let hitbox = hitbox.clone();
@@ -1360,7 +1194,6 @@ impl Element for Inline {
                     }
                 }
             });
-            // click to open link
             window.on_mouse_event({
                 let links = self.links.clone();
                 let text_layout = text_layout.clone();
@@ -1408,9 +1241,6 @@ impl Element for Inline {
     }
 }
 
-/// Where one glyph of laid-out text paints: its row, and its horizontal
-/// extent past the text's origin, alignment applied. `text` is the byte range
-/// of the text it draws.
 #[derive(Clone, Debug, PartialEq)]
 struct GlyphBox {
     text: Range<usize>,
@@ -1419,12 +1249,6 @@ struct GlyphBox {
     right: Pixels,
 }
 
-/// The glyphs of `text_layout`, sorted by the text they draw, each placed
-/// the way GPUI paints it: every row aligned in `align_width` by `align`,
-/// and a glyph reaching to the next one on its row, or to the row's end.
-///
-/// Glyphs are read in the order they paint, so right-to-left text, whose
-/// glyphs paint in the reverse order of its text, is placed as it shows.
 fn glyph_boxes(text_layout: &TextLayout, align: TextAlign, align_width: Pixels) -> Vec<GlyphBox> {
     let mut boxes = Vec::new();
     let mut row = 0;
@@ -1436,8 +1260,6 @@ fn glyph_boxes(text_layout: &TextLayout, align: TextAlign, align_width: Pixels) 
             .iter()
             .flat_map(|run| run.glyphs.iter())
             .collect::<Vec<_>>();
-        // Each row starts at a wrap boundary glyph, and ends where the next
-        // row starts, or at the end of the line.
         let run_offsets = layout
             .runs
             .iter()
@@ -1481,7 +1303,6 @@ fn glyph_boxes(text_layout: &TextLayout, align: TextAlign, align_width: Pixels) 
             from = to;
         }
 
-        // A glyph draws its text up to where the next glyph's text starts.
         let line_boxes = &mut boxes[line_boxes..];
         line_boxes.sort_by_key(|glyph| glyph.text.start);
         let line_end = line_start + line.len();
@@ -1508,9 +1329,6 @@ pub(super) fn aligned_row_left(align: TextAlign, align_width: Pixels, width: Pix
     }
 }
 
-/// The boxes behind the text of `range`, as a row and the horizontal extent
-/// on it, from `glyphs` sorted by the text they draw: every glyph drawing
-/// some of that text, joined where they touch on a row.
 fn range_boxes(glyphs: &[GlyphBox], range: Range<usize>) -> Vec<(usize, Pixels, Pixels)> {
     let first = glyphs.partition_point(|glyph| glyph.text.end <= range.start);
     let mut hits = glyphs[first..]
@@ -1549,17 +1367,12 @@ fn selection_for_multi_click(
 
     match kind {
         TextViewMultiClickKind::Word => word_range_at(text, offset),
-        // Known limitation: a paragraph maps to a single Inline run here. When a
-        // paragraph embeds an inline image it is split into multiple Inline runs,
-        // so triple-click only selects the run on the clicked side of the image.
         TextViewMultiClickKind::Paragraph | TextViewMultiClickKind::Line => {
             (!text.is_empty()).then_some(0..text.len())
         }
     }
 }
 
-/// The carets at the two ends of `range` in `text_layout`, spanning the
-/// laid-out `row` when the text is one piece of a row.
 fn range_carets(
     text_layout: &TextLayout,
     range: &Range<usize>,
@@ -1618,8 +1431,6 @@ impl SelectionGeometry for PaintedSelectionLayout {
     }
 }
 
-/// Shared by paint and Copy: project the current gesture onto the same shaped
-/// UTF-8 text, including rendered inline-code spacing.
 fn project_selection(
     text: &str,
     text_layout: &impl SelectionGeometry,
@@ -1645,7 +1456,6 @@ fn project_selection(
         .map(Selection::from)
 }
 
-/// Check if a `pos` is within a `bounds`, considering multi-line selections.
 pub(super) fn point_in_text_selection(
     pos: Point<Pixels>,
     char_width: Pixels,
@@ -1658,13 +1468,10 @@ pub(super) fn point_in_text_selection(
     let bottom = selection_start.y.max(selection_end.y);
     let x = pos.x + char_width.half();
 
-    // Out of the vertical bounds
     if pos.y + line_height <= top || pos.y > bottom {
         return false;
     }
 
-    // Treat the selection as single-line when both drag points fall within the
-    // same rendered line, even if their y coordinates differ inside that line.
     if point_in_line(selection_start) && point_in_line(selection_end) {
         let left = selection_start.x.min(selection_end.x);
         let right = selection_start.x.max(selection_end.x);

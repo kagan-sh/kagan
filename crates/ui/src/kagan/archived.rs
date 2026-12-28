@@ -27,10 +27,7 @@ pub(crate) fn bindings() -> Vec<KeyBinding> {
     vec![
         KeyBinding::new("enter", OpenArchivedRow, Some("ArchivedRow")),
         KeyBinding::new("space", OpenArchivedRow, Some("ArchivedRow")),
-        // The empty page draws no search, so its Escape cannot be the input's.
         KeyBinding::new("escape", EscapeArchived, Some("ArchivedClose")),
-        // A row or the note's Delete holds the keyboard on a listed page: Escape closes the page,
-        // and the search's own Escape stays the kit input's, which is the deeper context.
         KeyBinding::new("escape", EscapeArchived, Some("ArchivedPage")),
         KeyBinding::new("tab", NextField, Some("ArchivedPage")),
         KeyBinding::new("shift-tab", PreviousField, Some("ArchivedPage")),
@@ -80,8 +77,6 @@ impl Kagan {
             cx,
         );
         self.load_retired(cx);
-        // Once the rows arrive, an empty list keeps the keyboard on Close; a filled one moves it
-        // into the search, which only exists while there is something to search.
         self.archived
             .update(cx, |page, _| page.focus_on_load = true);
         cx.notify();
@@ -113,7 +108,6 @@ impl Kagan {
                 );
                 let now_empty = threads.is_empty();
                 this.screen.list_archived(threads);
-                // The row that had the keyboard is gone; Close is the page's only control left.
                 if now_empty && !was_empty {
                     this.archived
                         .update(cx, |page, _| page.focus_on_load = true);
@@ -131,7 +125,6 @@ impl Kagan {
         )
     }
 
-    // The archived set the page lists, borrowed: a frame draws it without a copy.
     fn archived_listed(&self) -> Option<&[Thread]> {
         match self.screen.current() {
             crate::kagan::screen::state::Center::Archived(List::Listed(threads)) => Some(threads),
@@ -162,7 +155,6 @@ impl Kagan {
         );
     }
 
-    // One thread's delete asks its own question, which the page raised, so it opens on Cancel.
     fn delete_thread(
         &mut self,
         id: ThreadId,
@@ -184,9 +176,6 @@ impl Kagan {
         );
     }
 
-    // The page's ring in the order the keyboard walks it: Close, the search, Delete all, then each
-    // row's stops (the row, Restore, Delete). A control the frame does not draw or cannot take is
-    // not a step: while a delete runs the search and Delete all go, and an empty list draws neither.
     fn ring(&self, cx: &App) -> Vec<FocusHandle> {
         let page = self.archived.read(cx);
         let mut ring = vec![page.close_focus.clone()];
@@ -210,7 +199,6 @@ impl Kagan {
             cx.notify();
             return;
         }
-        // A control outside the ring still steps; a step that leaves the page comes back to Close.
         if forward {
             window.focus_next(cx);
         } else {
@@ -226,7 +214,6 @@ impl Kagan {
         cx.notify();
     }
 
-    // Escape unwinds one layer: a question drawn for this page closes first, and the page stays.
     fn escape_archived(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.close_question_drawer(window, cx) {
             self.close_archived(window, cx);
@@ -275,8 +262,6 @@ pub(super) fn list(
         window.focus(&target, cx);
     }
     if listed_now {
-        // A search or a row that held the keyboard was just removed; the page's one control left
-        // is Close. `window.focused` can still name the removed handle, so the count decides.
         if empty && !was_empty && !opened {
             window.focus(&close, cx);
         }
@@ -331,8 +316,6 @@ pub(super) fn list(
         .child(retired_list(kagan, body, cx))
 }
 
-// The list's one scroll line: the rows end before the six-point gutter the thumb sits in, and a
-// fade softens the row the viewport cuts under the note while the list is scrolled.
 fn retired_list(kagan: &Kagan, body: AnyElement, cx: &mut Context<Kagan>) -> AnyElement {
     let scroll = &kagan.archived.read(cx).scroll;
     let scrolled = scroll.offset().y < px(0.);
@@ -378,8 +361,6 @@ fn archived_count(count: usize) -> String {
     }
 }
 
-// The page's one delete. It names every archived thread, so the person reads the count before the
-// question asks. It reads Deleting… only once the delete runs, and takes no input while either runs.
 fn delete_control(kagan: &Kagan, cx: &mut Context<Kagan>) -> AnyElement {
     let freeing = HostClient::global(cx).freeing_space(cx).unwrap_or(false);
     let page = kagan.archived.read(cx);

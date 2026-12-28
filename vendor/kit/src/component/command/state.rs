@@ -27,8 +27,6 @@ use gpui::{
 
 pub(crate) const CONTEXT: &str = "Command";
 
-/// The row a separator occupies: a one-pixel rule with a little air on
-/// either side. Fixed, so that only the item and heading rows need measuring.
 const SEPARATOR_ROW_HEIGHT: f32 = 9.;
 
 pub(crate) type OnQuery = dyn Fn(&str, &mut Window, &mut App);
@@ -71,14 +69,9 @@ pub(crate) fn init(cx: &mut App) {
     ]);
 }
 
-/// One rendered line of the list.
-///
-/// Groups are flattened into headings and items so the list is a single
-/// sequence of rows, which is what the virtual list scrolls over.
 #[derive(Clone, PartialEq)]
 enum CommandRow {
     Heading(SharedString),
-    /// Holds the index into [`CommandState::matched`].
     Item(usize),
     Separator,
 }
@@ -130,9 +123,6 @@ struct ListMeasurementKey {
     template: TemplateMeasurementKey,
 }
 
-/// Cached single-line heights for a template heading and a template standard
-/// item, used to seed `row_sizes` in O(1) layout work instead of laying out
-/// every row up front.
 #[derive(Clone)]
 struct TemplateRowHeights {
     key: TemplateMeasurementKey,
@@ -140,7 +130,6 @@ struct TemplateRowHeights {
     item: Option<Pixels>,
 }
 
-/// An item that survived the current query, and where it landed.
 #[derive(Clone)]
 struct MatchedItem {
     entry_ix: usize,
@@ -150,8 +139,6 @@ struct MatchedItem {
     disabled: bool,
 }
 
-/// The interaction state of a [`crate::component::command::Command`] palette: its query,
-/// focus, scrolling, and highlighted command.
 pub struct CommandState {
     focus_handle: FocusHandle,
     query_input: Entity<InputState>,
@@ -162,7 +149,6 @@ pub struct CommandState {
     template_heights: Option<TemplateRowHeights>,
     list_measurement_key: Option<ListMeasurementKey>,
     needs_measure: bool,
-    /// Rows that have been individually measured at `list_measurement_key`.
     measured_rows: HashSet<usize>,
     has_non_template_row_sizes: bool,
     in_prepaint: bool,
@@ -173,9 +159,6 @@ pub struct CommandState {
     preserve_no_selection: bool,
     loading: bool,
     pending_scroll: Option<(usize, ScrollStrategy)>,
-    /// The placeholder last written to the query input, so that `render` only
-    /// writes when it changed — `set_placeholder` notifies, and an
-    /// unconditional notify from `render` would redraw every frame.
     applied_placeholder: SharedString,
     applied_query: SharedString,
     pub(crate) options: CommandOptions,
@@ -183,7 +166,6 @@ pub struct CommandState {
 }
 
 impl CommandState {
-    /// Create an empty palette.
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let query_input = cx.new(|cx| InputState::new(window, cx));
 
@@ -217,7 +199,6 @@ impl CommandState {
         }
     }
 
-    /// Apply the presentation of the latest [`crate::component::command::Command`] render.
     pub(crate) fn set_options(&mut self, options: CommandOptions) {
         if self.options.style.text != options.style.text {
             self.needs_measure = true;
@@ -227,9 +208,6 @@ impl CommandState {
 
     pub(crate) fn install_model(&mut self, model: CommandModel, cx: &mut Context<Self>) {
         let selected_index_path = self.selected_index();
-        // The model reinstalls on every host re-render, usually unchanged.
-        // Keep the rows and their measured sizes then: measuring lays out
-        // every row, not only the visible ones.
         let same_layout = self.model.searchable == model.searchable
             && self.model.filterable == model.filterable
             && self.model.entries.len() == model.entries.len()
@@ -255,9 +233,6 @@ impl CommandState {
         });
 
         if let Some(matched_ix) = preserved_selection {
-            // Preserving the selection is not a navigation: the model
-            // reinstalls on every host re-render, so scrolling here would
-            // move the list one frame after a hover selection.
             self.selected_index = Some(matched_ix);
             self.preserve_no_selection = false;
         } else if self.preserve_no_selection {
@@ -268,15 +243,10 @@ impl CommandState {
         }
     }
 
-    /// The current search query.
     pub fn query(&self, cx: &App) -> SharedString {
         self.query_input.read(cx).value()
     }
 
-    /// Replace the search query, as if it had been typed.
-    ///
-    /// The input suppresses its own change event for a programmatic write, so
-    /// the re-filter and query callback happen here instead.
     pub fn set_query(
         &mut self,
         query: impl Into<SharedString>,
@@ -293,12 +263,6 @@ impl CommandState {
         self.on_query_changed(window, cx);
     }
 
-    /// The highlighted item's path in the model installed by the latest
-    /// [`crate::component::command::Command`] render, before local filtering.
-    ///
-    /// Ungrouped items occupy section 0 and use their input position as the
-    /// row. Explicit groups use their group and item positions; when a model
-    /// mixes both forms, the implicit ungrouped section comes first.
     pub fn selected_index(&self) -> Option<IndexPath> {
         self.selected_index
             .and_then(|selected_index| self.matched.get(selected_index))
@@ -306,11 +270,6 @@ impl CommandState {
             .map(|matched| matched.index_path)
     }
 
-    /// Highlight an item by its original, unfiltered model path, or clear the
-    /// highlight with `None`.
-    ///
-    /// A path that is currently filtered out or disabled clears the
-    /// highlight. A visible selection is scrolled into view.
     pub fn set_selected_index(
         &mut self,
         index: Option<IndexPath>,
@@ -343,11 +302,6 @@ impl CommandState {
         cx.notify();
     }
 
-    /// Scrolls the highlighted row to the top of the list, whole.
-    ///
-    /// The select keys scroll only as far as the highlight was off screen,
-    /// which leaves the row a page key lands on cut by the top edge. A page
-    /// key calls this once it has moved the highlight.
     pub fn reveal_selected_row(&mut self, cx: &mut Context<Self>) {
         let Some(row_ix) = self
             .selected_index
@@ -360,12 +314,10 @@ impl CommandState {
         cx.notify();
     }
 
-    /// The number of items matching the current query.
     pub fn matched_count(&self) -> usize {
         self.matched.len()
     }
 
-    /// Move focus to the palette's active control.
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
         if self.model.searchable {
             self.query_input.focus_handle(cx).focus(window, cx);
@@ -374,10 +326,6 @@ impl CommandState {
         }
     }
 
-    /// Show or hide the search field's spinner, and suppress the empty message
-    /// while it spins.
-    ///
-    /// Turn it on while an `on_query` callback is being answered.
     pub fn set_loading(&mut self, loading: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.loading = loading;
         self.query_input
@@ -385,12 +333,9 @@ impl CommandState {
         cx.notify();
     }
 
-    /// Whether the search field is showing its spinner.
     pub fn is_loading(&self) -> bool {
         self.loading
     }
-
-    // MARK: Matching
 
     fn item_matches(&self, item: &CommandItem, query_lower: &str) -> bool {
         if !self.model.searchable || !self.model.filterable || query_lower.is_empty() {
@@ -400,8 +345,6 @@ impl CommandState {
         }
     }
 
-    /// The query the rows highlight in their labels: the one the palette
-    /// filtered by when `highlight_matches` is on, or none.
     fn highlighted_query(&self) -> &str {
         if self.model.highlight_matches && self.model.searchable && self.model.filterable {
             self.applied_query.trim()
@@ -420,8 +363,6 @@ impl CommandState {
         }
     }
 
-    /// Recompute the visible rows and the matching items for the current query.
-    ///
     fn update_matches(&mut self, cx: &App) {
         let query = self.query(cx);
         let query = query.trim();
@@ -440,8 +381,6 @@ impl CommandState {
             .any(|entry| matches!(entry, CommandEntry::Item(_)));
         let mut ungrouped_item_ix = 0;
         let mut group_ix = 0;
-        // A separator is only drawn once something follows it, which drops the
-        // leading, trailing and doubled separators a filtered list leaves behind.
         let mut pending_separator = false;
 
         for (entry_ix, entry) in self.model.entries.iter().enumerate() {
@@ -512,7 +451,6 @@ impl CommandState {
         });
     }
 
-    /// Move the highlight to the first item that can be confirmed.
     fn reset_selection(&mut self) {
         self.selected_index = self.matched.iter().position(|matched| !matched.disabled);
         self.preserve_no_selection = false;
@@ -537,7 +475,6 @@ impl CommandState {
         self.on_query_changed(window, cx);
     }
 
-    /// Re-filter for the query that is now in the field, and report it.
     fn on_query_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let query = self.query(cx);
         if query == self.applied_query {
@@ -605,9 +542,6 @@ impl CommandState {
         }
     }
 
-    /// Schedule a redraw on the next frame so the virtual list lays out with
-    /// updated row heights. Called while the list is drawn, where a plain
-    /// notify schedules no new frame.
     fn notify_on_next_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.layout_notify_scheduled {
             return;
@@ -616,8 +550,6 @@ impl CommandState {
         let entity_id = cx.entity_id();
         window.on_next_frame(move |_, cx| cx.notify(entity_id));
     }
-
-    // MARK: Actions
 
     fn on_select_if_changed(
         &self,
@@ -631,9 +563,6 @@ impl CommandState {
         self.model.on_select.clone().zip(index)
     }
 
-    /// Highlight an item without scrolling it into view. Hover goes through
-    /// here, and revealing a half-clipped edge row would slide the next row
-    /// under the resting cursor, hover-selecting and scrolling in a loop.
     fn select(&mut self, matched_ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         if self.selected_index == Some(matched_ix) {
             return;
@@ -650,8 +579,6 @@ impl CommandState {
         cx.notify();
     }
 
-    /// Move the highlight by `step` items, wrapping around and skipping the
-    /// disabled ones.
     fn select_by(&mut self, step: isize, window: &mut Window, cx: &mut Context<Self>) {
         let len = self.matched.len();
         if len == 0 {
@@ -700,16 +627,12 @@ impl CommandState {
         }
     }
 
-    /// Escape clears a non-empty query first, and only then leaves the palette
-    /// — the dialog that hosts it closes on the second press.
     fn on_action_cancel(&mut self, _: &Cancel, window: &mut Window, cx: &mut Context<Self>) {
         if self.model.searchable && !self.query(cx).is_empty() {
             self.set_query("", window, cx);
             return;
         }
 
-        // Cancel is the one synchronous callback: propagation must continue in
-        // this dispatch so a hosting Dialog observes it once and owns the pop.
         if let Some(on_cancel) = self.model.on_cancel.clone() {
             on_cancel(window, cx);
         }
@@ -739,10 +662,6 @@ impl CommandState {
         }
     }
 
-    // MARK: Row sizing
-
-    /// Measure and cache the single-line heights of a template heading and a
-    /// template standard item for the current typography.
     fn ensure_template_heights(
         &mut self,
         need_heading: bool,
@@ -820,8 +739,6 @@ impl CommandState {
         (heading, item)
     }
 
-    /// Seed every row's height from the O(1) template heights without laying
-    /// out individual rows. Visible and custom rows are refined on demand.
     fn seed_row_sizes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut has_heading = false;
         let mut has_item = false;
@@ -940,8 +857,6 @@ impl CommandState {
             .height
     }
 
-    /// Measure one row and update its slot in `row_sizes` when its height
-    /// differs from the current entry. Returns whether `row_sizes` changed.
     fn update_measured_row(
         &mut self,
         row_ix: usize,
@@ -973,9 +888,6 @@ impl CommandState {
         false
     }
 
-    /// Seed row sizes in O(1) template layout work and pre-measure only the
-    /// rows expected to be visible. Off-screen rows are measured lazily when
-    /// scrolled into view.
     fn measure_rows(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.seed_row_sizes(window, cx);
 
@@ -992,10 +904,6 @@ impl CommandState {
                     }
                 }
                 Some(&CommandRow::Item(_)) => {
-                    // Before the list width is known, every row keeps its
-                    // template height; prepaint measures the visible ones at
-                    // the real width, so measuring custom rows here would
-                    // build their content twice.
                     if known_width {
                         self.update_measured_row(row_ix, available, true, window, cx);
                     }
@@ -1003,8 +911,6 @@ impl CommandState {
             }
         }
     }
-
-    // MARK: Rendering
 
     fn sync_placeholder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let placeholder = self
@@ -1024,10 +930,6 @@ impl CommandState {
         });
     }
 
-    /// Row corner radius, concentric with the frame: the list's `p_1` (plus the
-    /// border when bordered) sits between a row and the frame's corner. A
-    /// borderless command without its own radius keeps the theme radius, since
-    /// its frame belongs to the host.
     fn item_radius(&self, window: &Window, cx: &App) -> Pixels {
         let theme = cx.theme();
         let rem_size = window.rem_size();
@@ -1043,8 +945,6 @@ impl CommandState {
         (outer - rem_size * 0.25 - border).max(px(0.))
     }
 
-    /// The frame every item row shares, so that the measured height matches the
-    /// rendered one.
     fn item_row(&self, selected: bool, window: &Window, cx: &App) -> gpui::Div {
         div()
             .flex_row_dir(cx)
@@ -1087,9 +987,6 @@ impl CommandState {
         }
     }
 
-    /// Render a row the virtual list shows. During prepaint, lazily measures
-    /// any visible row that has not been measured for the current list width
-    /// and typography.
     fn render_visible_row(
         &mut self,
         row_ix: usize,
@@ -1175,8 +1072,6 @@ impl CommandState {
             .id(self.matched[matched_ix].index_path)
             .test_support()
             .role(Role::ListBoxOption)
-            // The row's text is drawn by a child that isn't an accessibility
-            // node, so the row names itself.
             .when_some(item.label_text().cloned(), |this, label| {
                 this.aria_label(label)
             })
@@ -1301,20 +1196,11 @@ impl Render for CommandState {
                     .role(Role::ListBox)
                     .relative()
                     .flex_1()
-                    // The rows carry their inset on the virtual list itself so
-                    // that a mid-scroll clip edge sits flush against the
-                    // surrounding dividers; only the empty slot needs the
-                    // container padding, and only while it is shown, so a
-                    // loading list leaves no blank strip under the query.
                     .when(rows_count == 0 && !self.loading, |this| this.p_1())
                     .on_prepaint({
                         let measure_state = command_state.clone();
                         move |bounds, window, cx| {
                             measure_state.update(cx, |state, cx| {
-                                // The list's `p_1` is one quarter rem on each
-                                // side. Its rem-dependent padding and inherited
-                                // layout-relevant text style participate in
-                                // the row-size cache key.
                                 state.set_list_measurement_key(
                                     ListMeasurementKey {
                                         content_width: (bounds.size.width
@@ -1330,8 +1216,6 @@ impl Render for CommandState {
                     })
                     .max_h(self.options.max_h)
                     .overflow_hidden()
-                    // While a search is in flight the list is empty because the
-                    // answer has not arrived, which is not the same as no match.
                     .when(rows_count == 0 && !self.loading, |this| {
                         this.child(self.render_empty(window, cx))
                     })
@@ -1347,23 +1231,10 @@ impl Render for CommandState {
                                         .collect::<Vec<_>>()
                                 },
                             )
-                            // Padding on the virtual list acts like CSS
-                            // scroll-padding: the scroll ends keep their inset
-                            // while scrolled-under rows paint and clip at the
-                            // list edge.
                             .p_1()
                             .with_sizing_behavior(ListSizingBehavior::Infer)
                             .track_scroll(&self.scroll_handle)
-                            .map(|list| {
-                                crate::base::ScrollBounce::new(
-                                    "command-scroll-bounce",
-                                    &self.scroll_handle,
-                                    list,
-                                )
-                                .when_some(self.options.scroll_bounce, |bounce, on| {
-                                    bounce.enabled(on)
-                                })
-                            }),
+                            .map(|list| list),
                         )
                         .child(Scrollbar::vertical(&self.scroll_handle))
                     }),
@@ -1373,5 +1244,3 @@ impl Render for CommandState {
             })
     }
 }
-
-// MARK: Tests

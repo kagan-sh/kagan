@@ -1,10 +1,5 @@
 use gpui::{Refineable as _, StyleRefinement, Styled, prelude::FluentBuilder};
 
-/// A semantic-state style builder.
-///
-/// Visual modifiers come from GPUI's [`Styled`] trait. Unlike a bare
-/// [`StyleRefinement`], this wrapper also supports [`FluentBuilder`] helpers
-/// such as `when`, `when_some`, and `when_none`.
 #[derive(Default)]
 pub struct StateStyle {
     refinement: StyleRefinement,
@@ -24,22 +19,6 @@ impl Styled for StateStyle {
 
 impl FluentBuilder for StateStyle {}
 
-/// Resolves the final style of a control from its instance style and the
-/// semantic-state styles that are currently active.
-///
-/// The layering order is fixed for every Base control:
-///
-/// 1. the instance style supplied through GPUI's [`Styled`] builder chain,
-/// 2. value states such as `checked`, `pressed`, `selected`, or `focused`,
-/// 3. `disabled`, which is always resolved last.
-///
-/// Semantic states therefore override the builder chain, matching how GPUI
-/// layers `hover`, `active`, and `focus_visible` on top of an element's base
-/// style. Callers pass their active states in the order above; inactive states
-/// are simply omitted from the iterator.
-///
-/// Every control routes through this function so the ordering cannot drift
-/// apart between controls again.
 pub(crate) fn resolve_style<'a>(
     instance: &StyleRefinement,
     active_states: impl IntoIterator<Item = &'a StyleRefinement>,

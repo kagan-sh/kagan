@@ -22,11 +22,8 @@ pub(super) struct LastLayout {
     pub(super) line_height: Pixels,
     pub(super) wrap_width: Option<Pixels>,
     pub(super) wrapping_indent: WrappingIndent,
-    /// The x of the text, relative to the input bounds.
     pub(super) text_origin_x: Pixels,
-    /// The width of the text, without the margin kept from a left scrollbar.
     pub(super) text_width: Pixels,
-    /// Width of one space in the input font.
     pub(super) space_width: Pixels,
     pub(super) cursor_bounds: Option<Bounds<Pixels>>,
     pub(super) text_align: TextAlign,
@@ -39,7 +36,6 @@ impl LastLayout {
         self.lines.get(pos)
     }
 
-    /// The top and height of each laid-out row, in `visible_buffer_lines` order.
     pub(super) fn row_extents(&self) -> impl Iterator<Item = (Pixels, Pixels)> + '_ {
         let mut top = self.visible_top;
         self.lines.iter().map(move |line| {

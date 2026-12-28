@@ -1,9 +1,7 @@
-//! Text input: the shared editing engine and the two states built on it.
 #![warn(unreachable_pub)]
 
 use gpui::App;
 
-/// Character used by masked editor modes.
 pub(crate) const MASK_CHAR: char = '•';
 
 #[path = "base/a11y_text.rs"]
@@ -19,15 +17,11 @@ mod cursor;
 mod display_map;
 #[path = "base/element.rs"]
 mod element;
-#[path = "editor/indent.rs"]
-mod indent;
 mod input;
 #[path = "base/kind.rs"]
 mod kind;
 #[path = "base/layout.rs"]
 mod layout;
-#[path = "base/long_lines.rs"]
-mod long_lines;
 #[path = "base/mode.rs"]
 mod mode;
 #[path = "base/movement.rs"]
@@ -39,14 +33,10 @@ mod rope_ext;
 mod scrollbar_presentation;
 #[path = "base/selection.rs"]
 mod selection;
-#[path = "base/spelling.rs"]
-mod spelling;
 #[path = "base/state.rs"]
 mod state;
 #[path = "base/style.rs"]
 mod style;
-#[path = "base/tab_stops.rs"]
-mod tab_stops;
 mod textarea;
 #[path = "base/undo_manager.rs"]
 mod undo_manager;
@@ -59,14 +49,13 @@ pub use base::{InputBase, InputContextMenuCapabilities, InputStyles};
 pub use blink_cursor::CursorBlink;
 pub use cursor::Selection;
 pub use display_map::{BufferPoint, DisplayMap, DisplayPoint, WrappingIndent};
-pub use indent::TabSize;
 pub use input::{Input, InputState};
 pub use kind::{InputMode, InputModeKind, TextareaMode};
+pub use mode::TabSize;
 pub use native::{NativeMenu, NativeMenuItem};
 pub use rope_ext::{InputEdit, Point, Position, RopeExt, RopeLines};
 pub use ropey::Rope;
 pub use scrollbar_presentation::{EditorScrollbarContext, EditorScrollbarRenderer};
-pub use spelling::{CorrectSpelling, LearnSpelling, Misspelling, SpellChecker};
 pub use state::*;
 pub use style::InputStyle;
 pub use textarea::{Textarea, TextareaState};

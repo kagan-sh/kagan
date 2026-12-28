@@ -1,15 +1,3 @@
-//! Virtual List for render a large number of differently sized rows/columns.
-//!
-//! > NOTE: This must ensure each column width or row height.
-//!
-//! Only visible range are rendered for performance reasons.
-//!
-//! Inspired by `gpui::uniform_list`.
-//! https://github.com/zed-industries/zed/blob/0ae1603610ab6b265bdfbee7b8dbc23c5ab06edc/crates/gpui/src/elements/uniform_list.rs
-//!
-//! Unlike the `uniform_list`, the each item can have different size.
-//!
-//! This is useful for more complex layout, for example, a table with different row height.
 use std::{
     cell::RefCell,
     ops::{Deref, Range},
@@ -30,16 +18,11 @@ use crate::base::{AxisExt, InteractiveElementExt as _};
 struct VirtualListScrollHandleState {
     axis: Axis,
     items_count: usize,
-    /// Content bounds size (excluding padding and border) from the last frame.
     last_content_size: Option<Size<Pixels>>,
     pub deferred_scroll_to_item: Option<DeferredScrollToItem>,
-    /// Set by `scroll_to_bottom`, resolved against the item count of the next prepaint.
     deferred_scroll_to_bottom: bool,
 }
 
-/// A scroll handle for [`VirtualList`].
-///
-/// See also [`ScrollHandle`].
 #[derive(Clone)]
 pub struct VirtualListScrollHandle {
     state: Rc<RefCell<VirtualListScrollHandleState>>,
@@ -57,12 +40,6 @@ impl From<ScrollHandle> for VirtualListScrollHandle {
 impl AsRef<ScrollHandle> for VirtualListScrollHandle {
     fn as_ref(&self) -> &ScrollHandle {
         &self.base_handle
-    }
-}
-
-impl VirtualListScrollHandle {
-    pub(crate) fn scroll_key(&self) -> crate::base::scroll_bounce::ScrollKey {
-        crate::base::scroll_bounce::ScrollKey(Rc::as_ptr(&self.state) as *const ())
     }
 }
 
@@ -93,7 +70,6 @@ impl Deref for VirtualListScrollHandle {
 }
 
 impl VirtualListScrollHandle {
-    /// Create a new VirtualListScrollHandle.
     pub fn new() -> Self {
         VirtualListScrollHandle {
             state: Rc::new(RefCell::new(VirtualListScrollHandleState {
@@ -107,17 +83,14 @@ impl VirtualListScrollHandle {
         }
     }
 
-    /// Get the base scroll handle.
     pub fn base_handle(&self) -> &ScrollHandle {
         &self.base_handle
     }
 
-    /// Scroll to the item at the given index.
     pub fn scroll_to_item(&self, ix: usize, strategy: ScrollStrategy) {
         self.scroll_to_item_with_offset(ix, strategy, 0);
     }
 
-    /// Scroll to the item at the given index, with an additional offset items.
     fn scroll_to_item_with_offset(&self, ix: usize, strategy: ScrollStrategy, offset: usize) {
         let mut state = self.state.borrow_mut();
         state.deferred_scroll_to_bottom = false;
@@ -129,10 +102,6 @@ impl VirtualListScrollHandle {
         });
     }
 
-    /// Scrolls to the bottom of the list.
-    ///
-    /// The last item is resolved when the list is next drawn, so calling this right
-    /// after appending items (or before the first frame) lands on the new last item.
     pub fn scroll_to_bottom(&self) {
         let mut state = self.state.borrow_mut();
         state.deferred_scroll_to_item = None;
@@ -140,18 +109,6 @@ impl VirtualListScrollHandle {
     }
 }
 
-/// Create a [`VirtualList`] in vertical direction.
-///
-/// This is like `uniform_list` in GPUI, but support two axis.
-///
-/// The `item_sizes` is the size of each row. Only the `height` is used; `width` is inferred
-/// by measuring the item selected with [`VirtualList::with_item_to_measure_index`], defaulting
-/// to the first item.
-///
-/// Rows are laid out independently. Set `.w_full()` on the row root to
-/// fill the viewport width.
-///
-/// See also [`h_virtual_list`]
 #[inline]
 pub fn v_virtual_list<R, V>(
     view: Entity<V>,
@@ -166,16 +123,6 @@ where
     virtual_list(view, id, Axis::Vertical, item_sizes, f)
 }
 
-/// Create a [`VirtualList`] in horizontal direction.
-///
-/// The `item_sizes` is the size of each column. Only the `width` is used; `height` is inferred
-/// by measuring the item selected with [`VirtualList::with_item_to_measure_index`], defaulting
-/// to the first item.
-///
-/// Columns are laid out independently. Set `.h_full()` on the column root
-/// to fill the viewport height.
-///
-/// See also [`v_virtual_list`]
 #[inline]
 pub fn h_virtual_list<R, V>(
     view: Entity<V>,
@@ -232,7 +179,6 @@ where
     }
 }
 
-/// VirtualList component for rendering a large number of differently sized items.
 pub struct VirtualList {
     id: ElementId,
     axis: Axis,
@@ -245,8 +191,6 @@ pub struct VirtualList {
     >,
     sizing_behavior: ListSizingBehavior,
     item_to_measure_index: usize,
-    /// Whether to render and lay out an item each frame to infer the
-    /// cross-axis content size.
     measure_cross_axis: bool,
 }
 
@@ -263,26 +207,16 @@ impl VirtualList {
         self
     }
 
-    /// Set the sizing behavior for the list.
     pub fn with_sizing_behavior(mut self, behavior: ListSizingBehavior) -> Self {
         self.sizing_behavior = behavior;
         self
     }
 
-    /// Set the item index used to infer the list's cross-axis size.
     pub fn with_item_to_measure_index(mut self, index: usize) -> Self {
         self.item_to_measure_index = index;
         self
     }
 
-    /// Specify for table.
-    ///
-    /// Table is special, because the `scroll_handle` is based on Table head (That is not a virtual list).
-    ///
-    /// Such a list only follows the shared handle along its axis and never
-    /// scrolls across it: it fills the size its parent gives it, so the
-    /// cross-axis content size is not measured. That saves rendering and
-    /// laying out one extra item per list every frame, i.e. one per table row.
     #[doc(hidden)]
     pub fn with_scroll_handle(mut self, scroll_handle: &VirtualListScrollHandle) -> Self {
         self.base = div().id(self.id.clone()).size_full();
@@ -334,7 +268,6 @@ impl VirtualList {
                 }
             }
             _ => {
-                // Ref: https://github.com/zed-industries/zed/blob/0d145289e0867a8d5d63e5e1397a5ca69c9d49c3/crates/gpui/src/elements/div.rs#L3026
                 if self.axis.is_vertical() {
                     if bounds.top() + scroll_offset.y < content_bounds.top() {
                         scroll_offset.y = content_bounds.top() - bounds.top()
@@ -354,7 +287,6 @@ impl VirtualList {
         scroll_offset
     }
 
-    /// Ref from: https://github.com/zed-industries/zed/blob/83f9f9d9e3f5914392cab9a09e3472711a1d7b38/crates/gpui/src/elements/uniform_list.rs#L660
     fn measure_item(
         &self,
         list_width: Option<Pixels>,
@@ -380,34 +312,23 @@ impl VirtualList {
     }
 }
 
-/// Frame state used by the [VirtualItem].
 pub struct VirtualListFrameState {
-    /// Visible items to be painted.
     items: SmallVec<[AnyElement; 32]>,
     size_layout: ItemSizeLayout,
 }
 
-/// Per-item sizes along the list axis, gap included, and their prefix sums.
-///
-/// Shared between the element state and the frame state so that carrying
-/// them across a frame is a reference count, not a copy of every item.
 #[derive(Default, Clone)]
 pub struct ItemSizeLayout {
     items_sizes: Rc<Vec<Size<Pixels>>>,
-    /// The axis, gap and scale factor the cached `sizes` and `origins` were built for.
     geometry_key: Option<(Axis, Pixels, f32)>,
     content_size: Size<Pixels>,
     sizes: Rc<[Pixels]>,
     origins: Rc<[Pixels]>,
-    /// The snapped gap between items, included in every `sizes` entry but
-    /// the last.
     gap: Pixels,
     last_layout_bounds: Bounds<Pixels>,
 }
 
 impl ItemSizeLayout {
-    /// The bounds of item `ix` in the list's content space: offset from the
-    /// content origin along the list axis, filling it on the other.
     fn item_bounds(
         &self,
         ix: usize,
@@ -415,8 +336,6 @@ impl ItemSizeLayout {
         content_bounds: &Bounds<Pixels>,
     ) -> Option<Bounds<Pixels>> {
         let origin = *self.origins.get(ix)?;
-        // A size carries the gap that follows its item, but the gap is not
-        // part of the item.
         let item_size = if ix + 1 < self.sizes.len() {
             self.sizes[ix] - self.gap
         } else {
@@ -435,14 +354,8 @@ impl ItemSizeLayout {
     }
 }
 
-/// The items that intersect `viewport` along the list axis, plus one item of
-/// overdraw past its end, given each item's origin and size (gap included).
-///
-/// Both edges are binary searches.
 fn visible_range(origins: &[Pixels], sizes: &[Pixels], viewport: Range<Pixels>) -> Range<usize> {
     let count = origins.len();
-    // Item ends grow with the index, so the first item ending past `edge` is
-    // a partition point over the indices.
     let ends_before = |edge: Pixels| {
         let mut low = 0;
         let mut high = count;
@@ -488,10 +401,6 @@ impl Element for VirtualList {
         let rem_size = window.rem_size();
         let font_size = window.text_style().font_size.to_pixels(rem_size);
         let mut size_layout = ItemSizeLayout::default();
-        // Measure vertical lists at the last known content width so relative
-        // widths and text truncation resolve like the visible rows; an
-        // unconstrained measure would turn one long non-wrapping text into a
-        // phantom horizontal scroll range.
         let list_width = if self.axis.is_vertical() {
             self.scroll_handle
                 .state
@@ -515,7 +424,6 @@ impl Element for VirtualList {
                     |state: Option<ItemSizeLayout>, window| {
                         let mut state = state.unwrap_or(ItemSizeLayout::default());
 
-                        // Including the gap between items for calculate the item size
                         let gap = style
                             .gap
                             .along(self.axis)
@@ -527,11 +435,8 @@ impl Element for VirtualList {
                         {
                             state.items_sizes = self.item_sizes.clone();
                             state.geometry_key = geometry_key;
-                            // Snap to device pixels so fractional sizes do not
-                            // accumulate into misaligned origins and seams.
                             let gap = window.pixel_snap(gap);
                             state.gap = gap;
-                            // Prepare each item's size by axis
                             state.sizes = self
                                 .item_sizes
                                 .iter()
@@ -546,7 +451,6 @@ impl Element for VirtualList {
                                 })
                                 .collect();
 
-                            // Prepare each item's origin by axis
                             let mut cumulative = px(0.);
                             state.origins = state
                                 .sizes
@@ -748,9 +652,6 @@ impl Element for VirtualList {
                         }
                     }
 
-                    // The viewport in content space: the scroll offset is
-                    // negative, and the leading padding is admitted at the
-                    // start so an item under it is still drawn.
                     let viewport = match self.axis {
                         Axis::Horizontal => {
                             -(scroll_offset.x + paddings.left)
@@ -812,9 +713,6 @@ impl Element for VirtualList {
         window: &mut Window,
         cx: &mut App,
     ) {
-        if let Some(hitbox) = hitbox.as_ref() {
-            self.paint_scroll_claim(hitbox, window);
-        }
         self.base.interactivity().paint(
             global_id,
             inspector_id,
@@ -828,65 +726,5 @@ impl Element for VirtualList {
                 }
             },
         )
-    }
-}
-
-impl VirtualList {
-    /// Keep the wheel from the scroll areas around the list while it can
-    /// scroll along its axis, and stop the event once its own scroll area
-    /// has taken it, so no outer area scrolls with it.
-    ///
-    /// A [`crate::base::ScrollBounce`] wrapped right around the list scrolls the
-    /// list itself (`List`, `Command`, `MessageScroller`); it keeps the wheel
-    /// and its bounce.
-    fn paint_scroll_claim(&self, hitbox: &Hitbox, window: &mut Window) {
-        let axis = self.axis;
-        let handle = self.scroll_handle.base_handle.clone();
-        let key = self.scroll_handle.scroll_key();
-        let id = hitbox.id;
-        // Registered before the base paints: capture runs before the
-        // children claim, and bubble runs after the base's own handler.
-        window.on_mouse_event(move |event: &gpui::ScrollEvent, phase, window, cx| {
-            crate::base::scroll_bounce::observe_scroll(event, phase, window, cx);
-            if !id.should_handle_scroll(window) {
-                return;
-            }
-            if phase.capture() {
-                // Give up a claim this list still holds from an earlier
-                // event, so a packet it declines is not stopped in bubble.
-                let _ = crate::base::scroll_bounce::claimed_around(id, window, cx);
-                let delta = event.delta.pixel_delta(window.line_height());
-                let along = if axis.is_vertical() {
-                    delta.y.abs() >= delta.x.abs()
-                } else {
-                    delta.x.abs() > delta.y.abs()
-                };
-                // At its edge the list leaves the wheel to the area around
-                // it, as `ScrollBounce` does; a packet that moves on neither
-                // axis (a gesture's start or end) stays with the list.
-                let max = handle.max_offset().along(axis);
-                let offset = handle.offset().along(axis);
-                let moved = delta.along(axis);
-                let has_room = moved == px(0.)
-                    || (moved < px(0.) && offset > -max)
-                    || (moved > px(0.) && offset < px(0.));
-                if along
-                    && max > px(0.)
-                    && has_room
-                    && !crate::base::scroll_bounce::owner_scrolls(key, cx)
-                {
-                    crate::base::scroll_bounce::claim_scroll(
-                        id,
-                        Some(key),
-                        false,
-                        event,
-                        window,
-                        cx,
-                    );
-                }
-            } else if crate::base::scroll_bounce::take_scroll(id, event, cx).is_some() {
-                cx.stop_propagation();
-            }
-        });
     }
 }

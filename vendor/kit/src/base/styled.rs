@@ -31,18 +31,10 @@ impl From<Option<Role>> for RoleOverride {
     }
 }
 
-/// A row that centers its children on the cross axis.
-///
-/// See [`StyledExt::h_flex`] for the cross-axis rule, which is not symmetric
-/// with [`v_flex`].
 pub fn h_flex() -> Div {
     div().h_flex()
 }
 
-/// A column whose children stretch across the cross axis.
-///
-/// See [`StyledExt::v_flex`] for the cross-axis rule, which is not symmetric
-/// with [`h_flex`].
 pub fn v_flex() -> Div {
     div().v_flex()
 }
@@ -77,35 +69,10 @@ pub trait StyledExt: Styled + Sized {
         self
     }
 
-    /// Lays children out in a row, centered on the cross axis.
-    ///
-    /// The centering is the desktop default for a row of controls — an icon
-    /// beside its label lines up without either side asking for it — but it is
-    /// **not** the mirror image of [`Self::v_flex`], which leaves the cross axis
-    /// stretching. A column placed in a row therefore does not take the row's
-    /// height: it takes its content's height and is centered inside the row.
-    /// When its content is taller than the row, it overflows equally above and
-    /// below, so the column's header is pushed off the top edge and clipped.
-    ///
-    /// Give a full-height column `h_full()` (or the row `items_start()` /
-    /// `items_stretch()`) whenever the child owns a header, a footer, or a
-    /// scroll region that has to resolve against the row's height.
-    ///
-    /// ```
-    /// use crate::base::StyledExt as _;
-    /// use gpui::{ParentElement as _, Styled as _, div};
-    ///
-    /// // A sidebar beside a detail pane, both spanning the full height.
-    /// div().h_flex().size_full().child(div().w_64().h_full());
-    /// ```
     fn h_flex(self) -> Self {
         self.flex().flex_row().items_center()
     }
 
-    /// Lays children out in a column, stretching them across the cross axis.
-    ///
-    /// Unlike [`Self::h_flex`] this installs no cross-axis alignment, so a child
-    /// without a width fills the column. See `h_flex` for the asymmetry.
     fn v_flex(self) -> Self {
         self.flex().flex_col()
     }

@@ -4,7 +4,6 @@ use gpui::{
     KeyDownEvent, ParentElement as _, Styled as _, WeakEntity, Window, div, px,
 };
 use kg_kit::component::ActiveTheme as _;
-use kg_kit::component::WindowExt as _;
 use kg_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use kg_kit::icons::IconName;
 
@@ -243,24 +242,31 @@ pub(super) fn ask(
     let weak = weak.clone();
     let chip = chip.clone();
     let (name, option, value) = (name.to_owned(), option.to_owned(), value.to_owned());
-    window.open_alert_dialog(cx, move |dialog, _, cx| {
-        let weak = weak.clone();
-        let close_chip = chip.clone();
-        let (option, value) = (option.clone(), value.clone());
-        dialog
-            .icon(Icon::new(IconName::TriangleAlert).text_color(cx.theme().warning))
-            .title(format!("Turn on {name}?"))
-            .description(format!(
-                "{name} lets the agent act without asking you first."
-            ))
-            .ok_text("Turn it on")
-            .show_cancel(true)
-            .on_ok(move |_, _, cx| {
-                crate::kagan::person::with_person_action(|action| {
-                    send(&weak, &option, &value, action, cx);
-                })
-                .is_some()
+    let description = format!("{name} lets the agent act without asking you first.");
+    let title = format!("Turn on {name}?");
+    let confirm_focus = cx.focus_handle().tab_stop(true);
+    let footer_focus = confirm_focus.clone();
+    crate::design::modal::Modal::new()
+        .title(title)
+        .description_text(description)
+        .footer(move |_, cx| {
+            crate::kagan::controls::confirm_footer(
+                "chat-mode-switch",
+                "Turn it on",
+                &footer_focus,
+                cx.theme().warning,
+                cx.theme().warning_foreground,
+                cx,
+            )
+            .into_any_element()
+        })
+        .on_ok(move |_, cx| {
+            crate::kagan::person::with_person_action(|action| {
+                send(&weak, &option, &value, action, cx);
             })
-            .on_close(move |_, window, cx| window.focus(&close_chip, cx))
-    });
+            .is_some()
+        })
+        .on_close(move |window, cx| window.focus(&chip, cx))
+        .open(window, cx);
+    window.focus(&confirm_focus, cx);
 }

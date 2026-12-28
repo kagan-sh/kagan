@@ -1,7 +1,6 @@
 use gpui::{Edges, Pixels, Styled, px};
 use serde::{Deserialize, Serialize};
 
-/// A size for elements.
 #[derive(Clone, Default, Copy, PartialEq, Eq, Debug, Deserialize, Serialize)]
 pub enum Size {
     Size(Pixels),
@@ -23,7 +22,6 @@ impl Size {
         }
     }
 
-    /// Returns the size as a static string.
     pub fn as_str(&self) -> &'static str {
         match self {
             Size::XSmall => "xs",
@@ -34,14 +32,6 @@ impl Size {
         }
     }
 
-    /// Create a Size from a static string.
-    ///
-    /// - "xs" or "xsmall"
-    /// - "sm" or "small"
-    /// - "md" or "medium"
-    /// - "lg" or "large"
-    ///
-    /// Any other value will return Size::Medium.
     pub fn from_str(size: &str) -> Self {
         match size.to_lowercase().as_str() {
             "xs" | "xsmall" => Size::XSmall,
@@ -52,7 +42,6 @@ impl Size {
         }
     }
 
-    /// Returns the height for table row.
     #[inline]
     pub fn table_row_height(&self) -> Pixels {
         match self {
@@ -64,7 +53,6 @@ impl Size {
         }
     }
 
-    /// Returns the padding for a table cell.
     #[inline]
     pub fn table_cell_padding(&self) -> Edges<Pixels> {
         match self {
@@ -95,7 +83,6 @@ impl Size {
         }
     }
 
-    /// Returns a smaller size.
     pub fn smaller(&self) -> Self {
         match self {
             Size::XSmall => Size::XSmall,
@@ -106,7 +93,6 @@ impl Size {
         }
     }
 
-    /// Returns a larger size.
     pub fn larger(&self) -> Self {
         match self {
             Size::XSmall => Size::Small,
@@ -117,9 +103,6 @@ impl Size {
         }
     }
 
-    /// Return the max size between two sizes.
-    ///
-    /// e.g. `Size::XSmall.max(Size::Small)` will return `Size::XSmall`.
     pub fn max(&self, other: Self) -> Self {
         match (self, other) {
             (Size::Size(a), Size::Size(b)) => Size::Size(px(a.as_f32().min(b.as_f32()))),
@@ -130,9 +113,6 @@ impl Size {
         }
     }
 
-    /// Return the min size between two sizes.
-    ///
-    /// e.g. `Size::XSmall.min(Size::Small)` will return `Size::Small`.
     pub fn min(&self, other: Self) -> Self {
         match (self, other) {
             (Size::Size(a), Size::Size(b)) => Size::Size(px(a.as_f32().max(b.as_f32()))),
@@ -143,7 +123,6 @@ impl Size {
         }
     }
 
-    /// Returns the horizontal input padding.
     pub fn input_px(&self) -> Pixels {
         match self {
             Self::Large => px(12.),
@@ -154,7 +133,6 @@ impl Size {
         }
     }
 
-    /// Returns the vertical input padding.
     pub fn input_py(&self) -> Pixels {
         match self {
             Size::Large => px(10.),
@@ -165,17 +143,11 @@ impl Size {
         }
     }
 
-    /// Returns the horizontal padding of a row in an input's dropdown list.
-    ///
-    /// The trigger insets its text by a 1px border plus [`Self::input_px`]; the
-    /// popup insets a row by [`DROPDOWN_LIST_PADDING`]. The row pads the
-    /// difference, so the chosen item's text lines up with the trigger's.
     pub(crate) fn list_px(&self) -> Pixels {
         self.input_px() + px(1.) - DROPDOWN_LIST_PADDING
     }
 }
 
-/// The inset between an input's dropdown popup and its list rows.
 pub(crate) const DROPDOWN_LIST_PADDING: Pixels = px(4.);
 
 impl From<Pixels> for Size {
@@ -184,37 +156,25 @@ impl From<Pixels> for Size {
     }
 }
 
-/// A trait for setting the size of an element.
-/// Size::Medium is use by default.
 #[allow(patterns_in_fns_without_body)]
 pub trait Sizable: Sized {
-    /// Set the ui::Size of this element.
-    ///
-    /// Also can receive a `ButtonSize` to convert to `IconSize`,
-    /// Or a `Pixels` to set a custom size: `px(30.)`
     fn with_size(mut self, size: impl Into<Size>) -> Self;
 
-    /// Apply control-specific presentation when this element is hosted by a
-    /// toolbar. Most controls keep their normal presentation; command buttons
-    /// override this hook to use the toolbar's quiet, compact treatment.
     #[doc(hidden)]
     fn prepare_for_toolbar(self) -> Self {
         self
     }
 
-    /// Set to Size::XSmall
     #[inline(always)]
     fn xsmall(self) -> Self {
         self.with_size(Size::XSmall)
     }
 
-    /// Set to Size::Small
     #[inline(always)]
     fn small(self) -> Self {
         self.with_size(Size::Small)
     }
 
-    /// Set to Size::Large
     #[inline(always)]
     fn large(self) -> Self {
         self.with_size(Size::Large)
@@ -233,9 +193,7 @@ pub trait StyleSized<T: Styled> {
     fn list_size(self, size: Size) -> Self;
     fn list_px(self, size: Size) -> Self;
     fn list_py(self, size: Size) -> Self;
-    /// Apply size with the given `Size`.
     fn size_with(self, size: Size) -> Self;
-    /// Apply the table cell size (Font size, padding) with the given `Size`.
     fn table_cell_size(self, size: Size) -> Self;
     fn button_text_size(self, size: Size) -> Self;
 }

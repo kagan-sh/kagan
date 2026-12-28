@@ -27,7 +27,6 @@ impl Picker {
                 }
             })
         }));
-        // A refusal says what to change, so it goes once the person starts changing a field.
         subscriptions.extend([&program, &arguments, &name].map(|field| {
             cx.subscribe_in(field, window, |this, _, event, _, cx| {
                 if let InputEvent::Change = event {
@@ -68,8 +67,6 @@ impl Picker {
         self.project.clone()
     }
 
-    // Opening the picker or switching projects: the search and the old program list are dropped,
-    // and the grid shows a loading line until the programs arrive.
     pub(crate) fn load(
         &mut self,
         project: Option<kg_domain::ProjectId>,
@@ -87,9 +84,6 @@ impl Picker {
         self.reload(project, window, cx);
     }
 
-    // A change to the saved programs: the grid stays on screen, and the card the person had
-    // selected stays selected if it is still there. The mode stays too, so rereading a screen
-    // keeps a custom program the person typed.
     pub(crate) fn reload(
         &mut self,
         project: Option<kg_domain::ProjectId>,
@@ -148,16 +142,12 @@ impl Picker {
         }));
     }
 
-    // Enter picks the program under the keyboard, in the row or in the search, and closes the list:
-    // Start is the only door that starts a thread, so Enter never spends one by surprise.
     pub(super) fn pick_cursor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let index = self.cards.search.cursor;
         self.select(index, window, cx);
         self.dismiss_card(window, cx);
     }
 
-    // A click in the card picks the row and closes it: the row's seals keep the same choice, and
-    // Start stays the one door that starts.
     pub(super) fn pick_row(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.cards.search.cursor = index;
         self.pick_cursor(window, cx);
@@ -254,8 +244,6 @@ impl Picker {
         }
     }
 
-    // The opener seal shows the searchable list; the same list closes back to the row. The custom
-    // fields take the card's place, so the opener leaves them and shows the programs.
     pub(crate) fn toggle_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.mode == Mode::Custom {
             self.close_custom(window, cx);
@@ -271,8 +259,6 @@ impl Picker {
         self.open
     }
 
-    // The searchable card is the list drawn over the form in the row's place; the custom command's
-    // fields take that place instead, so only the card is a layer of its own.
     pub(crate) fn card_open(&self) -> bool {
         self.open && self.mode == Mode::Catalog
     }
@@ -280,15 +266,12 @@ impl Picker {
     pub(crate) fn open_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open = true;
         self.focus(window, cx);
-        // The card shows the chosen row even when it sits past its first few.
         self.scroll.scroll_to_item(self.cards.search.cursor);
         cx.notify();
     }
 
     pub(crate) fn close_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.set_mode(Mode::Catalog, cx);
-        // The card's own controls are the search and the custom command row; when the keyboard is
-        // anywhere else, the person left it there, so closing the card does not take it.
         let held = window.focused(cx).is_some_and(|focused| {
             focused == self.search.focus_handle(cx) || focused == self.custom
         });
@@ -298,8 +281,6 @@ impl Picker {
         }
     }
 
-    // The fields take the card's place, so leaving them lands on the row, not on a card the person
-    // did not open.
     pub(super) fn close_custom(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.mode == Mode::Catalog {
             return;
@@ -309,9 +290,6 @@ impl Picker {
         window.focus(&self.grid, cx);
     }
 
-    // A closed card keeps no query: the row shows every program, and the next opening starts from
-    // all of them with the opener naming them all. Where the keyboard goes is the caller's to say,
-    // because the fields that took the card's place leave it on the row.
     fn dismiss_card(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open = false;
         self.cards.clear_query();
@@ -320,7 +298,6 @@ impl Picker {
         cx.notify();
     }
 
-    // Leaving the custom command ends a rename too.
     pub(super) fn set_mode(&mut self, mode: Mode, cx: &mut Context<Self>) {
         self.mode = mode;
         if mode == Mode::Catalog {

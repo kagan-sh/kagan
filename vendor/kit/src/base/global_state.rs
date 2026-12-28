@@ -8,26 +8,14 @@ use gpui::{App, Bounds, Entity, Global, OwnedMenu, Pixels, Point};
 
 use crate::base::text::TextViewState;
 
-/// Holds the deferred interaction context open for as long as it is alive.
-///
-/// Handed out by [`GlobalState::register_deferred_popover`]; drop it to close
-/// the context again. The registry only ever weighs the token's liveness and
-/// its place among the others, so there is nothing inside to read.
 pub struct DeferredPopover(Rc<()>);
 
-/// Application-wide state shared by Base behaviors.
 pub struct GlobalState {
     app_menus: Vec<OwnedMenu>,
     deferred_popovers: Vec<Weak<()>>,
     suppress_text_selection: bool,
-    /// The text views being prepainted or painted, innermost last. Kept
-    /// apart from what views read of this global: pushing and popping as
-    /// they draw is not a change of it.
     text_view_state_stack: RefCell<Vec<Entity<TextViewState>>>,
-    /// The table cells being prepainted or painted, innermost last.
     table_cell_stack: RefCell<Vec<Bounds<Pixels>>>,
-    /// When a finger last went down. A tap reaches controls as a mouse press;
-    /// this is how they tell it from one.
     last_touch: Option<Instant>,
 }
 
@@ -45,23 +33,17 @@ impl GlobalState {
         }
     }
 
-    /// Records that a finger went down. Called from the touch drag GPUI
-    /// offers on every touch, before it becomes a tap, a long press or a pan.
     pub fn note_touch(cx: &mut App) {
         Self::init(cx);
         Self::global_mut(cx).last_touch = Some(Instant::now());
     }
 
-    /// Whether the press being handled came from a finger: a touch went
-    /// down recently enough that the mouse events of a tap are still
-    /// arriving. A double tap takes up to twice the tap interval.
     pub fn is_touch_press(cx: &App) -> bool {
         cx.try_global::<Self>()
             .and_then(|state| state.last_touch)
             .is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(1))
     }
 
-    /// Ensures that the Base global exists.
     #[doc(hidden)]
     pub fn init(cx: &mut App) {
         if !cx.has_global::<Self>() {
@@ -69,21 +51,15 @@ impl GlobalState {
         }
     }
 
-    /// Suppresses window-level text selection for the current mouse down.
-    ///
-    /// Controls that own a press or drag interaction use this so the same
-    /// pointer event does not also start application text selection.
     pub fn suppress_text_selection(cx: &mut App) {
         Self::global_mut(cx).suppress_text_selection = true;
     }
 
-    /// Clears the current mouse-down text-selection suppression.
     #[doc(hidden)]
     pub fn reset_text_selection_suppression(cx: &mut App) {
         Self::global_mut(cx).suppress_text_selection = false;
     }
 
-    /// Returns whether the current mouse down suppresses text selection.
     #[doc(hidden)]
     pub fn is_text_selection_suppressed(cx: &App) -> bool {
         Self::global(cx).suppress_text_selection
@@ -109,7 +85,6 @@ impl GlobalState {
         self.text_view_state_stack.borrow_mut().pop();
     }
 
-    /// Enters the table cell being prepainted or painted.
     pub(crate) fn push_table_cell(&self, bounds: Bounds<Pixels>) {
         self.table_cell_stack.borrow_mut().push(bounds);
     }
@@ -118,27 +93,21 @@ impl GlobalState {
         self.table_cell_stack.borrow_mut().pop();
     }
 
-    /// The table cell being prepainted or painted, if any.
     pub(crate) fn table_cell(&self) -> Option<Bounds<Pixels>> {
         self.table_cell_stack.borrow().last().copied()
     }
 
     #[doc(hidden)]
-    // Kept for compatibility; automatic order now belongs to the window's selection state.
     pub fn begin_selection_frame(&self) {}
 
-    /// Returns the application menus.
     pub fn app_menus(&self) -> &[OwnedMenu] {
         &self.app_menus
     }
 
-    /// Replaces the application menus.
     pub fn set_app_menus(&mut self, menus: Vec<OwnedMenu>) {
         self.app_menus = menus;
     }
 
-    /// Returns whether any deferred popup currently owns an open interaction
-    /// context.
     pub fn is_in_deferred_context(cx: &App) -> bool {
         Self::global(cx)
             .deferred_popovers
@@ -146,8 +115,6 @@ impl GlobalState {
             .any(|popover| popover.strong_count() > 0)
     }
 
-    /// Whether a deferred popup that opened after `popover` is still open,
-    /// which is how a popup opened from inside another one appears here.
     pub(crate) fn has_deferred_popover_after(popover: &DeferredPopover, cx: &App) -> bool {
         let token = Rc::downgrade(&popover.0);
         Self::global(cx)
@@ -158,17 +125,6 @@ impl GlobalState {
             .any(|other| other.strong_count() > 0)
     }
 
-    /// Registers an open deferred popup, which stays registered for as long as
-    /// the returned token is held.
-    ///
-    /// A token rather than an identifier, because popup state is routinely
-    /// dropped without ever being closed: state that stops being rendered — a
-    /// popover scrolled out of a virtual list, a panel closed while its menu is
-    /// open — is collected at the end of the frame, with no chance to
-    /// deregister. A registration that outlived its popup would leave the
-    /// application believing a popup is open forever, and everything that
-    /// steps aside for open popups (the native context menu of a text input,
-    /// say) would stay disabled for the rest of the session.
     pub fn register_deferred_popover(cx: &mut App) -> DeferredPopover {
         let token = Rc::new(());
         let state = Self::global_mut(cx);
@@ -180,7 +136,6 @@ impl GlobalState {
     }
 }
 
-/// Confines a selection to its anchor cell and excludes text in other cells.
 pub(crate) fn confine_to_cell(
     anchor_cell: Option<(Point<Pixels>, Bounds<Pixels>)>,
     painting: Option<Bounds<Pixels>>,

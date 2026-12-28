@@ -1,4 +1,3 @@
-//! Window roots and presentation-layer plugins.
 use crate::base::input::Copy;
 use crate::base::{StyledExt, TextSelectionLayer};
 use gpui::{
@@ -11,10 +10,6 @@ use std::{any::TypeId, rc::Rc};
 actions!(root, [Tab, TabPrev]);
 const CONTEXT: &str = "Root";
 
-/// Scan at most one cycle of the rendered tab order, preserving containment
-/// regardless of how many controls exist behind a modal. GPUI exposes traversal
-/// but not candidate enumeration. This scan is synchronous: only the final
-/// focus path is published at the next draw, not the background candidates.
 fn advance_focus(window: &mut Window, cx: &mut App, advance: fn(&mut Window, &mut App)) {
     let Some(container) = crate::base::active_focus_trap(window, cx) else {
         advance(window, cx);
@@ -22,15 +17,10 @@ fn advance_focus(window: &mut Window, cx: &mut App, advance: fn(&mut Window, &mu
     };
 
     advance(window, cx);
-    // GPUI's tab order can cycle short of the whole window (a stop whose
-    // previous stop is itself), so the walk ends at the first repeated stop,
-    // not only on a return to the one it began with.
     let mut visited = Vec::new();
     while !container.contains_focused(window, cx) {
         let focused = window.focused(cx);
         if visited.contains(&focused) {
-            // No tab stop in the trap is reachable. Its own handle remains a
-            // safe focus target even when excluded from ordinary tab order.
             container.focus(window, cx);
             break;
         }
@@ -50,47 +40,11 @@ pub(crate) fn init(cx: &mut App) {
     ]);
 }
 
-/// A presentation layer's retained, per-window facilities.
-///
-/// Register during explicit application initialization, before creating windows.
-/// The view renders above application content. Base owns the root regardless of
-/// which plugins are registered; Cargo features never select its type.
-///
-/// On every root render, each plugin participates in three stages:
-///
-/// 1. [`RootPlugin::prepare`] synchronizes window state before elements are built.
-/// 2. [`RootPlugin::style`] supplies defaults for the root surface.
-/// 3. [`RootPlugin::decorate`] wraps the completed surface in presentation owned
-///    by the plugin.
-///
-/// The plugin's [`Render`] output is mounted as an overlay above application
-/// content. Plugins and their overlays are processed in registration order, so
-/// later plugins appear above earlier ones. Notify the plugin entity after its
-/// state changes to render the root again; `prepare` and `style` must not notify,
-/// because they run during that render.
-///
-/// Factories are captured when a root is created, so registration affects only
-/// future windows.
 pub trait RootPlugin: Render + Sized {
-    /// Synchronize settings derived from this plugin with the window.
-    ///
-    /// This runs before the root surface and plugin overlays are built. It is
-    /// intended for window-scoped state such as rem size or the active text
-    /// selection scope, not for producing elements.
     fn prepare(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {}
 
-    /// Apply this plugin's default styles directly to the root surface.
-    ///
-    /// Styles set on the [`Root`] instance are refined onto the surface after
-    /// this hook and therefore take precedence over plugin defaults.
     fn style(&self, _surface: &mut Stateful<Div>, _window: &mut Window, _cx: &mut App) {}
 
-    /// Add presentation around the completed root surface.
-    ///
-    /// This runs after plugin defaults and instance styles have been applied.
-    /// Return `surface` unchanged when no outer presentation is needed. Typical
-    /// uses include client-side window borders or another structural wrapper.
-    /// `root` provides read-only access to the root and its application view.
     fn decorate(
         &self,
         surface: AnyElement,
@@ -101,14 +55,6 @@ pub trait RootPlugin: Render + Sized {
         surface
     }
 
-    /// Whether this plugin's overlay currently presents anything, such as an
-    /// open dialog or a visible toast.
-    ///
-    /// While the GPUI Inspector is picking, every element is pickable, so an
-    /// empty full-window overlay would cover the application content. Root
-    /// collapses the overlay container of a plugin that returns `false` during
-    /// picking only; normal rendering and hit testing are unaffected. The
-    /// default keeps the overlay in place.
     fn has_open_layers(&self, _cx: &App) -> bool {
         true
     }
@@ -130,21 +76,14 @@ struct Plugin {
     has_open_layers: HasOpenLayers,
 }
 
-/// The window's content and overlay host, independent of any styled component library.
 pub struct Root {
     view: AnyView,
     style: StyleRefinement,
     plugins: Vec<Plugin>,
-    /// Runs Tab and Shift-Tab while nothing in the window is focused. GPUI
-    /// dispatches a keystroke from the focused element, or from the window's
-    /// root element when nothing is focused, which is above the root's key
-    /// context, so the bindings below match nothing there.
     _unfocused_tab: Subscription,
 }
 
 impl Root {
-    /// Register a presentation plugin once per application. Re-registering its
-    /// type replaces the factory for future windows rather than mounting it twice.
     pub fn register_plugin<V: RootPlugin>(
         cx: &mut App,
         build: fn(&mut Window, &mut Context<V>) -> V,
@@ -156,9 +95,6 @@ impl Root {
             let entity = cx.new(|cx| build(window, cx));
             let root = cx.weak_entity();
             let observed = entity.clone();
-            // Plugin construction can enqueue notifications. Observe only after
-            // that effect cycle so mounting a Root does not immediately render
-            // application content a second time.
             cx.defer(move |cx| {
                 cx.observe(&observed, move |_, cx| {
                     let _ = root.update(cx, |_, cx| cx.notify());
@@ -202,7 +138,6 @@ impl Root {
             .unwrap_or_default();
         let window_handle = window.window_handle();
         let unfocused_tab = cx.observe_keystrokes(move |_, event, window, cx| {
-            // Only a key no binding took, in this window, with nothing focused.
             if event.action.is_some()
                 || window.window_handle() != window_handle
                 || window.focused(cx).is_some()
@@ -235,12 +170,10 @@ impl Root {
         }
     }
 
-    /// The original application content entity.
     pub fn view(&self) -> &AnyView {
         &self.view
     }
 
-    /// Find a presentation plugin owned by this window.
     pub fn plugin<V: RootPlugin>(&self) -> Option<Entity<V>> {
         self.plugins
             .iter()
@@ -306,8 +239,6 @@ impl Render for Root {
             .child(TextSelectionLayer)
             .child(self.view.clone())
             .children(self.plugins.iter().map(|plugin| {
-                // An idle overlay collapses while the Inspector picks, so the
-                // pick reaches application content rather than its container.
                 let collapse = picking && !(plugin.has_open_layers)(cx);
                 div()
                     .absolute()

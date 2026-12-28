@@ -1,5 +1,5 @@
 Third-party notices for the kg binary.
-cargo-lock f447a87c36f7b4d6467215aa1ec737099374d35ad1492e4b2a5d817ba15a081e
+cargo-lock 311d759b32f803a6799a103f472946c31546af3f1f1e6c6669da5834b03d3ead
 
 kagan itself is Apache-2.0. See LICENSE.
 
@@ -14964,7 +14964,6 @@ SOFTWARE.
 ================================================================================
 MIT
 ashpd 0.13.13
-ashpd 0.14.3
 
 MIT License
 

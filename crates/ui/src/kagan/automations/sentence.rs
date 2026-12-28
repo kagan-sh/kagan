@@ -4,7 +4,7 @@ use gpui::{
 };
 use kg_domain::{Automation, AutomationTime, Clock, Link, Project, ProjectKind, program_label};
 use kg_kit::component::ActiveTheme as _;
-use kg_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
+use kg_kit::component::menu::{PopupMenu, PopupMenuItem};
 use kg_kit::component::{h_flex, v_flex};
 
 use super::doors::{bracket, word};
@@ -120,7 +120,7 @@ fn link(edit: &Draft, cx: &mut Context<Page>) -> AnyElement {
     let trigger = quiet(label, &focus, cx)
         .h(px(control_height(cx)))
         .tooltip("Run as")
-        .dropdown_menu(menu);
+        .menu(menu);
     div()
         .id("automation-link")
         .ui_report_as(Facts {

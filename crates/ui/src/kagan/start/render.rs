@@ -22,7 +22,6 @@ use crate::kagan::controls::{bound_strokes, keys_text, note};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-// The fields' width inside the centred form column, as the program row needs it.
 pub(in crate::kagan) fn form_width(centre: f32, cx: &App) -> f32 {
     (centre.min(design::geometry::forms::START_COLUMN_WIDTH) - 2. * space(SpaceStep::Xl, cx))
         .max(0.)
@@ -85,8 +84,6 @@ impl Kagan {
                                     .flex_1()
                                     .min_h_0()
                                     .child(
-                                        // The mark, the heading and the form's few fields scroll as
-                                        // one page, and the actions sit at the column's foot.
                                         v_flex()
                                             .id("start-fields")
                                             .ui_container()
@@ -101,8 +98,6 @@ impl Kagan {
                                             ),
                                     )
                                     .child(
-                                        // In the column's 24-point padding, so no field's text
-                                        // passes under the bar.
                                         div()
                                             .id("start-fields-bar")
                                             .ui_container()
@@ -124,8 +119,6 @@ impl Kagan {
             .into_any_element()
     }
 
-    // The welcome's moment at the top of the page: the ringed kg mark, then the one serif line
-    // that names the screen, with the project in muted after it.
     fn start_head(&self, name: &str, heading: &str, cx: &mut Context<Self>) -> AnyElement {
         v_flex()
             .id("start-head")
@@ -146,7 +139,6 @@ impl Kagan {
             .into_any_element()
     }
 
-    // The thread's own name alone, under the heading: a quiet field, named by its placeholder.
     fn title_field(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(title) = self.start.title.as_ref() else {
             return div().into_any_element();
@@ -166,8 +158,6 @@ impl Kagan {
             )
     }
 
-    // The form's fields, top to bottom: the title, the plugin ask when there is one, the program
-    // seals, the sentence the rest folds into, and the actions at the column's foot.
     fn start_fields(
         &self,
         name: &str,
@@ -222,8 +212,6 @@ impl Kagan {
             .into_any_element()
     }
 
-    // "New thread" in the serif, then the project in muted: the project is the context, not the
-    // action. A long project keeps the line inside the column and cuts itself.
     fn start_title(&self, name: &str, heading: &str, cx: &mut Context<Self>) -> AnyElement {
         let heading: SharedString = heading.to_owned().into();
         let title = self.start.ask_title.as_deref().unwrap_or("New thread");
@@ -260,7 +248,6 @@ impl Kagan {
         }
     }
 
-    // Cancel leaves the screen the way Escape does. Start is the default commit, so it keeps its key.
     fn start_actions(
         &self,
         kind: Option<ProjectKind>,
@@ -275,9 +262,6 @@ impl Kagan {
             (false, true) => "Build plugin",
             (false, false) => "Start",
         };
-        // Start waits for the branch's setup script, so say so while it is missing. On the ask,
-        // the free line says where Build plugin will leave the first message. A program that
-        // cannot start is said beside the disabled button, where the person is looking.
         let reason: Option<SharedString> = if retry {
             Some("Fix .kagan/setup, then retry.".into())
         } else if kind.is_some() && !self.setup_ready() {

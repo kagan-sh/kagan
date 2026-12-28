@@ -33,8 +33,6 @@ impl VirtualBlockSelection {
             return changed;
         };
 
-        // Origin and scroll changes only alter the window projection. They must
-        // not turn a held logical range back into a hit test in reflowed text.
         let changed = self.anchor.map(|cached| cached.endpoint) != Some(snapshot.anchor())
             || self.cursor.map(|cached| cached.endpoint) != Some(snapshot.cursor())
             || self.coverage != snapshot.coverage()
@@ -81,28 +79,19 @@ impl VirtualBlockSelection {
     }
 }
 
-/// TextView's renderer-specific bridge to base-owned window selection.
 #[derive(Clone)]
 pub(super) struct TextViewSelectionAdapter {
     selection: TextSelectionHandle,
-    // Selection endpoints shared with the clipboard callback and selection reports.
     virtual_blocks: Rc<RefCell<VirtualBlockSelection>>,
-    /// What the view's text painted this frame, shared by the adapter's
-    /// clones. Inlines report it as they paint, through a read of the view's
-    /// state: reporting it is not a change of the view.
     frame: Rc<RefCell<PaintedText>>,
     layout_revision: Option<usize>,
-    /// The place this view keeps among the runs of one document, when it is
-    /// not the order its paint happened to arrive in.
     document_order: Option<u64>,
 }
 
-/// The text a [`TextViewSelectionAdapter`]'s view painted this frame.
 #[derive(Default)]
 pub(super) struct PaintedText {
     text_bounds: Vec<Bounds<Pixels>>,
     text_runs: Vec<TextSelectionRun>,
-    /// Each with the table cell it painted in, if any.
     pub(super) copy_projections: Vec<(CopyProjection, Option<Bounds<Pixels>>)>,
 }
 
@@ -125,7 +114,6 @@ impl CopyProjection {
         }
     }
 
-    /// Selects nothing: the selection started in a table cell this is not in.
     fn deselect(&self) {
         match self {
             Self::Text(projection) => projection.reset(),
@@ -161,7 +149,6 @@ impl TextViewSelectionAdapter {
                             if state.is_selecting {
                                 state.end_multi_click_selection(cx);
                             }
-                            // Report a drag once it ends, and a clear.
                             if (was_selecting && !state.is_selecting) || snapshot.is_none() {
                                 state.mark_selection_for_report();
                             }
@@ -204,7 +191,6 @@ impl TextViewSelectionAdapter {
                     return String::new();
                 };
                 let state = view.read(cx);
-                // Use the same block bounds and projection refresh for selection reports and copy.
                 state.selection_adapter.selected_text(state, cx)
             },
             cx,
@@ -242,7 +228,6 @@ impl TextViewSelectionAdapter {
         }
     }
 
-    /// Places this view in the order a document reads, instead of in paint order.
     pub(super) fn set_document_order(&mut self, order: Option<u64>) {
         self.document_order = order;
     }
@@ -262,7 +247,6 @@ impl TextViewSelectionAdapter {
         self.frame.borrow_mut().copy_projections.clear();
     }
 
-    /// Registers `projection` as it paints, with the table cell it is in.
     pub(super) fn register_copy_projection(&self, projection: CopyProjection, cx: &App) {
         let cell = GlobalState::global(cx).table_cell();
         self.frame
@@ -271,7 +255,6 @@ impl TextViewSelectionAdapter {
             .push((projection, cell));
     }
 
-    /// Starts recording what the view paints.
     pub(super) fn begin_frame(&self) {
         let mut frame = self.frame.borrow_mut();
         frame.text_bounds.clear();
@@ -336,14 +319,11 @@ impl TextViewSelectionAdapter {
         Some((points.anchor(), points.cursor()))
     }
 
-    // The text this view contributes to a copy or selection report.
     pub(super) fn selected_text(&self, state: &TextViewState, cx: &App) -> String {
         if !state.has_current_copy_document() {
             return String::new();
         }
         let selection_id = self.selection.entity_id();
-        // Read the handle itself: event subscribers may not have run
-        // yet when input and Copy arrive in the same App update.
         let mut current = VirtualBlockSelection::default();
         current.update(self.selection.snapshot(cx), selection_id);
         let previous = self.virtual_blocks.borrow();
@@ -352,13 +332,8 @@ impl TextViewSelectionAdapter {
             || current.coverage != previous.coverage;
         drop(previous);
         let anchor_cell = self.selection.table_cell_selection(cx);
-        // Gesture snapshots are current before paint. Refresh the rich
-        // document's byte ranges from its retained native layouts
-        // before its existing Plain/Source serializer reads them.
         if !state.has_view_selection() && (!state.preserve_inline_selection || range_changed) {
             if let Some((start, end)) = state.selection_points(cx) {
-                // Only represented source states are refreshed.
-                // Offscreen AST selections retain their logical ends.
                 let frame = self.frame.borrow();
                 for (projection, _) in &frame.copy_projections {
                     projection.reset();
@@ -395,7 +370,6 @@ impl TextViewSelectionAdapter {
         self.selection.set_local_selection(active, cx);
     }
 
-    /// See [`TextSelectionHandle::hold_multi_click`].
     pub(super) fn hold_multi_click(
         &self,
         start: Bounds<Pixels>,
