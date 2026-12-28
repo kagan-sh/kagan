@@ -1,10 +1,10 @@
 use std::path::{Path, PathBuf};
 
-use gpui::{AnyWindowHandle, TestAppContext};
+use gpui::{AnyWindowHandle, AppContext as _, TestAppContext, point, px};
 
 use super::plugins::add_project;
 use super::remove::right_click;
-use super::{click, disabled, open, press_key, shows, wait_until};
+use super::{bounds_of, click, disabled, open, press_key, shows, wait_until};
 
 /// Opens the rules dialog from a new project's row menu, then types into it without a click:
 /// the dialog must take focus itself. Returns the project's rules file.
@@ -44,4 +44,18 @@ fn command_enter_in_the_project_rules_dialog_saves(cx: &mut TestAppContext) {
     let file = project_rules_dialog(cx, window, data.path());
     press_key(cx, window, "secondary-enter");
     wait_until(cx, |_| saved_as(&file, "Use cargo t."));
+}
+
+#[gpui::test]
+fn a_backdrop_click_closes_the_project_rules_dialog(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let _file = project_rules_dialog(cx, window, data.path());
+    let scrim = bounds_of(cx, window, "modal-scrim");
+    let at = point(scrim.origin.x + px(4.), scrim.origin.y + px(4.));
+    cx.update_window(window, |_, window, cx| {
+        crate::ui_dispatch::click_at(window, at, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    wait_until(cx, |cx| !shows(cx, window, "agent-rules-text"));
 }

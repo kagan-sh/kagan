@@ -1,16 +1,19 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, FocusHandle, FontWeight, Global,
-    InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render, SharedString,
-    Styled as _, WeakFocusHandle, Window, div, px,
+    InteractiveElement as _, IntoElement, KeyBinding, MouseButton, ParentElement as _, Render,
+    Role, SharedString, StatefulInteractiveElement as _, Styled as _, WeakFocusHandle, Window, div,
+    px,
 };
 use kg_kit::base::FocusTrapElement as _;
 use kg_kit::base::actions::{Cancel, Confirm};
 use kg_kit::component::ActiveTheme as _;
 
 use super::{SpaceStep, TypeScale as _, scrim, space};
+use crate::ui_observe::UiObserveExt as _;
 
 const CONTEXT: &str = "KaganModal";
 
@@ -62,6 +65,7 @@ pub(crate) struct Modal {
     body: Option<Slot>,
     footer: Option<Slot>,
     width: Option<f32>,
+    backdrop_dismiss: bool,
     on_ok: Option<Rc<Decision>>,
     on_cancel: Option<Rc<Decision>>,
     on_close: Option<Rc<Hook>>,
@@ -80,6 +84,7 @@ impl Modal {
         body(build: impl Fn(&mut Window, &mut App) -> AnyElement + 'static) => body = Some(slot_build(build)),
         footer(build: impl Fn(&mut Window, &mut App) -> AnyElement + 'static) => footer = Some(slot_build(build)),
         width(width: f32) => width = Some(width),
+        backdrop_dismiss(dismiss: bool) => backdrop_dismiss = dismiss,
         on_ok(handler: impl Fn(&mut Window, &mut App) -> bool + 'static) => on_ok = Some(Rc::new(handler)),
         on_cancel(handler: impl Fn(&mut Window, &mut App) -> bool + 'static) => on_cancel = Some(Rc::new(handler)),
         on_close(handler: impl Fn(&mut Window, &mut App) + 'static) => on_close = Some(Rc::new(handler)),
@@ -154,13 +159,20 @@ impl ModalHost {
         let Some(open) = self.open.take() else {
             return;
         };
-        if let Some(close) = open.on_close.as_ref() {
-            close(window, cx);
-        }
-        if let Some(previous) = open.previous_focus.and_then(|handle| handle.upgrade())
+        if open
+            .focus
+            .as_ref()
+            .is_some_and(|focus| focus.contains_focused(window, cx))
+            && let Some(previous) = open
+                .previous_focus
+                .as_ref()
+                .and_then(WeakFocusHandle::upgrade)
             && previous.is_rendered(window)
         {
             window.focus(&previous, cx);
+        }
+        if let Some(close) = open.on_close.as_ref() {
+            close(window, cx);
         }
         cx.notify();
         cx.refresh_windows();
@@ -215,8 +227,11 @@ impl Render for ModalHost {
         let Some(focus) = open.focus.clone() else {
             return div().into_any_element();
         };
+        let dismiss_backdrop = open.backdrop_dismiss;
         let card = div()
             .id("modal-card")
+            .flex()
+            .flex_col()
             .w(px(open.width.unwrap_or(448.)))
             .max_w_full()
             .gap(px(space(SpaceStep::Sm, cx)))
@@ -228,15 +243,19 @@ impl Render for ModalHost {
             .shadow(super::popover::elevation(cx))
             .text_color(theme.foreground)
             .occlude()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .children(header)
             .children(description)
             .children(body)
-            .children(footer);
+            .children(footer)
+            .ui_container();
         div()
             .id("modal")
             .absolute()
             .inset_0()
             .occlude()
+            .role(Role::Dialog)
+            .a11y_synthetic_children(|builder| builder.parent_node().set_modal())
             .key_context(CONTEXT)
             .on_action(cx.listener(|this, _: &Cancel, window, cx| this.decide(false, window, cx)))
             .on_action(cx.listener(|this, _: &Confirm, window, cx| this.decide(true, window, cx)))
@@ -246,7 +265,17 @@ impl Render for ModalHost {
                     .absolute()
                     .inset_0()
                     .bg(scrim(cx))
-                    .occlude(),
+                    .occlude()
+                    .when(dismiss_backdrop, |scrim| {
+                        scrim.on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, window, cx| {
+                                cx.stop_propagation();
+                                this.decide(false, window, cx);
+                            }),
+                        )
+                    })
+                    .ui_container(),
             )
             .child(
                 div()

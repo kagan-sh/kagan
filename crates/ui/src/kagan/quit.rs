@@ -98,7 +98,6 @@ fn open_quit_prompt(handle: gpui::AnyWindowHandle, running: usize, cx: &mut App)
     let focus = cx.focus_handle();
     let opened = cx.update_window(handle, move |_, window, cx| {
         let footer_focus = focus.clone();
-        let text = description.clone();
         crate::design::modal::Modal::new()
             .title("Quit kagan?")
             .description_text(description)
@@ -122,7 +121,6 @@ fn open_quit_prompt(handle: gpui::AnyWindowHandle, running: usize, cx: &mut App)
                 true
             })
             .open(window, cx);
-        let _ = text;
         window.focus(&focus, cx);
     });
     if opened.is_err() {

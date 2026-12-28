@@ -298,6 +298,7 @@ pub(super) fn open_project(project: ProjectId, window: &mut Window, cx: &mut App
     let shown = editor.clone();
     crate::design::modal::Modal::new()
         .title("Agent rules")
+        .backdrop_dismiss(true)
         .body(move |_, _| shown.clone().into_any_element())
         .open(window, cx);
     let handle = editor.read(cx).text.read(cx).focus_handle(cx);
