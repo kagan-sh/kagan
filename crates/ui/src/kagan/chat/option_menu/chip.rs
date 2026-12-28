@@ -219,7 +219,7 @@ pub(in crate::kagan::chat) fn model_chip(
     let content = weak.clone();
     let escape = weak;
     let boundary = if menu.is_some() {
-        place(window)
+        place(window, view.frame_bounds.bounds("chat-column"))
     } else {
         Bounds::new(point(px(0.), px(0.)), window.viewport_size())
     };
@@ -262,6 +262,7 @@ pub(in crate::kagan::chat) fn model_chip(
                                 &this.transcript.options,
                                 this.handoff.as_ref(),
                                 &content,
+                                this.frame_bounds.bounds("chat-column"),
                                 window,
                                 cx,
                             )),

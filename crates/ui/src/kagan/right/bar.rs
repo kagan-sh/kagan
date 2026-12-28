@@ -10,13 +10,18 @@ use kg_kit::icons::IconName;
 
 use crate::theme::{SpaceStep, TypeScale as _, fixed, space};
 
+use super::Tab;
+#[cfg(feature = "desktop")]
+use super::plugin_body;
 use super::tab::right_tab;
 use super::tabs::{self, CloseTab};
-use super::{Tab, plugin_body};
 use crate::design::{tab_stop, text_width};
 use crate::kagan::Kagan;
 use crate::kagan::controls::menu_popup;
-use crate::kagan::surface::slot::{Slot, body_id, fills};
+use crate::kagan::surface::slot::Slot;
+use crate::kagan::surface::slot::body_id;
+#[cfg(feature = "desktop")]
+use crate::kagan::surface::slot::fills;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 pub(super) fn tab_body(
@@ -30,7 +35,10 @@ pub(super) fn tab_body(
         Tab::Questions => Some(kagan.render_needs(window, cx).into_any_element()),
         Tab::Changes => Some(kagan.render_changes(window, cx).into_any_element()),
         Tab::Details => Some(kagan.details.clone().into_any_element()),
+        #[cfg(feature = "desktop")]
         Tab::Browser => return Some(kagan.render_browser(cx)),
+        #[cfg(not(feature = "desktop"))]
+        Tab::Browser => return None,
         Tab::Terminal(number) => {
             let view = kagan.tabs.view(*number)?.clone();
             return Some(div().size_full().child(view).into_any_element());
@@ -48,23 +56,31 @@ pub(super) fn tab_body(
                 .into_any_element(),
         );
     }
-    let slot = kagan.right.slots.iter().find(|slot| slot.id == id)?;
-    let page = fills(slot, cx);
-    let pad = px(space(SpaceStep::Sm, cx));
-    Some(
-        div()
-            .id(ElementId::Name(body_id(&slot.id).into()))
-            .ui_container()
-            .size_full()
-            .when(!page, |body| body.p(pad))
-            .when(page, gpui::Styled::overflow_hidden)
-            .when(slot.web.is_some(), |body| {
-                body.pl(gpui::px(crate::design::fixed::PAGE_INSET))
-            })
-            .track_focus(&slot.focus)
-            .child(plugin_body(slot, true, window, cx))
-            .into_any_element(),
-    )
+    #[cfg(feature = "desktop")]
+    {
+        let slot = kagan.right.slots.iter().find(|slot| slot.id == id)?;
+        let page = fills(slot, cx);
+        let pad = px(space(SpaceStep::Sm, cx));
+        Some(
+            div()
+                .id(ElementId::Name(body_id(&slot.id).into()))
+                .ui_container()
+                .size_full()
+                .when(!page, |body| body.p(pad))
+                .when(page, gpui::Styled::overflow_hidden)
+                .when(slot.web.is_some(), |body| {
+                    body.pl(gpui::px(crate::design::fixed::PAGE_INSET))
+                })
+                .track_focus(&slot.focus)
+                .child(plugin_body(slot, true, window, cx))
+                .into_any_element(),
+        )
+    }
+    #[cfg(not(feature = "desktop"))]
+    {
+        let _ = (kagan, window, cx, id);
+        None
+    }
 }
 
 pub(super) fn tab_bar(

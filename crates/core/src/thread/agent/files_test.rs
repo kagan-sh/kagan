@@ -10,23 +10,16 @@ fn kimi_re_adds_its_user_roots() {
     let home_var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
     let previous_home = std::env::var_os(home_var);
     let previous_kimi = std::env::var_os("KIMI_CODE_HOME");
-    // SAFETY: nextest runs each test in its own process, so this test owns these
-    // process-global variables; the unsafe block below puts them back.
-    unsafe {
-        std::env::set_var(home_var, dir.path());
-        std::env::remove_var("KIMI_CODE_HOME");
-    }
+    kg_process::set_env(home_var, dir.path());
+    kg_process::remove_env("KIMI_CODE_HOME");
     let args = super::files::kimi_skills(&dir.path().join("catalog"), dir.path(), None);
-    // SAFETY: see above.
-    unsafe {
-        match previous_home {
-            Some(value) => std::env::set_var(home_var, value),
-            None => std::env::remove_var(home_var),
-        }
-        match previous_kimi {
-            Some(value) => std::env::set_var("KIMI_CODE_HOME", value),
-            None => std::env::remove_var("KIMI_CODE_HOME"),
-        }
+    match previous_home {
+        Some(value) => kg_process::set_env(home_var, value),
+        None => kg_process::remove_env(home_var),
+    }
+    match previous_kimi {
+        Some(value) => kg_process::set_env("KIMI_CODE_HOME", value),
+        None => kg_process::remove_env("KIMI_CODE_HOME"),
     }
     let dirs = args
         .chunks(2)

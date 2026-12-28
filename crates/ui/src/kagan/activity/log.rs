@@ -22,7 +22,9 @@ pub(super) fn event_text(what: &What) -> String {
         What::Stopped => "Stopped".to_owned(),
         What::NeedsYou => "Needs you".to_owned(),
         What::Failed(reason) => format!("Failed: {reason}"),
+        #[cfg(feature = "desktop")]
         What::Installed => "Installed".to_owned(),
+        #[cfg(feature = "desktop")]
         What::Command => "Ran a command".to_owned(),
         What::Paused(reason) => format!("Paused: {reason}"),
     }
@@ -30,11 +32,15 @@ pub(super) fn event_text(what: &What) -> String {
 
 fn tone(what: &What) -> Tone {
     match what {
-        What::Finished | What::Installed => Tone::Done,
+        What::Finished => Tone::Done,
+        #[cfg(feature = "desktop")]
+        What::Installed => Tone::Done,
         What::Stopped => Tone::Ended,
         What::NeedsYou => Tone::Needs,
         What::Failed(_) => Tone::Failed,
-        What::Command | What::Paused(_) => Tone::Idle,
+        #[cfg(feature = "desktop")]
+        What::Command => Tone::Idle,
+        What::Paused(_) => Tone::Idle,
     }
 }
 
@@ -230,7 +236,9 @@ fn field(what: &What) -> SharedString {
         What::Stopped => "stopped".into(),
         What::NeedsYou => "needs you".into(),
         What::Failed(_) => "failed".into(),
+        #[cfg(feature = "desktop")]
         What::Installed => "installed".into(),
+        #[cfg(feature = "desktop")]
         What::Command => "ran a command".into(),
         What::Paused(_) => "paused".into(),
     }

@@ -34,7 +34,7 @@ The authoritative crate graph is the diagram in `docs/architecture.md`, checked 
    through `Workspace::dispatch`.
 2. **The graph holds.** `kg-domain` and `kg-plugins` reach no GPUI through normal dependencies; `kg-domain` has no clap or filesystem access;
    `kg-core` reaches no GPUI including dev-dependencies (temporary allowlist: `gpui-fast` until
-   W5-A); `kg-domain` and `kg-store` keep `#![forbid(unsafe_code)]`; dev-dependencies are checked.
+   W5-A); `kg-domain`, `kg-store`, `kg-core` and `kg-protocol` keep `#![forbid(unsafe_code)]`; `kg-ui` keeps `kg-plugins` and `kg-webview` behind its default `desktop` feature; dev-dependencies are checked.
 3. **No dead surface.** Every public module/entrypoint in `kg-ui`, `kg-core`, `kg-protocol`, and
    `kg-plugins` has a non-test caller reachable from `crates/kg/src/main.rs`. Delete dead code;
    never suppress `dead_code` or `unused`.

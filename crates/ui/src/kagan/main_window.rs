@@ -40,6 +40,7 @@ pub(crate) fn open_thread(id: &ThreadId, cx: &mut App) {
     with_front(cx, |kagan, window, cx| kagan.open_thread(id, window, cx));
 }
 
+#[cfg(feature = "desktop")]
 pub(crate) fn show_preview(thread: Option<ThreadId>, path: String, cx: &mut App) {
     if front(cx).is_none() {
         return;

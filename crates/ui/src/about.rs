@@ -12,7 +12,7 @@ use kg_kit::component::{ActiveTheme as _, h_flex, v_flex};
 
 use crate::kagan::actions::Close;
 use crate::theme::{SpaceStep, TypeScale as _, fixed, space};
-use crate::ui_observe::UiObserveExt as _;
+use crate::ui_observe::{FrameBounds, UiObserveExt as _, frame_anchor};
 use crate::ui_registry::Facts;
 
 const CONTEXT: &str = "About";
@@ -178,6 +178,7 @@ pub(crate) fn notices(exe: &Path) -> SharedString {
 }
 
 struct AboutWindow {
+    frame: FrameBounds,
     focus: FocusHandle,
     notices: SharedString,
     copied: Option<Task<()>>,
@@ -197,6 +198,7 @@ impl AboutWindow {
         let notices =
             std::env::current_exe().map_or_else(|_| NOTICES_ONLINE.into(), |exe| notices(&exe));
         Self {
+            frame: FrameBounds::default(),
             focus,
             notices,
             copied: None,
@@ -236,7 +238,7 @@ impl AboutWindow {
     // widest row is how wide it wants to be. A fixed 360 by 368 cut the last line and the links
     // once a theme's type scale grew; the painted rows now set both sides.
     fn fit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(width) = row_width(window) else {
+        let Some(width) = self.row_width() else {
             // The frame that paints the rows is the one that measures them.
             cx.notify();
             return;
@@ -255,7 +257,7 @@ impl AboutWindow {
             cx.notify();
             return;
         }
-        let Some(footer) = crate::ui_registry::bounds(window, "about-footer") else {
+        let Some(footer) = self.frame.bounds("about-footer") else {
             cx.notify();
             return;
         };
@@ -291,16 +293,16 @@ fn label(text: impl Into<SharedString>) -> Facts {
     }
 }
 
-fn row_width(window: &Window) -> Option<f32> {
-    ["about-name", "about-version", "about-copy", "about-links"]
-        .into_iter()
-        .filter_map(|name| crate::ui_registry::bounds(window, name))
-        .map(|row| f32::from(row.size.width))
-        .reduce(f32::max)
-        .map(|widest| (widest + 2. * fixed::ABOUT_PAD).max(fixed::ABOUT_WIDTH))
-}
-
 impl AboutWindow {
+    fn row_width(&self) -> Option<f32> {
+        ["about-name", "about-version", "about-copy", "about-links"]
+            .into_iter()
+            .filter_map(|name| self.frame.bounds(name))
+            .map(|row| f32::from(row.size.width))
+            .reduce(f32::max)
+            .map(|widest| (widest + 2. * fixed::ABOUT_PAD).max(fixed::ABOUT_WIDTH))
+    }
+
     fn build(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
         let version = format!("Version {VERSION}");
@@ -343,6 +345,7 @@ impl AboutWindow {
 
 impl Render for AboutWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        frame_anchor(&self.frame);
         self.fit(window, cx);
         let build = self.build(cx);
         let theme = cx.theme();

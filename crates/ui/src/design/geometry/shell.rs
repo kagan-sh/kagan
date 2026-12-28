@@ -1,4 +1,5 @@
 pub(crate) const MIN_HEIGHT: f32 = 360.;
+#[cfg(feature = "desktop")]
 pub(crate) const HEADER_COMMAND_MAX_W: f32 = 120.;
 pub(crate) const HEADER_TITLE_MIN_W: f32 = 56.;
 pub(crate) const HEADER_PLACE_MIN_W: f32 = 40.;
@@ -21,6 +22,7 @@ pub(crate) const RIGHT_TAB_PAD: f32 = RIGHT_TAB_INSET * 2.;
 pub(crate) const RIGHT_TAB_CLOSE: f32 = 28.;
 /// Buffer before a tab is considered too wide for the row.
 pub(crate) const RIGHT_TAB_SLACK: f32 = 0.;
+#[cfg(feature = "desktop")]
 pub(crate) const BROWSER_ADDRESS_WIDE: f32 = 340.;
 
 pub(crate) const FAILED_WIDTH: f32 = 440.;

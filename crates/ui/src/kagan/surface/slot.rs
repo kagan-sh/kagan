@@ -40,15 +40,23 @@ pub(in crate::kagan) fn find_declared(plugin: &PluginId, id: &str, cx: &App) -> 
 }
 
 pub(super) fn panels(cx: &App) -> Vec<Declared> {
-    let Ok(list) = kg_plugins::contributions(cx) else {
-        return Vec::new();
-    };
-    list.into_iter()
-        .flat_map(|(plugin, ui)| {
-            ui.panels
-                .iter()
-                .filter_map(|panel| Declared::from(plugin.clone(), panel))
-                .collect::<Vec<_>>()
-        })
-        .collect()
+    #[cfg(feature = "desktop")]
+    {
+        let Ok(list) = kg_plugins::contributions(cx) else {
+            return Vec::new();
+        };
+        list.into_iter()
+            .flat_map(|(plugin, ui)| {
+                ui.panels
+                    .iter()
+                    .filter_map(|panel| Declared::from(plugin.clone(), panel))
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+    #[cfg(not(feature = "desktop"))]
+    {
+        let _ = cx;
+        Vec::new()
+    }
 }

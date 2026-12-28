@@ -1,17 +1,27 @@
-use super::{Kagan, SurfaceCommit};
+use super::Kagan;
+#[cfg(feature = "desktop")]
+use super::SurfaceCommit;
+#[cfg(feature = "desktop")]
 use crate::kagan::toast::state::{Toast, ToastCommand};
 
+#[cfg(feature = "desktop")]
 use super::{surface, web_panel};
+#[cfg(feature = "desktop")]
 use async_channel::Sender;
 use gpui::{App, Context, Window};
+#[cfg(feature = "desktop")]
 use kg_domain::{PluginId, SurfaceOp};
 
 use crate::HostClient;
+#[cfg(feature = "desktop")]
 use crate::run_command::RunCommand;
+#[cfg(feature = "desktop")]
 use kg_plugins::{Follows, HostUi, HostUiEvent, PluginHost};
+#[cfg(feature = "desktop")]
 use serde_json::Value;
 
 impl Kagan {
+    #[cfg(feature = "desktop")]
     pub(super) fn watch_plugins(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // The plugin host starts after the UI's own setup, so the key bindings for its commands are
         // installed here, once the host exists. Installing them again does nothing.
@@ -72,6 +82,7 @@ impl Kagan {
         }
     }
 
+    #[cfg(feature = "desktop")]
     pub(super) fn tell_host(&self, window: &Window, cx: &mut App) {
         let Some(host) = HostUi::global(cx) else {
             return;
@@ -96,6 +107,7 @@ impl Kagan {
             host.set_theme(theme, cx);
         });
     }
+    #[cfg(feature = "desktop")]
     pub(super) fn host_ui(
         &mut self,
         event: &HostUiEvent,
@@ -173,6 +185,7 @@ impl Kagan {
         }
     }
 
+    #[cfg(feature = "desktop")]
     fn open_panel(
         kagan: &mut Kagan,
         op: SurfaceOp,
@@ -261,6 +274,7 @@ impl Kagan {
         }
     }
 
+    #[cfg(feature = "desktop")]
     pub(super) fn run_command(
         &mut self,
         action: &RunCommand,
@@ -292,6 +306,27 @@ impl Kagan {
     }
 }
 
+#[cfg(feature = "desktop")]
 fn plugin_ids(items: impl Iterator<Item = kg_plugins::StatusItem>) -> Vec<PluginId> {
     items.map(|item| item.id).collect()
+}
+
+#[cfg(not(feature = "desktop"))]
+impl Kagan {
+    pub(super) fn watch_plugins(&mut self, _: &mut Window, _: &mut Context<Self>) {
+        let _ = self.window;
+    }
+
+    pub(super) fn tell_host(&self, _: &Window, _: &mut App) {
+        let _ = self.window;
+    }
+
+    pub(super) fn run_command(
+        &mut self,
+        _: &gpui::NoAction,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) {
+        let _ = self.window;
+    }
 }

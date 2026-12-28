@@ -279,6 +279,7 @@ pub(crate) fn install_keys(cx: &mut App) {
     cx.bind_keys(settings::bindings());
     cx.bind_keys(settings::project::bindings());
     cx.bind_keys(super::changes::bindings());
+    #[cfg(feature = "desktop")]
     cx.bind_keys(super::plugin_actions::bindings());
     cx.bind_keys(super::right::bindings());
     cx.bind_keys(super::picker::bindings());

@@ -1795,11 +1795,25 @@ def cmd_crate_boundaries(root, out, err):
             if missing:
                 parts.append(f"missing edges: {', '.join(missing)}")
             errors.append("; ".join(parts))
-    for crate in ("kg-domain", "kg-store"):
+    for crate in ("kg-domain", "kg-store", "kg-core", "kg-protocol"):
         path = root / "crates" / crate.removeprefix("kg-") / "src" / "lib.rs"
         text = path.read_text(encoding="utf-8") if path.is_file() else ""
         if not re.search(r"(?m)^#!\[forbid\(unsafe_code\)\]", text):
             errors.append(f"{crate} must declare #![forbid(unsafe_code)] in src/lib.rs")
+    ui = by_name.get("kg-ui")
+    if ui is not None:
+        features = ui.get("features", {})
+        if features.get("default") != ["desktop"]:
+            errors.append("kg-ui default features must be [desktop]")
+        desktop = set(features.get("desktop", []))
+        for dep in ("kg-plugins", "kg-webview"):
+            if f"dep:{dep}" not in desktop:
+                errors.append(f"kg-ui desktop feature must enable dep:{dep}")
+        for dep in ui.get("dependencies", []):
+            if dep.get("kind") not in (None, "normal"):
+                continue
+            if dep.get("name") in ("kg-plugins", "kg-webview") and not dep.get("optional"):
+                errors.append(f"kg-ui {dep['name']} dependency must be optional behind desktop")
     architecture = root / "docs" / "architecture.md"
     diagram = {}
     if architecture.is_file():

@@ -1,25 +1,49 @@
+#[cfg(feature = "desktop")]
+use super::controls::dispatch;
+#[cfg(feature = "desktop")]
+use crate::design::popover::{Switch, switch};
+#[cfg(feature = "desktop")]
+use crate::design::{SpaceStep, control_label, space};
+#[cfg(feature = "desktop")]
 use crate::run_command::RunCommand;
+#[cfg(feature = "desktop")]
+use crate::ui_observe::UiObserveExt as _;
+#[cfg(feature = "desktop")]
+use crate::ui_registry::Facts;
+#[cfg(feature = "desktop")]
+use gpui::ElementId;
+#[cfg(feature = "desktop")]
 use gpui::prelude::FluentBuilder as _;
+use gpui::{AnyElement, App, Window};
+#[cfg(feature = "desktop")]
 use gpui::{
-    AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Role,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString,
+    StatefulInteractiveElement as _, Styled as _, div, px,
 };
-use kg_domain::{PluginId, ThreadId};
+#[cfg(feature = "desktop")]
+use kg_domain::PluginId;
+use kg_domain::ThreadId;
+#[cfg(feature = "desktop")]
 use kg_kit::component::h_flex;
 use kg_kit::component::menu::PopupMenuItem;
+#[cfg(feature = "desktop")]
 use kg_kit::component::tooltip::Tooltip;
+#[cfg(feature = "desktop")]
 use kg_kit::component::{Icon, Sizable as _};
+#[cfg(feature = "desktop")]
 use kg_plugins::{CommandContribution, CommandKind, CommandWhen, HostUi, PluginHost};
 
-use super::controls::dispatch;
-use crate::design::popover::{Switch, switch};
-use crate::design::{SpaceStep, control_label, space};
-use crate::ui_observe::UiObserveExt as _;
-use crate::ui_registry::Facts;
-
+#[cfg(feature = "desktop")]
 const MOST_PROMPT: usize = 4;
+#[cfg(feature = "desktop")]
 const MOST_HEADER: usize = 3;
 
+#[cfg(not(feature = "desktop"))]
+pub(super) fn prompt(_: &mut Window, _: &mut App) -> Vec<AnyElement> {
+    Vec::new()
+}
+
+#[cfg(feature = "desktop")]
 pub(super) fn prompt(window: &mut Window, cx: &mut App) -> Vec<AnyElement> {
     let window_id = crate::plugins::host_window(window.window_handle().window_id());
     let thread = HostUi::global(cx)
@@ -35,6 +59,12 @@ pub(super) fn prompt(window: &mut Window, cx: &mut App) -> Vec<AnyElement> {
         .collect()
 }
 
+#[cfg(not(feature = "desktop"))]
+pub(super) fn pinned(_: &ThreadId, _: &mut Window, _: &mut App) -> Vec<AnyElement> {
+    Vec::new()
+}
+
+#[cfg(feature = "desktop")]
 pub(super) fn pinned(thread: &ThreadId, window: &mut Window, cx: &mut App) -> Vec<AnyElement> {
     placed(cx, |command| command.header)
         .into_iter()
@@ -46,14 +76,17 @@ pub(super) fn pinned(thread: &ThreadId, window: &mut Window, cx: &mut App) -> Ve
         .collect()
 }
 
+#[cfg(feature = "desktop")]
 pub(super) fn top(cx: &App) -> Vec<CommandContribution> {
     placed(cx, |command| command.header)
 }
 
+#[cfg(feature = "desktop")]
 pub(super) fn menu(cx: &App) -> Vec<CommandContribution> {
     placed(cx, |command| command.menu && !command.header)
 }
 
+#[cfg(feature = "desktop")]
 pub(super) fn menu_rows(thread: &ThreadId, cx: &App) -> Vec<PopupMenuItem> {
     menu(cx)
         .iter()
@@ -61,6 +94,27 @@ pub(super) fn menu_rows(thread: &ThreadId, cx: &App) -> Vec<PopupMenuItem> {
         .collect()
 }
 
+#[cfg(not(feature = "desktop"))]
+pub(super) fn menu_rows(_: &ThreadId, _: &App) -> Vec<PopupMenuItem> {
+    Vec::new()
+}
+
+pub(super) fn top_rows(thread: &ThreadId, cx: &App) -> Vec<PopupMenuItem> {
+    #[cfg(feature = "desktop")]
+    {
+        top(cx)
+            .iter()
+            .map(|command| menu_item(command, thread, cx))
+            .collect()
+    }
+    #[cfg(not(feature = "desktop"))]
+    {
+        let _ = (thread, cx);
+        Vec::new()
+    }
+}
+
+#[cfg(feature = "desktop")]
 pub(super) fn menu_item(
     command: &CommandContribution,
     thread: &ThreadId,
@@ -105,22 +159,27 @@ pub(super) fn menu_item(
     .action(Box::new(run))
 }
 
+#[cfg(feature = "desktop")]
 fn command_name(prefix: &str, plugin: &PluginId, id: &str) -> SharedString {
     format!("{prefix}/{}", encoded(plugin, id)).into()
 }
 
+#[cfg(feature = "desktop")]
 pub(crate) fn menu_id_for(plugin: &PluginId, id: &str) -> ElementId {
     ElementId::Name(command_name("thread-menu", plugin, id))
 }
 
+#[cfg(feature = "desktop")]
 pub(crate) fn prompt_id_for(plugin: &PluginId, id: &str) -> ElementId {
     ElementId::Name(command_name("prompt", plugin, id))
 }
 
+#[cfg(feature = "desktop")]
 pub(crate) fn header_id_for(plugin: &PluginId, id: &str) -> ElementId {
     ElementId::Name(command_name("header", plugin, id))
 }
 
+#[cfg(feature = "desktop")]
 fn command_button(
     command: &CommandContribution,
     id: ElementId,
@@ -176,6 +235,7 @@ fn command_button(
         .into_any_element()
 }
 
+#[cfg(feature = "desktop")]
 fn resolved(command: &CommandContribution, thread: Option<&ThreadId>, cx: &App) -> (String, bool) {
     let Some(host) = PluginHost::try_global(cx) else {
         return (command.title.clone(), false);
@@ -187,10 +247,12 @@ fn resolved(command: &CommandContribution, thread: Option<&ThreadId>, cx: &App) 
     )
 }
 
+#[cfg(feature = "desktop")]
 fn shown_thread(cx: &App) -> Option<ThreadId> {
     HostUi::global(cx).and_then(|ui| ui.read(cx).front_thread())
 }
 
+#[cfg(feature = "desktop")]
 fn command_icon(command: &CommandContribution, cx: &App) -> Option<Icon> {
     let rel = command.icon.as_deref()?;
     PluginHost::try_global(cx).and_then(|host| {
@@ -201,6 +263,7 @@ fn command_icon(command: &CommandContribution, cx: &App) -> Option<Icon> {
 }
 
 // Command ids can hold any byte; %-escaping keeps the "/" separator unambiguous.
+#[cfg(feature = "desktop")]
 fn encoded(plugin: &PluginId, id: &str) -> String {
     let mut command = String::new();
     for byte in id.bytes() {
@@ -215,6 +278,7 @@ fn encoded(plugin: &PluginId, id: &str) -> String {
     format!("{}/{command}", plugin.0)
 }
 
+#[cfg(feature = "desktop")]
 fn placed(cx: &App, place: fn(&CommandContribution) -> bool) -> Vec<CommandContribution> {
     let Some(host) = PluginHost::try_global(cx) else {
         return Vec::new();

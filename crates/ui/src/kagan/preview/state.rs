@@ -26,6 +26,7 @@ pub(in crate::kagan) struct Preview {
 // What the tab shows: a file it read, or a prototype an agent wrote in a reply.
 pub(in crate::kagan) enum Content {
     File(PreviewFile),
+    #[cfg(feature = "desktop")]
     Prototype(String),
 }
 

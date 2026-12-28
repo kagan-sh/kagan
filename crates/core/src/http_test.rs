@@ -567,12 +567,10 @@ fn a_system_proxy_request_uses_the_proxy_environment_and_refuse_ignores_it() {
         "ALL_PROXY",
         "all_proxy",
     ] {
-        // SAFETY: nextest runs each test in its own process.
-        unsafe { std::env::set_var(key, "http://127.0.0.1:9") };
+        kg_process::set_env(key, "http://127.0.0.1:9");
     }
     for key in ["NO_PROXY", "no_proxy"] {
-        // SAFETY: nextest runs each test in its own process.
-        unsafe { std::env::remove_var(key) };
+        kg_process::remove_env(key);
     }
     let mut options = request(&[]);
     options.proxy = Proxy::System;

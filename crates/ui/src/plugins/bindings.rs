@@ -10,25 +10,13 @@ use crate::run_command::RunCommand;
 
 use super::dispatch::{UiCommand, dispatch_sender, send};
 use super::keys::{sequence, window_keys};
+use super::{PROJECT, Refused, THREAD, Why};
 
 struct Bindings {
     host: PluginHostHandle,
     keys: Vec<(PluginId, String, String, CommandWhen)>,
     refused: Vec<Refused>,
     _subscription: gpui::Subscription,
-}
-
-#[derive(Clone, PartialEq, Eq)]
-pub(crate) struct Refused {
-    pub(crate) action: String,
-    pub(crate) key: String,
-    pub(crate) why: Why,
-}
-
-#[derive(Clone, PartialEq, Eq)]
-pub(crate) enum Why {
-    Taken(String),
-    Unreadable(String),
 }
 
 struct PluginBindings {
@@ -199,9 +187,6 @@ impl Bindings {
         self.refused = refused.into_iter().map(|(_, _, refused)| refused).collect();
     }
 }
-
-pub(crate) const THREAD: &str = "thread";
-pub(crate) const PROJECT: &str = "project";
 
 fn binding_context(when: CommandWhen) -> String {
     match when {

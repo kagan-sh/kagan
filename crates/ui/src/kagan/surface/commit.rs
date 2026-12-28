@@ -116,6 +116,7 @@ impl Kagan {
                     self.return_focus(crate::kagan::screen::FocusReturn::Center, window, cx);
                 }
             }
+            #[cfg(feature = "desktop")]
             if let Some(plugin) = &expect.plugin
                 && let Some(props) = expect.props.clone()
                 && let Some(host) = kg_plugins::HostUi::global(cx)
@@ -151,7 +152,9 @@ impl Kagan {
         cx: &mut Context<Self>,
     ) {
         match step {
-            Ok(Commit::Ready(_)) => {}
+            Ok(Commit::Ready(result)) => {
+                let _ = result;
+            }
             Ok(Commit::Paint) => {
                 let kagan = cx.entity();
                 schedule_settle(kagan, window, cx, |_| {});
@@ -269,7 +272,10 @@ impl Kagan {
             SurfacePlacement::Center => self.screen.page().map(|slot| slot.id.clone()),
         };
         if let Some(id) = id {
+            #[cfg(feature = "desktop")]
             crate::kagan::web_panel::forget(&id, cx);
+            #[cfg(not(feature = "desktop"))]
+            let _ = (id, cx);
         }
     }
 

@@ -1,20 +1,36 @@
+#[cfg(feature = "desktop")]
 use crate::theme::{SpaceStep, TypeScale as _, space};
+#[cfg(feature = "desktop")]
+use gpui::App;
+#[cfg(feature = "desktop")]
+use gpui::ElementId;
+use gpui::{AnyElement, Context, IntoElement, Window, div};
+#[cfg(feature = "desktop")]
 use gpui::{
-    AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    InteractiveElement as _, ParentElement as _, StatefulInteractiveElement as _, Styled as _, px,
 };
 use kg_domain::{PluginId, SurfacePlacement};
+#[cfg(feature = "desktop")]
 use kg_kit::component::scroll::ScrollableElement as _;
+#[cfg(feature = "desktop")]
 use kg_kit::component::{ActiveTheme as _, h_flex, v_flex};
+#[cfg(feature = "desktop")]
 use kg_plugins::{MountError, PluginHost};
 use serde_json::Value;
 
 use crate::kagan::Kagan;
+#[cfg(feature = "desktop")]
 use crate::kagan::right::plugin_body;
 use crate::kagan::surface::slot::{Declared, Slot, body_id};
-use crate::kagan::surface::state::{ClosePage, Expect, Focus};
+#[cfg(feature = "desktop")]
+use crate::kagan::surface::state::ClosePage;
+use crate::kagan::surface::state::{Expect, Focus};
+#[cfg(feature = "desktop")]
 use crate::ui_observe::UiObserveExt as _;
-use crate::ui_registry::{Facts, Located, locate};
+#[cfg(feature = "desktop")]
+use crate::ui_registry::Facts;
+#[cfg(feature = "desktop")]
+use crate::ui_registry::{Located, locate};
 
 pub(in crate::kagan) fn mount(
     declared: &Declared,
@@ -23,61 +39,71 @@ pub(in crate::kagan) fn mount(
     cx: &mut Context<Kagan>,
     warm: Option<Result<(), String>>,
 ) -> Slot {
-    let mut slot = Slot::new(declared, details, cx);
-    let plugin = declared.plugin.clone();
-    let panel = declared.id.clone();
-    slot.web = PluginHost::global(cx).read(cx).web_file(&plugin, &panel);
-    if let Some(Err(message)) = warm {
-        slot.error = Some(message);
-        cx.notify();
-        return slot;
+    #[cfg(not(feature = "desktop"))]
+    {
+        drop(warm);
+        Slot::new(declared, details, cx)
     }
-    if slot.web.is_none() {
-        let host = PluginHost::global(cx);
-        if host
-            .read(cx)
-            .status()
-            .iter()
-            .any(|status| status.id == plugin)
-        {
-            host.read(cx).report(
-                &plugin,
-                &format!("plugin {plugin} has no web panel {panel}"),
-                cx,
+    #[cfg(feature = "desktop")]
+    {
+        let mut slot = Slot::new(declared, details, cx);
+        let plugin = declared.plugin.clone();
+        let panel = declared.id.clone();
+        slot.web = PluginHost::global(cx).read(cx).web_file(&plugin, &panel);
+        if let Some(Err(message)) = warm {
+            slot.error = Some(message);
+            cx.notify();
+            return slot;
+        }
+        if slot.web.is_none() {
+            let host = PluginHost::global(cx);
+            if host
+                .read(cx)
+                .status()
+                .iter()
+                .any(|status| status.id == plugin)
+            {
+                host.read(cx).report(
+                    &plugin,
+                    &format!("plugin {plugin} has no web panel {panel}"),
+                    cx,
+                );
+            }
+            slot.error = Some(
+                "This panel is missing from the plugin. Update the plugin in Settings → Plugins."
+                    .to_owned(),
             );
+            cx.notify();
+            return slot;
         }
-        slot.error = Some(
-            "This panel is missing from the plugin. Update the plugin in Settings → Plugins."
-                .to_owned(),
-        );
-        cx.notify();
-        return slot;
+        let id = slot.id.clone();
+        let weak = cx.weak_entity();
+        let load =
+            PluginHost::global(cx).update(&mut **cx, |host, cx| host.load_plugin(&plugin, cx));
+        let generation = PluginHost::global(cx)
+            .read(cx)
+            .load_generation(&plugin)
+            .unwrap_or(slot.generation);
+        slot.generation = generation;
+        let plugin = plugin.clone();
+        let task = cx.spawn(async move |_, cx| {
+            if let Err(error) = load.await {
+                let _ = weak.update(cx, |kagan, cx| {
+                    kagan.fill_mount(&id, &plugin, generation, Some(&mount_error(&error)), cx);
+                });
+            } else {
+                let _ = weak.update(cx, |_, cx| cx.notify());
+            }
+        });
+        slot = Slot {
+            _mount: Some(task),
+            ..slot
+        };
+        slot
     }
-    let id = slot.id.clone();
-    let weak = cx.weak_entity();
-    let load = PluginHost::global(cx).update(&mut **cx, |host, cx| host.load_plugin(&plugin, cx));
-    let generation = PluginHost::global(cx)
-        .read(cx)
-        .load_generation(&plugin)
-        .unwrap_or(slot.generation);
-    slot.generation = generation;
-    let plugin = plugin.clone();
-    let task = cx.spawn(async move |_, cx| {
-        if let Err(error) = load.await {
-            let _ = weak.update(cx, |kagan, cx| {
-                kagan.fill_mount(&id, &plugin, generation, Some(&mount_error(&error)), cx);
-            });
-        } else {
-            let _ = weak.update(cx, |_, cx| cx.notify());
-        }
-    });
-    slot = Slot {
-        _mount: Some(task),
-        ..slot
-    };
-    slot
 }
 
+#[cfg(feature = "desktop")]
 impl Kagan {
     pub(in crate::kagan) fn fill_mount(
         &mut self,
@@ -141,19 +167,25 @@ pub(super) fn expect_of(
     plugin: Option<PluginId>,
     props: Option<Value>,
 ) -> Expect {
+    #[cfg(not(feature = "desktop"))]
+    let _ = (plugin, props);
     Expect {
         id: body_id(&declared.surface_id()),
         present: open,
+        #[cfg(feature = "desktop")]
         plugin: if open { plugin } else { None },
+        #[cfg(feature = "desktop")]
         props: if open { props } else { None },
         focus: focus_for(declared.placement, open),
     }
 }
 
+#[cfg(feature = "desktop")]
 pub(super) fn holds_focus(slot: Option<&Slot>, window: &Window, cx: &App) -> bool {
     slot.is_some_and(|slot| slot.focus.contains_focused(window, cx))
 }
 
+#[cfg(feature = "desktop")]
 pub(in crate::kagan) fn mount_error(error: &MountError) -> String {
     match error {
         MountError::Missing(text) | MountError::Failed(text) => text.clone(),
@@ -161,6 +193,12 @@ pub(in crate::kagan) fn mount_error(error: &MountError) -> String {
 }
 
 pub(in crate::kagan) fn painted(window: &Window, id: &str) -> bool {
+    #[cfg(not(feature = "desktop"))]
+    {
+        let _ = (window, id);
+        false
+    }
+    #[cfg(feature = "desktop")]
     match locate(window, &ElementId::Name(id.into()), None) {
         Located::One(element) => {
             element.visible
@@ -176,6 +214,12 @@ pub(in crate::kagan) fn tool_region(
     window: &mut Window,
     cx: &mut Context<Kagan>,
 ) -> Option<AnyElement> {
+    #[cfg(not(feature = "desktop"))]
+    {
+        let _ = (kagan, window, cx);
+        None
+    }
+    #[cfg(feature = "desktop")]
     kagan.slots.tool.as_ref().map(|slot| {
         div()
             .id("surface-tool")
@@ -192,6 +236,7 @@ pub(in crate::kagan) fn tool_region(
     })
 }
 
+#[cfg(feature = "desktop")]
 pub(super) fn center_body(slot: &Slot, window: &mut Window, cx: &mut Context<Kagan>) -> AnyElement {
     let id = ElementId::Name(format!("surface-scroll-{}", slot.id).into());
     let body = plugin_body(slot, true, window, cx);
@@ -214,6 +259,16 @@ pub(super) fn center_body(slot: &Slot, window: &mut Window, cx: &mut Context<Kag
     }
 }
 
+#[cfg(not(feature = "desktop"))]
+pub(in crate::kagan) fn page(
+    _kagan: &Kagan,
+    _window: &mut Window,
+    _cx: &mut Context<Kagan>,
+) -> AnyElement {
+    div().into_any_element()
+}
+
+#[cfg(feature = "desktop")]
 pub(in crate::kagan) fn page(
     kagan: &Kagan,
     window: &mut Window,

@@ -9,6 +9,7 @@ use kg_kit::component::input::{Input, InputState};
 use crate::design::fixed::FORM_CONTROL_HEIGHT;
 use crate::kagan::actions::{CloseCustomCommand, RetryPrograms, SaveSavedProgram};
 use crate::kagan::controls::dispatch;
+use crate::ui_observe::FrameBounds;
 use crate::ui_registry::Facts;
 
 pub(crate) const CONTEXT: &str = "ProgramPicker";
@@ -152,6 +153,7 @@ impl Cards {
 }
 
 pub(crate) struct Picker {
+    pub(in crate::kagan) frame: FrameBounds,
     state: Programs,
     cards: Cards,
     open: bool,

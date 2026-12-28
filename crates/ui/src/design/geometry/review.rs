@@ -1,5 +1,6 @@
 pub(crate) const WINDOW_DEFAULT_WIDTH: f32 = 1120.;
 pub(crate) const WINDOW_DEFAULT_HEIGHT: f32 = 720.;
+#[cfg(feature = "desktop")]
 pub(crate) const DRAG_NUDGE: f32 = 8.;
 pub(crate) const WELCOME_BOTTOM_LIFT: f32 = 80.;
 pub(crate) const LINE_FADE_WIDTH: f32 = 24.;

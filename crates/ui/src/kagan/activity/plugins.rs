@@ -8,13 +8,55 @@ use kg_domain::PluginId;
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{Icon, Sizable as _, h_flex};
-use kg_plugins::{PluginHost, StatusItem, StatusTone};
+use kg_plugins::{PluginHost, PluginStrip, StatusItem, StatusTone};
 
 use crate::design::geometry::pages;
 use crate::kagan::controls::{self, control};
 use crate::theme::{SpaceStep, Tone, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
+
+const PLUGIN_ITEMS: usize = 4;
+
+impl super::Kagan {
+    pub(super) fn plugin_extra(&self, cx: &mut gpui::Context<Self>) -> Option<AnyElement> {
+        let prefs = self.prefs.read(cx);
+        let mut plugins: Vec<StatusItem> = if prefs.loaded && prefs.plugin_status {
+            PluginStrip::global(cx)
+                .map_or_default(|strip| strip.read(cx).items().cloned().collect())
+        } else {
+            Vec::new()
+        };
+        let hidden: Vec<String> = plugins
+            .split_off(PLUGIN_ITEMS.min(plugins.len()))
+            .iter()
+            .map(|item| format!("{}: {}", item.title, item.text))
+            .collect();
+        if plugins.is_empty() && hidden.is_empty() {
+            return None;
+        }
+        let plugins: Vec<(StatusItem, Option<FocusHandle>)> = plugins
+            .into_iter()
+            .map(|item| {
+                let focus = self.activity.plugin_focus(&item.id);
+                (item, focus)
+            })
+            .collect();
+        Some(
+            h_flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(pages::ACTIVITY_GAP))
+                .children(
+                    plugins
+                        .into_iter()
+                        .map(|(item, focus)| plugin_item(item, focus.as_ref(), cx)),
+                )
+                .children(more_part(&hidden, cx))
+                .into_any_element(),
+        )
+    }
+}
 
 pub(super) fn plugin_item(item: StatusItem, focus: Option<&FocusHandle>, cx: &App) -> AnyElement {
     let color = match item.tone {

@@ -1,5 +1,9 @@
-use super::{ChatView, Kagan, commands, controls, settings, web_panel};
-use super::{archived, browser, layout, right, surface};
+#[cfg(feature = "desktop")]
+use super::browser;
+#[cfg(feature = "desktop")]
+use super::web_panel;
+use super::{ChatView, Kagan, commands, controls, settings};
+use super::{archived, layout, right, surface};
 use crate::kagan::actions::{
     AddProject, CONTEXT, CloseActivityLog, DismissLeftOverlay, DismissRightOverlay, NewTheme,
     OpenThemes,
@@ -57,8 +61,13 @@ impl Kagan {
     }
 
     fn sync_views(&mut self, cx: &mut Context<Self>) {
-        super::chat::prototype::sync(cx);
-        web_panel::sync(self, cx);
+        #[cfg(feature = "desktop")]
+        {
+            super::chat::prototype::sync(cx);
+            web_panel::sync(self, cx);
+        }
+        #[cfg(not(feature = "desktop"))]
+        let _ = (&self.frame, cx);
     }
 
     fn copy_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -136,15 +145,20 @@ impl Render for Kagan {
         reason = "the window's one element tree with its whole key list"
     )]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::ui_observe::frame_anchor(&self.frame);
         super::update::offer_whats_new(window, cx);
         let covered = self.commands.is_some() || crate::design::modal::is_open(window, cx);
+        #[cfg(feature = "desktop")]
         crate::web_page::set_covered(window.window_handle().window_id(), covered, cx);
+        #[cfg(not(feature = "desktop"))]
+        let _ = covered;
         self.sync_ask_drafts(window, cx);
         self.sync_window_title(window, cx);
         let main = self.center_body(window, cx);
         self.focus_card_on_paint(window, cx);
         self.fit_to_window(window, cx);
         self.fit_picker_columns(cx);
+        #[cfg(feature = "desktop")]
         self.sync_browser(cx);
         self.sync_views(cx);
         let columns = if self.full_screen() {
@@ -156,6 +170,7 @@ impl Render for Kagan {
         } else {
             self.columns(main, window, cx)
         };
+        #[cfg(feature = "desktop")]
         web_panel::make_room(window.window_handle().window_id(), cx);
         self.focus_first_row(window, cx);
         v_flex()
@@ -264,7 +279,16 @@ impl Render for Kagan {
             .child(TextSelectionLayer)
             .child(Self::drag_strip(cx))
             .child(window_body(self, columns, window, cx))
-            .children(browser::links::layer(self, cx))
+            .children({
+                #[cfg(feature = "desktop")]
+                {
+                    browser::links::layer(self, cx)
+                }
+                #[cfg(not(feature = "desktop"))]
+                {
+                    Option::<AnyElement>::None
+                }
+            })
             .children(commands::layer(self, window, cx))
             .children(
                 (self.commands.is_some() || self.drawer_over_page())
@@ -493,4 +517,34 @@ fn window_context(kagan: &Kagan, cx: &App) -> String {
         context.push_str(layout::RIGHT_OVERLAY);
     }
     context
+}
+
+#[cfg(not(feature = "desktop"))]
+impl Kagan {
+    pub(super) fn toggle_form_action(
+        &mut self,
+        _: &gpui::NoAction,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) {
+        let _ = &self.frame;
+    }
+
+    pub(super) fn check_updates_action(
+        &mut self,
+        _: &gpui::NoAction,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) {
+        let _ = &self.frame;
+    }
+
+    pub(super) fn update_all_action(
+        &mut self,
+        _: &gpui::NoAction,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) {
+        let _ = &self.frame;
+    }
 }

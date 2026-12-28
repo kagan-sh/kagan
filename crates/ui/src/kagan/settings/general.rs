@@ -297,6 +297,7 @@ pub(super) struct Flag {
     pub(super) key: &'static str,
 }
 
+#[cfg(feature = "desktop")]
 pub(super) const PLUGIN_STATUS_FLAG: Flag = Flag {
     id: "plugin-status",
     title: "Plugin status",

@@ -219,6 +219,7 @@ pub(crate) mod watch;
 
 pub(crate) use tokens::{FOCUS_WIDTH, disabled_ink, fixed, scrim};
 
+#[cfg(feature = "desktop")]
 pub(crate) use crate::theme::state::Families;
 pub(crate) use crate::theme::state::{CatalogEntry, Density, Notice, Source, ThemeState};
 #[cfg(test)]
@@ -227,7 +228,9 @@ use crate::theme::watch::read_user;
 pub(crate) use catalog::follow_system;
 #[cfg(test)]
 pub(crate) use catalog::set_look_for_test;
-pub(crate) use catalog::{copy_id, follow_plugins, init_in, new_theme, swatches, watch_system};
+pub(crate) use catalog::{copy_id, init_in, swatches, watch_system};
+#[cfg(feature = "desktop")]
+pub(crate) use catalog::{follow_plugins, new_theme};
 #[cfg(all(test, unix))]
 pub(crate) use colors::brand_color;
 #[cfg(test)]

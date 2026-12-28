@@ -8,11 +8,11 @@ publish.workspace = true
 [dependencies]
 kg-core.workspace = true
 kg-domain.workspace = true
-kg-plugins.workspace = true
+kg-plugins = { workspace = true, optional = true }
 # GPUI Fast draws menus and dialogs over the native page on every desktop.
 gpui-fast = { workspace = true, features = ["offscreen"] }
 kg-kit = { workspace = true, features = ["offscreen"] }
-kg-webview.workspace = true
+kg-webview = { workspace = true, optional = true }
 async-channel.workspace = true
 serde_json.workspace = true
 serde.workspace = true
@@ -21,6 +21,10 @@ url.workspace = true
 dunce.workspace = true
 jiff = "=1.1.1"
 markdown = "=1.0.0"
+
+[features]
+default = ["desktop"]
+desktop = ["dep:kg-plugins", "dep:kg-webview"]
 
 [target.'cfg(target_os = "linux")'.dependencies]
 image = { version = "=0.25.10", default-features = false, features = ["png"] }

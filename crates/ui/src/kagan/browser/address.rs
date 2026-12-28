@@ -16,19 +16,7 @@ pub(crate) fn link_target(link: &str, in_tab: bool) -> LinkTarget {
     }
 }
 
-pub(in crate::kagan) fn local_host(link: &str) -> Option<&str> {
-    let (_, rest) = link.split_once("://")?;
-    let host = rest.split(['/', '?', '#']).next()?;
-    let name = match host.strip_prefix('[') {
-        Some(inner) => &host[..inner.find(']')? + 2],
-        None => host.split(':').next()?,
-    };
-    matches!(
-        name,
-        "localhost" | "127.0.0.1" | "0.0.0.0" | "[::1]" | "[::]"
-    )
-    .then_some(host)
-}
+pub(in crate::kagan) use crate::kagan::tabs::local_host;
 
 pub(in crate::kagan) fn page_url(typed: &str) -> Option<url::Url> {
     let typed = typed.trim();
@@ -44,6 +32,4 @@ pub(in crate::kagan) fn page_url(typed: &str) -> Option<url::Url> {
         .filter(|url| is_web(url.as_str()))
 }
 
-pub(in crate::kagan) fn is_web(url: &str) -> bool {
-    url::Url::parse(url).is_ok_and(|url| matches!(url.scheme(), "http" | "https"))
-}
+pub(in crate::kagan) use crate::kagan::tabs::is_web;

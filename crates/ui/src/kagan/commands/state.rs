@@ -1,6 +1,7 @@
 use gpui::{Action, AnyElement, actions};
 use gpui::{Entity, FocusHandle, SharedString, Task};
 use kg_domain::Found;
+#[cfg(feature = "desktop")]
 use kg_domain::Op;
 use kg_kit::component::command::Command;
 use kg_kit::component::{command::CommandState, input::InputState};
@@ -56,6 +57,7 @@ actions!(
 #[derive(Clone)]
 pub(super) enum Run {
     Action(Rc<dyn Action>),
+    #[cfg(feature = "desktop")]
     Op(Rc<Op>),
 }
 

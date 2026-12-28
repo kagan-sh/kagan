@@ -33,6 +33,7 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let _frame = crate::ui_observe::frame_guard(&self.frame_bounds);
         if self.frame.focus_prompt {
             cx.defer_in(window, |this, window, cx| {
                 this.frame.focus_prompt = false;

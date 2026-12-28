@@ -126,6 +126,7 @@ impl Page {
     ) -> Self {
         let projects = projects(cx);
         let mut page = Self {
+            frame: crate::ui_observe::FrameBounds::default(),
             rows: Vec::new(),
             projects,
             programs: Vec::new(),
@@ -575,6 +576,7 @@ impl Page {
 
 impl Render for Page {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _frame = crate::ui_observe::frame_guard(&self.frame);
         let note = self.note.clone();
         let head = match &self.open {
             Some(open) => {
@@ -637,6 +639,8 @@ impl Kagan {
         self.dismiss_thread_menus(cx);
         self.close_rename();
         let page = cx.new(|cx| Page::new(seed, window, cx));
+        let frame = self.frame.clone();
+        page.update(cx, |page, _| page.frame = frame);
         let leave = cx.subscribe_in(
             &page,
             window,

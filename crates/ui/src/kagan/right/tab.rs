@@ -48,9 +48,16 @@ impl Tab {
     ) {
         let focus = match self {
             Self::Browser => {
-                let shown = kagan.shown_thread(cx);
-                kagan.browser.focus(shown.as_ref(), window, cx);
-                return;
+                #[cfg(feature = "desktop")]
+                {
+                    let shown = kagan.shown_thread(cx);
+                    kagan.browser.focus(shown.as_ref(), window, cx);
+                    return;
+                }
+                #[cfg(not(feature = "desktop"))]
+                {
+                    None
+                }
             }
             Self::Terminal(number) => kagan.tabs.view(*number).map(|view| view.focus_handle(cx)),
             Self::Preview => kagan
@@ -197,6 +204,7 @@ pub(super) fn right_tab(
     )
 }
 
+#[cfg(feature = "desktop")]
 fn close_browser_tab(this: &mut Kagan, window: &mut Window, cx: &mut Context<Kagan>) {
     this.tabs.browser = false;
     this.hide_browser(cx);
@@ -208,6 +216,9 @@ fn close_browser_tab(this: &mut Kagan, window: &mut Window, cx: &mut Context<Kag
     this.focus_right_tab(window, cx);
     cx.notify();
 }
+
+#[cfg(not(feature = "desktop"))]
+fn close_browser_tab(_: &mut Kagan, _: &mut Window, _: &mut Context<Kagan>) {}
 
 fn close_terminal_tab(this: &mut Kagan, number: u32, cx: &mut Context<Kagan>) {
     let Some(id) = this.shown_thread(cx) else {

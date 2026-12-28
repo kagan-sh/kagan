@@ -1,6 +1,8 @@
 //! Version 1 wire contract between a kagan host and its clients: single JSON
 //! lines bounded by [`MAX_FRAME_BYTES`].
 
+#![forbid(unsafe_code)]
+
 use std::collections::BTreeMap;
 use std::io::{self, BufRead, Write};
 

@@ -246,7 +246,7 @@ impl Kagan {
         }
     }
 
-    fn band(&self, window: &Window) -> Band {
+    fn band(&self) -> Band {
         let names: Option<&[&str]> = match self.screen.current() {
             Center::Work(_) => None,
             Center::Settings => Some(&["settings-close"]),
@@ -272,18 +272,18 @@ impl Kagan {
         };
         names
             .iter()
-            .filter_map(|name| crate::ui_registry::bounds(window, name))
+            .filter_map(|name| self.frame.bounds(name))
             .map(|edge| edge.bottom().as_f32())
             .reduce(f32::max)
             .map_or(Band::Unmeasured, Band::Measured)
     }
 
-    fn toast_top(&self, window: &Window, cx: &App) -> Option<f32> {
-        match self.band(window) {
+    fn toast_top(&self, cx: &App) -> Option<f32> {
+        match self.band() {
             Band::Thread => Some(space(SpaceStep::Lg, cx)),
             Band::Unmeasured => None,
             Band::Measured(bottom) => {
-                let center = crate::ui_registry::bounds(window, "center")?;
+                let center = self.frame.bounds("center")?;
                 Some((bottom - center.origin.y.as_f32()).max(0.) + space(SpaceStep::Sm, cx))
             }
         }
@@ -294,16 +294,16 @@ impl Kagan {
             return;
         }
         let kagan = cx.entity();
-        window.defer(cx, move |window, cx| {
-            kagan.update(cx, |this, cx| this.measure_toasts(window, cx));
+        window.defer(cx, move |_window, cx| {
+            kagan.update(cx, super::Kagan::measure_toasts);
         });
     }
 
-    fn measure_toasts(&mut self, window: &Window, cx: &mut Context<Self>) {
+    fn measure_toasts(&mut self, cx: &mut Context<Self>) {
         if !self.toasts.visible || self.toasts.shown.is_empty() {
             return;
         }
-        let top = self.toast_top(window, cx);
+        let top = self.toast_top(cx);
         if self.toasts.top != top {
             self.toasts.top = top;
             cx.notify();
@@ -311,7 +311,7 @@ impl Kagan {
     }
 
     fn place(&self, window: &Window, cx: &App) -> Place {
-        let centre = crate::ui_registry::bounds(window, "center").map_or_else(
+        let centre = self.frame.bounds("center").map_or_else(
             || f32::from(window.viewport_size().width),
             |bounds| f32::from(bounds.size.width),
         );
@@ -350,7 +350,7 @@ impl Kagan {
         let (top, right) = match anchor {
             Anchor::Center => (px(top), px(inset + place.covered)),
             Anchor::Window => {
-                let center = crate::ui_registry::bounds(window, "center")?;
+                let center = self.frame.bounds("center")?;
                 (
                     center.origin.y + px(top),
                     px(f32::from(window.viewport_size().width)

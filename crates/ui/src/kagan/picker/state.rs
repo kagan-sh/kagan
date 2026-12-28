@@ -43,6 +43,7 @@ impl Picker {
             }),
         );
         Self {
+            frame: crate::ui_observe::FrameBounds::default(),
             state: Programs::default(),
             cards: Cards::new(),
             open: false,

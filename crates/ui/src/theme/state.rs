@@ -18,6 +18,7 @@ pub(crate) struct Families {
 pub(crate) enum Source {
     Builtin,
     User,
+    #[cfg(feature = "desktop")]
     Plugin(String),
 }
 
@@ -59,6 +60,7 @@ pub(crate) struct ThemeState {
     pub(crate) mode: ThemeMode,
     pub(super) _watch: Task<()>,
     pub(super) _changed: Subscription,
+    #[cfg(feature = "desktop")]
     pub(super) plugins_changed: Option<Subscription>,
     pub(super) load: Task<()>,
     pub(super) fonts_load: Task<()>,

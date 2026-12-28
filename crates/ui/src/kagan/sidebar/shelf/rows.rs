@@ -63,6 +63,7 @@ pub(super) fn empty_row(cx: &App) -> AnyElement {
 // A plugin with a pack icon draws it. One without keeps its name: the first letter of its title,
 // so it never draws another plugin's mark.
 pub(super) fn plugin_mark(plugin: &PluginId, panel: &str, title: &str, cx: &App) -> Mark {
+    #[cfg(feature = "desktop")]
     let icon = kg_plugins::PluginHost::try_global(cx).and_then(|host| {
         let host = host.read(cx);
         let panel = host
@@ -71,6 +72,11 @@ pub(super) fn plugin_mark(plugin: &PluginId, panel: &str, title: &str, cx: &App)
         let bytes = panel.or_else(|| host.icon(plugin))?;
         Some(Icon::default().data(bytes))
     });
+    #[cfg(not(feature = "desktop"))]
+    let icon: Option<Icon> = {
+        let _ = (plugin, panel, cx);
+        None
+    };
     if let Some(icon) = icon {
         return Mark::Icon(Box::new(icon));
     }

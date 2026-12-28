@@ -179,6 +179,7 @@ impl ChatView {
             stream: Vec::new(),
             stream_task: None,
             frame: FrameState::default(),
+            frame_bounds: crate::ui_observe::FrameBounds::default(),
             older_task: None,
             prompt,
             history: crate::kagan::chat::composer::history::PromptHistory::default(),

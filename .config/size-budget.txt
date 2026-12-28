@@ -7,12 +7,12 @@ crate core 37110
 crate domain 5895
 crate kg 13704
 crate plugins 17431
-crate process 753
-crate protocol 1909
+crate process 803
+crate protocol 1911
 crate script 3343
 crate store 3350
 crate terminal 3779
-crate ui 87010
+crate ui 87872
 crate webview 7396
 max_impl Kagan 79
 max_impl ChatView 18

@@ -58,7 +58,7 @@ if [ "$1" = metadata ]; then
   cat <<'JSON'
 {"packages":[
 {"id":"kg","name":"kg","dependencies":[{"name":"kg-core","kind":null},{"name":"kg-domain","kind":null},{"name":"kg-plugins","kind":null},{"name":"kg-process","kind":null},{"name":"kg-protocol","kind":null},{"name":"kg-ui","kind":null},{"name":"kg-kit","kind":null},{"name":"kg-core","kind":"dev"}]},
-{"id":"kg-ui","name":"kg-ui","dependencies":[{"name":"kg-core","kind":null},{"name":"kg-domain","kind":null},{"name":"kg-plugins","kind":null},{"name":"kg-webview","kind":null},{"name":"kg-kit","kind":null},{"name":"kg-core","kind":"dev"},{"name":"kg-plugins","kind":"dev"},{"name":"kg-store","kind":"dev"},{"name":"kg-kit","kind":"dev"}]},
+{"id":"kg-ui","name":"kg-ui","features":{"default":["desktop"],"desktop":["dep:kg-plugins","dep:kg-webview"]},"dependencies":[{"name":"kg-core","kind":null},{"name":"kg-domain","kind":null},{"name":"kg-plugins","kind":null,"optional":true},{"name":"kg-webview","kind":null,"optional":true},{"name":"kg-kit","kind":null},{"name":"kg-core","kind":"dev"},{"name":"kg-plugins","kind":"dev"},{"name":"kg-store","kind":"dev"},{"name":"kg-kit","kind":"dev"}]},
 {"id":"kg-plugins","name":"kg-plugins","dependencies":[{"name":"kg-core","kind":null},{"name":"kg-domain","kind":null},{"name":"kg-process","kind":null},{"name":"kg-script","kind":null},{"name":"kg-core","kind":"dev"},{"name":"kg-store","kind":"dev"}]},
 {"id":"kg-script","name":"kg-script","dependencies":[]},
 {"id":"kg-core","name":"kg-core","dependencies":[{"name":"kg-domain","kind":null},{"name":"kg-process","kind":null},{"name":"kg-store","kind":null},{"name":"kg-terminal","kind":null},{"name":"kg-store","kind":"dev"},{"name":"kg-terminal","kind":"dev"}]},
@@ -194,7 +194,7 @@ EOF
   printf '%s\n' '# book' > "$repo/book/index.md"
   printf '%s\n' '# skills' > "$repo/.agents/skills/note.md"
   printf '%s\n' '# skills' > "$repo/crates/core/skills/note.md"
-  printf '%s\n' 'allow_expect 100' 'vendor_ceiling 0' 'crate ui 100' 'crate domain 100' 'crate store 2' > "$repo/.config/size-budget.txt"
+  printf '%s\n' 'allow_expect 100' 'vendor_ceiling 0' 'crate ui 100' 'crate domain 100' 'crate store 2' 'crate core 2' 'crate protocol 2' > "$repo/.config/size-budget.txt"
   printf '%s\n' 'clones 0' 'duplicated_lines 0' > "$repo/.config/jscpd-baseline.txt"
   printf '%s\n' 'lock fixture' > "$repo/Cargo.lock"
   lock_hash=$("$REAL_PYTHON3" -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$repo/Cargo.lock")
@@ -204,6 +204,9 @@ EOF
   printf '%s\n' 'fn main() {}' > "$repo/crates/domain/src/lib.rs"
   printf '%s\n' '#![forbid(unsafe_code)]' 'fn main() {}' > "$repo/crates/domain/src/lib.rs"
   printf '%s\n' '#![forbid(unsafe_code)]' 'fn main() {}' > "$repo/crates/store/src/lib.rs"
+  mkdir -p "$repo/crates/core/src" "$repo/crates/protocol/src"
+  printf '%s\n' '#![forbid(unsafe_code)]' 'fn main() {}' > "$repo/crates/core/src/lib.rs"
+  printf '%s\n' '#![forbid(unsafe_code)]' 'fn main() {}' > "$repo/crates/protocol/src/lib.rs"
   cat > "$repo/docs/architecture.md" << 'ARCH'
 # architecture
 
@@ -222,7 +225,7 @@ kg-webview ──► kg-kit
 kg-kit ──►
 ```
 ARCH
-  printf '%s\n' '[package]' 'name = "kg-ui"' 'version = "0.0.0"' 'edition = "2024"' > "$repo/crates/ui/Cargo.toml"
+  printf '%s\n' '[package]' 'name = "kg-ui"' 'version = "0.0.0"' 'edition = "2024"' '' '[features]' 'default = ["desktop"]' 'desktop = ["dep:kg-plugins", "dep:kg-webview"]' > "$repo/crates/ui/Cargo.toml"
   printf '%s\n' '[package]' 'name = "kg-domain"' 'version = "0.0.0"' 'edition = "2024"' > "$repo/crates/domain/Cargo.toml"
   printf '%s\n' '# base' > "$repo/README.md"
   git -C "$repo" init -q -b main
@@ -468,7 +471,7 @@ not_logged 'jscpd' "ready --no-jscpd"
 
 body=$tmp/body.md
 printf '%s\n' '## What' 'Changed a thing.' '' '## Why' 'Because.' > "$body"
-cost_line="Cost: product Rust went from main's 6 to 7 (+1)."
+cost_line="Cost: product Rust went from main's 10 to 11 (+1)."
 run_ready "$body"
 expect 1 "a missing Cost line"
 grep -F -q "the body needs the line: $cost_line" "$LOG.err" ||
@@ -490,6 +493,13 @@ grep -F -q 'embedded screenshot in the PR body' "$LOG.err" ||
 printf '%s\n' '![after](https://github.com/user-attachments/assets/12345678-1234-1234-1234-123456789abc)' >> "$body"
 run_ready "$body"
 expect 0 "a UI body with a screenshot"
+
+new_repo
+printf '%s\n' 'fn main() {}' > "$repo/crates/protocol/src/lib.rs"
+commit 'fix: no forbid'
+run_ready
+expect 1 "missing forbid"
+grep -q 'kg-protocol must declare #!\[forbid(unsafe_code)\]' "$LOG.err" || fail "missing forbid error: $(cat "$LOG.err")"
 
 new_repo
 git -C "$repo" update-ref -d refs/remotes/origin/main

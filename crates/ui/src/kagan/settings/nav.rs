@@ -3,9 +3,9 @@ use crate::kagan::settings::nav::state::Category;
 use gpui::Focusable as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Bounds, Context, ElementId, InteractiveElement as _, IntoElement,
-    KeyDownEvent, ParentElement as _, Pixels, Role, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, div, point, px,
+    AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, KeyDownEvent,
+    ParentElement as _, Pixels, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Window, div, point, px,
 };
 use kg_kit::component::scroll::ScrollableElement as _;
 use kg_kit::component::{ActiveTheme as _, Icon, StyledExt as _, h_flex, v_flex};
@@ -259,12 +259,12 @@ impl Kagan {
         &mut self,
         row: &SharedString,
         at: usize,
-        window: &Window,
+        _window: &Window,
         cx: &mut Context<Self>,
     ) {
         let scroll = &self.settings.scroll;
         let view = scroll.bounds();
-        let row_bottom = crate::ui_registry::bounds(window, row).map(|row| row.bottom());
+        let row_bottom = self.frame.bounds(row).map(|row| row.bottom());
         let group_top = scroll.bounds_for_item(at).map(|group| group.top());
         if let (Some(group_top), Some(row_bottom)) = (group_top, row_bottom) {
             let room = px(space(SpaceStep::Sm, cx));
@@ -297,8 +297,10 @@ impl Kagan {
         let Some(focus) = window.focused(cx) else {
             return;
         };
-        let Some(control) =
-            row_bounds(window, &focus).or_else(|| crate::ui_registry::focused_bounds(window, cx))
+        let Some(control) = self
+            .frame
+            .focused_row_bounds(&focus, "setting-row-")
+            .or_else(|| self.frame.focused_bounds(&focus))
         else {
             return;
         };
@@ -311,21 +313,6 @@ impl Kagan {
             self.scroll_to(y, cx);
         }
     }
-}
-
-fn row_bounds(window: &Window, focus: &gpui::FocusHandle) -> Option<Bounds<Pixels>> {
-    let element = crate::ui_registry::snapshots(window)
-        .into_iter()
-        .find(|element| element.focus.as_ref() == Some(focus))?;
-    let row = element.path.iter().rev().find_map(|id| match id {
-        ElementId::Name(name) if name.starts_with("setting-row-") => Some(name.clone()),
-        _ => None,
-    })?;
-    let mut bounds = crate::ui_registry::bounds(window, &row)?;
-    if let Some(note) = crate::ui_registry::bounds(window, &format!("{row}-note")) {
-        bounds = bounds.union(&note);
-    }
-    Some(bounds)
 }
 
 const MARK: std::time::Duration = std::time::Duration::from_secs(2);

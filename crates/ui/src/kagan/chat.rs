@@ -14,6 +14,7 @@ mod composer;
 pub(crate) mod draft;
 mod edit;
 mod embed;
+#[cfg(feature = "desktop")]
 mod fence;
 mod handoff;
 mod ids;
@@ -26,6 +27,7 @@ mod option_menu;
 mod part;
 mod picker;
 pub(crate) mod project;
+#[cfg(feature = "desktop")]
 pub(crate) mod prototype;
 mod queue;
 mod refs;
@@ -37,6 +39,7 @@ mod work;
 
 use message::{message_view, notice_view};
 
+#[cfg(feature = "desktop")]
 pub(crate) use center::attach_file;
 
 pub(crate) use crate::kagan::chat::view::Place;

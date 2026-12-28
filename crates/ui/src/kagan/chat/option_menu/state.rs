@@ -41,9 +41,12 @@ pub(in crate::kagan::chat) struct Menu {
 pub(super) const SEARCH: &str = "Search models";
 
 // Clamped to the composer's column so a narrow pane never puts the card over the right sidebar.
-pub(in crate::kagan::chat) fn place(window: &Window) -> Bounds<Pixels> {
+pub(in crate::kagan::chat) fn place(
+    window: &Window,
+    column: Option<Bounds<Pixels>>,
+) -> Bounds<Pixels> {
     let whole = Bounds::new(point(px(0.), px(0.)), window.viewport_size());
-    let Some(column) = crate::ui_registry::bounds(window, "chat-column") else {
+    let Some(column) = column else {
         return whole;
     };
     Bounds::new(

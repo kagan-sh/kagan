@@ -4,6 +4,7 @@ use gpui::{Context, Window};
 use crate::kagan::settings::nav::state::Category;
 use gpui::Focusable as _;
 
+#[cfg(feature = "desktop")]
 use super::plugins;
 use crate::kagan::Kagan;
 use crate::kagan::actions::OpenSettings as OpenSettingsAction;
@@ -65,6 +66,7 @@ impl Kagan {
         // The section list takes the keyboard, so the Keyboard page is two keys away, not a pointer.
         window.focus(&self.settings.list, cx);
         self.sync_panels_keeping_widths(window, cx);
+        #[cfg(feature = "desktop")]
         plugins::sync(&mut self.settings.drafts, window, cx);
         let rules = self.settings.rules.clone();
         rules.update(cx, |editor, cx| editor.refresh(window, cx));

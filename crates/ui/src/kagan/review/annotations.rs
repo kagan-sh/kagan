@@ -1,20 +1,22 @@
 use crate::kagan::review::model::{AgentAnnotations, FileAnnotations, ThreadAnnotations};
 use std::collections::HashMap;
 
+#[cfg(feature = "desktop")]
+use gpui::Window;
 use gpui::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    Styled as _, Window, div, px,
+    Styled as _, div, px,
 };
-use kg_domain::{
-    ANNOTATIONS_PER_THREAD_MAX, AnnotationKind, DiffAnnotation, DiffLine, DiffOp, DiffScope,
-    DiffSide, OpError, OpResult, ThreadId,
-};
+#[cfg(feature = "desktop")]
+use kg_domain::{ANNOTATIONS_PER_THREAD_MAX, DiffOp, OpError, OpResult};
+use kg_domain::{AnnotationKind, DiffAnnotation, DiffLine, DiffScope, DiffSide, ThreadId};
 use kg_kit::component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::lines::fold_key;
 use super::rows::ReviewRow;
 use crate::design::{Button, SpaceStep, space};
 use crate::kagan::Kagan;
+#[cfg(feature = "desktop")]
 use crate::kagan::right::Tab;
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
@@ -46,6 +48,7 @@ impl ThreadAnnotations {
 }
 
 impl AgentAnnotations {
+    #[cfg(feature = "desktop")]
     fn insert(
         &mut self,
         thread: &ThreadId,
@@ -70,6 +73,7 @@ impl AgentAnnotations {
         Ok(annotation)
     }
 
+    #[cfg(feature = "desktop")]
     fn list(
         &self,
         thread: &ThreadId,
@@ -145,6 +149,7 @@ impl AgentAnnotations {
 }
 
 impl Kagan {
+    #[cfg(feature = "desktop")]
     pub(crate) fn diff_op(
         &mut self,
         op: DiffOp,
@@ -203,6 +208,7 @@ impl Kagan {
         }
     }
 
+    #[cfg(feature = "desktop")]
     fn open_diff(
         &mut self,
         op: DiffOp,
@@ -276,6 +282,7 @@ impl Kagan {
         Ok(OpResult::Done)
     }
 
+    #[cfg(feature = "desktop")]
     fn retarget_review(&mut self, cx: &mut Context<Self>) {
         let Some((thread, scope, path, renamed)) = self.screen.review().map(|review| {
             (

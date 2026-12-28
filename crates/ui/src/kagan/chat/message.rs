@@ -169,21 +169,29 @@ fn words_view(
         blocks,
         cx,
     );
-    let view = crate::kagan::browser::links::chat_links(view, chat);
-    let column = match blocks {
-        prose::Blocks::Box => return view.into_any_element(),
-        prose::Blocks::Column(width) => width,
-    };
-    let prototype_thread = thread.clone();
-    view.markdown_block_parser(move |node, parse| {
-        super::prototype::claim(node, parse, &prototype_thread, id)
-    })
-    .markdown_block_renderer(super::prototype::NAME, move |node, window, cx| {
-        div()
-            .w(px(column))
-            .child(super::prototype::draw(node, window, cx))
-    })
-    .into_any_element()
+    #[cfg(feature = "desktop")]
+    {
+        let view = crate::kagan::browser::links::chat_links(view, chat);
+        let column = match blocks {
+            prose::Blocks::Box => return view.into_any_element(),
+            prose::Blocks::Column(width) => width,
+        };
+        let prototype_thread = thread.clone();
+        view.markdown_block_parser(move |node, parse| {
+            super::prototype::claim(node, parse, &prototype_thread, id)
+        })
+        .markdown_block_renderer(super::prototype::NAME, move |node, window, cx| {
+            div()
+                .w(px(column))
+                .child(super::prototype::draw(node, window, cx))
+        })
+        .into_any_element()
+    }
+    #[cfg(not(feature = "desktop"))]
+    {
+        let _ = (id, thread, chat);
+        view.into_any_element()
+    }
 }
 
 fn ring(radius: f32, cx: &App) -> AnyElement {

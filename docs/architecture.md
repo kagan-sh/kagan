@@ -29,6 +29,8 @@ kg-webview ──► kg-kit
 kg-kit ──►
 ```
 
+`kg-ui`'s default `desktop` feature enables its optional `kg-plugins` and `kg-webview` dependencies; building it with `--no-default-features` compiles the window without those desktop stacks. `kg-domain`, `kg-store`, `kg-core` and `kg-protocol` declare `#![forbid(unsafe_code)]`.
+
 Each crate's public items are declared in its `src/lib.rs` (`kg` is `crates/kg/src/main.rs`). Read that file, not a copy here: the workspace lint `unreachable_pub` warns on a `pub` item that no other crate can reach.
 
 `vendor/kit` (`kg-kit`) is the vendored GPUI Kit subset (`base`, `component`, `icons`) built as a workspace member with no `kg-*` edges; `ui`, `kg` and `webview` use it.

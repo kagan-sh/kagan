@@ -1,3 +1,12 @@
+use super::{Kagan, Part};
+use crate::design::geometry::pages;
+use crate::design::{self, SpaceStep, space};
+use crate::kagan::actions::ToggleActivityLog;
+use crate::kagan::controls::{keys_text, tip};
+use crate::kagan::update;
+use crate::theme::TypeScale as _;
+use crate::ui_observe::UiObserveExt as _;
+use crate::ui_registry::Facts;
 use crate::updater::Updater;
 use gpui::{
     Anchor, AnyElement, Context, FocusHandle, InteractiveElement as _, IntoElement,
@@ -8,38 +17,17 @@ use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::popover::Popover;
 use kg_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use kg_kit::icons::IconName;
-use kg_plugins::StatusItem;
-
-use super::plugins::{more_part, plugin_item};
-use super::{Kagan, Part};
-use crate::design::geometry::pages;
-use crate::design::{self, SpaceStep, space};
-use crate::kagan::actions::ToggleActivityLog;
-use crate::kagan::controls::{keys_text, tip};
-use crate::kagan::update;
-use crate::theme::TypeScale as _;
-use crate::ui_observe::UiObserveExt as _;
-use crate::ui_registry::Facts;
 
 impl Kagan {
     pub(super) fn strip_foot(
         &mut self,
         summary: Option<&SharedString>,
-        plugins: Vec<StatusItem>,
-        hidden: &[String],
         open: bool,
         pending: &[gpui::Keystroke],
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let update_focus = self.activity.focus_of(Part::Update);
         let install_focus = self.activity.focus_of(Part::Install);
-        let plugins: Vec<(StatusItem, Option<FocusHandle>)> = plugins
-            .into_iter()
-            .map(|item| {
-                let focus = self.activity.plugin_focus(&item.id);
-                (item, focus)
-            })
-            .collect();
         let pending = (!pending.is_empty()).then(|| {
             let shown = format!("{}…", keys_text(pending));
             div()
@@ -58,28 +46,18 @@ impl Kagan {
         let head = (summary.is_some() || open).then(|| self.log_door(summary, open, cx));
         let update = update_part(&update_focus, cx);
         let install = self.install_part(&install_focus, cx);
+        #[cfg(feature = "desktop")]
+        let extra = self.plugin_extra(cx);
+        #[cfg(not(feature = "desktop"))]
+        let extra: Option<AnyElement> = None;
         if head.is_none()
             && pending.is_none()
             && update.is_none()
             && install.is_none()
-            && plugins.is_empty()
-            && hidden.is_empty()
+            && extra.is_none()
         {
             return None;
         }
-        let has_extra = !plugins.is_empty() || !hidden.is_empty();
-        let extra = has_extra.then(|| {
-            h_flex()
-                .flex_wrap()
-                .items_center()
-                .gap(px(pages::ACTIVITY_GAP))
-                .children(
-                    plugins
-                        .into_iter()
-                        .map(|(item, focus)| plugin_item(item, focus.as_ref(), cx)),
-                )
-                .children(more_part(hidden, cx))
-        });
         Some(
             v_flex()
                 .id("activity-foot")

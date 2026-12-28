@@ -285,8 +285,8 @@ impl fmt::Debug for SigningKeypair {
 impl Drop for SigningKeypair {
     fn drop(&mut self) {
         for byte in &mut self.seed {
-            // SAFETY: write_volatile zeroizes the secret seed and cannot be elided.
-            unsafe { std::ptr::write_volatile(byte, 0) };
+            std::sync::atomic::AtomicU8::from_mut(byte)
+                .store(0, std::sync::atomic::Ordering::SeqCst);
         }
         std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
     }

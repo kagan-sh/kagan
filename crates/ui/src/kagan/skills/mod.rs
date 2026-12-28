@@ -61,6 +61,7 @@ impl Page {
             }
         });
         let mut page = Self {
+            frame: crate::ui_observe::FrameBounds::default(),
             project,
             listing: None,
             errors: Vec::new(),
@@ -402,6 +403,7 @@ pub(in crate::kagan) fn source_rank(source: SkillSource) -> u8 {
 
 impl Render for Page {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _frame = crate::ui_observe::frame_guard(&self.frame);
         let content = if self.selected.is_some() {
             detail::render(self, window, cx)
         } else {
@@ -452,6 +454,8 @@ impl Kagan {
         self.close_rename();
         let project = self.shown_project(cx);
         let page = cx.new(|cx| Page::new(project, window, cx));
+        let frame = self.frame.clone();
+        page.update(cx, |page, _| page.frame = frame);
         let fork = cx.subscribe_in(&page, window, |this, _, request: &ForkSkill, window, cx| {
             this.fork_skill(request, window, cx);
         });

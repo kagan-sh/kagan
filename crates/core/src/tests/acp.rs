@@ -134,11 +134,7 @@ impl Agent {
             std::fs::set_permissions(&npx, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         let previous = std::env::var_os("KG_FAKE_ACP_DIR");
-        // SAFETY: nextest runs each test in its own process, so this test owns the variable while
-        // the guard is alive, and the agent inherits it.
-        unsafe {
-            std::env::set_var("KG_FAKE_ACP_DIR", dir.path());
-        }
+        kg_process::set_env("KG_FAKE_ACP_DIR", dir.path());
         Self {
             dir,
             program,
@@ -193,12 +189,9 @@ impl Agent {
 
 impl Drop for Agent {
     fn drop(&mut self) {
-        // SAFETY: see `new`.
-        unsafe {
-            match self.previous.take() {
-                Some(value) => std::env::set_var("KG_FAKE_ACP_DIR", value),
-                None => std::env::remove_var("KG_FAKE_ACP_DIR"),
-            }
+        match self.previous.take() {
+            Some(value) => kg_process::set_env("KG_FAKE_ACP_DIR", value),
+            None => kg_process::remove_env("KG_FAKE_ACP_DIR"),
         }
     }
 }
@@ -4454,9 +4447,7 @@ fn prompted(
 // either one: the agent's stdin is gone.
 #[cfg(unix)]
 fn close_stdin_then_print(out: &mut std::io::Stdout) {
-    use std::os::fd::FromRawFd as _;
-    // SAFETY: fd 0 belongs to this process and nothing else here holds it.
-    drop(unsafe { std::fs::File::from_raw_fd(0) });
+    kg_process::close_stdin();
     let _ = writeln!(out, "noise one");
     let _ = out.flush();
     // Long enough for kagan's write of its answer to fail and the connection to wind down.

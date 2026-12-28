@@ -1,15 +1,20 @@
 use gpui::{App, Context, Window};
 use kg_domain::PluginId;
+#[cfg(feature = "desktop")]
 use kg_plugins::{PluginHost, Setting};
 
 use super::Kagan;
 use super::appearance::{density_row, mode_group, terminal_size, theme_group};
 use super::fonts::{FontKind, font_row};
+#[cfg(feature = "desktop")]
+use super::general::PLUGIN_STATUS_FLAG;
 use super::general::{
-    CHAT_LINKS_FLAG, COPY_ON_SELECT_FLAG, PLUGIN_STATUS_FLAG, TERMINAL_LINKS_FLAG, agents,
-    branch_group, environment, flag_row, program_group, setup_guide_group,
+    CHAT_LINKS_FLAG, COPY_ON_SELECT_FLAG, TERMINAL_LINKS_FLAG, agents, branch_group, environment,
+    flag_row, program_group, setup_guide_group,
 };
+#[cfg(feature = "desktop")]
 use super::installed;
+#[cfg(feature = "desktop")]
 use super::plugins;
 use super::row::{Group, group};
 use crate::kagan::settings::nav::state::Category;
@@ -109,19 +114,37 @@ fn section_groups(
         Category::Appearance => vec![appearance_group(kagan, window, cx)],
         Category::Keyboard => super::keyboard::groups(kagan, window, cx),
         Category::Installed => {
-            let mut out = vec![installed::group(kagan, window, cx)];
-            if let Some(suggested) = super::suggested::group(cx) {
-                out.push(suggested);
+            #[cfg(feature = "desktop")]
+            {
+                let mut out = vec![installed::group(kagan, window, cx)];
+                if let Some(suggested) = super::suggested::group(cx) {
+                    out.push(suggested);
+                }
+                out.push(group(
+                    "activity",
+                    "Activity",
+                    vec![flag_row(PLUGIN_STATUS_FLAG, plugin_status, window, cx)],
+                ));
+                out
             }
-            out.push(group(
-                "activity",
-                "Activity",
-                vec![flag_row(PLUGIN_STATUS_FLAG, plugin_status, window, cx)],
-            ));
-            out
+            #[cfg(not(feature = "desktop"))]
+            {
+                let _ = (kagan, plugin_status, window, cx);
+                Vec::new()
+            }
         }
         Category::Updates => vec![super::updates::group(kagan, window, cx)],
-        Category::Plugin(id) => plugins::groups(kagan, id, window, cx),
+        Category::Plugin(id) => {
+            #[cfg(feature = "desktop")]
+            {
+                plugins::groups(kagan, id, window, cx)
+            }
+            #[cfg(not(feature = "desktop"))]
+            {
+                let _ = (kagan, id, window, cx);
+                Vec::new()
+            }
+        }
     };
     for group in &mut out {
         group.section = section.clone();
@@ -139,26 +162,34 @@ pub(super) fn groups_for(
 }
 
 pub(super) fn plugin_entries(cx: &App) -> Vec<(PluginId, String)> {
-    let Some(host) = PluginHost::try_global(cx) else {
-        return Vec::new();
-    };
-    let host = host.read(cx);
-    let actions: Vec<PluginId> = host
-        .commands()
-        .into_iter()
-        .filter(|command| command.settings)
-        .map(|command| command.plugin)
-        .collect();
-    host.status()
-        .iter()
-        .filter(|status| status.enabled)
-        .filter(|status| {
-            actions.contains(&status.id)
-                || host
-                    .settings(&status.id)
-                    .iter()
-                    .any(|(_, setting, _)| !matches!(setting, Setting::Provider { .. }))
-        })
-        .map(|status| (status.id.clone(), status.name.as_str().to_owned()))
-        .collect()
+    #[cfg(feature = "desktop")]
+    {
+        let Some(host) = PluginHost::try_global(cx) else {
+            return Vec::new();
+        };
+        let host = host.read(cx);
+        let actions: Vec<PluginId> = host
+            .commands()
+            .into_iter()
+            .filter(|command| command.settings)
+            .map(|command| command.plugin)
+            .collect();
+        host.status()
+            .iter()
+            .filter(|status| status.enabled)
+            .filter(|status| {
+                actions.contains(&status.id)
+                    || host
+                        .settings(&status.id)
+                        .iter()
+                        .any(|(_, setting, _)| !matches!(setting, Setting::Provider { .. }))
+            })
+            .map(|status| (status.id.clone(), status.name.as_str().to_owned()))
+            .collect()
+    }
+    #[cfg(not(feature = "desktop"))]
+    {
+        let _ = cx;
+        Vec::new()
+    }
 }

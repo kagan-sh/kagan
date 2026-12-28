@@ -18,8 +18,8 @@ use crate::kagan::preview::state::{Content, Preview, Scripts};
 
 use crate::design::{IconButton, SpaceScale as _, SpaceStep, fixed, geometry::review, space};
 use crate::kagan::Kagan;
-use crate::kagan::browser::address::is_web;
 use crate::kagan::controls::control;
+use crate::kagan::tabs::is_web;
 use crate::theme::{TypeScale as _, radius, type_body, type_mono};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -38,10 +38,15 @@ impl Preview {
             });
         let size = match &self.content {
             Some(Content::File(file)) => kg_core::human_size(file.bytes),
+            #[cfg(feature = "desktop")]
             Some(Content::Prototype(text)) => kg_core::human_size(text.len() as u64),
             None => "—".to_owned(),
         };
         let path = self.path.clone();
+        #[cfg(feature = "desktop")]
+        let prototype = matches!(&self.content, Some(Content::Prototype(_)));
+        #[cfg(not(feature = "desktop"))]
+        let prototype = false;
         v_flex()
             .id("preview")
             .ui_container()
@@ -107,10 +112,7 @@ impl Preview {
                                 })),
                         ))
                     })
-                    .when(
-                        matches!(&self.content, Some(Content::Prototype(_))),
-                        |header| header.child(self.scripts_control(cx)),
-                    ),
+                    .when(prototype, |header| header.child(self.scripts_control(cx))),
             )
             .child(self.body(window, cx))
             .into_any_element()
@@ -136,6 +138,8 @@ impl Preview {
     }
 
     fn body(&self, window: &mut Window, cx: &mut Context<Kagan>) -> AnyElement {
+        #[cfg(not(feature = "desktop"))]
+        let _ = &window;
         if let Some(notice) = &self.notice {
             return sentence("preview-notice", notice.clone(), cx);
         }
@@ -147,12 +151,17 @@ impl Preview {
             };
             return sentence("preview-loading", text.into(), cx);
         };
+        #[cfg(feature = "desktop")]
         let file = match content {
             Content::Prototype(text) => {
                 return crate::kagan::chat::prototype::panel(text, self.scripts, window, cx);
             }
             Content::File(file) => file,
         };
+        #[cfg(not(feature = "desktop"))]
+        let Content::File(file) = content;
+        #[cfg(not(feature = "desktop"))]
+        let _ = (self.scripts, window);
         let note = kg_core::preview_note(&file.kind);
         let content = match &file.kind {
             PreviewKind::Unavailable { reason } => {

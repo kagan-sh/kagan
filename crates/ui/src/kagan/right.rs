@@ -223,11 +223,13 @@ impl Kagan {
 
 mod actions;
 mod bar;
+#[cfg(feature = "desktop")]
 mod plugin;
 pub(super) mod state;
 
 use crate::kagan::surface::slot::fills;
 use bar::{tab_bar, tab_body};
+#[cfg(feature = "desktop")]
 pub(super) use plugin::plugin_body;
 
 #[cfg(test)]

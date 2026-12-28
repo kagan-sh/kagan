@@ -1,4 +1,4 @@
-use super::{Kagan, layout, web_panel};
+use super::{Kagan, layout};
 use crate::kagan::actions::{ActualSize, Bigger, Smaller};
 use crate::kagan::screen::state::Shown;
 use crate::kagan::toast::state::Toast;
@@ -20,7 +20,8 @@ impl Kagan {
 
     pub(super) fn theme_paint(cx: &mut Context<Self>) -> Subscription {
         cx.observe(&crate::theme::ThemeState::global(cx), |_, _, cx| {
-            web_panel::repaint(cx);
+            #[cfg(feature = "desktop")]
+            super::web_panel::repaint(cx);
             cx.notify();
         })
     }

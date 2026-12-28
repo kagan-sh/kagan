@@ -138,7 +138,10 @@ fn open_chip(
     let closed = cx.weak_entity();
     let escaped = cx.weak_entity();
     let content = cx.weak_entity();
-    let boundary = crate::kagan::chat::option_menu::state::place(window);
+    let boundary = crate::kagan::chat::option_menu::state::place(
+        window,
+        view.frame_bounds.bounds("chat-column"),
+    );
     let open = matches!(view.popover, Some(ActivePopover::Project(_)));
     reported(
         "chat-project",

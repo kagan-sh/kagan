@@ -7,8 +7,6 @@ use gpui::{
 use kg_domain::{Grid, Motion, Mouse, Op, OpResult, PreferenceOp, SelectMode, ThreadOp, prefs};
 use serde_json::Value;
 
-use crate::kagan::browser::address::{LinkTarget, link_target};
-
 use super::mouse::{Button, Phase, Spot};
 use super::{TerminalView, dispatch, steps};
 use crate::terminal::events::TerminalEvent;
@@ -207,7 +205,18 @@ impl TerminalView {
 
     // A link opens in the Browser tab when the person turned that on; otherwise the system browser.
     fn open_link(link: String, cx: &mut Context<Self>) {
-        if matches!(link_target(&link, false), LinkTarget::Blocked) {
+        #[cfg(feature = "desktop")]
+        {
+            use crate::kagan::browser::address::{LinkTarget, link_target};
+            if matches!(link_target(&link, false), LinkTarget::Blocked) {
+                return;
+            }
+        }
+        #[cfg(not(feature = "desktop"))]
+        if matches!(
+            kg_domain::link_scheme(&link),
+            kg_domain::LinkScheme::Blocked
+        ) {
             return;
         }
         let setting = crate::kagan::dispatch::send(

@@ -342,7 +342,7 @@ impl Kagan {
             && super::focus_ring::reveal_focus(
                 &self.start.scroll,
                 &focus,
-                window,
+                &self.frame,
                 crate::theme::SpaceStep::Xl,
                 cx,
             )

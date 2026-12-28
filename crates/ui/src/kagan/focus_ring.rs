@@ -1,7 +1,7 @@
 use gpui::{App, Bounds, FocusHandle, Pixels, ScrollHandle, Window, point, px};
 
 use crate::theme::{SpaceStep, space};
-use crate::ui_registry;
+use crate::ui_observe::FrameBounds;
 
 pub(super) fn step(
     stops: &[FocusHandle],
@@ -86,11 +86,11 @@ pub(super) fn reveal_y(
 pub(super) fn reveal_focus(
     scroll: &ScrollHandle,
     focus: &FocusHandle,
-    window: &Window,
+    bounds: &FrameBounds,
     padding: SpaceStep,
     cx: &App,
 ) -> bool {
-    let Some(field) = ui_registry::bounds_for_focus(window, focus) else {
+    let Some(field) = bounds.focused_bounds(focus) else {
         return false;
     };
     reveal_bounds(scroll, field, padding, cx)
@@ -99,11 +99,11 @@ pub(super) fn reveal_focus(
 pub(super) fn reveal_id(
     scroll: &ScrollHandle,
     id: &str,
-    window: &Window,
+    bounds: &FrameBounds,
     padding: SpaceStep,
     cx: &App,
 ) -> bool {
-    let Some(field) = ui_registry::bounds(window, id) else {
+    let Some(field) = bounds.bounds(id) else {
         return false;
     };
     reveal_bounds(scroll, field, padding, cx)

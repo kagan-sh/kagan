@@ -255,12 +255,8 @@ impl StaleEnv {
             .iter()
             .map(|(key, _)| (*key, std::env::var_os(key)))
             .collect::<Vec<_>>();
-        // SAFETY: nextest runs each test in its own process, so this test owns these
-        // process-global variables while the guard is alive and restores them on drop.
-        unsafe {
-            for (key, value) in variables {
-                std::env::set_var(key, value);
-            }
+        for (key, value) in variables {
+            kg_process::set_env(key, value);
         }
         Self(previous)
     }
@@ -269,14 +265,10 @@ impl StaleEnv {
 #[cfg(unix)]
 impl Drop for StaleEnv {
     fn drop(&mut self) {
-        // SAFETY: nextest runs each test in its own process, so nothing else reads these
-        // variables while the guard restores them.
-        unsafe {
-            for (key, previous) in self.0.drain(..) {
-                match previous {
-                    Some(value) => std::env::set_var(key, value),
-                    None => std::env::remove_var(key),
-                }
+        for (key, previous) in self.0.drain(..) {
+            match previous {
+                Some(value) => kg_process::set_env(key, value),
+                None => kg_process::remove_env(key),
             }
         }
     }
