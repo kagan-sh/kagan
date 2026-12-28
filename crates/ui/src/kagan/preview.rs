@@ -1,5 +1,4 @@
 use crate::kagan::preview::state::{Content, Preview, Scripts};
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui::{
@@ -239,20 +238,24 @@ impl Kagan {
         let PreviewKind::Image { format, .. } = &file.kind else {
             return;
         };
-        let (format, absolute, handle) = (*format, file.absolute.clone(), preview.window);
-        let root = match &preview.thread {
-            Some(thread) => match environment_path(thread, cx) {
-                Some(root) => Some(root),
-                None => return self.apply_image(generation, None, cx),
-            },
-            None => None,
-        };
-        let read = cx.background_spawn(async move {
-            kg_core::preview_image(root.as_deref(), &absolute)
-                .map(|bytes| Arc::new(Image::from_bytes(image_format(format), bytes)))
+        let (format, handle, thread, path) = (
+            *format,
+            preview.window,
+            preview.thread.clone(),
+            file.path.clone(),
+        );
+        let op = Op::Preview(PreviewOp::Image {
+            thread_id: thread,
+            path,
         });
+        let sent = crate::kagan::dispatch::send(op, cx);
         let load = cx.spawn(async move |this, cx| {
-            let image = read.await;
+            let image = match sent.await {
+                Ok(OpResult::PreviewImage { format: got, bytes }) if got == format => {
+                    Some(Arc::new(Image::from_bytes(image_format(got), bytes)))
+                }
+                _ => None,
+            };
             _ = cx.update_window(handle, |_, _, cx| {
                 _ = this.update(cx, |this, cx| {
                     this.apply_image(generation, image, cx);
@@ -277,12 +280,6 @@ impl Kagan {
         preview.image = image;
         cx.notify();
     }
-}
-
-fn environment_path(thread: &ThreadId, cx: &App) -> Option<PathBuf> {
-    let client = crate::HostClient::global(cx);
-    let id = client.thread(thread, cx)?.environment_id?;
-    Some(client.environment(&id, cx)?.path)
 }
 
 fn image_format(format: PreviewImageFormat) -> ImageFormat {

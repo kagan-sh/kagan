@@ -146,9 +146,11 @@ fn validate(op: &Op) -> Result<(), String> {
         Op::SavedPrompt(op) => saved_prompt(op),
         Op::Diff(op) => diff_check(op),
         Op::Preview(op) => match op {
-            PreviewOp::Show { thread_id, path } => plain_opt(thread_id.as_ref()).and_then(|()| {
-                printable(path).ok_or_else(|| "preview path must be a plain path".into())
-            }),
+            PreviewOp::Show { thread_id, path } | PreviewOp::Image { thread_id, path } => {
+                plain_opt(thread_id.as_ref()).and_then(|()| {
+                    printable(path).ok_or_else(|| "preview path must be a plain path".into())
+                })
+            }
         },
     }
 }

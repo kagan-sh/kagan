@@ -11,7 +11,7 @@ pub(crate) fn chord_for(action: &str, keymap: &Keymap, platform: KeyPlatform) ->
             || (saved
                 .split_whitespace()
                 .all(|key| crate::keys::parse_key(&expand_secondary(key, platform)).is_ok())
-                && kg_core::fixed_owner(saved, platform).is_none())
+                && crate::keymap::fixed_owner(saved, platform).is_none())
     }) {
         return expand_secondary(saved, platform);
     }

@@ -40,6 +40,7 @@ impl HostClient {
     }
 
     pub fn install_in_process(cx: &mut App, workspace: WorkspaceHandle) {
+        crate::keymap::install(&workspace);
         let events = cx.new(|cx| HostEvents::lossless(&workspace, cx));
         let quit = workspace.clone();
         cx.on_app_quit(move |_| {
@@ -63,11 +64,6 @@ impl HostClient {
     #[must_use]
     pub fn workspace(&self) -> &WorkspaceHandle {
         &self.workspace
-    }
-
-    #[must_use]
-    pub fn updater(&self) -> Option<kg_core::Updater> {
-        self.workspace.updater().ok()
     }
 
     #[must_use]
@@ -235,10 +231,7 @@ impl HostClient {
     }
 
     pub(crate) fn reload_keymap(&self, cx: &mut App) -> Result<(), OpError> {
-        let result = self
-            .workspace
-            .update(kg_core::Workspace::reload_keymap)
-            .map_err(|_| OpError::Failed("workspace is not open".into()));
+        let result = crate::keymap::reload(&self.workspace);
         if result.is_ok() {
             self.drain(cx);
         }

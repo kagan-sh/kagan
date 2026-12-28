@@ -1,19 +1,6 @@
-mod keymap;
-mod keymap_ops;
-pub(crate) mod keys;
-
-#[cfg(test)]
-pub(crate) use keymap::read_keymap_file;
-pub(crate) use keymap::remember_keymap;
-#[cfg(test)]
-pub(crate) use keymap::{chord_at, collisions, keymap_conflict};
-pub use keymap::{fixed_owner, keymap_file, keymap_warnings};
-pub(crate) use keymap_ops::keymap;
-
 use kg_domain::{OpError, OpResult, PreferenceOp, Slot, ThemeOp, ThemeSettings, prefs};
 use serde::Deserialize as _;
 
-use crate::Workspace;
 use crate::host::database::{Database, Result};
 use crate::workspace::WorkspaceHandle;
 
@@ -311,19 +298,3 @@ mod limits_tests;
 #[cfg(test)]
 #[path = "review_wrap_test.rs"]
 mod review_wrap_tests;
-
-impl Workspace {
-    pub fn reload_keymap(&mut self, cx: &mut crate::workspace::WorkspaceCx) {
-        let path = keymap_file(&self.data_dir);
-        let (keymap, error) = match keymap::read_keymap_file(&path) {
-            Ok(Some(keymap)) => (keymap, None),
-            Ok(None) => (kg_domain::Keymap::default(), None),
-            Err(error) => (self.keymap().clone(), Some(error.to_string())),
-        };
-        if keymap == *self.keymap() && error.as_deref() == self.keymap_error() {
-            return;
-        }
-        self.set_keymap(keymap, error);
-        self.emit_changed(cx);
-    }
-}

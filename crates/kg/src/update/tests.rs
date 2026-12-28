@@ -10,10 +10,48 @@ use gpui::TestAppContext;
 use kg_domain::{InstallKind, Op, OpError, OpResult, PreferenceOp, UpdateOp, UpdateState};
 use serde_json::json;
 
-use super::Fixture;
-use crate::{Target, Workspace};
+use kg_core::Workspace;
 
-const PAYLOAD: &[u8] = include_bytes!("update/payload");
+use super::Updater;
+use super::install::Target;
+
+struct Fixture {
+    dir: tempfile::TempDir,
+    workspace: kg_core::TestWorkspace,
+    updater: Updater,
+}
+
+impl Fixture {
+    fn new(cx: &mut TestAppContext) -> Self {
+        Self::open(cx)
+    }
+
+    fn open(cx: &mut TestAppContext) -> Self {
+        cx.executor().allow_parking();
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = kg_core::test_runtime!(
+            gpui,
+            cx.background_executor.clone(),
+            cx.foreground_executor.to_send()
+        );
+        let opened = kg_core::open_test_workspace(
+            dir.path().to_path_buf(),
+            std::env::current_exe().unwrap(),
+            None,
+            runtime,
+            |_| {},
+        );
+        let workspace = cx.foreground_executor().block_test(opened).unwrap();
+        let updater = Updater::install(&workspace.handle()).expect("updater installs");
+        Self {
+            dir,
+            workspace,
+            updater,
+        }
+    }
+}
+
+const PAYLOAD: &[u8] = include_bytes!("fixtures/payload");
 
 /// A throwaway minisign key, signing the way cargo-packager does.
 struct Signer {
@@ -154,45 +192,60 @@ fn appimage(dir: &Path) -> (Target, PathBuf) {
     (target, image)
 }
 
-fn source(cx: &mut TestAppContext, server: &Server, key: &str, target: Target) {
+fn source(fixture: &Fixture, server: &Server, key: &str, target: Target) {
     let endpoint = server.file("update.json");
-    cx.update(|cx| {
-        Workspace::global(cx).update(cx, |workspace, _| {
-            workspace.updater.use_source(endpoint, key.into(), target);
-        });
-    });
+    fixture.updater.use_source(endpoint, key.into(), target);
+}
+
+fn offer_payload(server: &Server, signer: &Signer) {
+    server.put("/payload", PAYLOAD);
+    server.offer(
+        signer,
+        "99.0.0",
+        &server.file("payload"),
+        &signer.sign(PAYLOAD),
+    );
+}
+
+fn source_appimage(fixture: &Fixture, server: &Server, signer: &Signer) {
+    source(fixture, server, &signer.key, appimage(fixture.dir.path()).0);
+}
+
+fn offer_appimage(fixture: &Fixture, server: &Server, signer: &Signer) -> Target {
+    let target = appimage(fixture.dir.path()).0;
+    offer_payload(server, signer);
+    source(fixture, server, &signer.key, target.clone());
+    target
 }
 
 async fn op(cx: &mut TestAppContext, op: Op) -> Result<OpResult, OpError> {
     cx.update(|cx| Workspace::dispatch(op, cx)).await
 }
 
-async fn check(cx: &mut TestAppContext) -> Result<OpResult, OpError> {
-    op(cx, Op::Update(UpdateOp::Check)).await
+async fn check(fixture: &Fixture) -> Result<OpResult, OpError> {
+    fixture.updater.op(UpdateOp::Check).await
 }
 
-fn state(cx: &mut TestAppContext) -> UpdateState {
-    cx.update(|cx| Workspace::global(cx).read(cx).updater.state())
+fn state(fixture: &Fixture) -> UpdateState {
+    fixture.updater.state()
 }
 
-async fn download(cx: &mut TestAppContext, at_quit: bool) -> Result<(), OpError> {
+async fn download(fixture: &Fixture, at_quit: bool) -> Result<(), OpError> {
     let when = if at_quit {
-        crate::InstallWhen::AtQuit
+        kg_domain::InstallWhen::AtQuit
     } else {
-        crate::InstallWhen::Now
+        kg_domain::InstallWhen::Now
     };
-    let updater = cx.update(|cx| Workspace::global(cx).handle().updater().expect("updater"));
-    updater.download(when).await
+    fixture.updater.download(when).await
 }
 
-async fn replace(cx: &mut TestAppContext) -> Result<(), OpError> {
-    let updater = cx.update(|cx| Workspace::global(cx).handle().updater().expect("updater"));
-    updater.replace().await
+async fn replace(fixture: &Fixture) -> Result<(), OpError> {
+    fixture.updater.replace().await
 }
 
 #[gpui::test]
 async fn the_automatic_check_is_off_by_default(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
+    let fixture = Fixture::new(cx);
     let server = Server::start();
     let signer = Signer::new();
     server.offer(
@@ -201,11 +254,16 @@ async fn the_automatic_check_is_off_by_default(cx: &mut TestAppContext) {
         &server.file("payload"),
         &signer.sign(PAYLOAD),
     );
-    source(cx, &server, &signer.key, appimage(fixture.dir.path()).0);
+    source(
+        &fixture,
+        &server,
+        &signer.key,
+        appimage(fixture.dir.path()).0,
+    );
     cx.executor().advance_clock(Duration::from_hours(25));
     cx.run_until_parked();
     assert_eq!(server.hits(), 0);
-    let Ok(OpResult::Update(status)) = op(cx, Op::Update(UpdateOp::Status)).await else {
+    let Ok(OpResult::Update(status)) = fixture.updater.op(UpdateOp::Status).await else {
         panic!("status failed");
     };
     assert!(!status.automatic);
@@ -222,7 +280,7 @@ async fn the_automatic_check_is_off_by_default(cx: &mut TestAppContext) {
     .unwrap();
     cx.executor().advance_clock(Duration::from_hours(1));
     let deadline = std::time::Instant::now() + Duration::from_secs(20);
-    while server.hits() < 2 || !matches!(state(cx), UpdateState::Available { .. }) {
+    while server.hits() < 2 || !matches!(state(&fixture), UpdateState::Available { .. }) {
         cx.run_until_parked();
         assert!(
             std::time::Instant::now() < deadline,
@@ -234,28 +292,14 @@ async fn the_automatic_check_is_off_by_default(cx: &mut TestAppContext) {
 
 #[gpui::test]
 async fn a_stuck_download_does_not_delay_an_unrelated_background_task(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
+    let fixture = Fixture::new(cx);
     let server = Server::start();
     let signer = Signer::new();
-    let (target, _) = appimage(fixture.dir.path());
-    server.put("/payload", PAYLOAD);
-    server.offer(
-        &signer,
-        "99.0.0",
-        &server.file("payload"),
-        &signer.sign(PAYLOAD),
-    );
-    source(cx, &server, &signer.key, target);
-    check(cx).await.unwrap();
+    offer_appimage(&fixture, &server, &signer);
+    check(&fixture).await.unwrap();
 
     let (started, release) = server.stall_next();
-    let work = cx.update(|cx| {
-        Workspace::global(cx)
-            .handle()
-            .updater()
-            .expect("updater")
-            .download(crate::InstallWhen::Now)
-    });
+    let work = fixture.updater.download(kg_domain::InstallWhen::Now);
     let unrelated = cx.executor().spawn(async move {
         if started.recv().await.is_err() {
             return false;
@@ -272,10 +316,10 @@ async fn a_stuck_download_does_not_delay_an_unrelated_background_task(cx: &mut T
 
 #[gpui::test]
 async fn a_check_offers_only_a_newer_release(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
+    let fixture = Fixture::new(cx);
     let server = Server::start();
     let signer = Signer::new();
-    source(cx, &server, &signer.key, appimage(fixture.dir.path()).0);
+    source_appimage(&fixture, &server, &signer);
     for (version, offered) in [
         ("0.0.1", false),
         (env!("CARGO_PKG_VERSION"), false),
@@ -283,7 +327,7 @@ async fn a_check_offers_only_a_newer_release(cx: &mut TestAppContext) {
         ("v99.0.0", true),
     ] {
         server.offer(&signer, version, &server.file("payload"), "");
-        let Ok(OpResult::Update(status)) = check(cx).await else {
+        let Ok(OpResult::Update(status)) = check(&fixture).await else {
             panic!("check failed");
         };
         assert_eq!(
@@ -303,29 +347,29 @@ async fn a_check_offers_only_a_newer_release(cx: &mut TestAppContext) {
 
 #[gpui::test]
 async fn a_failed_check_says_why(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
+    let fixture = Fixture::new(cx);
     let server = Server::start();
     source(
-        cx,
+        &fixture,
         &server,
         &Signer::new().key,
         appimage(fixture.dir.path()).0,
     );
-    assert!(check(cx).await.is_err());
-    assert!(matches!(state(cx), UpdateState::Failed { .. }));
+    assert!(check(&fixture).await.is_err());
+    assert!(matches!(state(&fixture), UpdateState::Failed { .. }));
 }
 
 #[gpui::test]
 async fn a_list_that_is_unsigned_tampered_or_signed_by_another_key_is_refused(
     cx: &mut TestAppContext,
 ) {
-    let fixture = Fixture::new(cx).await;
+    let fixture = Fixture::new(cx);
     let server = Server::start();
     let signer = Signer::new();
-    source(cx, &server, &signer.key, appimage(fixture.dir.path()).0);
+    source_appimage(&fixture, &server, &signer);
 
     server.offer(&Signer::new(), "99.0.0", &server.file("payload"), "");
-    let refused = check(cx).await.unwrap_err().to_string();
+    let refused = check(&fixture).await.unwrap_err().to_string();
     assert!(refused.contains("signature"), "{refused}");
 
     server.offer(&signer, "99.0.0", &server.file("payload"), "");
@@ -334,41 +378,37 @@ async fn a_list_that_is_unsigned_tampered_or_signed_by_another_key_is_refused(
         "/update.json",
         String::from_utf8(list).unwrap().replace("99.0.0", "99.0.1"),
     );
-    let refused = check(cx).await.unwrap_err().to_string();
+    let refused = check(&fixture).await.unwrap_err().to_string();
     assert!(refused.contains("signature"), "{refused}");
 
     server.files.lock().unwrap().remove("/update.json.sig");
-    assert!(check(cx).await.is_err());
-    assert!(matches!(state(cx), UpdateState::Failed { .. }));
+    assert!(check(&fixture).await.is_err());
+    assert!(matches!(state(&fixture), UpdateState::Failed { .. }));
 }
 
 #[gpui::test]
 async fn an_update_link_off_https_is_refused(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
+    let fixture = Fixture::new(cx);
     let server = Server::start();
     let signer = Signer::new();
     let target = appimage(fixture.dir.path()).0;
-    cx.update(|cx| {
-        Workspace::global(cx).update(cx, |workspace, _| {
-            workspace.updater.use_source(
-                "http://example.com/update.json".into(),
-                signer.key.clone(),
-                target.clone(),
-            );
-        });
-    });
-    let refused = check(cx).await.unwrap_err().to_string();
+    fixture.updater.use_source(
+        "http://example.com/update.json".into(),
+        signer.key.clone(),
+        target.clone(),
+    );
+    let refused = check(&fixture).await.unwrap_err().to_string();
     assert!(refused.contains("HTTPS"), "{refused}");
 
-    source(cx, &server, &signer.key, target);
+    source(&fixture, &server, &signer.key, target);
     server.offer(
         &signer,
         "99.0.0",
         "http://example.com/payload",
         &signer.sign(PAYLOAD),
     );
-    check(cx).await.unwrap();
-    let refused = download(cx, false).await.unwrap_err().to_string();
+    check(&fixture).await.unwrap();
+    let refused = download(&fixture, false).await.unwrap_err().to_string();
     assert!(refused.contains("HTTPS"), "{refused}");
 }
 
@@ -376,7 +416,7 @@ async fn an_update_link_off_https_is_refused(cx: &mut TestAppContext) {
 async fn the_signature_check_refuses_a_tampered_file_a_wrong_key_and_no_signature(
     cx: &mut TestAppContext,
 ) {
-    let fixture = Fixture::new(cx).await;
+    let fixture = Fixture::new(cx);
     let server = Server::start();
     let signer = Signer::new();
     let (target, image) = appimage(fixture.dir.path());
@@ -384,7 +424,7 @@ async fn the_signature_check_refuses_a_tampered_file_a_wrong_key_and_no_signatur
     tampered[0] ^= 1;
     server.put("/payload", PAYLOAD);
     server.put("/tampered", tampered);
-    source(cx, &server, &signer.key, target);
+    source(&fixture, &server, &signer.key, target);
 
     for (file, signature) in [
         ("tampered", signer.sign(PAYLOAD)),
@@ -392,10 +432,10 @@ async fn the_signature_check_refuses_a_tampered_file_a_wrong_key_and_no_signatur
         ("payload", String::new()),
     ] {
         server.offer(&signer, "99.0.0", &server.file(file), &signature);
-        check(cx).await.unwrap();
-        let refused = download(cx, false).await.unwrap_err().to_string();
+        check(&fixture).await.unwrap();
+        let refused = download(&fixture, false).await.unwrap_err().to_string();
         assert!(refused.contains("signature"), "{file}: {refused}");
-        assert!(matches!(state(cx), UpdateState::Available { .. }));
+        assert!(matches!(state(&fixture), UpdateState::Available { .. }));
         assert_eq!(std::fs::read(&image).unwrap(), b"old kagan");
     }
 
@@ -405,18 +445,18 @@ async fn the_signature_check_refuses_a_tampered_file_a_wrong_key_and_no_signatur
         &server.file("payload"),
         &signer.sign(PAYLOAD),
     );
-    check(cx).await.unwrap();
-    download(cx, true).await.unwrap();
+    check(&fixture).await.unwrap();
+    download(&fixture, true).await.unwrap();
     assert!(matches!(
-        state(cx),
+        state(&fixture),
         UpdateState::Ready { at_quit: true, .. }
     ));
-    download(cx, false).await.unwrap();
+    download(&fixture, false).await.unwrap();
     assert!(matches!(
-        state(cx),
+        state(&fixture),
         UpdateState::Ready { at_quit: false, .. }
     ));
-    replace(cx).await.unwrap();
+    replace(&fixture).await.unwrap();
     assert_eq!(std::fs::read(&image).unwrap(), PAYLOAD);
 }
 
@@ -424,24 +464,18 @@ async fn the_signature_check_refuses_a_tampered_file_a_wrong_key_and_no_signatur
 #[gpui::test]
 async fn a_folder_kagan_cannot_write_fails_before_the_download(cx: &mut TestAppContext) {
     use std::os::unix::fs::PermissionsExt as _;
-    let fixture = Fixture::new(cx).await;
+    let fixture = Fixture::new(cx);
     let server = Server::start();
     let signer = Signer::new();
     let folder = fixture.dir.path().join("locked");
     std::fs::create_dir(&folder).unwrap();
-    let (target, _) = appimage(&folder);
+    let target = appimage(&folder).0;
     std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o555)).unwrap();
-    server.put("/payload", PAYLOAD);
-    server.offer(
-        &signer,
-        "99.0.0",
-        &server.file("payload"),
-        &signer.sign(PAYLOAD),
-    );
-    source(cx, &server, &signer.key, target);
-    check(cx).await.unwrap();
+    offer_payload(&server, &signer);
+    source(&fixture, &server, &signer.key, target);
+    check(&fixture).await.unwrap();
     let hits = server.hits();
-    let refused = download(cx, false).await.unwrap_err().to_string();
+    let refused = download(&fixture, false).await.unwrap_err().to_string();
     std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
     assert!(refused.contains("Move kagan to Applications"), "{refused}");
     assert_eq!(server.hits(), hits);
@@ -450,7 +484,7 @@ async fn a_folder_kagan_cannot_write_fails_before_the_download(cx: &mut TestAppC
 #[cfg(target_os = "macos")]
 #[gpui::test]
 async fn an_app_update_swaps_the_bundle_in_one_step(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
+    let fixture = Fixture::new(cx);
     let server = Server::start();
     let signer = Signer::new();
     let app = fixture.dir.path().join("kagan.app");
@@ -458,7 +492,7 @@ async fn an_app_update_swaps_the_bundle_in_one_step(cx: &mut TestAppContext) {
     std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
     std::fs::write(&exe, "old kagan\n").unwrap();
     let target = Target::find("macos", &exe, None, None, &[]);
-    let archive = include_bytes!("update/kagan.app.tar.gz");
+    let archive = include_bytes!("fixtures/kagan.app.tar.gz");
     server.put("/kagan.app.tar.gz", archive.to_vec());
     server.offer(
         &signer,
@@ -466,11 +500,11 @@ async fn an_app_update_swaps_the_bundle_in_one_step(cx: &mut TestAppContext) {
         &server.file("kagan.app.tar.gz"),
         &signer.sign(archive),
     );
-    source(cx, &server, &signer.key, target);
-    check(cx).await.unwrap();
-    download(cx, false).await.unwrap();
+    source(&fixture, &server, &signer.key, target);
+    check(&fixture).await.unwrap();
+    download(&fixture, false).await.unwrap();
     assert_eq!(std::fs::read(&exe).unwrap(), b"old kagan\n");
-    replace(cx).await.unwrap();
+    replace(&fixture).await.unwrap();
     assert_eq!(std::fs::read(&exe).unwrap(), b"new kagan\n");
     let leftovers: Vec<_> = std::fs::read_dir(fixture.dir.path())
         .unwrap()
@@ -590,7 +624,7 @@ fn each_install_kind_updates_its_own_way() {
 
 #[gpui::test]
 async fn homebrew_and_other_copies_are_not_replaced(cx: &mut TestAppContext) {
-    let _fixture = Fixture::new(cx).await;
+    let fixture = Fixture::new(cx);
     let server = Server::start();
     let signer = Signer::new();
     server.put("/payload", PAYLOAD);
@@ -604,10 +638,10 @@ async fn homebrew_and_other_copies_are_not_replaced(cx: &mut TestAppContext) {
         Target::find("linux", Path::new("/usr/bin/kg"), None, None, &[]),
         Target::find("windows", Path::new("/nowhere/kg.exe"), None, None, &[]),
     ] {
-        source(cx, &server, &signer.key, target);
-        check(cx).await.unwrap();
+        source(&fixture, &server, &signer.key, target);
+        check(&fixture).await.unwrap();
         assert!(matches!(
-            download(cx, false).await,
+            download(&fixture, false).await,
             Err(OpError::Invalid(_))
         ));
     }
@@ -615,16 +649,16 @@ async fn homebrew_and_other_copies_are_not_replaced(cx: &mut TestAppContext) {
 
 #[gpui::test]
 async fn signed_notes_are_offered_and_cached(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
+    let fixture = Fixture::new(cx);
     let server = Server::start();
     let signer = Signer::new();
     let (target, _) = appimage(fixture.dir.path());
-    source(cx, &server, &signer.key, target);
+    source(&fixture, &server, &signer.key, target);
     let notes = "### New\n\n- Faster updates.\n";
     server.offer_with_notes(&signer, "99.0.0", &server.file("payload"), "", Some(notes));
-    check(cx).await.unwrap();
+    check(&fixture).await.unwrap();
     let trimmed = notes.trim();
-    let Ok(OpResult::Update(status)) = op(cx, Op::Update(UpdateOp::Status)).await else {
+    let Ok(OpResult::Update(status)) = fixture.updater.op(UpdateOp::Status).await else {
         panic!("status failed");
     };
     assert!(
@@ -639,9 +673,10 @@ async fn signed_notes_are_offered_and_cached(cx: &mut TestAppContext) {
         "{:?}",
         status.state
     );
-    let database = cx.update(|cx| fixture.workspace.read(cx).database.clone());
-    let stored = database
-        .call(|store| store.setting("update-notes"))
+    let stored = fixture
+        .workspace
+        .handle()
+        .host_setting("update-notes")
         .await
         .unwrap()
         .unwrap();
@@ -652,17 +687,20 @@ async fn signed_notes_are_offered_and_cached(cx: &mut TestAppContext) {
 async fn cached_notes_for_this_version_wait_for_dismissal(cx: &mut TestAppContext) {
     let version = env!("CARGO_PKG_VERSION");
     let markdown = "### New\n\n- Fresh notes.";
-    let fixture = Fixture::seeded(cx, |store| {
-        store
-            .set_setting(
-                "update-notes",
-                &json!({"version": version, "markdown": markdown}),
-            )
-            .unwrap();
-    })
-    .await;
+    let fixture = Fixture::open(cx);
+    fixture
+        .workspace
+        .handle()
+        .set_host_setting(
+            "update-notes",
+            &json!({"version": version, "markdown": markdown}),
+        )
+        .await
+        .unwrap();
+    drop(fixture.updater);
+    let updater = Updater::install(&fixture.workspace.handle()).expect("updater installs");
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    while !cx.update(|cx| Workspace::global(cx).read(cx).updater.whats_new_pending()) {
+    while !updater.whats_new_pending() {
         cx.run_until_parked();
         assert!(
             std::time::Instant::now() < deadline,
@@ -670,23 +708,17 @@ async fn cached_notes_for_this_version_wait_for_dismissal(cx: &mut TestAppContex
         );
         std::thread::sleep(Duration::from_millis(5));
     }
-    cx.update(|cx| {
-        let global = Workspace::global(cx);
-        let read = global.read(cx);
-        let notes = read.updater.whats_new().expect("cached notes");
-        assert_eq!(notes.version, version);
-        assert_eq!(notes.markdown, markdown);
-        drop(read);
-        global.update(cx, |workspace, _| {
-            let _ = workspace.updater.mark_seen();
-        });
-        assert!(!global.read(cx).updater.whats_new_pending());
-    });
-    let database = cx.update(|cx| fixture.workspace.read(cx).database.clone());
+    let notes = updater.whats_new().expect("cached notes");
+    assert_eq!(notes.version, version);
+    assert_eq!(notes.markdown, markdown);
+    let _ = updater.mark_seen();
+    assert!(!updater.whats_new_pending());
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     loop {
-        let seen = database
-            .call(|store| store.setting("update-seen"))
+        let seen = fixture
+            .workspace
+            .handle()
+            .host_setting("update-seen")
             .await
             .unwrap();
         if seen == Some(json!(version)) {
@@ -702,12 +734,9 @@ async fn cached_notes_for_this_version_wait_for_dismissal(cx: &mut TestAppContex
 }
 
 #[gpui::test]
-async fn a_fresh_install_has_no_whats_new(cx: &mut TestAppContext) {
-    let _fresh = Fixture::new(cx).await;
+fn a_fresh_install_has_no_whats_new(cx: &mut TestAppContext) {
+    let fresh = Fixture::new(cx);
     cx.run_until_parked();
-    assert!(!cx.update(|cx| Workspace::global(cx).read(cx).updater.whats_new_pending()));
-    assert!(
-        cx.update(|cx| Workspace::global(cx).read(cx).updater.whats_new())
-            .is_none()
-    );
+    assert!(!fresh.updater.whats_new_pending());
+    assert!(fresh.updater.whats_new().is_none());
 }

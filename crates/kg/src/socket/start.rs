@@ -99,7 +99,7 @@ pub(crate) fn headless(exe: &Path, safe_mode: bool) -> Start {
     let bundle = exe
         .canonicalize()
         .ok()
-        .and_then(|exe| kg_core::bundle(&exe));
+        .and_then(|exe| crate::update::bundle(&exe));
     let mut start = match bundle {
         Some(app) => {
             let mut open = Command::new("/usr/bin/open");

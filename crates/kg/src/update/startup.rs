@@ -1,19 +1,18 @@
+use kg_core::WorkspaceHandle;
 use kg_domain::UpdateState;
 
-use crate::host::database::Database;
-use crate::runtime::Runtime;
-
-use super::fetch::MANIFEST;
-use super::{KEY, TICK, Target, Updater, UpdaterInner, automatic_on, current, saved};
+use crate::update::fetch::MANIFEST;
+use crate::update::install::Target;
+use crate::update::{KEY, Result, TICK, Updater, UpdaterInner, automatic_on, current, saved};
 
 impl Updater {
-    pub(crate) fn install(database: &Database, runtime: &Runtime) -> Self {
-        let database = database.clone();
-        let runtime = runtime.clone();
+    pub(crate) fn install(workspace: &WorkspaceHandle) -> Result<Self> {
+        let runtime = workspace.runtime()?.clone();
+        let workspace = workspace.clone();
         let target = Target::detect();
         let cleaning = target.clone();
         runtime.spawn_blocking(move || cleaning.clean()).detach();
-        let (changes, _) = tokio::sync::broadcast::channel(16);
+        let (changes, receiver) = async_channel::bounded(1);
         let updater = Self {
             inner: std::sync::Arc::new(std::sync::Mutex::new(UpdaterInner {
                 version: current(),
@@ -29,7 +28,7 @@ impl Updater {
                 staged: None,
                 restart: false,
                 checked: None,
-                database: database.clone(),
+                workspace: workspace.clone(),
                 runtime: runtime.clone(),
                 notes: None,
                 seen: None,
@@ -37,12 +36,13 @@ impl Updater {
                 automatic: None,
                 load: None,
             })),
+            changes: receiver,
         };
         let load = {
-            let database = database.clone();
+            let workspace = workspace.clone();
             let weak = std::sync::Arc::downgrade(&updater.inner);
             runtime.spawn(async move {
-                let saved = saved(&database).await;
+                let saved = saved(&workspace).await;
                 if let Some(inner) = weak.upgrade() {
                     let mut inner = kg_process::lock(&inner);
                     inner.apply_saved(saved);
@@ -51,13 +51,13 @@ impl Updater {
             })
         };
         let automatic = {
-            let database = database.clone();
+            let workspace = workspace.clone();
             let timer_runtime = runtime.clone();
             let spawn = runtime.clone();
             let weak = std::sync::Arc::downgrade(&updater.inner);
             spawn.spawn(async move {
                 loop {
-                    let on = automatic_on(&database).await;
+                    let on = automatic_on(&workspace).await;
                     let Some(inner) = weak.upgrade() else {
                         return;
                     };
@@ -87,6 +87,6 @@ impl Updater {
             inner.load = Some(load);
             inner.automatic = Some(automatic);
         }
-        updater
+        Ok(updater)
     }
 }

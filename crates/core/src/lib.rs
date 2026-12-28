@@ -24,7 +24,6 @@ mod skill;
 #[cfg(test)]
 mod tests;
 mod thread;
-mod update;
 mod workspace;
 
 pub use attention::{Attention, attention};
@@ -40,15 +39,12 @@ pub use kg_terminal::{
     Ansi, Cell, Color, Cursor, Grid, LinkScheme, Motion, Mouse, Weight, ZeroWidth, link_scheme,
 };
 pub use plugin_folder::{plugin_data_dir, plugin_dir, plugin_log_file, plugins_dir, previews_dir};
-pub use preview::{grouped, human_size, image_size, preview_image, preview_note, preview_supports};
+pub use preview::{grouped, human_size, preview_note, preview_supports};
 pub use private_data_folder::private_data_folder;
 pub use runtime::{OrderedRuntime, Runtime, RuntimeTask, RuntimeTimer, tokio_runtime};
 #[cfg(any(test, feature = "test"))]
 pub use runtime::{RuntimeExecutor, RuntimeHandle, RuntimeOutcome};
-pub use settings::keys::{Keystroke, Modifiers, host_os, is_known_key, os, parse_chord, parse_key};
-pub use settings::{fixed_owner, keymap_file, keymap_warnings};
 pub use skill::hash_tree;
-pub use update::{InstallWhen, Target, Updater, WhatsNew, bundle};
 pub use workspace::entity::{Environment, Project, Thread};
 pub use workspace::waiting::{Approval, Requester};
 

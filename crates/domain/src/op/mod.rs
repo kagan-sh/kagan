@@ -40,8 +40,8 @@ use serde_json::Value;
 
 use crate::{
     AgentTool, Environment, EnvironmentId, Event, IndexEntry, Listing, PendingInteraction, Plugin,
-    PluginCommand, PluginId, PluginLog, PreviewOp, ProgramList, Project, ProjectId,
-    ProviderCatalog, SavedPrompt, Sidebar, Thread, ThreadId,
+    PluginCommand, PluginId, PluginLog, PreviewImageFormat, PreviewOp, ProgramList, Project,
+    ProjectId, ProviderCatalog, SavedPrompt, Sidebar, Thread, ThreadId,
 };
 
 pub use automation::{
@@ -104,6 +104,27 @@ pub use ui::{
     UiBounds, UiElement, UiOp, UiSnapshot,
 };
 pub use window::WindowOp;
+
+mod encoded_bytes {
+    use serde::Deserialize as _;
+    use serde::Deserializer;
+    use serde::Serializer;
+
+    pub(super) fn serialize<S>(bytes: &[u8], serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        serializer.serialize_str(&crate::base64::encode(bytes))
+    }
+
+    pub(super) fn deserialize<'de, D>(deserializer: D) -> Result<Vec<u8>, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let text = String::deserialize(deserializer)?;
+        crate::base64::decode(&text).map_err(serde::de::Error::custom)
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Subcommand)]
 #[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
@@ -322,6 +343,11 @@ pub enum OpResult {
     DiffAnnotation(crate::DiffAnnotation),
     DiffAnnotations(Vec<crate::DiffAnnotation>),
     Preview(crate::PreviewFile),
+    PreviewImage {
+        format: PreviewImageFormat,
+        #[serde(with = "encoded_bytes")]
+        bytes: Vec<u8>,
+    },
     Commits(Vec<crate::DiffCommit>),
     Surfaces(Vec<SurfaceItem>),
     Terminals(Vec<ExtraTerminal>),

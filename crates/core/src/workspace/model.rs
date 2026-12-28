@@ -25,6 +25,9 @@ use super::refresh::Refresh;
 use super::waiting::Waiting;
 
 pub(crate) type PluginFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
+pub(crate) type KeymapTask = Pin<Box<dyn Future<Output = Result<OpResult>> + Send + 'static>>;
+pub(crate) type KeymapHandler =
+    Arc<dyn Fn(WorkspaceHandle, kg_domain::KeymapOp) -> KeymapTask + Send + Sync>;
 pub type UiDispatch = std::sync::Arc<
     dyn Fn(crate::dispatch::ui::UiJob) -> PluginFuture<std::result::Result<OpResult, OpError>>
         + Send
@@ -234,9 +237,9 @@ pub struct Workspace {
     pub(crate) saved_programs: Vec<kg_domain::SavedProgram>,
     pub(crate) saved_icons: BTreeMap<PathBuf, std::sync::Arc<[u8]>>,
     pub(crate) saved_icon_stamps: BTreeMap<PathBuf, (std::time::SystemTime, u64)>,
-    pub(crate) updater: crate::update::Updater,
     pub(crate) keymap: kg_domain::Keymap,
     pub(crate) keymap_error: Option<String>,
+    pub(crate) keymap_handler: Option<KeymapHandler>,
     pub(crate) plugins: Option<PluginDispatch>,
     /// Where this workspace finds programs, when a test has set it; None is the login PATH
     #[cfg(any(test, feature = "test"))]
@@ -261,15 +264,6 @@ pub struct Workspace {
     #[cfg(any(test, feature = "test"))]
     pub(crate) hold_reached: BTreeMap<Hold, async_channel::Sender<()>>,
     pub(crate) database_task: Option<DatabaseTask>,
-}
-
-impl WorkspaceHandle {
-    /// # Errors
-    ///
-    /// Returns an error when the workspace has closed.
-    pub fn updater(&self) -> Result<crate::update::Updater> {
-        self.read(|workspace, _| workspace.updater.clone())
-    }
 }
 
 impl Workspace {

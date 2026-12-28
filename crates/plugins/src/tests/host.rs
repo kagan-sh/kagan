@@ -3,8 +3,8 @@ use std::time::{Duration, Instant};
 use gpui::TestAppContext;
 use kg_core::{PluginRequest, Workspace};
 use kg_domain::{
-    ConfigOp, EnvironmentSpec, KeymapOp, Op, OpError, OpResult, PluginId, PluginKeymap, PluginOp,
-    ProjectId, ThreadId, ThreadOp, ThreadStatus,
+    ConfigOp, EnvironmentSpec, Op, OpError, OpResult, PluginId, PluginKeymap, PluginOp, ProjectId,
+    ThreadId, ThreadOp, ThreadStatus,
 };
 use serde_json::{Value, json};
 
@@ -15,8 +15,8 @@ use super::{
     call, call_and_approve, config_get, config_op, config_set_op, dispatched, example_roots,
     forward, forward_plugin, forward_script, forwarded, forwarded_reply, forwarding, hides_agent,
     installed, installed_at, loaded, open, pick_worker, plugin_dir, plugin_disable, plugin_enable,
-    plugin_loaded, probe_plugin, real_call, real_host, real_script_plugin, run, sample_manifest,
-    set_plugin_value, settled, shell, sleeping, thread, write_plugin,
+    plugin_keymap, plugin_loaded, probe_plugin, real_call, real_host, real_script_plugin, run,
+    sample_manifest, set_plugin_value, settled, shell, sleeping, thread, write_plugin,
 };
 #[cfg(unix)]
 use super::{alive, start_tree};
@@ -359,14 +359,13 @@ fn approved_areas_dispatch_core_and_keep_database_transactions(cx: &mut TestAppC
     let plugin = probe_plugin(&["threads", "database"], AREAS_PROBE);
     open(cx, &[installed(plugin.path())]);
     assert_eq!(
-        run(
+        plugin_keymap(
             cx,
-            Op::Keymap(KeymapOp::Set {
+            PluginKeymap::Set {
                 action: format!("{ID}:ping"),
                 key: "ctrl-alt-o".into(),
                 reset: false,
-                replace: false,
-            })
+            }
         )
         .unwrap(),
         OpResult::Setting(json!({ "ok": true }))
@@ -496,64 +495,56 @@ fn keymap_sets_removes_and_reads_plugin_keys_and_they_survive_reload(cx: &mut Te
     ]);
     std::fs::write(path, value.to_string()).unwrap();
     open(cx, &[installed(plugin.path())]);
-    let set = |command: &str, key: &str| {
-        Op::Keymap(KeymapOp::Set {
-            action: format!("{ID}:{command}"),
-            key: key.into(),
-            reset: false,
-            replace: false,
-        })
+    let set = |command: &str, key: &str| PluginKeymap::Set {
+        action: format!("{ID}:{command}"),
+        key: key.into(),
+        reset: false,
     };
-    let remove = |command: &str| {
-        Op::Keymap(KeymapOp::Remove {
-            action: format!("{ID}:{command}"),
-        })
+    let remove = |command: &str| PluginKeymap::Remove {
+        action: format!("{ID}:{command}"),
     };
     assert!(matches!(
-        run(cx, set("missing", "ctrl-alt-o")),
+        plugin_keymap(cx, set("missing", "ctrl-alt-o")),
         Err(OpError::NotFound(_))
     ));
-    assert!(run(cx, set("ping", "")).is_err());
-    assert!(run(cx, set("ping", "ctrl-alt-junk")).is_err());
-    assert!(run(cx, remove("missing")).is_err());
+    assert!(plugin_keymap(cx, remove("missing")).is_err());
     assert_eq!(
-        run(cx, set("ping", "ctrl-alt-o")),
+        plugin_keymap(cx, set("ping", "ctrl-alt-o")),
         Err(OpError::Conflict(format!("{ID}:other")))
     );
-    run(cx, remove("other")).unwrap();
-    run(cx, remove("third")).unwrap();
+    plugin_keymap(cx, remove("other")).unwrap();
+    plugin_keymap(cx, remove("third")).unwrap();
     assert_eq!(
-        run(cx, set("ping", "ctrl-alt-o")).unwrap(),
+        plugin_keymap(cx, set("ping", "ctrl-alt-o")).unwrap(),
         OpResult::Setting(json!({ "ok": true }))
     );
     let keymap = |cx: &mut TestAppContext| {
-        let OpResult::Setting(keys) = run(cx, Op::Keymap(KeymapOp::Get)).unwrap() else {
+        let OpResult::Setting(keys) = plugin_keymap(cx, PluginKeymap::Get).unwrap() else {
             panic!("the keymap")
         };
         keys
     };
     run(cx, Op::Plugin(plugin_disable(ID))).unwrap();
-    assert_eq!(keymap(cx)["plugins"], json!({}));
+    assert_eq!(keymap(cx), json!({}));
     run(cx, Op::Plugin(plugin_enable(ID))).unwrap();
     assert_eq!(
-        keymap(cx)["plugins"],
+        keymap(cx),
         json!({
             format!("{ID}:ping"): "ctrl-alt-o",
             format!("{ID}:other"): null,
             format!("{ID}:third"): null,
         })
     );
-    run(
+    plugin_keymap(
         cx,
-        Op::Keymap(KeymapOp::Set {
+        PluginKeymap::Set {
             action: format!("{ID}:other"),
             key: String::new(),
             reset: true,
-            replace: false,
-        }),
+        },
     )
     .unwrap();
-    assert_eq!(keymap(cx)["plugins"][format!("{ID}:other")], "ctrl-alt-o");
+    assert_eq!(keymap(cx)[format!("{ID}:other")], "ctrl-alt-o");
 }
 
 #[test]

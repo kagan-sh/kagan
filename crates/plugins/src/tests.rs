@@ -380,6 +380,15 @@ fn run(cx: &mut TestAppContext, op: Op) -> Result<OpResult, OpError> {
     cx.foreground_executor().block_test(task)
 }
 
+pub(crate) fn plugin_keymap(
+    cx: &mut TestAppContext,
+    request: kg_domain::PluginKeymap,
+) -> Result<OpResult, OpError> {
+    let handle = cx.update(|cx| Workspace::global(cx).handle());
+    cx.foreground_executor()
+        .block_test(async move { handle.plugin_keymap(request).await })
+}
+
 fn thread() -> ThreadId {
     ThreadId(THREAD.into())
 }

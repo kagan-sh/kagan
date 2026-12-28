@@ -271,6 +271,7 @@ pub(super) fn serve_requests(
     workspace: &WorkspaceHandle,
     runtime: &Runtime,
     stop_on_quit: bool,
+    updater: Option<&crate::update::Updater>,
 ) {
     while let Ok(request) = incoming.recv_blocking() {
         if stop_on_quit
@@ -280,25 +281,41 @@ pub(super) fn serve_requests(
             let _ = reply.send_blocking(Ok(OpResult::Done));
             return;
         }
-        handle_request(request, workspace, runtime);
+        handle_request(request, workspace, runtime, updater);
     }
 }
 
-fn handle_request(request: Request, workspace: &WorkspaceHandle, runtime: &Runtime) {
+fn handle_request(
+    request: Request,
+    workspace: &WorkspaceHandle,
+    runtime: &Runtime,
+    updater: Option<&crate::update::Updater>,
+) {
     match request {
         Request::Dispatch {
             op,
             requester,
             reply,
-        } => {
-            let workspace = workspace.clone();
-            runtime
-                .spawn(async move {
-                    let result = workspace.dispatch_for(*op, requester).await;
-                    let _ = reply.send(result).await;
-                })
-                .detach();
-        }
+        } => match (*op, updater) {
+            (Op::Update(update), Some(updater)) => {
+                let updater = updater.clone();
+                runtime
+                    .spawn(async move {
+                        let result = updater.op(update).await;
+                        let _ = reply.send(result).await;
+                    })
+                    .detach();
+            }
+            (op, _) => {
+                let workspace = workspace.clone();
+                runtime
+                    .spawn(async move {
+                        let result = workspace.dispatch_for(op, requester).await;
+                        let _ = reply.send(result).await;
+                    })
+                    .detach();
+            }
+        },
         Request::Snapshot { reply } => snapshot_request(workspace, runtime, reply),
         Request::EventSnapshot {
             workspace: include_workspace,

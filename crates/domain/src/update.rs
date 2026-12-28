@@ -11,6 +11,18 @@ pub enum UpdateOp {
     Status,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InstallWhen {
+    Now,
+    AtQuit,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WhatsNew {
+    pub version: String,
+    pub markdown: String,
+}
+
 /// How this copy of kagan was installed, which decides how it updates.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]

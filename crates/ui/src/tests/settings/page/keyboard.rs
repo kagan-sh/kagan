@@ -703,7 +703,7 @@ fn a_saved_fixed_key_is_not_bound_and_its_row_says_why(cx: &mut TestAppContext) 
         .to_string(),
     )
     .unwrap();
-    cx.update(|cx| kg_core::Workspace::global(cx).update(cx, kg_core::Workspace::reload_keymap));
+    crate::tests::kagan::reload_keymap(cx);
     open_settings(cx, window);
     click(cx, window, "settings-section-keyboard");
     record(cx, window, "NewSavedPrompt");
@@ -866,7 +866,7 @@ fn reset_this_context_drops_only_that_context(cx: &mut TestAppContext) {
 fn an_unreadable_keymap_file_is_reported_where_it_is_fixed(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     std::fs::write(data.path().join("keymap.json"), "{").unwrap();
-    cx.update(|cx| kg_core::Workspace::global(cx).update(cx, kg_core::Workspace::reload_keymap));
+    crate::tests::kagan::reload_keymap(cx);
     open_settings(cx, window);
     click(cx, window, "settings-section-keyboard");
     assert!(present(cx, window, "setting-row-keymap-unreadable"));
@@ -979,7 +979,7 @@ fn a_saved_fixed_key_prints_no_shadow_note(cx: &mut TestAppContext) {
         .to_string(),
     )
     .unwrap();
-    cx.update(|cx| kg_core::Workspace::global(cx).update(cx, kg_core::Workspace::reload_keymap));
+    crate::tests::kagan::reload_keymap(cx);
     open_settings(cx, window);
     click(cx, window, "settings-section-keyboard");
     assert_eq!(

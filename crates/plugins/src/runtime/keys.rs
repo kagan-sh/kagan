@@ -15,8 +15,10 @@ pub type Taken = (Vec<String>, String);
 pub fn text_sequence(key: &str, platform: KeyPlatform) -> Vec<String> {
     key.split_whitespace()
         .map(|key| {
-            kg_core::parse_chord(key, platform)
-                .map_or_else(|_| key.to_owned(), |key| key.unparse(kg_core::os(platform)))
+            kg_domain::parse_chord(key, platform).map_or_else(
+                |_| key.to_owned(),
+                |key| key.unparse(kg_domain::os(platform)),
+            )
         })
         .collect()
 }

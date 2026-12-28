@@ -39,7 +39,6 @@ mod terminal;
 mod thread;
 mod tokio_runtime;
 mod turn;
-mod update;
 mod variables;
 mod workspace;
 mod worktree;

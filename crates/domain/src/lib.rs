@@ -10,6 +10,7 @@ mod fork;
 pub mod hex;
 mod id;
 mod indicator;
+mod keys;
 mod layout;
 mod notify;
 mod op;
@@ -49,6 +50,10 @@ pub use id::{
     Timestamp,
 };
 pub use indicator::{ThreadActivity, ThreadIndicator};
+pub use keys::{
+    InvalidKeystrokeError, Keystroke, Modifiers, PROGRAM_KEY, for_window, function_key, host_os,
+    is_known_key, os, parse_chord, parse_key,
+};
 pub use layout::{
     ActivityStripLayout, DrawerLayout, LayoutDensity, LayoutPreset, LayoutPresetError, LayoutSlots,
     MAX_LAYOUT_BYTES, SidebarLayout,
@@ -99,4 +104,4 @@ pub use theme::{
     ThemeFileError, TypeSizes,
 };
 pub use thread_refs::bare_ids;
-pub use update::{InstallKind, UpdateOp, UpdateState, UpdateStatus};
+pub use update::{InstallKind, InstallWhen, UpdateOp, UpdateState, UpdateStatus, WhatsNew};

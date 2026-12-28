@@ -2,7 +2,9 @@ use std::future::Future;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use kg_domain::{EventKind, Link, OpError, OpResult, PluginKeymap, ProjectId, ThreadId, Timestamp};
+use kg_domain::{
+    EventKind, Keymap, Link, OpError, OpResult, PluginKeymap, ProjectId, ThreadId, Timestamp,
+};
 
 use crate::attention::Attention;
 use crate::bus::WorkspaceEvent;
@@ -143,7 +145,10 @@ impl WorkspaceHandle {
         self.read(|workspace, _| workspace.database.clone())
     }
 
-    pub(crate) fn runtime(&self) -> Result<Runtime> {
+    /// # Errors
+    ///
+    /// Returns an error when the workspace has closed.
+    pub fn runtime(&self) -> Result<Runtime> {
         self.read(|workspace, _| workspace.runtime.clone())
     }
 
@@ -387,6 +392,13 @@ impl WorkspaceHandle {
         Ok(seqs)
     }
 
+    /// # Errors
+    ///
+    /// Returns an error when the workspace has closed or the plugin host refuses the request.
+    pub async fn plugin_keymap(&self, request: PluginKeymap) -> Result<OpResult> {
+        self.forward(PluginRequest::Keymap(request)).await
+    }
+
     pub(crate) async fn forward(&self, request: PluginRequest) -> Result<OpResult> {
         let host = self.update(|workspace, _| workspace.plugins.clone())?;
         match (host, request) {
@@ -514,5 +526,56 @@ impl WorkspaceHandle {
         self.shared
             .operations
             .spawn(async move { work(handle).await })
+    }
+}
+
+impl WorkspaceHandle {
+    /// # Errors
+    ///
+    /// Returns an error when the workspace has closed or the setting cannot be read.
+    pub async fn host_setting(&self, key: &str) -> Result<Option<serde_json::Value>> {
+        let database = self.database()?;
+        let key = key.to_owned();
+        database.call(move |store| store.setting(&key)).await
+    }
+
+    /// # Errors
+    ///
+    /// Returns an error when the workspace has closed or the setting cannot be saved.
+    pub async fn set_host_setting(&self, key: &str, value: &serde_json::Value) -> Result<()> {
+        let database = self.database()?;
+        let key = key.to_owned();
+        let value = value.clone();
+        database
+            .call(move |store| store.set_setting(&key, &value))
+            .await?;
+        Ok(())
+    }
+}
+
+impl WorkspaceHandle {
+    /// # Errors
+    ///
+    /// Returns an error when the workspace has closed.
+    pub fn set_keymap(&self, keymap: Keymap, error: Option<String>) -> Result<()> {
+        self.update(|workspace, cx| {
+            workspace.set_keymap(keymap, error);
+            workspace.emit_changed(cx);
+        })?;
+        Ok(())
+    }
+
+    /// # Errors
+    ///
+    /// Returns an error when the workspace has closed.
+    pub fn set_keymap_handler<F, Fut>(&self, handler: F) -> Result<()>
+    where
+        F: Fn(WorkspaceHandle, kg_domain::KeymapOp) -> Fut + Send + Sync + 'static,
+        Fut: std::future::Future<Output = Result<OpResult>> + Send + 'static,
+    {
+        let handler: super::model::KeymapHandler =
+            std::sync::Arc::new(move |handle, op| Box::pin(handler(handle, op)));
+        self.update(|workspace, _| workspace.keymap_handler = Some(handler))?;
+        Ok(())
     }
 }

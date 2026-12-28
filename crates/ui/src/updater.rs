@@ -1,17 +1,40 @@
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+
 use gpui::{App, AppContext as _, Context, Entity, Global, Subscription, Task};
-#[cfg(test)]
-use kg_core::Target;
-use kg_core::{InstallWhen, Updater as CoreUpdater, WhatsNew};
-use kg_domain::{InstallKind, OpError, UpdateState};
+use kg_domain::{InstallKind, InstallWhen, OpError, UpdateState, WhatsNew};
+
+pub trait UpdateSource: Send + Sync + 'static {
+    fn state(&self) -> UpdateState;
+    fn kind(&self) -> InstallKind;
+    fn version(&self) -> String;
+    fn whats_new(&self) -> Option<WhatsNew>;
+    fn whats_new_pending(&self) -> bool;
+    fn mark_seen(&self) -> bool;
+    fn check(&self) -> Pin<Box<dyn Future<Output = Result<(), OpError>> + Send + 'static>>;
+    fn download(
+        &self,
+        when: InstallWhen,
+    ) -> Pin<Box<dyn Future<Output = Result<(), OpError>> + Send + 'static>>;
+    fn replace(&self) -> Pin<Box<dyn Future<Output = Result<(), OpError>> + Send + 'static>>;
+    fn quit_work(&self) -> Pin<Box<dyn Future<Output = ()> + Send + 'static>>;
+    fn subscribe(&self) -> async_channel::Receiver<()>;
+}
 
 pub(crate) struct Updater {
-    inner: CoreUpdater,
+    source: Option<Arc<dyn UpdateSource>>,
+    state: UpdateState,
+    install: InstallKind,
+    version: String,
+    notes: Option<WhatsNew>,
+    seen: Option<String>,
 }
 
 struct UpdaterGlobal {
     updater: Entity<Updater>,
-    _changes: Task<()>,
-    _quit: Subscription,
+    _changes: Option<Task<()>>,
+    _quit: Option<Subscription>,
 }
 
 impl Global for UpdaterGlobal {}
@@ -22,28 +45,42 @@ impl Updater {
         cx.global::<UpdaterGlobal>().updater.clone()
     }
 
-    pub(crate) fn install(cx: &mut App, core: CoreUpdater) {
+    pub(crate) fn install(cx: &mut App, source: Option<Arc<dyn UpdateSource>>) {
         if cx.has_global::<UpdaterGlobal>() {
             cx.remove_global::<UpdaterGlobal>();
         }
-        let mut changes = core.changes();
-        let quit_work = core.clone();
-        let updater = cx.new(move |_| Updater { inner: core });
-        let changes = {
+        let version = source.as_ref().map_or_else(
+            || env!("CARGO_PKG_VERSION").to_owned(),
+            |source| source.version(),
+        );
+        let changes_source = source.clone();
+        let quit_source = source.clone();
+        let updater = cx.new(move |_| Updater {
+            source,
+            state: UpdateState::Unchecked,
+            install: InstallKind::Other,
+            version,
+            notes: None,
+            seen: None,
+        });
+        let changes = changes_source.map(|source| {
+            let changes = source.subscribe();
             let weak = updater.downgrade();
             cx.spawn(async move |cx| {
-                while changes.changed().await {
+                while changes.recv().await.is_ok() {
                     if weak.update(cx, |_, cx| cx.notify()).is_err() {
                         break;
                     }
                 }
             })
-        };
-        let quit = cx.on_app_quit(move |_| {
-            let task = quit_work.quit_work();
-            async move {
-                task.await;
-            }
+        });
+        let quit = quit_source.map(|source| {
+            cx.on_app_quit(move |_| {
+                let work = source.quit_work();
+                async move {
+                    work.await;
+                }
+            })
         });
         cx.set_global(UpdaterGlobal {
             updater,
@@ -54,33 +91,67 @@ impl Updater {
 
     #[must_use]
     pub(crate) fn state(&self) -> UpdateState {
-        self.inner.state()
+        self.source
+            .as_ref()
+            .map_or_else(|| self.state.clone(), |source| source.state())
     }
 
     #[must_use]
     pub(crate) fn kind(&self) -> InstallKind {
-        self.inner.kind()
+        self.source
+            .as_ref()
+            .map_or(self.install, |source| source.kind())
     }
 
     #[must_use]
     pub(crate) fn version(&self) -> String {
-        self.inner.version()
+        self.source
+            .as_ref()
+            .map_or_else(|| self.version.clone(), |source| source.version())
     }
 
     #[must_use]
     pub(crate) fn whats_new(&self) -> Option<WhatsNew> {
-        self.inner.whats_new()
+        self.source
+            .as_ref()
+            .map_or_else(|| self.notes.clone(), |source| source.whats_new())
     }
 
     #[must_use]
     pub(crate) fn whats_new_pending(&self) -> bool {
-        self.inner.whats_new_pending()
+        if let Some(source) = &self.source {
+            return source.whats_new_pending();
+        }
+        self.notes.as_ref().is_some_and(|notes| {
+            notes.version == self.version
+                && !notes.markdown.trim().is_empty()
+                && self.seen.as_deref() != Some(self.version.as_str())
+        })
     }
 
     pub(crate) fn mark_whats_new_seen(&mut self, cx: &mut Context<Self>) {
-        if self.inner.mark_seen() {
+        if let Some(source) = &self.source {
+            if source.mark_seen() {
+                cx.notify();
+            }
+            return;
+        }
+        if self.seen.as_deref() != Some(self.version.as_str()) {
+            self.seen = Some(self.version.clone());
             cx.notify();
         }
+    }
+
+    pub(crate) fn check(&mut self, cx: &mut Context<Self>) -> Task<Result<(), OpError>> {
+        let Some(source) = self.source.clone() else {
+            return Task::ready(Ok(()));
+        };
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = source.check().await;
+            let _ = this.update(cx, |_, cx| cx.notify());
+            result
+        })
     }
 
     pub(crate) fn download(
@@ -88,28 +159,38 @@ impl Updater {
         when: InstallWhen,
         cx: &mut Context<Self>,
     ) -> Task<Result<(), OpError>> {
+        let Some(source) = self.source.clone() else {
+            return Task::ready(Err(OpError::Failed("updates are not available".into())));
+        };
         cx.notify();
-        let inner = self.inner.clone();
         cx.spawn(async move |this, cx| {
-            let result = inner.download(when).await;
+            let result = source.download(when).await;
             let _ = this.update(cx, |_, cx| cx.notify());
             result
         })
     }
 
     pub(crate) fn replace(&mut self, cx: &mut Context<Self>) -> Task<Result<(), OpError>> {
+        let Some(source) = self.source.clone() else {
+            return Task::ready(Err(OpError::Failed("updates are not available".into())));
+        };
         cx.notify();
-        let inner = self.inner.clone();
         cx.spawn(async move |this, cx| {
-            let result = inner.replace().await;
+            let result = source.replace().await;
             let _ = this.update(cx, |_, cx| cx.notify());
             result
         })
     }
 
     #[cfg(test)]
-    pub(crate) fn use_state(&mut self, state: UpdateState, target: Target, cx: &mut Context<Self>) {
-        self.inner.use_state(state, target);
+    pub(crate) fn use_state(
+        &mut self,
+        state: UpdateState,
+        install: InstallKind,
+        cx: &mut Context<Self>,
+    ) {
+        self.state = state;
+        self.install = install;
         cx.notify();
     }
 
@@ -120,7 +201,15 @@ impl Updater {
         seen: Option<String>,
         cx: &mut Context<Self>,
     ) {
-        self.inner.use_whats_new(markdown, seen);
+        self.notes = markdown.map(|markdown| WhatsNew {
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            markdown,
+        });
+        self.seen = seen;
         cx.notify();
     }
+}
+
+pub fn install_updates(cx: &mut App, source: Arc<dyn UpdateSource>) {
+    Updater::install(cx, Some(source));
 }

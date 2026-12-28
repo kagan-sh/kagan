@@ -1,11 +1,10 @@
+use kg_core::RuntimeTask;
 use kg_domain::{OpError, UpdateState};
 
-use crate::host::database::Result;
-use crate::runtime::RuntimeTask;
-
-use super::fetch::signed_manifest;
-use super::{CheckOutcome, UpdaterInner, newer, platform};
+use crate::update::Result;
+use crate::update::fetch::signed_manifest;
 use crate::update::notes;
+use crate::update::{CheckOutcome, UpdaterInner, newer, platform};
 
 impl UpdaterInner {
     pub(super) fn begin_check(&mut self) -> Option<RuntimeTask<CheckOutcome>> {
@@ -19,10 +18,10 @@ impl UpdaterInner {
         self.checked = Some(self.runtime.now());
         let endpoint = self.endpoint.clone();
         let key = self.key.clone();
-        let database = self.database.clone();
+        let workspace = self.workspace.clone();
         let current = self.version.clone();
         Some(self.runtime.spawn(async move {
-            let found = crate::blocking::off_thread(move || signed_manifest(&endpoint, &key)).await;
+            let found = crate::update::off_thread(move || signed_manifest(&endpoint, &key)).await;
             let manifest = match found {
                 Ok(manifest) => manifest,
                 Err(error) => return CheckOutcome::Failed(error.to_string()),
@@ -39,7 +38,7 @@ impl UpdaterInner {
                 .filter(|markdown| !markdown.is_empty())
                 .map(str::to_owned);
             let cached = match notes_markdown.as_deref() {
-                Some(markdown) => notes::cache(&database, &version, markdown).await,
+                Some(markdown) => notes::cache(&workspace, &version, markdown).await,
                 None => None,
             };
             CheckOutcome::Available {

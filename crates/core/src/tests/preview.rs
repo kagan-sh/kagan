@@ -1,5 +1,5 @@
 use super::{Fixture, expect_thread, op, program};
-use crate::preview::{preview_image, preview_supports};
+use crate::preview::preview_supports;
 use gpui::TestAppContext;
 use kg_domain::{
     ATTACHMENT_MAX_BYTES, Op, OpError, OpResult, PreviewFile, PreviewImageFormat, PreviewKind,
@@ -27,6 +27,25 @@ async fn preview(
     {
         OpResult::Preview(file) => Ok(file),
         _ => panic!("preview"),
+    }
+}
+
+async fn image(
+    thread: Option<&ThreadId>,
+    path: &str,
+    cx: &mut TestAppContext,
+) -> Result<Vec<u8>, OpError> {
+    match op(
+        Op::Preview(PreviewOp::Image {
+            thread_id: thread.cloned(),
+            path: path.into(),
+        }),
+        cx,
+    )
+    .await?
+    {
+        OpResult::PreviewImage { bytes, .. } => Ok(bytes),
+        _ => panic!("preview image"),
     }
 }
 
@@ -408,13 +427,14 @@ async fn csv_and_image_exactly_at_the_caps_are_accepted(cx: &mut TestAppContext)
     assert!(matches!(file.kind, PreviewKind::Image { .. }));
 }
 
-#[test]
-fn a_window_image_stays_in_its_root_and_under_the_caps() {
-    let root = tempfile::tempdir().unwrap();
+#[gpui::test]
+async fn a_window_image_stays_in_its_root_and_under_the_caps(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let thread = started(&fixture, cx).await;
     let outside = tempfile::tempdir().unwrap();
-    let inside = root.path().join("pixel.png");
+    let inside = fixture.dir.path().join("pixel.png");
     let secret = outside.path().join("secret.png");
-    let heavy = root.path().join("heavy.png");
+    let heavy = fixture.dir.path().join("heavy.png");
     std::fs::write(&inside, png(2, 2)).unwrap();
     std::fs::write(&secret, png(2, 2)).unwrap();
     let mut bytes = png(2, 2);
@@ -423,29 +443,33 @@ fn a_window_image_stays_in_its_root_and_under_the_caps() {
         0,
     );
     std::fs::write(&heavy, bytes).unwrap();
-    assert!(preview_image(Some(root.path()), &inside).is_some());
-    assert!(preview_image(Some(root.path()), &secret).is_none());
-    assert!(preview_image(None, &secret).is_some());
-    assert!(preview_image(Some(root.path()), &heavy).is_none());
+    assert!(image(Some(&thread), "pixel.png", cx).await.is_ok());
+    assert!(
+        image(Some(&thread), &secret.display().to_string(), cx)
+            .await
+            .is_err()
+    );
+    assert!(image(None, &secret.display().to_string(), cx).await.is_ok());
+    assert!(image(Some(&thread), "heavy.png", cx).await.is_err());
     let mut exact = png(2, 2);
     exact.resize(
         usize::try_from(ATTACHMENT_MAX_BYTES).expect("a size that fits"),
         0,
     );
-    let exact_path = root.path().join("exact.png");
-    std::fs::write(&exact_path, exact).unwrap();
-    assert!(preview_image(Some(root.path()), &exact_path).is_some());
+    std::fs::write(fixture.dir.path().join("exact.png"), exact).unwrap();
+    assert!(image(Some(&thread), "exact.png", cx).await.is_ok());
     let mut ten = png(2, 2);
     ten.resize(10 * 1024 * 1024, 0);
-    let ten_path = root.path().join("ten.png");
-    std::fs::write(&ten_path, ten).unwrap();
-    assert!(preview_image(Some(root.path()), &ten_path).is_some());
-    let at_pixels = root.path().join("at-pixels.png");
-    std::fs::write(&at_pixels, png(8_000, 5_000)).unwrap();
-    assert!(preview_image(Some(root.path()), &at_pixels).is_some());
-    let over_pixels = root.path().join("over-pixels.png");
-    std::fs::write(&over_pixels, png(8_001, 5_000)).unwrap();
-    assert!(preview_image(Some(root.path()), &over_pixels).is_none());
+    std::fs::write(fixture.dir.path().join("ten.png"), ten).unwrap();
+    assert!(image(Some(&thread), "ten.png", cx).await.is_ok());
+    std::fs::write(fixture.dir.path().join("at-pixels.png"), png(8_000, 5_000)).unwrap();
+    assert!(image(Some(&thread), "at-pixels.png", cx).await.is_ok());
+    std::fs::write(
+        fixture.dir.path().join("over-pixels.png"),
+        png(8_001, 5_000),
+    )
+    .unwrap();
+    assert!(image(Some(&thread), "over-pixels.png", cx).await.is_err());
 }
 
 fn png(width: u32, height: u32) -> Vec<u8> {
@@ -484,14 +508,12 @@ fn crc32(bytes: &[u8]) -> u32 {
 }
 
 fn jpeg(width: u32, height: u32) -> Vec<u8> {
-    let image = image::RgbImage::from_pixel(width, height, image::Rgb([0, 0, 0]));
-    let mut bytes = Vec::new();
-    image::DynamicImage::ImageRgb8(image)
-        .write_to(
-            &mut std::io::Cursor::new(&mut bytes),
-            image::ImageFormat::Jpeg,
-        )
-        .unwrap();
+    let mut bytes = vec![0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10];
+    bytes.extend_from_slice(&[0u8; 14]);
+    bytes.extend_from_slice(&[0xff, 0xc0, 0x00, 0x10, 0x08]);
+    bytes.extend_from_slice(&u16::try_from(height).unwrap().to_be_bytes());
+    bytes.extend_from_slice(&u16::try_from(width).unwrap().to_be_bytes());
+    bytes.extend_from_slice(&[0x03, 0x01, 0x11, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01]);
     bytes
 }
 

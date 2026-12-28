@@ -947,3 +947,11 @@ pub(in crate::tests) fn open_fold(cx: &mut TestAppContext, window: AnyWindowHand
         wait_until(cx, |cx| shows(cx, window, "folder-segments"));
     }
 }
+
+pub(in crate::tests) fn reload_keymap(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        let workspace = Workspace::global(cx).handle();
+        crate::keymap::reload(&workspace).unwrap();
+    });
+    cx.run_until_parked();
+}

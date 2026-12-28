@@ -1,28 +1,34 @@
 use std::collections::BTreeSet;
+use std::future::Future;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 
+use kg_core::{Runtime, WorkspaceHandle};
 use kg_domain::{
     KEYMAP_VERSION, KeyContext, KeyPlatform, KeymapAction, KeymapOp, OpError, OpResult,
     PluginKeymap, Shortcut, expand_secondary,
 };
 
-use super::keymap::{
-    collisions, fixed_collision, keymap_conflict, load_keymap, save_keymap, sequence, write_keymap,
+use super::{
+    collisions, fixed_collision, keymap_conflict, load_keymap, runtime, save_keymap, sequence,
+    write_keymap,
 };
-use crate::PluginRequest;
-use crate::host::database::Result;
-use crate::runtime::Runtime;
-use crate::workspace::WorkspaceHandle;
 
-pub(crate) async fn keymap(handle: &WorkspaceHandle, op: KeymapOp) -> Result<OpResult> {
+type Result<T> = std::result::Result<T, OpError>;
+
+pub(crate) fn run(
+    handle: WorkspaceHandle,
+    op: KeymapOp,
+) -> Pin<Box<dyn Future<Output = Result<OpResult>> + Send + 'static>> {
+    Box::pin(async move { dispatch(&handle, op).await })
+}
+
+async fn dispatch(handle: &WorkspaceHandle, op: KeymapOp) -> Result<OpResult> {
     match op {
         KeymapOp::Get => {
             let mut value = serde_json::to_value(load_keymap(handle).await?)?;
-            let OpResult::Setting(plugins) = handle
-                .forward(PluginRequest::Keymap(PluginKeymap::Get))
-                .await?
-            else {
+            let OpResult::Setting(plugins) = handle.plugin_keymap(PluginKeymap::Get).await? else {
                 return Err(OpError::Failed("plugin shortcuts could not be read".into()));
             };
             value["plugins"] = plugins;
@@ -31,7 +37,7 @@ pub(crate) async fn keymap(handle: &WorkspaceHandle, op: KeymapOp) -> Result<OpR
         KeymapOp::Export { path } => {
             let keymap = load_keymap(handle).await?;
             if let Some(path) = path {
-                let runtime = handle.runtime()?;
+                let runtime = runtime(handle)?;
                 let written = path.clone();
                 runtime
                     .spawn_blocking(move || write_keymap(&written, &keymap))
@@ -69,7 +75,7 @@ pub(crate) async fn keymap(handle: &WorkspaceHandle, op: KeymapOp) -> Result<OpR
                     sequence(&key, KeyContext::Window)?
                 };
                 let op = PluginKeymap::Set { action, key, reset };
-                handle.forward(PluginRequest::Keymap(op)).await
+                handle.plugin_keymap(op).await
             }
             KeymapAction::BuiltIn(shortcut) => {
                 set_built_in(handle, shortcut, &key, reset, replace).await
@@ -77,9 +83,7 @@ pub(crate) async fn keymap(handle: &WorkspaceHandle, op: KeymapOp) -> Result<OpR
         },
         KeymapOp::Remove { action } => match KeymapAction::parse(&action)? {
             KeymapAction::Plugin { .. } => {
-                handle
-                    .forward(PluginRequest::Keymap(PluginKeymap::Remove { action }))
-                    .await
+                handle.plugin_keymap(PluginKeymap::Remove { action }).await
             }
             KeymapAction::BuiltIn(shortcut) => {
                 let mut overrides = load_keymap(handle).await?;
@@ -139,7 +143,7 @@ async fn set_built_in(
 async fn plugin_conflict(handle: &WorkspaceHandle, key: &str) -> Result<Option<String>> {
     let keys = key.split_whitespace().map(str::to_owned).collect();
     let OpResult::Text(owner) = handle
-        .forward(PluginRequest::Keymap(PluginKeymap::Conflict { keys }))
+        .plugin_keymap(PluginKeymap::Conflict { keys })
         .await?
     else {
         return Err(OpError::Failed("plugin shortcuts could not be read".into()));
@@ -149,7 +153,7 @@ async fn plugin_conflict(handle: &WorkspaceHandle, key: &str) -> Result<Option<S
 
 async fn import(handle: &WorkspaceHandle, file: Option<PathBuf>, force: bool) -> Result<OpResult> {
     let path = file.ok_or_else(|| OpError::Invalid("give a keymap file".into()))?;
-    let runtime = handle.runtime()?;
+    let runtime = runtime(handle)?;
     let text = read_import(&path, &runtime).await?;
     let imported: kg_domain::Keymap = serde_json::from_str(&text).map_err(|error| {
         OpError::Invalid(format!("{} is not a keymap: {error}", path.display()))

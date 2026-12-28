@@ -16,6 +16,14 @@ pub enum PreviewOp {
         #[arg(long, env = "KG_THREAD_ID")]
         thread_id: Option<ThreadId>,
     },
+    /// Read the bytes of an image Preview can show
+    Image {
+        /// File to read. A relative name joins the thread's folder; without a thread it must be absolute
+        path: String,
+        /// Thread whose folder a relative path joins (defaults to `KG_THREAD_ID`)
+        #[arg(long, env = "KG_THREAD_ID")]
+        thread_id: Option<ThreadId>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

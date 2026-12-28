@@ -7,6 +7,7 @@ mod failed;
 mod hooks;
 mod host_client;
 mod kagan;
+pub mod keymap;
 pub(crate) mod keys;
 mod plugin_notify;
 mod plugins;
@@ -31,14 +32,13 @@ pub use brand::{Assets, prepare_window};
 pub use host_client::HostClient;
 pub use presentation::{Presentation, set_presentation};
 pub(crate) use updater::Updater;
+pub use updater::{UpdateSource, install_updates};
 
 pub fn init(cx: &mut App) {
     #[cfg(target_os = "linux")]
     kg_kit::base::set_popups_beyond_window(false, cx);
     theme::load_fonts(cx);
-    if let Some(core) = HostClient::global(cx).updater() {
-        Updater::install(cx, core);
-    }
+    Updater::install(cx, None);
     let themes = HostClient::global(cx).themes_dir(cx);
     theme::init_in(themes, cx);
     // A popover binds space to confirm, which would swallow it while typing in a list's search.

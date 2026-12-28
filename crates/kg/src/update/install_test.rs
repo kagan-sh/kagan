@@ -120,12 +120,14 @@ fn an_appimage_stage_is_exclusive_and_private() {
     target.prepare().unwrap();
     let dest = target.staged.join("kagan.AppImage");
     std::os::unix::fs::symlink(dir.path().join("victim"), &dest).unwrap();
+    let mut first = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
+    std::io::Write::write_all(&mut first, b"new kagan").unwrap();
     assert!(
-        target.stage(b"new kagan").is_err(),
+        target.stage(first.path()).is_err(),
         "a planted link must not be followed"
     );
     std::fs::remove_file(&dest).unwrap();
-    let staged = target.stage(b"new kagan").unwrap();
+    let staged = target.stage(first.path()).unwrap();
     assert_eq!(staged, dest);
     assert_eq!(std::fs::read(&staged).unwrap(), b"new kagan");
     assert_eq!(
@@ -136,8 +138,10 @@ fn an_appimage_stage_is_exclusive_and_private() {
             & 0o777,
         0o700
     );
+    let mut second = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
+    std::io::Write::write_all(&mut second, b"newer kagan").unwrap();
     assert!(
-        target.stage(b"newer kagan").is_err(),
+        target.stage(second.path()).is_err(),
         "a second stage must not overwrite"
     );
 }
@@ -154,8 +158,12 @@ fn installer_staging_is_random_inside_a_private_dir() {
     let mut second = Target::find("windows", &exe, None, None, &[]);
     first.prepare().unwrap();
     let updates = first.staged.clone();
-    let one = first.stage(b"setup one").unwrap();
-    let two = second.stage(b"setup two").unwrap();
+    let mut one_file = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
+    std::io::Write::write_all(&mut one_file, b"setup one").unwrap();
+    let mut two_file = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
+    std::io::Write::write_all(&mut two_file, b"setup two").unwrap();
+    let one = first.stage(one_file.path()).unwrap();
+    let two = second.stage(two_file.path()).unwrap();
     assert_ne!(one, two, "each stage must pick a fresh name");
     for staged in [&one, &two] {
         assert_eq!(staged.parent().unwrap(), updates.as_path());
