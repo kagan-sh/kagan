@@ -1,3 +1,7 @@
+#![expect(
+    clippy::disallowed_methods,
+    reason = "temporary W0-B allowlist: UI filesystem and process call sites are cleaned up in W5"
+)]
 use crate::kagan::actions::CHAT_MENU;
 use crate::kagan::chat::part::model::Staged;
 use crate::kagan::chat::view::{ActivePopover, ChatView, ComposerMenu, PickComposerRow};

@@ -1,0 +1,10 @@
+id: attribute-suppress
+language: rust
+severity: error
+message: "delete the unused or dead item instead of silencing dead_code or unused"
+rule:
+  any:
+    - kind: attribute_item
+      regex: '[(,]\s*(?:dead_code|unused(?:_[a-z0-9_]+)?)\b'
+    - kind: inner_attribute_item
+      regex: '[(,]\s*(?:dead_code|unused(?:_[a-z0-9_]+)?)\b'

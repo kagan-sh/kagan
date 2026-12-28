@@ -1,0 +1,7 @@
+id: bool-alias
+language: rust
+severity: error
+message: "name the meaning with a type or enum instead of aliasing bool"
+rule:
+  kind: type_item
+  regex: '=\s*bool\s*;'

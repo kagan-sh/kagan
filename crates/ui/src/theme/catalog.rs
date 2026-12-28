@@ -1,3 +1,11 @@
+#![expect(
+    clippy::disallowed_types,
+    reason = "temporary W0-B allowlist: UI filesystem and process call sites are cleaned up in W5"
+)]
+#![expect(
+    clippy::disallowed_methods,
+    reason = "temporary W0-B allowlist: UI filesystem and process call sites are cleaned up in W5"
+)]
 use crate::theme::state::{
     CatalogEntry, Density, Families, FontPrefs, Notice, Source, ThemeOwner, ThemeState,
 };

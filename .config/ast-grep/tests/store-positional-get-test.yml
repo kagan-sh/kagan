@@ -1,0 +1,11 @@
+id: store-positional-get
+valid:
+  - |
+    fn read(row: &Row) { let _: String = row.get("id"); }
+  - |
+    fn read(row: &Row) { let _: String = row.get(index); }
+invalid:
+  - |
+    fn read(row: &Row) { let _: i64 = row.get(0); }
+  - |
+    fn read(row: &Row) { let _: String = row.get::<_, String>(0); }

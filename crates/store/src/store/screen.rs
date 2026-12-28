@@ -28,9 +28,9 @@ impl super::Store {
         }
         let transaction = self.conn.transaction()?;
         let latest: Option<u64> = transaction.query_row(
-            &format!("SELECT {}", super::latest_start("?1")),
+            &format!("SELECT {} AS latest", super::latest_start("?1")),
             [Text(&row.thread_id)],
-            |row| row.get(0),
+            |row| row.get("latest"),
         )?;
         if latest != Some(row.started_seq) {
             transaction.commit()?;
@@ -97,7 +97,7 @@ impl super::Store {
                 "SELECT replay FROM terminal_screens WHERE thread_id = ?1 AND started_seq = {}",
                 super::latest_start("terminal_screens.thread_id")
             ))?
-            .query_row([Text(id)], |row| row.get(0))
+            .query_row([Text(id)], |row| row.get("replay"))
             .optional()?)
     }
 }

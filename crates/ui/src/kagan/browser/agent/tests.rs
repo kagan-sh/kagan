@@ -1,3 +1,7 @@
+#![expect(
+    clippy::disallowed_methods,
+    reason = "temporary W0-B allowlist: UI filesystem and process call sites are cleaned up in W5"
+)]
 use super::{Agent, reuses_existing_page};
 use crate::kagan::Kagan;
 use crate::kagan::browser::act::EVAL_ASYNC;

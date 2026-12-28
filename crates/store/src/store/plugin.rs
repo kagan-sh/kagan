@@ -114,7 +114,7 @@ impl super::Store {
             .query_row(
                 "SELECT value FROM plugin_values WHERE plugin_id = ?1 AND key = ?2",
                 params![Text(plugin_id), key],
-                |row| Ok(row.get::<_, Json<_>>(0)?.0),
+                |row| Ok(row.get::<_, Json<_>>("value")?.0),
             )
             .optional()?)
     }

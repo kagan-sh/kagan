@@ -1,0 +1,13 @@
+id: bool-alias
+valid:
+  - |
+    type Flags = u8;
+  - |
+    pub struct Flags {
+        pub enabled: bool,
+    }
+invalid:
+  - |
+    type Flag = bool;
+  - |
+    pub type Flag = bool;

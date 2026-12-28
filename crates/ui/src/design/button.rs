@@ -1,3 +1,7 @@
+#![expect(
+    clippy::disallowed_methods,
+    reason = "temporary W0-B allowlist: design wraps the kit button until W2 replaces it"
+)]
 use std::rc::Rc;
 
 use gpui::{

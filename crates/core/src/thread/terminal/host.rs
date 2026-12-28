@@ -37,6 +37,10 @@ pub(in crate::thread) fn utf8_locale() -> Option<String> {
     INSTALLED.get_or_init(installed_utf8_locale).clone()
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "temporary W0-B allowlist: std::process::Command call sites are cleaned up in W1 and W2"
+)]
 #[cfg(unix)]
 fn installed_utf8_locale() -> Option<String> {
     let output = std::process::Command::new("locale")

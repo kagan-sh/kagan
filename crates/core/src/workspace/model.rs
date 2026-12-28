@@ -264,7 +264,9 @@ pub struct Workspace {
 }
 
 impl WorkspaceHandle {
-    #[doc = "# Errors\n\nReturns an error when the workspace has closed."]
+    /// # Errors
+    ///
+    /// Returns an error when the workspace has closed.
     pub fn updater(&self) -> Result<crate::update::Updater> {
         self.read(|workspace, _| workspace.updater.clone())
     }

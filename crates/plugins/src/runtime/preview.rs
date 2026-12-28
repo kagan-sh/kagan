@@ -1,4 +1,8 @@
 //! The hidden kagan a plugin preview runs in: its folder, its socket, and the processes that run it.
+#![expect(
+    clippy::disallowed_types,
+    reason = "temporary W0-B allowlist: std::process::Command call sites are cleaned up in W1 and W2"
+)]
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};

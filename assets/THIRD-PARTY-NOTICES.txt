@@ -1,5 +1,5 @@
 Third-party notices for the kg binary.
-cargo-lock 5a4c9c9b2950a36089949ebdec475f1a253d8dab66d147f83a275548cbbced45
+cargo-lock dc08af4bf3bff0d4ce309763a4e9b959b6faa999cbd732070be74682a0e58c6f
 
 kagan itself is Apache-2.0. See LICENSE.
 

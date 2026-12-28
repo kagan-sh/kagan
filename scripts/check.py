@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+from collections import Counter
 import concurrent.futures
 import fnmatch
 import hashlib
@@ -8,11 +9,13 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import traceback
 from pathlib import Path
+from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -70,6 +73,8 @@ def is_product_file(path, component="crates"):
 def is_user_facing_ui(path):
     if path.endswith(".md"):
         return False
+    if path == "crates/ui/src/host_client.rs" or path.startswith("crates/ui/src/host_client/"):
+        return False
     if path.startswith(("crates/ui/", "vendor/kit/", "crates/webview/")):
         parts = path.split("/")
         name = parts[-1]
@@ -117,6 +122,39 @@ class RepoReader:
 
     def read_text(self, path):
         return self.read_bytes(path).decode("utf-8")
+
+    def read_texts(self, paths):
+        paths = list(paths)
+        if not paths:
+            return {}
+        if self.mode == "tree":
+            return {
+                path: (self.root / path).read_text(encoding="utf-8") for path in paths
+            }
+        if self.mode == "index":
+            return {path: self.read_text(path) for path in paths}
+        spec = "".join(f"{self.commit}:{path}\n" for path in paths).encode("utf-8")
+        p = subprocess.run(
+            ["git", "cat-file", "--batch"],
+            cwd=self.root,
+            input=spec,
+            capture_output=True,
+        )
+        if p.returncode != 0:
+            raise RuntimeError(p.stderr.decode("utf-8", "replace").strip())
+        data = p.stdout
+        result = {}
+        position = 0
+        for path in paths:
+            newline = data.index(b"\n", position)
+            header = data[position:newline].decode("utf-8", "replace").split()
+            if len(header) < 3 or header[1] == "missing":
+                raise FileNotFoundError(path)
+            size = int(header[2])
+            start = newline + 1
+            result[path] = data[start : start + size].decode("utf-8")
+            position = start + size + 1
+        return result
 
     def exists(self, path):
         if self.mode == "tree":
@@ -264,10 +302,32 @@ def cmd_fmt(root, out, err):
     return p.returncode
 
 
-def cmd_glossary(root, out, err):
+def glossary_exceptions(text):
+    lines = text.splitlines()
+    exc = []
+    in_exc = False
+    for raw in lines:
+        if in_exc:
+            if raw.startswith("```"):
+                in_exc = False
+            elif raw.startswith("#"):
+                continue
+            elif raw.strip():
+                exc.append(raw.strip())
+            continue
+        if raw.startswith("```glossary-exceptions"):
+            in_exc = True
+    return exc
+
+
+def cmd_glossary(root, out, err, base=None):
+    if base and not is_commit(root, base):
+        err.write(f"glossary-check: base {base} is not a commit\n")
+        return 1
     context = root / "docs" / "CONTEXT.md"
     try:
-        lines = context.read_text(encoding="utf-8").splitlines()
+        text = context.read_text(encoding="utf-8")
+        lines = text.splitlines()
     except FileNotFoundError:
         err.write("glossary-check: missing glossary-ban block in docs/CONTEXT.md\n")
         return 1
@@ -288,7 +348,7 @@ def cmd_glossary(root, out, err):
             elif raw.startswith("#"):
                 continue
             elif raw.strip():
-                exc.append(raw)
+                exc.append(raw.strip())
             continue
         if raw.startswith("```glossary-ban"):
             in_ban = True
@@ -319,9 +379,6 @@ def cmd_glossary(root, out, err):
             except ValueError:
                 continue
             hits.append((term, path, line_no, text))
-    if not hits:
-        out.write("glossary-check: no banned terms in scope\n")
-        return 0
     exceptions = []
     for raw in exc:
         line = raw.strip()
@@ -332,6 +389,30 @@ def cmd_glossary(root, out, err):
             err.write(f"glossary-check: bad exception line: {line}\n")
             return 1
         exceptions.append((parts[0], parts[1], parts[2], parts[3]))
+    ratchet_fails = []
+    if base:
+        commit_reader = RepoReader(root, "commit", base)
+        if commit_reader.exists("docs/CONTEXT.md"):
+            base_counts = {}
+            for line in glossary_exceptions(commit_reader.read_text("docs/CONTEXT.md")):
+                base_counts[line] = base_counts.get(line, 0) + 1
+            current_counts = {}
+            for line in exc:
+                current_counts[line] = current_counts.get(line, 0) + 1
+            for line, count in sorted(current_counts.items()):
+                allowed = base_counts.get(line, 0)
+                if count > allowed:
+                    ratchet_fails.append(
+                        f"glossary-check: exception {line!r} is {count}, above the base of "
+                        f"{allowed} (glossary exceptions may only go down; new exceptions start at 0)"
+                    )
+    if ratchet_fails:
+        for item in ratchet_fails:
+            err.write(f"{item}\n")
+        return 1
+    if not hits:
+        out.write("glossary-check: no banned terms in scope\n")
+        return 0
     failures = []
     for term, path, line_no, text in hits:
         allowed = False
@@ -378,7 +459,394 @@ def cmd_leftover(root, out, err):
     return 0
 
 
+RUST_TOKEN = re.compile(r'//|/\*|(?:br|cr|r)#*"|(?:b|c)?"|\'')
+
+
+def blank_rust(segment):
+    if "\n" in segment:
+        return re.sub(r"[^\n]", " ", segment)
+    return " " * len(segment)
+
+
+def mask_rust(text, keep_strings=False):
+    """Replace comments and (unless keep_strings) strings/char literals with spaces, keeping layout."""
+    out = []
+    i = 0
+    chunk = 0
+    n = len(text)
+    while i < n:
+        match = RUST_TOKEN.search(text, i)
+        if match is None:
+            break
+        i = match.start()
+        c = text[i]
+        if c == "/" and i + 1 < n and text[i + 1] == "/":
+            out.append(text[chunk:i])
+            end = text.find("\n", i)
+            if end == -1:
+                end = n
+            out.append(" " * (end - i))
+            i = end
+            chunk = i
+            continue
+        if c == "/" and i + 1 < n and text[i + 1] == "*":
+            out.append(text[chunk:i])
+            depth = 1
+            j = i + 2
+            while j < n and depth:
+                if text.startswith("/*", j):
+                    depth += 1
+                    j += 2
+                elif text.startswith("*/", j):
+                    depth -= 1
+                    j += 2
+                else:
+                    j += 1
+            out.append(blank_rust(text[i:j]))
+            i = j
+            chunk = i
+            continue
+        raw_off = None
+        if text.startswith(("br", "cr"), i):
+            raw_off = i + 2
+        elif c == "r" and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")):
+            raw_off = i + 1
+        if raw_off is not None:
+            j = raw_off
+            while j < n and text[j] == "#":
+                j += 1
+            if j < n and text[j] == '"':
+                out.append(text[chunk:i])
+                close = '"' + "#" * (j - raw_off)
+                end = text.find(close, j + 1)
+                end = n if end == -1 else end + len(close)
+                segment = text[i:end]
+                out.append(segment if keep_strings else blank_rust(segment))
+                i = end
+                chunk = i
+                continue
+        byte_str = c in ("b", "c") and i + 1 < n and text[i + 1] == '"'
+        if c == '"' or byte_str:
+            out.append(text[chunk:i])
+            start = i
+            if byte_str:
+                i += 1
+            i += 1
+            while i < n:
+                if text[i] == "\\" and i + 1 < n:
+                    i += 2
+                    continue
+                if text[i] == '"':
+                    i += 1
+                    break
+                i += 1
+            segment = text[start:i]
+            out.append(segment if keep_strings else blank_rust(segment))
+            chunk = i
+            continue
+        if c == "'" and i + 2 < n and (
+            text[i + 1] == "\\" or text[i + 2] == "'"
+        ):
+            j = i + 1
+            if text[j] == "\\":
+                j += 2
+            else:
+                j += 1
+            while j < n and text[j] != "'" and text[j] != "\n":
+                j += 1
+            if j < n and text[j] == "'":
+                out.append(text[chunk:i])
+                segment = text[i : j + 1]
+                out.append(segment if keep_strings else " " * len(segment))
+                i = j + 1
+                chunk = i
+                continue
+        i += 1
+    out.append(text[chunk:])
+    return "".join(out)
+
+def mask_rust_pair(text):
+    """Return (comments masked, code masked) in one scan."""
+    comments = []
+    code = []
+    i = 0
+    chunk = 0
+    n = len(text)
+    while i < n:
+        match = RUST_TOKEN.search(text, i)
+        if match is None:
+            break
+        i = match.start()
+        c = text[i]
+        if c == "/" and i + 1 < n and text[i + 1] == "/":
+            segment = text[chunk:i]
+            comments.append(segment)
+            code.append(segment)
+            end = text.find("\n", i)
+            if end == -1:
+                end = n
+            blank = " " * (end - i)
+            comments.append(blank)
+            code.append(blank)
+            i = end
+            chunk = i
+            continue
+        if c == "/" and i + 1 < n and text[i + 1] == "*":
+            segment = text[chunk:i]
+            comments.append(segment)
+            code.append(segment)
+            depth = 1
+            j = i + 2
+            while j < n and depth:
+                if text.startswith("/*", j):
+                    depth += 1
+                    j += 2
+                elif text.startswith("*/", j):
+                    depth -= 1
+                    j += 2
+                else:
+                    j += 1
+            blank = blank_rust(text[i:j])
+            comments.append(blank)
+            code.append(blank)
+            i = j
+            chunk = i
+            continue
+        raw_off = None
+        if text.startswith(("br", "cr"), i):
+            raw_off = i + 2
+        elif c == "r" and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")):
+            raw_off = i + 1
+        if raw_off is not None:
+            j = raw_off
+            while j < n and text[j] == "#":
+                j += 1
+            if j < n and text[j] == '"':
+                segment = text[chunk:i]
+                comments.append(segment)
+                code.append(segment)
+                close = '"' + "#" * (j - raw_off)
+                end = text.find(close, j + 1)
+                end = n if end == -1 else end + len(close)
+                segment = text[i:end]
+                comments.append(segment)
+                code.append(blank_rust(segment))
+                i = end
+                chunk = i
+                continue
+        byte_str = c in ("b", "c") and i + 1 < n and text[i + 1] == '"'
+        if c == '"' or byte_str:
+            segment = text[chunk:i]
+            comments.append(segment)
+            code.append(segment)
+            start = i
+            if byte_str:
+                i += 1
+            i += 1
+            while i < n:
+                if text[i] == "\\" and i + 1 < n:
+                    i += 2
+                    continue
+                if text[i] == '"':
+                    i += 1
+                    break
+                i += 1
+            segment = text[start:i]
+            comments.append(segment)
+            code.append(blank_rust(segment))
+            chunk = i
+            continue
+        if c == "'" and i + 2 < n and (
+            text[i + 1] == "\\" or text[i + 2] == "'"
+        ):
+            j = i + 1
+            if text[j] == "\\":
+                j += 2
+            else:
+                j += 1
+            while j < n and text[j] != "'" and text[j] != "\n":
+                j += 1
+            if j < n and text[j] == "'":
+                segment = text[chunk:i]
+                comments.append(segment)
+                code.append(segment)
+                segment = text[i : j + 1]
+                comments.append(segment)
+                code.append(" " * len(segment))
+                i = j + 1
+                chunk = i
+                continue
+        i += 1
+    tail = text[chunk:]
+    comments.append(tail)
+    code.append(tail)
+    return "".join(comments), "".join(code)
+
+
+def test_item_ranges(text):
+    if "test" not in text:
+        return []
+    comments, code = mask_rust_pair(text)
+    n = len(comments)
+    ranges = []
+    i = 0
+    while i < n:
+        i = code.find("#", i)
+        if i == -1:
+            break
+        j = i + 1
+        if j < n and code[j] == "!":
+            j += 1
+        if j >= n or code[j] != "[":
+            i += 1
+            continue
+        depth = 0
+        k = j
+        while k < n:
+            if comments[k] == "[":
+                depth += 1
+            elif comments[k] == "]":
+                depth -= 1
+                if depth == 0:
+                    break
+            k += 1
+        if k >= n:
+            i += 1
+            continue
+        content = comments[j + 1 : k]
+        test_attr = bool(
+            re.match(r"\s*(?:[A-Za-z_][\w:]*::)?test(?:\s*\([^]]*\))?\s*$", content)
+        ) or (
+            re.search(r"\bcfg\s*\(", content)
+            and re.search(r"\btest\b", content)
+            and not re.search(r"\bcfg\s*\(\s*not\b", content)
+        )
+        if not test_attr:
+            i = k + 1
+            continue
+        if comments[i : i + 2] == "#!":
+            ranges.append((i, n))
+            i = n
+            continue
+        item = k + 1
+        while item < n:
+            if code[item].isspace():
+                item += 1
+                continue
+            if code[item] == "#":
+                m = item + 1
+                if m < n and code[m] == "[":
+                    depth = 0
+                    while m < n:
+                        if code[m] == "[":
+                            depth += 1
+                        elif code[m] == "]":
+                            depth -= 1
+                            if depth == 0:
+                                break
+                        m += 1
+                    item = m + 1
+                    continue
+            break
+        p = item
+        while p < n and code[p] not in "{;":
+            p += 1
+        if p < n and code[p] == ";":
+            ranges.append((i, p + 1))
+            i = p + 1
+            continue
+        if p < n and code[p] == "{":
+            depth = 0
+            q = p
+            while q < n:
+                if code[q] == "{":
+                    depth += 1
+                elif code[q] == "}":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                q += 1
+            ranges.append((i, min(q + 1, n)))
+            i = q + 1
+            continue
+        i = k + 1
+    return ranges
+
+
+def strip_test_items(text):
+    """Remove items gated on test or feature test, preserving line numbers."""
+    ranges = test_item_ranges(text)
+    if not ranges:
+        return text
+    out = list(text)
+    for start, end in ranges:
+        for idx in range(start, end):
+            if out[idx] != "\n":
+                out[idx] = " "
+    return "".join(out)
+
+
+def test_line_ranges(text):
+    out = []
+    for start, end in test_item_ranges(text):
+        a = text.count("\n", 0, start) + 1
+        b = text.count("\n", 0, max(start, end - 1)) + 1
+        out.append((a, b))
+    return out
+
+
+def path_is_test(rel):
+    parts = rel.split("/")
+    return (
+        "tests" in parts
+        or parts[-1] in ("tests.rs", "test_support.rs")
+        or parts[-1].endswith("_test.rs")
+    )
+
+
+def line_is_test(rel, line, cache):
+    if path_is_test(rel):
+        return True
+    if rel not in cache:
+        try:
+            text = Path(rel).read_text(encoding="utf-8") if Path(rel).is_absolute() else None
+        except OSError:
+            text = None
+        cache[rel] = text
+    text = cache.get(rel)
+    if text is None:
+        return False
+    return any(a <= line <= b for a, b in test_line_ranges(text))
+
+
+def extract_call_argument(text):
+    start = text.find("(")
+    end = text.rfind(")")
+    if start == -1 or end <= start:
+        return ""
+    return text[start + 1 : end].strip()
+
+
+def string_literals(text):
+    return [
+        bytes(m.group(1), "utf-8").decode("unicode_escape")
+        for m in re.finditer(r'"((?:[^"\\]|\\.)*)"', text, re.S)
+    ]
+
+
+def single_string_literal(arg):
+    m = re.fullmatch(r'"((?:[^"\\]|\\.)*)"', arg.strip(), re.S)
+    if not m:
+        return None
+    try:
+        return bytes(m.group(1), "utf-8").decode("unicode_escape")
+    except UnicodeDecodeError:
+        return None
+
+
 def cmd_test_env(root, out, err):
+    if not need_ast_grep(root, "test-env-check", err):
+        return 1
     reviewed = {
         "KG_TEST_DEFAULTS": "a test starts itself again as a child with this set",
         "KG_TEST_ID_HINT": "a test starts itself again as a child with this set",
@@ -394,44 +862,278 @@ def cmd_test_env(root, out, err):
         "KG_UPDATE_CLI": "the developer's switch that rewrites book/src/cli.md",
         "KG_UPDATE_KEYS": "the developer's switch that rewrites book/src/keys.md",
     }
-    read = re.compile(r'var(?:_os)?\(\s*"((?:KG|KAGAN)_[A-Z0-9_]*)"')
+    dynamic_reviewed = {
+        ("crates/core/src/tests/agent.rs", "std::env::var_os(key)"): (
+            1,
+            "StaleEnv saves variables it sets so it can restore them",
+        ),
+        ("crates/kg/src/tests/socket.rs", "std::env::var_os(key)"): (
+            2,
+            "set_env and unset_env save the variable they set or remove",
+        ),
+        ("crates/plugins/src/tests.rs", "std::env::var_os(key)"): (
+            1,
+            "home reads HOME or USERPROFILE, never a KG variable",
+        ),
+        ("crates/plugins/src/tests/host.rs", "std::env::var_os(name)"): (
+            1,
+            "the test checks PATH, HOME and the other listed environment names",
+        ),
+        ("crates/plugins/src/tests/network.rs", "std::env::var_os(key)"): (
+            1,
+            "ProxyEnv saves the proxy variables it sets",
+        ),
+        ("crates/process/src/tests.rs", "std::env::var(name)"): (
+            1,
+            "the seal test reads GIT_CONFIG_NOSYSTEM, TZ and TMPDIR",
+        ),
+        ("crates/core/src/thread/agent/files_test.rs", "std::env::var_os(home_var)"): (
+            1,
+            "the kimi test saves HOME or USERPROFILE",
+        ),
+    }
+    p = subprocess.run(
+        [
+            "ast-grep",
+            "scan",
+            "-c",
+            ".config/sgconfig.yml",
+            "--filter",
+            "^test-env$",
+            "--json=stream",
+            "crates",
+        ],
+        cwd=root,
+        capture_output=True,
+        text=True,
+    )
+    if p.returncode > 1 or (p.returncode not in (0, 1)):
+        if p.stderr:
+            err.write(p.stderr)
+        err.write("test-env-check: ast-grep could not scan\n")
+        return 1
     errors = []
-    reader = RepoReader(root, "tree")
-    for path in reader.walk_files("crates", ".rs"):
-        if "target" in path.split("/"):
+    reads = 0
+    dynamic_seen = {}
+    source_cache = {}
+    for raw in p.stdout.splitlines():
+        if not raw.strip():
             continue
-        text = reader.read_text(path)
-        lines = text.splitlines()
-        if (
-            "tests" in path.split("/")
-            or path.rsplit("/", 1)[-1] == "tests.rs"
-            or path.endswith("_test.rs")
-        ):
-            first = 1
-        else:
-            first = 1
-            selected = []
-            for index, line in enumerate(lines):
-                if line.strip() == "#[cfg(test)]":
-                    first = index + 1
-                    selected = lines[index:]
-                    break
-            lines = selected
-        for offset, line in enumerate(lines):
-            number = first + offset
-            for match in read.finditer(line):
-                name = match.group(1)
-                if name not in reviewed:
-                    errors.append(
-                        f"test-env-check: {path}:{number}: a test reads {name}, "
-                        "which it did not set. Set it in the test, or review it and add it to REVIEWED."
+        try:
+            hit = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        file_name = hit.get("file", "")
+        try:
+            rel = Path(file_name).resolve().relative_to(Path(root).resolve()).as_posix()
+        except ValueError:
+            rel = file_name.replace(os.sep, "/")
+        line = hit.get("range", {}).get("start", {}).get("line", 0) + 1
+        source_path = Path(root) / rel
+        if rel not in source_cache:
+            try:
+                source_cache[rel] = source_path.read_text(encoding="utf-8")
+            except OSError:
+                source_cache[rel] = ""
+        if line_is_test(rel, line, source_cache):
+            reads += 1
+            text = hit.get("text", "")
+            arg = extract_call_argument(text)
+            literals = string_literals(arg)
+            names = sorted(
+                {
+                    m.group(0)
+                    for lit in literals
+                    for m in re.finditer(
+                        r"(?<![A-Za-z0-9_])(?:KG|KAGAN)_[A-Z0-9_]*", lit
                     )
+                }
+            )
+            if names:
+                for name in names:
+                    if name not in reviewed:
+                        errors.append(
+                            f"test-env-check: {rel}:{line}: a test reads {name}, "
+                            "which it did not set. Set it in the test, or review it and add it to REVIEWED."
+                        )
+                continue
+            literal = single_string_literal(arg)
+            if literal is not None:
+                continue
+            normalized = " ".join(text.split())
+            key = (rel, normalized)
+            dynamic_seen[key] = dynamic_seen.get(key, 0) + 1
+            allowed, reason = dynamic_reviewed.get(key, (0, ""))
+            if dynamic_seen[key] > allowed:
+                errors.append(
+                    f"test-env-check: {rel}:{line}: a test reads an env var through a "
+                    f"dynamic expression ({normalized}); use a literal or review the dynamic site"
+                )
     if errors:
         for line in errors:
             err.write(f"{line}\n")
         return 1
     out.write(
-        f"test-env-check: tests read only variables they set ({len(reviewed)} reviewed names)\n"
+        f"test-env-check: AST checked {reads} reads in tests "
+        f"({len(reviewed)} reviewed names, {len(dynamic_seen)} dynamic sites)\n"
+    )
+    return 0
+
+
+def reachability_corpus_text(raw, stripped=None):
+    text = strip_test_items(raw) if stripped is None else stripped
+    masked = mask_rust(text)
+    masked = re.sub(r"(?ms)^[ \t]*pub[ \t]+use[ \t]+[^;]+;", "", masked)
+    return masked
+
+
+def pub_use_names(statement):
+    body = statement.split("use", 1)[1].strip().rstrip(";").strip()
+    names = []
+    if "{" in body:
+        rest = body.partition("{")[2].rsplit("}", 1)[0]
+        parts = rest.split(",")
+    else:
+        parts = [body]
+    for part in parts:
+        part = part.strip()
+        if not part or part == "*" or part.endswith("::*"):
+            continue
+        if " as " in part:
+            original, alias = [x.strip() for x in part.split(" as ", 1)]
+            original = original.split("::")[-1].strip()
+            if alias and re.fullmatch(r"[A-Za-z_]\w*", alias):
+                names.append((alias, original))
+        else:
+            name = part.split("::")[-1].strip()
+            if name and re.fullmatch(r"[A-Za-z_]\w*", name):
+                names.append((name, name))
+    return names
+
+
+def cmd_reachability(root, out, err):
+    root = Path(root)
+    targets = ("core", "protocol", "plugins", "ui")
+    all_files = {}
+    active_kg = set()
+    for path in sorted((root / "crates").glob("*/src/**/*.rs")):
+        rel = path.relative_to(root).as_posix()
+        parts = rel.split("/")
+        if "tests" in parts or parts[-1] in ("tests.rs", "test_support.rs", "build.rs") or parts[-1].endswith("_test.rs"):
+            continue
+        if parts[1] not in targets and parts[1] != "kg":
+            continue
+        raw = path.read_text(encoding="utf-8")
+        stripped = strip_test_items(raw)
+        ref = reachability_corpus_text(raw, stripped)
+        decls = {}
+        for match in re.finditer(
+            r"(?m)^[ \t]*pub[ \t]+(?:unsafe[ \t]+|async[ \t]+|const[ \t]+)*"
+            r"(fn|struct|enum|trait|type|const|static|mod|union)[ \t]+([A-Za-z_]\w*)",
+            ref,
+        ):
+            decls.setdefault(match.group(2), []).append(match.group(1))
+        exports = []
+        for match in re.finditer(r"(?ms)^[ \t]*pub[ \t]+use[ \t]+[^;]+;", stripped):
+            for exported, original in pub_use_names(match.group(0)):
+                exports.append((exported, original))
+        all_files[rel] = {
+            "raw": raw,
+            "ref": ref,
+            "tokens": Counter(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", ref)),
+            "decls": decls,
+            "exports": exports,
+            "crate": parts[1],
+        }
+        if parts[1] == "kg":
+            active_kg.add(rel)
+    decl_files = {}
+    for rel, info in all_files.items():
+        if info["crate"] not in targets:
+            continue
+        for name in info["decls"]:
+            decl_files.setdefault(name, set()).add(rel)
+    name_to_files = {name: set(paths) for name, paths in decl_files.items()}
+    required = []
+    for rel, info in all_files.items():
+        if info["crate"] not in targets:
+            continue
+        for name, kinds in info["decls"].items():
+            for kind in kinds:
+                required.append((rel, kind, name))
+        for exported, original in info["exports"]:
+            required.append((rel, "use", exported))
+            paths = decl_files.get(original) or decl_files.get(exported)
+            if paths:
+                name_to_files.setdefault(exported, set()).update(paths)
+            else:
+                name_to_files.setdefault(exported, set()).add(rel)
+    module_children = {}
+    for rel, info in all_files.items():
+        directory = rel.rsplit("/", 1)[0]
+        base = rel.rsplit("/", 1)[-1]
+        stem = base[:-3]
+        search_dirs = [directory]
+        if stem not in ("lib", "main", "mod"):
+            search_dirs.append(f"{directory}/{stem}")
+        children = []
+        for match in re.finditer(
+            r"(?m)^[ \t]*(?:pub(?:[ \t]*\([^)]*\))?[ \t]+)?mod[ \t]+([A-Za-z_]\w*)[ \t]*;",
+            info["ref"],
+        ):
+            name = match.group(1)
+            for folder in search_dirs:
+                for cand in (f"{folder}/{name}.rs", f"{folder}/{name}/mod.rs"):
+                    if cand in all_files:
+                        children.append(cand)
+                        break
+        module_children[rel] = children
+    active = set()
+    active_tokens = Counter()
+    active_decls = {}
+
+    def add_active(rel):
+        info = all_files[rel]
+        active_tokens.update(info["tokens"])
+        for name, kinds in info["decls"].items():
+            active_decls[name] = active_decls.get(name, 0) + len(kinds)
+
+    for rel in active_kg:
+        active.add(rel)
+        add_active(rel)
+    changed = True
+    while changed:
+        changed = False
+        for rel in list(active):
+            for child in module_children.get(rel, ()):
+                if child not in active:
+                    active.add(child)
+                    add_active(child)
+                    changed = True
+        for name, paths in name_to_files.items():
+            if active_tokens[name] <= active_decls.get(name, 0):
+                continue
+            for path in paths:
+                if path not in active:
+                    active.add(path)
+                    add_active(path)
+                    changed = True
+    failures = []
+    seen = set()
+    for path, kind, name in required:
+        if (path, name) in seen:
+            continue
+        seen.add((path, name))
+        if active_tokens[name] <= active_decls.get(name, 0):
+            failures.append(
+                f"reachability: {path}: pub {kind} {name} has no non-test caller reachable from crates/kg/src/main.rs"
+            )
+    if failures:
+        for line in sorted(set(failures)):
+            err.write(f"{line}\n")
+        return 1
+    out.write(
+        f"reachability: {len(seen)} public modules and entrypoints have non-test callers reachable from crates/kg/src/main.rs\n"
     )
     return 0
 
@@ -558,6 +1260,8 @@ def cmd_comments(root, out, err, staged=False, base=None, counts_only=False):
         line_no = hit.get("range", {}).get("start", {}).get("line", 0) + 1
         if rule == "comment":
             counts[rel] = counts.get(rel, 0) + 1
+        elif rule in ("test-env",):
+            continue
         else:
             fails.append(f"{rel}:{line_no}: {message} ({rule})")
     if counts_only:
@@ -581,7 +1285,6 @@ def cmd_comments(root, out, err, staged=False, base=None, counts_only=False):
             base_baseline = parse_comment_baseline(
                 commit_reader.read_text(".config/comment-baseline.txt")
             )
-            existed = set(commit_reader.walk_files("crates", ""))
             for path, value in baseline.items():
                 if path in base_baseline:
                     if value > base_baseline[path]:
@@ -589,9 +1292,10 @@ def cmd_comments(root, out, err, staged=False, base=None, counts_only=False):
                             f"{path}: baseline {value}, above the base of "
                             f"{base_baseline[path]} (comment-check --base)"
                         )
-                elif path in existed and value > 0:
+                elif value > 0:
                     fails.append(
-                        f"{path}: baseline {value}, above the base of 0 (comment-check --base)"
+                        f"{path}: baseline {value}, above the base of 0 (comment-check --base); "
+                        "new or renamed files start at 0"
                     )
     for rel in files:
         text = texts[rel]
@@ -629,6 +1333,71 @@ def is_num(value):
     return isinstance(value, str) and re.fullmatch(r"[0-9]+", value) is not None
 
 
+def parse_size_budget(text):
+    data = {
+        "allow_expect": None,
+        "vendor_ceiling": None,
+        "crates": {},
+        "max_impl": {},
+        "legacy": False,
+        "errors": [],
+    }
+    for raw in text.splitlines():
+        if raw.startswith("#") or not raw.split():
+            continue
+        fields = raw.split()
+        key = fields[0]
+        if key == "target":
+            data["legacy"] = True
+            continue
+        if key == "allow_expect" and len(fields) == 2:
+            data["allow_expect"] = int(fields[1]) if is_num(fields[1]) else fields[1]
+        elif key == "vendor_ceiling" and len(fields) == 2:
+            data["vendor_ceiling"] = int(fields[1]) if is_num(fields[1]) else fields[1]
+        elif (
+            len(fields) == 2
+            and key.startswith(("crates/", "vendor/"))
+            and is_num(fields[1])
+        ):
+            data["legacy"] = True
+        elif key == "crate" and len(fields) == 3:
+            name, value = fields[1], fields[2]
+            if not is_num(value):
+                data["errors"].append(f"size-budget: bad ceiling for {name}: {raw}")
+            elif name in data["crates"]:
+                data["errors"].append(f"size-budget: duplicate crate ceiling for {name}")
+            else:
+                data["crates"][name] = int(value)
+        elif key == "max_impl" and len(fields) == 3:
+            name, value = fields[1], fields[2]
+            if not is_num(value):
+                data["errors"].append(f"size-budget: bad max_impl ceiling for {name}: {raw}")
+            elif name in data["max_impl"]:
+                data["errors"].append(f"size-budget: duplicate max_impl ceiling for {name}")
+            else:
+                data["max_impl"][name] = int(value)
+        else:
+            data["errors"].append(f"size-budget: bad line in .config/size-budget.txt: {raw}")
+    return data
+
+
+def impl_scatter(reader, files, texts=None):
+    blocks = {}
+    pattern = re.compile(
+        r"(?m)^[ \t]*(?:pub(?:[ \t]*\([^)]*\))?[ \t]+)?(?:unsafe[ \t]+)?impl(?:<[^>{}]*>)?[ \t]+"
+        r"(?:[A-Za-z_][\w:<>]*[ \t]+for[ \t]+)?([A-Za-z_]\w*)[ \t]*"
+        r"(?:<[^>{}]*>)?[ \t]*(?:where[^{]*)?\{"
+    )
+    if texts is None:
+        texts = reader.read_texts(files)
+    for path in files:
+        text = texts[path]
+        masked = mask_rust(text)
+        for match in pattern.finditer(masked):
+            blocks.setdefault(match.group(1), set()).add(path)
+    return {name: len(paths) for name, paths in blocks.items()}
+
+
 def cmd_size_budget(root, out, err, base=None):
     if base and not is_commit(root, base):
         err.write(f"size-budget: base {base} is not a commit\n")
@@ -639,122 +1408,160 @@ def cmd_size_budget(root, out, err, base=None):
         err.write(f"size-budget: missing {budget_rel}\n")
         return 1
     reader = RepoReader(root, "tree")
+    files = product_files(reader)
     counts = {}
+    crates = {}
     total = 0
-    for path in product_files(reader):
-        n = reader.read_bytes(path).count(b"\n")
+    texts = reader.read_texts(files)
+    for path in files:
+        text = texts[path]
+        n = text.count("\n")
         counts[path] = n
         total += n
+        crate = path.split("/")[1]
+        crates[crate] = crates.get(crate, 0) + n
     vendor_total = 0
     for path in reader.walk_files("vendor", ".rs"):
         if is_product_file(path, "vendor"):
-            vendor_total += reader.read_bytes(path).count(b"\n")
-    marker_total = 0
-    for path in counts:
-        text = reader.read_text(path)
-        marker_total += sum(
-            1 for line in text.split("\n") if re.search(r"#!?\[(allow|expect)\(", line)
+            vendor_total += reader.read_text(path).count("\n")
+    marker_total = sum(
+        1
+        for path in files
+        for line in texts[path].split("\n")
+        if re.search(r"#!?\[(allow|expect)\(", line)
+    )
+    scatter = impl_scatter(reader, files, texts)
+    micro = {}
+    for path, n in counts.items():
+        name = path.rsplit("/", 1)[-1]
+        if n < 30 and name not in ("mod.rs", "lib.rs"):
+            micro[path] = n
+    config = parse_size_budget(budget_path.read_text(encoding="utf-8"))
+    fails = list(config["errors"])
+    allow_expect = config["allow_expect"]
+    vendor_ceiling = config["vendor_ceiling"]
+    if not isinstance(allow_expect, int):
+        fails.append(f"size-budget: {budget_rel} needs an 'allow_expect <count>' ceiling")
+    elif marker_total > allow_expect:
+        fails.append(
+            f"size-budget: product Rust has {marker_total} #[allow]/#[expect] markers, "
+            f"above the ceiling of {allow_expect}"
         )
-    base_total = None
-    if base:
-        commit_reader = RepoReader(root, "commit", base)
-        base_total = sum(
-            commit_reader.read_bytes(path).count(b"\n")
-            for path in product_files(commit_reader)
-        )
-    budget_fails = []
-    target = None
-    vendor_ceiling = None
-    marker_ceiling = None
-    caps = {}
-    for raw in budget_path.read_text(encoding="utf-8").splitlines():
-        if raw.startswith("#") or not raw.split():
-            continue
-        fields = raw.split()
-        key = fields[0]
-        if key == "target":
-            target = fields[1] if len(fields) > 1 else ""
-            continue
-        if key == "allow_expect":
-            marker_ceiling = fields[1] if len(fields) > 1 else ""
-            continue
-        if key == "vendor_ceiling":
-            vendor_ceiling = fields[1] if len(fields) > 1 else ""
-            continue
-        if len(fields) == 2 and is_num(fields[1]):
-            caps[key] = int(fields[1])
-            continue
-        budget_fails.append(f"size-budget: bad line in {budget_rel}: {raw}")
-    if not is_num(target):
-        budget_fails.append(
-            f'size-budget: {budget_rel} needs a "target <lines>" line'
-        )
-    if not is_num(vendor_ceiling):
-        budget_fails.append(
-            f'size-budget: {budget_rel} needs a "vendor_ceiling <lines>" line'
-        )
-    elif vendor_total > int(vendor_ceiling):
-        budget_fails.append(
+    if not isinstance(vendor_ceiling, int):
+        fails.append(f"size-budget: {budget_rel} needs a 'vendor_ceiling <lines>' line")
+    elif vendor_total > vendor_ceiling:
+        fails.append(
             f"size-budget: vendor Rust is {vendor_total} lines, above the ceiling of {vendor_ceiling}"
         )
-    if not is_num(marker_ceiling):
-        budget_fails.append(
-            f'size-budget: {budget_rel} needs an "allow_expect <count>" ceiling'
-        )
-    elif marker_total > int(marker_ceiling):
-        budget_fails.append(
-            f"size-budget: product Rust has {marker_total} #[allow]/#[expect] markers, "
-            f"above the ceiling of {marker_ceiling}"
-        )
-    for path, n in counts.items():
-        if path in caps:
-            if n > caps[path]:
-                budget_fails.append(
-                    f"size-budget: {path} is {n} lines, above its ceiling of {caps[path]}"
-                )
-        elif n > 600:
-            budget_fails.append(
-                f"size-budget: {path} is {n} lines; unlisted product files must stay at 600 or fewer"
+    crate_dirs = {path.split("/")[1] for path in files}
+    for crate, ceiling in config["crates"].items():
+        if crate not in crate_dirs:
+            fails.append(f"size-budget: crate {crate} is listed but has no product Rust files; remove it")
+        elif crates.get(crate, 0) > ceiling:
+            fails.append(
+                f"size-budget: crate {crate} is {crates[crate]} lines, above its ceiling of {ceiling}"
             )
-    for path in caps:
-        if path not in counts:
-            budget_fails.append(
-                f"size-budget: {path} is listed in {budget_rel} but is not a product file; remove it"
+    for crate in sorted(crate_dirs):
+        if crate not in config["crates"]:
+            fails.append(
+                f"size-budget: crate {crate} has {crates[crate]} product lines and no crate ceiling; add 'crate {crate} {crates[crate]}'"
             )
-    all_fails = list(budget_fails)
-    if not budget_fails:
-        if base:
-            delta = total - base_total
-            sign = "+" if delta >= 0 else ""
-            out.write(f"size-budget: base {base_total}, now {total} ({sign}{delta})\n")
-            if delta > 0:
-                out.write(
-                    f"Cost: product Rust went from main's {base_total} to {total} (+{delta}).\n"
+    for name, ceiling in config["max_impl"].items():
+        if scatter.get(name, 0) > ceiling:
+            fails.append(
+                f"size-budget: impl {name} spans {scatter[name]} files, above its ceiling of {ceiling}"
+            )
+    for name, count in sorted(scatter.items()):
+        if count >= 2 and name not in config["max_impl"]:
+            fails.append(
+                f"size-budget: impl {name} spans {count} files and has no max_impl ceiling; add 'max_impl {name} {count}'"
+            )
+
+    base_total = None
+    base_config = None
+    base_files = set()
+    base_scatter = {}
+    cost_lines = []
+    if base:
+        commit_reader = RepoReader(root, "commit", base)
+        base_files = set(product_files(commit_reader))
+        base_texts = commit_reader.read_texts(sorted(base_files))
+        base_total = sum(base_texts[path].count("\n") for path in base_files)
+        if commit_reader.exists(budget_rel):
+            base_config = parse_size_budget(commit_reader.read_text(budget_rel))
+        base_scatter = impl_scatter(commit_reader, sorted(base_files), base_texts)
+        base_crates = {}
+        for path in base_files:
+            base_crates[path.split("/")[1]] = (
+                base_crates.get(path.split("/")[1], 0) + base_texts[path].count("\n")
+            )
+        if base_config:
+            base_config["actual"] = base_crates
+        for path, n in sorted(micro.items()):
+            if path not in base_files:
+                fails.append(
+                    f"size-budget: new micro-file {path} is {n} lines (<30); fold it into an existing module"
                 )
-        else:
-            out.write(f"size-budget: {total} product lines\n")
-        out.write(
-            f"size-budget: {vendor_total} vendor lines, within the ceiling of "
-            f"{vendor_ceiling} ({int(vendor_ceiling) - vendor_total} to spare)\n"
+        if base_config and not base_config.get("legacy", False):
+            for crate, ceiling in sorted(config["crates"].items()):
+                if crate in base_config["crates"]:
+                    base_ceiling = base_config["crates"][crate]
+                    if ceiling > base_ceiling:
+                        cost_lines.append(
+                            f"Cost: {crate} prod Rust went from main's {base_config.get('actual', {}).get(crate, '?')} "
+                            f"to {crates.get(crate, 0)}; ceiling raised from {base_ceiling} to {ceiling}."
+                        )
+                elif ceiling > 0:
+                    cost_lines.append(
+                        f"Cost: new crate {crate} starts at {ceiling} product lines."
+                    )
+            for name, ceiling in sorted(config["max_impl"].items()):
+                if name in base_config["max_impl"]:
+                    if ceiling > base_config["max_impl"][name]:
+                        fails.append(
+                            f"size-budget: max_impl {name} rose from {base_config['max_impl'][name]} to {ceiling}; re-cohere instead"
+                        )
+                elif ceiling > 0:
+                    fails.append(
+                        f"size-budget: new max_impl ceiling for {name} must start at 0"
+                    )
+            base_allow = base_config.get("allow_expect")
+            if isinstance(base_allow, int) and isinstance(allow_expect, int) and allow_expect > base_allow:
+                cost_lines.append(
+                    f"Cost: allow_expect rose from main's {base_allow} to {allow_expect}."
+                )
+            base_vendor = base_config.get("vendor_ceiling")
+            if isinstance(base_vendor, int) and isinstance(vendor_ceiling, int) and vendor_ceiling > base_vendor:
+                cost_lines.append(
+                    f"Cost: vendor_ceiling rose from main's {base_vendor} to {vendor_ceiling}."
+                )
+
+    if base is not None and base_total is not None and total > base_total:
+        cost_lines.insert(
+            0,
+            f"Cost: product Rust went from main's {base_total} to {total} (+{total - base_total}).",
         )
-    dead = git(
-        root,
-        [
-            "grep",
-            "-nE",
-            r"#!?\[(cfg_attr\(.*, *)?(allow|expect)\(([^)]*[^A-Za-z_])?dead_code",
-            "--",
-            "crates/*.rs",
-        ],
-    ).stdout.splitlines()
-    for line in dead:
-        all_fails.append(
-            f"size-budget: dead_code allow or expect; delete the dead item instead: {line}"
-        )
-    if all_fails:
-        for line in sorted(all_fails):
+
+    if fails:
+        for line in sorted(fails):
             err.write(f"{line}\n")
         return 1
+    if base is not None and base_total is not None:
+        delta = total - base_total
+        sign = "+" if delta >= 0 else ""
+        out.write(f"size-budget: base {base_total}, now {total} ({sign}{delta})\n")
+        for line in cost_lines:
+            out.write(f"{line}\n")
+    else:
+        out.write(f"size-budget: {total} product lines\n")
+    out.write(
+        f"size-budget: {vendor_total} vendor lines, within the ceiling of "
+        f"{vendor_ceiling} ({int(vendor_ceiling) - vendor_total} to spare)\n"
+    )
+    out.write(
+        f"size-budget: {len(micro)} micro-files, {len(scatter)} impl types, "
+        f"{marker_total} markers\n"
+    )
     return 0
 
 
@@ -762,7 +1569,7 @@ def cmd_crate_boundaries(root, out, err):
     gpui = frozenset({"gpui-fast", "kg-kit"})
     expected = {
         "kg": {"kg-core", "kg-domain", "kg-plugins", "kg-process", "kg-protocol", "kg-ui", "kg-kit"},
-        "kg-ui": {"kg-core", "kg-domain", "kg-plugins", "kg-protocol", "kg-watch", "kg-webview", "kg-kit"},
+        "kg-ui": {"kg-core", "kg-domain", "kg-plugins", "kg-watch", "kg-webview", "kg-kit"},
         "kg-plugins": {
             "kg-core",
             "kg-domain",
@@ -778,6 +1585,21 @@ def cmd_crate_boundaries(root, out, err):
         "kg-process": set(),
         "kg-terminal": {"kg-process"},
         "kg-webview": {"kg-kit"},
+        "kg-watch": set(),
+        "kg-kit": set(),
+    }
+    expected_dev = {
+        "kg": set(),
+        "kg-ui": {"kg-core", "kg-plugins", "kg-store", "kg-kit"},
+        "kg-plugins": {"kg-core", "kg-store"},
+        "kg-script": set(),
+        "kg-protocol": set(),
+        "kg-core": {"kg-terminal"},
+        "kg-store": set(),
+        "kg-domain": set(),
+        "kg-process": set(),
+        "kg-terminal": set(),
+        "kg-webview": set(),
         "kg-watch": set(),
         "kg-kit": set(),
     }
@@ -811,24 +1633,30 @@ def cmd_crate_boundaries(root, out, err):
     resolve = meta.get("resolve") or {}
     nodes = {node["id"]: node for node in resolve.get("nodes", [])}
 
-    def normal_dep_names(pkg_name):
+    def dep_names(pkg_name, kinds):
         pkg = by_name[pkg_name]
         result = set()
         for dep in pkg.get("dependencies", []):
-            if dep.get("kind") not in (None, "normal"):
+            if dep.get("kind") not in kinds:
                 continue
             dep_name = dep["name"]
             if dep_name in workspace:
                 result.add(dep_name)
         return result
 
-    def gpui_reachable(from_name):
+    def normal_dep_names(pkg_name):
+        return dep_names(pkg_name, (None, "normal"))
+
+    def dev_dep_names(pkg_name):
+        return dep_names(pkg_name, ("dev",))
+
+    def gpui_reachable(from_name, kinds=(None, "normal"), skip_edges=frozenset()):
         start = by_name[from_name]["id"]
         seen = set()
-        stack = [start]
+        stack = [(start, from_name)]
         hit = []
         while stack:
-            pid = stack.pop()
+            pid, current = stack.pop()
             if pid in seen:
                 continue
             seen.add(pid)
@@ -840,20 +1668,42 @@ def cmd_crate_boundaries(root, out, err):
             if not node:
                 continue
             for dep in node.get("deps", []):
-                kinds = dep.get("dep_kinds") or [{"kind": None}]
-                if any(kind.get("kind") in (None, "normal") for kind in kinds):
-                    stack.append(dep["pkg"])
+                dep_kinds = dep.get("dep_kinds") or [{"kind": None}]
+                if not any(kind.get("kind") in kinds for kind in dep_kinds):
+                    continue
+                dep_name = id_to_name.get(dep["pkg"], "")
+                if (current, dep_name) in skip_edges:
+                    continue
+                stack.append((dep["pkg"], dep_name))
         return sorted(set(hit))
 
     errors = []
-    for crate in ("kg-domain", "kg-plugins"):
-        if crate not in by_name:
-            errors.append(f"missing {crate} package in cargo metadata")
-            continue
-        gpui_hits = gpui_reachable(crate)
+    gpui_core = gpui_reachable(
+        "kg-core",
+        (None, "normal", "dev"),
+        frozenset({("kg-core", "gpui-fast")}),
+    )
+    if gpui_core:
+        errors.append(
+            "kg-core must not depend on GPUI crates, including dev-dependencies; "
+            "the temporary allowlist is only gpui-fast in kg-core: " + ", ".join(gpui_core)
+        )
+    if "kg-domain" not in by_name:
+        errors.append("missing kg-domain package in cargo metadata")
+    else:
+        gpui_hits = gpui_reachable("kg-domain", (None, "normal", "dev"))
         if gpui_hits:
             errors.append(
-                f"{crate} must not depend on GPUI crates through normal dependencies; reachable: "
+                "kg-domain must not depend on GPUI crates through normal or dev dependencies; reachable: "
+                + ", ".join(gpui_hits)
+            )
+    if "kg-plugins" not in by_name:
+        errors.append("missing kg-plugins package in cargo metadata")
+    else:
+        gpui_hits = gpui_reachable("kg-plugins")
+        if gpui_hits:
+            errors.append(
+                "kg-plugins must not depend on GPUI crates through normal dependencies; reachable: "
                 + ", ".join(gpui_hits)
             )
     for pkg in packages:
@@ -884,11 +1734,63 @@ def cmd_crate_boundaries(root, out, err):
             if missing:
                 parts.append(f"missing edges: {', '.join(missing)}")
             errors.append("; ".join(parts))
+        dev_have = dev_dep_names(crate)
+        dev_want = expected_dev.get(crate, set())
+        if dev_have != dev_want:
+            extra = sorted(dev_have - dev_want)
+            missing = sorted(dev_want - dev_have)
+            parts = [f"dev-dependency graph mismatch for {crate}"]
+            if extra:
+                parts.append(f"unexpected edges: {', '.join(extra)}")
+            if missing:
+                parts.append(f"missing edges: {', '.join(missing)}")
+            errors.append("; ".join(parts))
+    for crate in ("kg-domain", "kg-store"):
+        path = root / "crates" / crate.removeprefix("kg-") / "src" / "lib.rs"
+        text = path.read_text(encoding="utf-8") if path.is_file() else ""
+        if not re.search(r"(?m)^#!\[forbid\(unsafe_code\)\]", text):
+            errors.append(f"{crate} must declare #![forbid(unsafe_code)] in src/lib.rs")
+    architecture = root / "docs" / "architecture.md"
+    diagram = {}
+    if architecture.is_file():
+        in_block = False
+        for raw in architecture.read_text(encoding="utf-8").splitlines():
+            if raw.startswith("```"):
+                in_block = not in_block
+                continue
+            if not in_block:
+                continue
+            match = re.match(r"^([a-z][a-z-]*)\s*──►\s*(.*)$", raw.strip())
+            if not match:
+                continue
+            crate = match.group(1)
+            deps = {
+                part.strip()
+                for part in match.group(2).split(",")
+                if part.strip()
+            }
+            diagram[crate] = deps
+    if not diagram:
+        errors.append(
+            "docs/architecture.md has no crate diagram (lines like 'kg-core ──► kg-domain')"
+        )
+    elif diagram != expected:
+        for crate in sorted(set(diagram) | set(expected)):
+            if crate not in diagram:
+                errors.append(f"docs/architecture.md crate diagram is missing {crate}")
+            elif crate not in expected:
+                errors.append(f"docs/architecture.md crate diagram has unexpected crate {crate}")
+            elif diagram[crate] != expected[crate]:
+                errors.append(
+                    f"docs/architecture.md crate diagram for {crate} does not match crate-boundaries EXPECTED"
+                )
     if errors:
         for line in errors:
             err.write(f"crate-boundaries: {line}\n")
         return 1
-    out.write("crate-boundaries: workspace graph matches the EXPECTED table in this script\n")
+    out.write(
+        "crate-boundaries: workspace graph, dev-dependencies and architecture diagram match this script\n"
+    )
     return 0
 
 
@@ -950,8 +1852,6 @@ def view_product_rs(directory):
             continue
         if "tests" in path.parts:
             continue
-        if "design" in path.parts or "theme" in path.parts:
-            continue
         yield path
 
 
@@ -995,11 +1895,9 @@ def opacity_hits(text):
     return hits
 
 
-def read_design_baseline(path):
+def read_design_baseline_path_text(text):
     counts = {}
-    if not path.is_file():
-        return counts
-    for raw in path.read_text(encoding="utf-8").splitlines():
+    for raw in text.splitlines():
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
@@ -1009,7 +1907,16 @@ def read_design_baseline(path):
     return counts
 
 
-def cmd_view_colors(root, out, err, arg_root=".", write_baseline=False):
+def read_design_baseline(path):
+    if not path.is_file():
+        return {}
+    return read_design_baseline_path_text(path.read_text(encoding="utf-8"))
+
+
+def cmd_view_colors(root, out, err, arg_root=".", write_baseline=False, base=None):
+    if base and not is_commit(root, base):
+        err.write(f"view-colors: base {base} is not a commit\n")
+        return 1
     scan_root = Path(arg_root)
     if not scan_root.is_absolute():
         scan_root = root / scan_root
@@ -1019,6 +1926,8 @@ def cmd_view_colors(root, out, err, arg_root=".", write_baseline=False):
     ui = scan_root / "crates" / "ui" / "src"
     for path in view_product_rs(ui):
         rel = path.relative_to(scan_root).as_posix()
+        if rel.startswith(("crates/ui/src/design/", "crates/ui/src/theme/")):
+            continue
         text = path.read_text(encoding="utf-8")
         for i, line in enumerate(text.splitlines(), 1):
             if HEX.search(line) or CTOR.search(line) or INT.search(line):
@@ -1068,6 +1977,25 @@ def cmd_view_colors(root, out, err, arg_root=".", write_baseline=False):
             out.write(
                 f"lower the baseline for {rel} {rule}: {baseline[(rel, rule)]} -> 0\n"
             )
+    if base:
+        commit_reader = RepoReader(root, "commit", base)
+        if commit_reader.exists(".config/design-baseline.txt"):
+            base_baseline = read_design_baseline_path_text(
+                commit_reader.read_text(".config/design-baseline.txt")
+            )
+            for key, value in sorted(baseline.items()):
+                rel, rule = key
+                if key in base_baseline:
+                    if value > base_baseline[key]:
+                        errors.append(
+                            f"view-colors: baseline raised for {rel} {rule} from "
+                            f"{base_baseline[key]} to {value}; the baseline may only go down"
+                        )
+                elif value > 0:
+                    errors.append(
+                        f"view-colors: baseline {value} for new/renamed {rel} {rule} "
+                        "must start at 0"
+                    )
     if errors:
         err.write("\n".join(errors) + "\n")
         return 1
@@ -1076,57 +2004,90 @@ def cmd_view_colors(root, out, err, arg_root=".", write_baseline=False):
 
 
 def cmd_behaviour(root, out, err, paths_text, title, body):
-    if not any(
-        title.startswith(prefix)
-        for prefix in ("feat:", "feat(", "feat!", "fix:", "fix(", "fix!")
-    ):
-        return 0
     code = False
     doc = False
     for path in paths_text.splitlines():
         if path == "docs/behaviour.md":
             doc = True
         elif (
-            fnmatch.fnmatchcase(path, "crates/core/src/*tests*")
-            or fnmatch.fnmatchcase(path, "crates/domain/src/*tests*")
-            or fnmatch.fnmatchcase(path, "*_test.rs")
-        ):
-            continue
-        elif fnmatch.fnmatchcase(path, "crates/core/src/*.rs") or fnmatch.fnmatchcase(
-            path, "crates/domain/src/*.rs"
+            path.startswith(("crates/core/src/", "crates/domain/src/", "crates/store/src/"))
+            and path.endswith(".rs")
+            and "tests" not in path.split("/")
+            and path.rsplit("/", 1)[-1] not in ("tests.rs", "test_support.rs")
+            and not path.endswith("_test.rs")
         ):
             code = True
     if not code or doc:
         return 0
-    if any(line.startswith("Behaviour: unchanged") for line in body.splitlines()):
-        return 0
-    kind = title.split(":", 1)[0]
+    reason = None
+    for line in body.splitlines():
+        match = re.match(r"^\s*Behaviour:\s*unchanged,\s*(.*?)\s*$", line)
+        if match:
+            if len(match.group(1)) >= 10:
+                return 0
+            reason = match.group(1)
+    if reason is not None:
+        err.write(
+            "behaviour-check: the line 'Behaviour: unchanged, <why>' needs a real reason "
+            "of at least 10 characters.\n"
+        )
+        return 1
     err.write(
-        f"behaviour-check: this {kind} changes kg-core or kg-domain code but not docs/behaviour.md.\n"
+        "behaviour-check: this PR changes kg-core, kg-domain or kg-store code but not "
+        "docs/behaviour.md.\n"
     )
     err.write(
         "behaviour-check: say the new behaviour there, or add a body line "
-        "'Behaviour: unchanged, <why>'.\n"
+        "'Behaviour: unchanged, <why>' with a real reason.\n"
     )
     return 1
 
 
-MD_IMAGE = re.compile(r"!\[[^\]]*\]\(\s*https://\w[^\s)]+", re.I)
-MD_IMAGE_ANY = re.compile(r"!\[[^\]]*\]\([^)]*\)")
-HTML_IMAGE = re.compile(
-    r"""<img\b[^>]*?(?<![\w-])src\s*=\s*["']?https://\w[^"'\s>]+""", re.I
-)
-HTML_IMAGE_ANY = re.compile(r"<img\b[^>]*>", re.I)
+def embedded_image_urls(body):
+    text = re.sub(r"```.*?```", "", body, flags=re.S)
+    text = re.sub(r"`[^`\n]*`", "", text)
+    urls = []
+    for match in re.finditer(r"!\[[^\]]*\]\(\s*([^)\s]+)(?:\s+[^)]*)?\)", text, re.I):
+        urls.append(match.group(1))
+    for match in re.finditer(
+        r"""<img\b[^>]*?(?<![\w-])src\s*=\s*["']?([^"'\s>]+)""", text, re.I
+    ):
+        urls.append(match.group(1))
+    return urls
+
+
+def is_github_attachment_url(url):
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return False
+    if parsed.scheme != "https" or not parsed.hostname:
+        return False
+    host = parsed.hostname.lower()
+    if host == "github.com":
+        return parsed.path.startswith("/user-attachments/")
+    return host in {
+        "user-images.githubusercontent.com",
+        "private-user-images.githubusercontent.com",
+        "objects.githubusercontent.com",
+    }
 
 
 def has_embedded_screenshot(body):
-    text = re.sub(r"```.*?```", "", body, flags=re.S)
-    text = re.sub(r"`[^`\n]*`", "", text)
-    return bool(MD_IMAGE.search(text) or HTML_IMAGE.search(text))
+    return any(is_github_attachment_url(url) for url in embedded_image_urls(body))
+
+
+def screenshot_in_git_log(root, url):
+    messages = git(root, ["log", "--all", "--format=%B"])
+    if messages.returncode == 0 and url in messages.stdout:
+        return True
+    diff = git(root, ["log", "--all", "-S", url, "--format=%H", "-n", "1"])
+    return diff.returncode == 0 and bool(diff.stdout.strip())
 
 
 def body_prose(body):
-    return HTML_IMAGE_ANY.sub("", MD_IMAGE_ANY.sub("", body))
+    text = re.sub(r"<img\b[^>]*>", "", body, flags=re.I)
+    return re.sub(r"!\[[^\]]*\]\([^)]*\)", "", text)
 
 
 def cmd_pr_body(root, out, err, body_text, env):
@@ -1161,26 +2122,49 @@ def cmd_pr_body(root, out, err, body_text, env):
         errors.append(
             f"the body is {size} characters outside comments; the limit is 1200"
         )
-    want = env.get("SIZE_COST", "").strip()
-    if want and want not in body:
-        errors.append(f"the body needs the line: {want}")
+    want = env.get("SIZE_COST", "")
+    for line in (raw.strip() for raw in want.splitlines()):
+        if line and line not in body:
+            errors.append(f"the body needs the line: {line}")
+    scene_dir = root / "scripts" / "smoke-scenes"
+    scenes = {p.stem for p in scene_dir.glob("*.sh")} if scene_dir.is_dir() else set()
     if env.get("UI_CHANGED") == "1":
         screens = next((line for line in lines if re.match(r"^Screens:", line)), "")
-        if not re.match(r"^Screens: \w", screens):
+        if not re.match(r"^Screens:\s*\S", screens):
             errors.append(
                 'a user-facing UI change needs a "Screens: <scene>" line from sh scripts/smoke.sh --scene'
             )
-        elif re.search(r"\b(browser|chat)\b", screens) and "skipped" not in screens.lower():
-            errors.append(
-                "browser and chat page pixels are skipped offscreen; say "
-                '"skipped" on the Screens line so a skipped proof is not counted as proven'
-            )
-        if not has_embedded_screenshot(body):
+        else:
+            rest = screens.split(":", 1)[1].strip()
+            rest = re.sub(r"\([^)]*\)\s*$", "", rest).strip()
+            names = [part for part in re.split(r"[\s,]+", rest) if part]
+            if not names:
+                errors.append('the Screens line needs a scene name from scripts/smoke-scenes/*.sh')
+            for name in names:
+                if name not in scenes:
+                    errors.append(
+                        f"Screens names unknown scene {name!r}; use one of: "
+                        + ", ".join(sorted(scenes))
+                    )
+            if re.search(r"\b(browser|chat)\b", rest) and "skipped" not in screens.lower():
+                errors.append(
+                    "browser and chat page pixels are skipped offscreen; say "
+                    '"skipped" on the Screens line so a skipped proof is not counted as proven'
+                )
+        urls = embedded_image_urls(body)
+        valid_urls = [url for url in urls if is_github_attachment_url(url)]
+        if not urls or not valid_urls:
             errors.append(
                 "a user-facing UI change needs an embedded screenshot in the PR body: "
-                "add ![after](https://...) or <img src=\"https://...\"> with an https:// URL "
-                "(upload the image to the PR and paste its URL; local paths do not render on GitHub)"
+                "add ![after](https://github.com/user-attachments/assets/...) or "
+                '<img src="https://github.com/user-attachments/assets/..."> '
+                "(GitHub attachment hosts only; local paths do not render on GitHub)"
             )
+        for url in valid_urls:
+            if screenshot_in_git_log(root, url):
+                errors.append(
+                    f"screenshot URL already appears in git log: {url}; attach a fresh capture"
+                )
     if errors:
         for error in errors:
             err.write(f"pr-body-check: {error}\n")
@@ -1189,9 +2173,12 @@ def cmd_pr_body(root, out, err, body_text, env):
     return 0
 
 
-def run_jscpd(root, out, err, write_baseline, command, env):
+def run_jscpd(root, out, err, write_baseline, command, env, base=None):
     baseline_path = root / ".config" / "jscpd-baseline.txt"
     baseline_rel = ".config/jscpd-baseline.txt"
+    if base and not is_commit(root, base):
+        err.write(f"jscpd-check: base {base} is not a commit\n")
+        return 1
     if not baseline_path.is_file() and not write_baseline:
         err.write(f"jscpd-check: missing {baseline_rel}\n")
         return 1
@@ -1206,6 +2193,8 @@ def run_jscpd(root, out, err, write_baseline, command, env):
             "--output",
             str(tmp_path),
         ]
+        if base:
+            cmd.extend(["--baseline-from-ref", base, "--fail-on-new-clones"])
         try:
             p = subprocess.run(
                 cmd,
@@ -1265,6 +2254,23 @@ def run_jscpd(root, out, err, write_baseline, command, env):
         return 1
     base_clones = counts["clones"]
     base_lines = counts["duplicated_lines"]
+    if base:
+        commit_reader = RepoReader(root, "commit", base)
+        if commit_reader.exists(baseline_rel):
+            base_counts = {}
+            for raw in commit_reader.read_text(baseline_rel).splitlines():
+                parts = raw.split()
+                if len(parts) == 2 and re.fullmatch(r"[0-9]+", parts[1]):
+                    base_counts[parts[0]] = int(parts[1])
+            for key in ("clones", "duplicated_lines"):
+                value = counts.get(key, 0)
+                old = base_counts.get(key, 0)
+                if value > old:
+                    err.write(
+                        f"jscpd-check: baseline {key} {value} is above the base of {old}; "
+                        "baselines may only go down\n"
+                    )
+                    return 1
     if clones > base_clones or lines > base_lines:
         if clones > base_clones:
             err.write(
@@ -1366,12 +2372,126 @@ def jscpd_selftest(root, out, err):
     return 0
 
 
-def cmd_jscpd(root, out, err, selftest=False, write_baseline=False, command=None):
+def cmd_jscpd(root, out, err, selftest=False, write_baseline=False, command=None, base=None):
     if selftest:
         return jscpd_selftest(root, out, err)
     return run_jscpd(
-        root, out, err, write_baseline, command or ["jscpd"], os.environ.copy()
+        root, out, err, write_baseline, command or ["jscpd"], os.environ.copy(), base
     )
+
+
+def cmd_rules(root, out, err):
+    if not need_ast_grep(root, "ast-rules", err):
+        return 1
+    p = subprocess.run(
+        [
+            "ast-grep",
+            "scan",
+            "-c",
+            ".config/sgconfig.yml",
+            "--filter",
+            "^(doc-attribute|bool-alias|attribute-suppress|test-sleep|store-positional-get)$",
+            "--json=stream",
+            "crates",
+        ],
+        cwd=root,
+        capture_output=True,
+        text=True,
+    )
+    if p.returncode > 1 or (p.returncode == 1 and not p.stdout.strip()):
+        if p.stderr:
+            err.write(p.stderr)
+        err.write("ast-rules: ast-grep could not scan\n")
+        return 1
+    fails = []
+    for raw in p.stdout.splitlines():
+        if not raw.strip():
+            continue
+        try:
+            hit = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        file_name = hit.get("file", "")
+        try:
+            rel = Path(file_name).resolve().relative_to(Path(root).resolve()).as_posix()
+        except ValueError:
+            rel = file_name.replace(os.sep, "/")
+        line = hit.get("range", {}).get("start", {}).get("line", 0) + 1
+        fails.append(
+            f"ast-rules: {rel}:{line}: {hit.get('message', '')} ({hit.get('ruleId', '')})"
+        )
+    if fails:
+        for line in sorted(fails):
+            err.write(f"{line}\n")
+        return 1
+    out.write("ast-rules: new ast-grep bans pass\n")
+    return 0
+
+
+def cmd_ast_test(root, out, err):
+    if not need_ast_grep(root, "ast-grep-test", err):
+        return 1
+    p = subprocess.run(
+        ["ast-grep", "test", "-c", ".config/sgconfig.yml", "--skip-snapshot-tests"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+    )
+    if p.returncode != 0:
+        if p.stdout:
+            err.write(p.stdout)
+        if p.stderr:
+            err.write(p.stderr)
+        err.write("ast-grep-test: ast-grep rule tests failed\n")
+        return 1
+    out.write("ast-grep-test: ast-grep rules pass their cases\n")
+    return 0
+
+
+def cmd_deny(root, out, err):
+    p = subprocess.run(
+        [
+            "cargo",
+            "deny",
+            "--config",
+            ".config/deny.toml",
+            "check",
+            "advisories",
+            "licenses",
+            "bans",
+            "sources",
+        ],
+        cwd=root,
+        capture_output=True,
+        text=True,
+    )
+    if p.returncode != 0:
+        if p.stdout:
+            out.write(p.stdout)
+        if p.stderr:
+            err.write(p.stderr)
+        err.write("deny: cargo deny checks failed\n")
+        return 1
+    out.write("deny: cargo deny checks pass\n")
+    return 0
+
+
+def cmd_shear(root, out, err):
+    p = subprocess.run(
+        ["cargo", "shear"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+    )
+    if p.returncode != 0:
+        if p.stdout:
+            out.write(p.stdout)
+        if p.stderr:
+            err.write(p.stderr)
+        err.write("shear: cargo shear failed\n")
+        return 1
+    out.write("shear: cargo shear passes\n")
+    return 0
 
 
 def load_wincheck(root):
@@ -1457,7 +2577,7 @@ def cmd_all(root, out, err, no_jscpd=False, base_arg=None, body_file=None):
         checks.append((name, fn))
 
     add("typos", lambda log: cmd_typos(root, log, log))
-    add("glossary", lambda log: cmd_glossary(root, log, log))
+    add("glossary", lambda log: cmd_glossary(root, log, log, base))
     add("leftover", lambda log: cmd_leftover(root, log, log))
     add("test-env", lambda log: cmd_test_env(root, log, log))
     add(
@@ -1466,12 +2586,20 @@ def cmd_all(root, out, err, no_jscpd=False, base_arg=None, body_file=None):
     )
     if not skip_rust:
         if not no_jscpd:
-            add("jscpd", lambda log: cmd_jscpd(root, log, log))
+            add(
+                "jscpd",
+                lambda log: cmd_jscpd(root, log, log, base=base),
+            )
+        add("ast-rules", lambda log: cmd_rules(root, log, log))
+        add("ast-test", lambda log: cmd_ast_test(root, log, log))
+        add("reachability", lambda log: cmd_reachability(root, log, log))
         add("size-budget", lambda log: cmd_size_budget(root, log, log, base=base))
         add("crate-boundaries", lambda log: cmd_crate_boundaries(root, log, log))
         add("notices", lambda log: cmd_notices(root, log, log))
-        add("view-colors", lambda log: cmd_view_colors(root, log, log))
+        add("view-colors", lambda log: cmd_view_colors(root, log, log, base=base))
         add("wincheck", lambda log: cmd_wincheck(root, log, log, ".", base))
+        add("deny", lambda log: cmd_deny(root, log, log))
+        add("shear", lambda log: cmd_shear(root, log, log))
         add("fmt", lambda log: cmd_fmt(root, log, log))
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, len(checks))) as pool:
         futures = [pool.submit(run_one, fn) for _, fn in checks]
@@ -1492,15 +2620,15 @@ def cmd_all(root, out, err, no_jscpd=False, base_arg=None, body_file=None):
         if skip_rust and name == "comments":
             out.write("skip rust checks (docs-only diff)\n")
     if body_path is not None:
-        cost = ""
+        cost_lines = []
         for (name, _fn), (_rc, log) in zip(checks, results):
             if name == "size-budget":
-                cost = "\n".join(
+                cost_lines.extend(
                     line for line in log.splitlines() if line.startswith("Cost:")
                 )
         body_text = body_path.read_text(encoding="utf-8")
         env = os.environ.copy()
-        env["SIZE_COST"] = cost
+        env["SIZE_COST"] = "\n".join(cost_lines)
         ui_diff = git(
             root, ["diff", "--name-only", "--diff-filter=d", base, "HEAD"]
         )
@@ -1531,6 +2659,29 @@ def cmd_all(root, out, err, no_jscpd=False, base_arg=None, body_file=None):
     return 0
 
 
+def git_fixture_commit(repo, message="base"):
+    env = os.environ.copy()
+    env.update(
+        {
+            "GIT_AUTHOR_NAME": "t",
+            "GIT_AUTHOR_EMAIL": "t@example.com",
+            "GIT_COMMITTER_NAME": "t",
+            "GIT_COMMITTER_EMAIL": "t@example.com",
+        }
+    )
+    for args in (
+        ["git", "init", "-q", "-b", "main"],
+        ["git", "config", "user.email", "t@example.com"],
+        ["git", "config", "user.name", "t"],
+        ["git", "config", "commit.gpgsign", "false"],
+        ["git", "add", "-A"],
+        ["git", "commit", "-q", "-m", message],
+    ):
+        p = subprocess.run(args, cwd=repo, capture_output=True, text=True, env=env)
+        if p.returncode != 0:
+            raise RuntimeError(f"{args}: {p.stdout}\n{p.stderr}")
+
+
 def cmd_selftest(root, out, err):
     ok = True
 
@@ -1553,10 +2704,12 @@ def cmd_selftest(root, out, err):
         and is_product_file("vendor/kit/src/lib.rs", "vendor"),
     )
 
-    def pr(body, env=None):
+    shot = "https://github.com/user-attachments/assets/" + os.urandom(16).hex()
+
+    def pr(body, env=None, root_override=None):
         o = io.StringIO()
         e = io.StringIO()
-        rc = cmd_pr_body(root, o, e, body, env or {})
+        rc = cmd_pr_body(root_override or root, o, e, body, env or {})
         return rc, o.getvalue() + e.getvalue()
 
     rc, log = pr("## What\nChanged.\n\n## Why\nBecause.\n")
@@ -1569,10 +2722,14 @@ def cmd_selftest(root, out, err):
     check("pr-body length", rc == 1 and "limit is 1200" in log, log)
     rc, log = pr("## What\nChanged.\n\n## Why\nBecause.\n", {"SIZE_COST": "Cost: x"})
     check("pr-body cost", rc == 1 and "the body needs the line: Cost: x" in log, log)
+    rc, log = pr(
+        "## What\nChanged.\n\n## Why\nBecause.\n\nCost: one\n\nBetween.\n\nCost: two\n",
+        {"SIZE_COST": "Cost: one\nCost: two"},
+    )
+    check("pr-body multiple cost lines", rc == 0, log)
     rc, log = pr("## What\nChanged.\n\n## Why\nBecause.\n", {"UI_CHANGED": "1"})
     check("pr-body screens", rc == 1 and "Screens:" in log, log)
     ui = "## What\nChanged.\n\n## Why\nBecause.\n\n## Notes\nScreens: threads\n"
-    shot = "https://github.com/user-attachments/assets/12345678-1234-1234-1234-123456789abc"
     rc, log = pr(ui, {"UI_CHANGED": "1"})
     check("pr-body ui needs screenshot", rc == 1 and "embedded screenshot" in log, log)
     rc, log = pr(ui + "\n![after](/tmp/after.png)\n", {"UI_CHANGED": "1"})
@@ -1621,6 +2778,31 @@ def cmd_selftest(root, out, err):
         rc == 1 and "embedded screenshot" in log,
         log,
     )
+    rc, log = pr(ui + "\n![a](https://example.com/a.png)\n", {"UI_CHANGED": "1"})
+    check(
+        "pr-body ui rejects non-GitHub screenshot host",
+        rc == 1 and "embedded screenshot" in log,
+        log,
+    )
+    bad_scene = ui.replace("Screens: threads", "Screens: not-a-scene") + f"\n![after]({shot})\n"
+    rc, log = pr(bad_scene, {"UI_CHANGED": "1"})
+    check("pr-body rejects unknown scene", rc == 1 and "unknown scene" in log, log)
+    good_scene = ui.replace("Screens: threads", "Screens: threads (page pixels skipped)") + f"\n![after]({shot})\n"
+    rc, log = pr(good_scene, {"UI_CHANGED": "1"})
+    check("pr-body accepts scene note", rc == 0, log)
+    with tempfile.TemporaryDirectory(prefix="check-selftest-log-") as tmp:
+        probe = Path(tmp)
+        (probe / "scripts" / "smoke-scenes").mkdir(parents=True)
+        (probe / "scripts" / "smoke-scenes" / "threads.sh").write_text("#!/bin/sh\n", encoding="utf-8")
+        (probe / "README.md").write_text("base\n", encoding="utf-8")
+        git_fixture_commit(probe, f"chore: old screenshot {shot}")
+        body = ui + f"\n![after]({shot})\n"
+        rc, log = pr(body, {"UI_CHANGED": "1"}, probe)
+        check(
+            "pr-body rejects screenshot already in git log",
+            rc == 1 and "already appears in git log" in log,
+            log,
+        )
     long_url = shot + "-" + "a" * 120
     long_body = ui + "".join(f"\n![shot {i}]({long_url}{i})" for i in range(8))
     rc, log = pr(long_body, {"UI_CHANGED": "1"})
@@ -1660,6 +2842,11 @@ def cmd_selftest(root, out, err):
         "ui-changed ui kagan tests.rs",
         uic(["crates/ui/src/kagan/tests.rs"])[0] == 1,
     )
+    check(
+        "ui-changed host_client non-visual",
+        uic(["crates/ui/src/host_client.rs", "crates/ui/src/host_client/events.rs"])[0] == 1,
+    )
+    check("ui-changed host_client views non-visual", uic(["crates/ui/src/host_client/views.rs"])[0] == 1)
     check("ui-changed kit", uic(["vendor/kit/src/component/icon.rs"])[0] == 0)
     check("ui-changed webview", uic(["crates/webview/src/macos/page.rs"])[0] == 0)
     check("ui-changed assets", uic(["assets/brand/kagan-logo-white.svg"])[0] == 0)
@@ -1676,11 +2863,21 @@ def cmd_selftest(root, out, err):
         rc = cmd_behaviour(root, o, e, "\n".join(paths) + "\n", title, body)
         return rc, o.getvalue() + e.getvalue()
 
-    check("behaviour docs title", beh(["crates/core/src/lib.rs"], "docs: x", "")[0] == 0)
-    check("behaviour core code", beh(["crates/core/src/lib.rs"], "fix: x", "")[0] == 1)
+    check("behaviour docs title still checks core", beh(["crates/core/src/lib.rs"], "docs: x", "")[0] == 1)
+    check("behaviour store code", beh(["crates/store/src/lib.rs"], "chore: x", "")[0] == 1)
+    check("behaviour domain code", beh(["crates/domain/src/lib.rs"], "refactor: x", "")[0] == 1)
+    check(
+        "behaviour unchanged short reason",
+        beh(["crates/core/src/lib.rs"], "fix: x", "Behaviour: unchanged, why\n")[0] == 1,
+    )
     check(
         "behaviour unchanged",
-        beh(["crates/core/src/lib.rs"], "fix: x", "Behaviour: unchanged, why\n")[0] == 0,
+        beh(
+            ["crates/core/src/lib.rs"],
+            "fix: x",
+            "Behaviour: unchanged, no user-visible change\n",
+        )[0]
+        == 0,
     )
     check(
         "behaviour doc file",
@@ -1737,14 +2934,55 @@ def cmd_selftest(root, out, err):
                 rc == 1 and label in (o.getvalue() + e.getvalue()),
                 o.getvalue() + e.getvalue(),
             )
+        (probe / "crates" / "ui" / "src" / "paint.rs").unlink()
+        kagan_design = probe / "crates" / "ui" / "src" / "kagan" / "design"
+        kagan_design.mkdir(parents=True)
+        (kagan_design / "paint.rs").write_text("const C: u32 = 0x2a251f_u32;\n", encoding="utf-8")
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_view_colors(probe, o, e, str(probe))
+        check(
+            "view-colors kagan/design is not exempt",
+            rc == 1 and "color literal" in (o.getvalue() + e.getvalue()),
+            o.getvalue() + e.getvalue(),
+        )
+        (kagan_design / "paint.rs").unlink()
+        (probe / "crates" / "ui" / "src" / "design").mkdir(parents=True)
+        (probe / "crates" / "ui" / "src" / "design" / "paint.rs").write_text(
+            "const C: u32 = 0x2a251f_u32;\n", encoding="utf-8"
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_view_colors(probe, o, e, str(probe))
+        check("view-colors exact design prefix exempt", rc == 0, o.getvalue() + e.getvalue())
+    with tempfile.TemporaryDirectory(prefix="check-selftest-design-base-") as tmp:
+        probe = Path(tmp)
+        (probe / ".config").mkdir()
+        src = probe / "crates" / "ui" / "src"
+        src.mkdir(parents=True)
+        (src / "paint.rs").write_text("fn f() { let _ = px(4.); }\n", encoding="utf-8")
+        (probe / ".config" / "design-baseline.txt").write_text(
+            "crates/ui/src/paint.rs px: 1\n", encoding="utf-8"
+        )
+        git_fixture_commit(probe)
+        (probe / ".config" / "design-baseline.txt").write_text(
+            "crates/ui/src/paint.rs px: 2\n", encoding="utf-8"
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_view_colors(probe, o, e, ".", False, "HEAD")
+        check(
+            "view-colors base ratchet rejects raised baseline",
+            rc == 1 and "may only go down" in e.getvalue(),
+            o.getvalue() + e.getvalue(),
+        )
 
     with tempfile.TemporaryDirectory(prefix="check-selftest-size-") as tmp:
         probe = Path(tmp)
         (probe / ".config").mkdir()
         (probe / "crates" / "a" / "src").mkdir(parents=True)
-        (probe / ".config" / "size-budget.txt").write_text(
-            "target 10\nvendor_ceiling 0\nallow_expect 0\n", encoding="utf-8"
-        )
+        budget = "allow_expect 0\nvendor_ceiling 0\ncrate a 1\n"
+        (probe / ".config" / "size-budget.txt").write_text(budget, encoding="utf-8")
         (probe / "crates" / "a" / "src" / "lib.rs").write_text(
             "fn a() {}\n", encoding="utf-8"
         )
@@ -1757,8 +2995,7 @@ def cmd_selftest(root, out, err):
             o.getvalue() + e.getvalue(),
         )
         (probe / ".config" / "size-budget.txt").write_text(
-            "target 10\nvendor_ceiling 0\nallow_expect 0\ncrates/a/src/lib.rs 0\n",
-            encoding="utf-8",
+            "allow_expect 0\nvendor_ceiling 0\ncrate a 0\n", encoding="utf-8"
         )
         o = io.StringIO()
         e = io.StringIO()
@@ -1768,11 +3005,310 @@ def cmd_selftest(root, out, err):
             rc == 1 and "above its ceiling of 0" in e.getvalue(),
             o.getvalue() + e.getvalue(),
         )
+        (probe / ".config" / "size-budget.txt").write_text(
+            "allow_expect 0\nvendor_ceiling 0\n", encoding="utf-8"
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_size_budget(probe, o, e)
+        check(
+            "size-budget missing crate ceiling",
+            rc == 1 and "no crate ceiling" in e.getvalue(),
+            o.getvalue() + e.getvalue(),
+        )
+    with tempfile.TemporaryDirectory(prefix="check-selftest-size-base-") as tmp:
+        probe = Path(tmp)
+        (probe / ".config").mkdir()
+        (probe / "crates" / "a" / "src").mkdir(parents=True)
+        (probe / ".config" / "size-budget.txt").write_text(
+            "allow_expect 0\nvendor_ceiling 0\ncrate a 2\nmax_impl Thing 1\n",
+            encoding="utf-8",
+        )
+        (probe / "crates" / "a" / "src" / "lib.rs").write_text(
+            "pub struct Thing;\nimpl Thing {}\n", encoding="utf-8"
+        )
+        git_fixture_commit(probe)
+        (probe / "crates" / "a" / "src" / "small.rs").write_text("fn small() {}\n", encoding="utf-8")
+        (probe / "crates" / "a" / "src" / "lib.rs").write_text(
+            "pub struct Thing;\nimpl Thing {}\nfn b() {}\n", encoding="utf-8"
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_size_budget(probe, o, e, "HEAD")
+        check(
+            "size-budget base rejects new micro-file",
+            rc == 1 and "new micro-file" in e.getvalue(),
+            o.getvalue() + e.getvalue(),
+        )
+        (probe / "crates" / "a" / "src" / "small.rs").unlink()
+        (probe / ".config" / "size-budget.txt").write_text(
+            "allow_expect 0\nvendor_ceiling 0\ncrate a 3\nmax_impl Thing 1\n",
+            encoding="utf-8",
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_size_budget(probe, o, e, "HEAD")
+        check(
+            "size-budget base allows raised ceiling with Cost line",
+            rc == 0 and "Cost:" in o.getvalue(),
+            o.getvalue() + e.getvalue(),
+        )
+        (probe / "crates" / "a" / "src" / "other.rs").write_text("impl Thing {}\n", encoding="utf-8")
+        (probe / ".config" / "size-budget.txt").write_text(
+            "allow_expect 0\nvendor_ceiling 0\ncrate a 4\nmax_impl Thing 2\n",
+            encoding="utf-8",
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_size_budget(probe, o, e, "HEAD")
+        check(
+            "size-budget base rejects raised max_impl",
+            rc == 1 and "max_impl Thing rose" in e.getvalue(),
+            o.getvalue() + e.getvalue(),
+        )
+        (probe / "crates" / "a" / "src" / "other.rs").unlink()
+        (probe / ".config" / "size-budget.txt").write_text(
+            "allow_expect 0\nvendor_ceiling 0\ncrate a 3\nmax_impl Thing 1\n",
+            encoding="utf-8",
+        )
+        (probe / "crates" / "a" / "src" / "two.rs").write_text(
+            "impl Widget {}\n", encoding="utf-8"
+        )
+        (probe / "crates" / "a" / "src" / "three.rs").write_text(
+            "impl Widget {}\n", encoding="utf-8"
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_size_budget(probe, o, e, "HEAD")
+        check(
+            "size-budget rejects unlisted impl scatter",
+            rc == 1 and "impl Widget spans 2 files" in e.getvalue(),
+            o.getvalue() + e.getvalue(),
+        )
+
+    with tempfile.TemporaryDirectory(prefix="check-selftest-size-nobase-") as tmp:
+        probe = Path(tmp)
+        (probe / "crates" / "a" / "src").mkdir(parents=True)
+        (probe / "crates" / "a" / "src" / "lib.rs").write_text(
+            "fn a() {}\n", encoding="utf-8"
+        )
+        git_fixture_commit(probe)
+        (probe / ".config").mkdir()
+        (probe / ".config" / "size-budget.txt").write_text(
+            "allow_expect 0\nvendor_ceiling 0\ncrate a 1\n", encoding="utf-8"
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_size_budget(probe, o, e, "HEAD")
+        check(
+            "size-budget base without budget file",
+            rc == 0,
+            o.getvalue() + e.getvalue(),
+        )
+
+    with tempfile.TemporaryDirectory(prefix="check-selftest-glossary-") as tmp:
+        probe = Path(tmp)
+        (probe / "docs").mkdir()
+        base_context = (
+            "# Context\n\n```glossary-ban\nAdd-on\tPlugin\n```\n\n"
+            "```glossary-exceptions\n# term\tpath_contains\tline_contains\treason\n"
+            "Add-on\tlegacy\told\tkept\n```\n"
+        )
+        (probe / "docs" / "CONTEXT.md").write_text(base_context, encoding="utf-8")
+        git_fixture_commit(probe)
+        (probe / "docs" / "CONTEXT.md").write_text(
+            base_context.replace("```\n", "Add-on\tnew\tnew\tnew exception\n```\n"),
+            encoding="utf-8",
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_glossary(probe, o, e, "HEAD")
+        check(
+            "glossary base ratchet rejects new exception",
+            rc == 1 and "above the base" in e.getvalue(),
+            o.getvalue() + e.getvalue(),
+        )
+
+    with tempfile.TemporaryDirectory(prefix="check-selftest-rules-") as tmp:
+        probe = Path(tmp)
+        cfg = probe / ".config"
+        cfg.mkdir()
+        shutil.copy(root / ".config" / "sgconfig.yml", cfg / "sgconfig.yml")
+        shutil.copytree(root / ".config" / "ast-grep", cfg / "ast-grep")
+        (probe / "scripts").mkdir()
+        shutil.copy(
+            root / "scripts" / "ast-grep-version", probe / "scripts" / "ast-grep-version"
+        )
+
+        def rule_case(rel, source, expect, name):
+            crates = probe / "crates"
+            if crates.exists():
+                shutil.rmtree(crates)
+            path = probe / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(source, encoding="utf-8")
+            o = io.StringIO()
+            e = io.StringIO()
+            rc = cmd_rules(probe, o, e)
+            check(name, rc == 1 and expect in e.getvalue(), o.getvalue() + e.getvalue())
+
+        rule_case(
+            "crates/x/src/lib.rs",
+            '#[doc = "bad"]\npub fn f() {}\n',
+            "doc-attribute",
+            "ast rule rejects #[doc = ...]",
+        )
+        rule_case(
+            "crates/x/src/lib.rs",
+            "type Flag = bool;\n",
+            "bool-alias",
+            "ast rule rejects bool alias",
+        )
+        rule_case(
+            "crates/x/src/lib.rs",
+            "#[allow(dead_code)]\nfn f() {}\n",
+            "attribute-suppress",
+            "ast rule rejects dead_code allow",
+        )
+        rule_case(
+            "crates/x/src/lib.rs",
+            "#[cfg_attr(\n    unix,\n    expect(unused_variables, reason = \"x\")\n)]\nfn f() {}\n",
+            "attribute-suppress",
+            "ast rule rejects multiline unused expect",
+        )
+        rule_case(
+            "crates/ui/src/tests/probe.rs",
+            "fn f() { std::thread::sleep(std::time::Duration::from_millis(1)); }\n",
+            "test-sleep",
+            "ast rule rejects sleep in ui tests",
+        )
+        rule_case(
+            "crates/store/src/store/probe.rs",
+            "fn f(row: &Row) { let _: i64 = row.get(0); }\n",
+            "store-positional-get",
+            "ast rule rejects positional store get",
+        )
+        crates = probe / "crates"
+        if crates.exists():
+            shutil.rmtree(crates)
+        support = probe / "crates" / "ui" / "src" / "tests" / "kagan" / "support.rs"
+        support.parent.mkdir(parents=True)
+        support.write_text(
+            "fn f() { std::thread::sleep(std::time::Duration::from_millis(1)); }\n",
+            encoding="utf-8",
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_rules(probe, o, e)
+        check(
+            "ast rule allows sleep in support.rs",
+            rc == 0,
+            o.getvalue() + e.getvalue(),
+        )
+        if crates.exists():
+            shutil.rmtree(crates)
+        probe_src = probe / "crates" / "x" / "src" / "tests" / "probe.rs"
+        probe_src.parent.mkdir(parents=True)
+        probe_src.write_text(
+            '#[test]\nfn t() { let key = "KG_OTHER"; let _ = std::env::var(key); }\n',
+            encoding="utf-8",
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_test_env(probe, o, e)
+        check(
+            "test-env rejects variable indirection",
+            rc == 1 and "dynamic expression" in e.getvalue(),
+            o.getvalue() + e.getvalue(),
+        )
+        probe_src.write_text(
+            '#[test]\nfn t() { let _ = std::env::var("KG_UNREVIEWED"); }\n',
+            encoding="utf-8",
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_test_env(probe, o, e)
+        check(
+            "test-env rejects unreviewed literal",
+            rc == 1 and "KG_UNREVIEWED" in e.getvalue(),
+            o.getvalue() + e.getvalue(),
+        )
+        probe_src.write_text(
+            '#[cfg(unix)]\n#[test]\nfn t() { let _ = std::env::var(\n    "KG_UNREVIEWED",\n); }\n',
+            encoding="utf-8",
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_test_env(probe, o, e)
+        check(
+            "test-env rejects multiline literal",
+            rc == 1 and "KG_UNREVIEWED" in e.getvalue(),
+            o.getvalue() + e.getvalue(),
+        )
+        probe_src.write_text(
+            '#[cfg(\n    test\n)]\nfn t() { let _ = std::env::var(\n    "KG_UNREVIEWED",\n); }\n',
+            encoding="utf-8",
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_test_env(probe, o, e)
+        check(
+            "test-env rejects multiline cfg(test)",
+            rc == 1 and "KG_UNREVIEWED" in e.getvalue(),
+            o.getvalue() + e.getvalue(),
+        )
+
+    with tempfile.TemporaryDirectory(prefix="check-selftest-reach-") as tmp:
+        probe = Path(tmp)
+        (probe / "crates" / "kg" / "src").mkdir(parents=True)
+        (probe / "crates" / "core" / "src").mkdir(parents=True)
+        (probe / "crates" / "kg" / "src" / "main.rs").write_text(
+            "fn main() { kg_core::used(); }\n", encoding="utf-8"
+        )
+        (probe / "crates" / "core" / "src" / "lib.rs").write_text(
+            "pub fn used() {}\npub fn dead() {}\n", encoding="utf-8"
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_reachability(probe, o, e)
+        check(
+            "reachability rejects dead public entrypoint",
+            rc == 1 and "pub fn dead" in e.getvalue() and "pub fn used" not in e.getvalue(),
+            o.getvalue() + e.getvalue(),
+        )
 
     o = io.StringIO()
     e = io.StringIO()
     rc = jscpd_selftest(root, o, e)
     check("jscpd selftest", rc == 0, o.getvalue() + e.getvalue())
+
+    with tempfile.TemporaryDirectory(prefix="check-selftest-jscpd-base-") as tmp:
+        probe = Path(tmp)
+        (probe / ".config").mkdir()
+        (probe / ".config" / "jscpd-baseline.txt").write_text(
+            "clones 1\nduplicated_lines 10\n", encoding="utf-8"
+        )
+        fake = probe / "fake_jscpd.py"
+        fake.write_text(
+            "import json, os, pathlib, sys\n"
+            "args = sys.argv[1:]\n"
+            "out = pathlib.Path(args[args.index('--output') + 1])\n"
+            "report = {'statistics': {'total': {'clones': 1, 'duplicatedLines': 10}}, 'duplicates': []}\n"
+            "(out / 'jscpd-report.json').write_text(json.dumps(report), encoding='utf-8')\n",
+            encoding="utf-8",
+        )
+        git_fixture_commit(probe)
+        (probe / ".config" / "jscpd-baseline.txt").write_text(
+            "clones 2\nduplicated_lines 10\n", encoding="utf-8"
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = run_jscpd(probe, o, e, False, [sys.executable, str(fake)], os.environ.copy(), "HEAD")
+        check(
+            "jscpd base ratchet rejects raised baseline",
+            rc == 1 and "above the base of 1" in e.getvalue(),
+            o.getvalue() + e.getvalue(),
+        )
 
     if not ok:
         err.write("check.py: selftest failed\n")
@@ -1798,6 +3334,7 @@ def build_parser():
     p.add_argument("body", nargs="?")
     p = sub.add_parser("typos", help="run typos with the pinned version")
     p = sub.add_parser("glossary", help="check docs/CONTEXT.md banned synonyms")
+    p.add_argument("--base")
     p = sub.add_parser("leftover", help="reject TEMP/HACK comments and branch cache saves")
     p = sub.add_parser("test-env", help="check tests read only env vars they set")
     p = sub.add_parser("comments", help="check comment and doc-comment rules")
@@ -1807,13 +3344,20 @@ def build_parser():
     p = sub.add_parser("jscpd", help="run the copy guard")
     p.add_argument("--selftest", action="store_true")
     p.add_argument("--baseline", action="store_true")
+    p.add_argument("--base")
     p.add_argument("tool", nargs=argparse.REMAINDER)
     p = sub.add_parser("size-budget", help="check product Rust line budgets")
     p.add_argument("--base")
+    p = sub.add_parser("reachability", help="check public entrypoints have callers from kg main")
+    p = sub.add_parser("ast-rules", help="run new ast-grep bans over crates")
+    p = sub.add_parser("ast-test", help="run ast-grep rule fixtures")
+    p = sub.add_parser("deny", help="run cargo deny checks")
+    p = sub.add_parser("shear", help="run cargo shear")
     p = sub.add_parser("crate-boundaries", help="check the workspace crate graph")
     p = sub.add_parser("notices", help="check third-party notices match Cargo.lock")
     p = sub.add_parser("view-colors", help="check views use design tokens")
     p.add_argument("--baseline", action="store_true")
+    p.add_argument("--base")
     p.add_argument("root", nargs="?", default=".")
     p = sub.add_parser("behaviour", help="check docs/behaviour.md for feat/fix PRs")
     p = sub.add_parser("ui-changed", help="exit 0 when stdin paths touch user-facing UI")
@@ -1847,7 +3391,7 @@ def main(argv=None):
     if command == "typos":
         return cmd_typos(root, out, err)
     if command == "glossary":
-        return cmd_glossary(root, out, err)
+        return cmd_glossary(root, out, err, args.base)
     if command == "leftover":
         return cmd_leftover(root, out, err)
     if command == "test-env":
@@ -1858,15 +3402,25 @@ def main(argv=None):
         cmd = list(args.tool)
         if cmd and cmd[0] == "--":
             cmd = cmd[1:]
-        return cmd_jscpd(root, out, err, args.selftest, args.baseline, cmd or None)
+        return cmd_jscpd(root, out, err, args.selftest, args.baseline, cmd or None, args.base)
     if command == "size-budget":
         return cmd_size_budget(root, out, err, args.base)
     if command == "crate-boundaries":
         return cmd_crate_boundaries(root, out, err)
+    if command == "reachability":
+        return cmd_reachability(root, out, err)
+    if command == "ast-rules":
+        return cmd_rules(root, out, err)
+    if command == "ast-test":
+        return cmd_ast_test(root, out, err)
+    if command == "deny":
+        return cmd_deny(root, out, err)
+    if command == "shear":
+        return cmd_shear(root, out, err)
     if command == "notices":
         return cmd_notices(root, out, err)
     if command == "view-colors":
-        return cmd_view_colors(root, out, err, args.root, args.baseline)
+        return cmd_view_colors(root, out, err, args.root, args.baseline, args.base)
     if command == "behaviour":
         return cmd_behaviour(root, out, err, sys.stdin.read(), os.environ.get("TITLE", ""), os.environ.get("BODY", ""))
     if command == "ui-changed":

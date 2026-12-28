@@ -1,3 +1,7 @@
+#![expect(
+    clippy::disallowed_types,
+    reason = "temporary W0-B allowlist: std::process::Command call sites are cleaned up in W1 and W2"
+)]
 #![cfg(unix)]
 
 use std::os::unix::fs::PermissionsExt as _;

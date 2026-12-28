@@ -12,7 +12,9 @@ use crate::workspace::Workspace;
 use super::{TestWorkspace, WeakTestWorkspace, current, pump_events, pumped};
 
 impl Workspace {
-    #[doc = "# Panics\n\nPanics when no workspace is open."]
+    /// # Panics
+    ///
+    /// Panics when no workspace is open.
     #[must_use]
     pub fn global<C: ?Sized>(_cx: &C) -> TestWorkspace {
         match current() {

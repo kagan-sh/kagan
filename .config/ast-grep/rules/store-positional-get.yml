@@ -1,0 +1,13 @@
+id: store-positional-get
+language: rust
+severity: error
+message: "read a store column by its name, not by position"
+rule:
+  any:
+    - pattern: $ROW.get($INDEX)
+    - pattern: $ROW.get::<$$$TYPES>($INDEX)
+constraints:
+  INDEX:
+    regex: '^[0-9]+$'
+files:
+  - "crates/store/src/store/**/*.rs"

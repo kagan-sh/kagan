@@ -14,7 +14,7 @@ pub enum WorkspaceEvent {
     Settings,
     ProjectSettings(kg_domain::ProjectId),
     SettingsPlugins,
-    #[doc = "Show the automations page, with a new automation for this project when one is named"]
+    /// Show the automations page, with a new automation for this project when one is named
     Automations(Option<kg_domain::ProjectId>),
     NewPlugin,
     NewSkill,
@@ -24,17 +24,17 @@ pub enum WorkspaceEvent {
         project_id: ProjectId,
     },
     Changed,
-    #[doc = "A terminal's screen changed: the program's, or an extra one by number."]
+    /// A terminal's screen changed: the program's, or an extra one by number.
     Screen(ThreadId, Option<u32>),
     Waiting(ThreadId),
     Finished(ThreadId),
-    #[doc = "A thread may need the person; the window decides whether to post a system notification"]
+    /// A thread may need the person; the window decides whether to post a system notification
     Notice(ThreadId, kg_domain::NotifyReason),
-    #[doc = "A thread's waiting messages changed: the window redraws the rows over its box"]
+    /// A thread's waiting messages changed: the window redraws the rows over its box
     Queue(ThreadId),
-    #[doc = "`kg notify test`: post one test system notification"]
+    /// `kg notify test`: post one test system notification
     NotifyTest,
-    #[doc = "An automation paused itself: its name, and why"]
+    /// An automation paused itself: its name, and why
     AutomationPaused(String, String),
 }
 #[derive(Clone, Debug, PartialEq, Eq)]

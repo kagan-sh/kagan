@@ -1,3 +1,7 @@
+#![expect(
+    clippy::disallowed_types,
+    reason = "temporary W0-B allowlist: std::process::Command call sites are cleaned up in W1 and W2"
+)]
 use clap::{FromArgMatches, Parser};
 use std::path::PathBuf;
 
@@ -463,6 +467,28 @@ fn cli_plugin_commands() {
             thread_id: Some(ThreadId("thr_3".into())),
         })
     );
+}
+
+#[test]
+fn top_level_command_variants_stay_the_five_named_ones() {
+    fn kind(args: &[&str]) -> &'static str {
+        match Cli::try_parse_from(std::iter::once("kg").chain(args.iter().copied()))
+            .expect("a top-level command parses")
+            .command
+            .expect("a subcommand is present")
+        {
+            Command::Mcp { .. } => "mcp",
+            Command::Host { .. } => "host",
+            Command::Connect { .. } => "connect",
+            Command::Op(_) => "op",
+            Command::Plugin(_) => "plugin",
+        }
+    }
+    assert_eq!(kind(&["mcp", "--thread", "t"]), "mcp");
+    assert_eq!(kind(&["host", "status"]), "host");
+    assert_eq!(kind(&["connect", "127.0.0.1:1"]), "connect");
+    assert_eq!(kind(&["probe"]), "plugin");
+    assert_eq!(kind(&["status"]), "op");
 }
 
 #[test]
