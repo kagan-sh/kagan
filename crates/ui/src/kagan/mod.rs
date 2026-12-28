@@ -66,7 +66,6 @@ mod surface;
 mod tabs;
 mod throttle;
 mod update;
-mod usage;
 mod variables;
 pub(crate) mod web_panel;
 pub(crate) use web_panel::drop_plugin as drop_web_panel;

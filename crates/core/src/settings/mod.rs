@@ -89,7 +89,6 @@ const PREFERENCES: &[(&str, Kind)] = &[
     (prefs::PLUGIN_STATUS, Kind::Flag),
     (prefs::PLUGIN_SAFE_MODE, Kind::Flag),
     (prefs::UPDATE_CHECK, Kind::Flag),
-    (prefs::USAGE_LIMITS, Kind::Flag),
     (prefs::SETUP_GUIDE, Kind::Flag),
     (prefs::SIDEBAR_ORDER, Kind::SidebarOrder),
     (prefs::SIDEBAR_HIDE_EMPTY_PROJECTS, Kind::Flag),
@@ -267,7 +266,6 @@ pub(crate) async fn preference(
                 key: key.clone(),
                 value: value.clone(),
             };
-            let usage_off = key == prefs::USAGE_LIMITS && value == serde_json::Value::Bool(false);
             let safe_mode =
                 (key == prefs::PLUGIN_SAFE_MODE).then(|| value.as_bool().unwrap_or(false));
             let key = key.clone();
@@ -275,9 +273,6 @@ pub(crate) async fn preference(
             database
                 .call(move |store| store.set_setting(&key, &saved))
                 .await?;
-            if usage_off {
-                handle.update(|workspace, _| workspace.usage.clear())?;
-            }
             if let Some(on) = safe_mode {
                 handle.forward(crate::PluginRequest::SafeMode(on)).await?;
             }

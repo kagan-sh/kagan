@@ -16,14 +16,6 @@ If a setup script fails, read the error on the New thread screen, fix the script
 
 **Run as: Chat** needs an Agent Client Protocol (ACP) adapter: `claude`, `codex`, `agy`, `opencode`, or `kimi`. For other agents or custom commands, switch **Run as** to **Terminal**. See [Agents & usage](agents.md#chat-acp-vs-terminal).
 
-## `agy` shows signed out or expired usage
-
-Run `agy login` in a terminal, or click **Sign in…** in **Usage** (`Cmd+Alt+U` / `Ctrl+Shift+K, U`).
-
-## Provider Usage times out or shows nothing
-
-Antigravity (`agy usage --json`) has a 10-second timeout; **Retry** works after the 30-second throttle window. If Usage is hidden, check that **Usage limits** is enabled in Settings → General (`kg preference set usage-limits true`).
-
 ## An automation paused itself
 
 kagan pauses an automation after **3 consecutive failed runs** and posts an activity log notice. Open **Automations** (`Cmd+Alt+A` / `Ctrl+Shift+K, A`), inspect the last-run error, fix the prompt or program, and click **Resume**.

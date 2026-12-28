@@ -11,6 +11,9 @@ mod column;
 mod error;
 mod schema;
 mod store;
+#[cfg(any(test, feature = "test"))]
+#[path = "tests/support.rs"]
+mod support;
 #[cfg(test)]
 mod tests;
 

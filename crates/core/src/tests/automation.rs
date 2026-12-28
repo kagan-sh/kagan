@@ -406,8 +406,8 @@ async fn a_one_time_automation_that_cannot_start_waits_before_it_retries(cx: &mu
 #[gpui::test]
 async fn a_start_that_fails_before_its_thread_is_saved_is_not_a_run(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let raw = rusqlite::Connection::open(fixture.dir.path().join("kagan.sqlite3")).unwrap();
-    raw.execute_batch(
+    let raw = kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3")).unwrap();
+    raw.test_execute_batch(
         "CREATE TRIGGER no_threads BEFORE INSERT ON threads BEGIN SELECT RAISE(ABORT, 'blocked'); END;",
     )
     .unwrap();
@@ -443,7 +443,7 @@ async fn a_start_that_fails_before_its_thread_is_saved_is_not_a_run(cx: &mut Tes
         row.next_at
     );
 
-    raw.execute_batch("DROP TRIGGER no_threads").unwrap();
+    raw.test_execute_batch("DROP TRIGGER no_threads").unwrap();
     cx.executor().advance_clock(Duration::from_mins(2));
     let id = drive_until_sent(cx).await;
     assert_eq!(thread_ids(&automations(cx).await[0]), vec![id]);
@@ -453,12 +453,12 @@ async fn a_start_that_fails_before_its_thread_is_saved_is_not_a_run(cx: &mut Tes
 async fn a_store_read_error_does_not_stop_the_automation_loop(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     op(add(&fixture.project, Some(1), None), cx).await.unwrap();
-    let raw = rusqlite::Connection::open(fixture.dir.path().join("kagan.sqlite3")).unwrap();
-    raw.execute("UPDATE automations SET name = x'FF'", [])
+    let raw = kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3")).unwrap();
+    raw.test_execute_batch("UPDATE automations SET name = x'FF'")
         .unwrap();
     cx.executor().advance_clock(Duration::from_mins(2));
     cx.run_until_parked();
-    raw.execute("UPDATE automations SET name = 'Morning'", [])
+    raw.test_execute_batch("UPDATE automations SET name = 'Morning'")
         .unwrap();
     let id = drive_until_sent(cx).await;
     assert_eq!(thread_ids(&automations(cx).await[0]), vec![id]);

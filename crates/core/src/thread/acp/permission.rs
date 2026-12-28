@@ -49,7 +49,6 @@ const SAFE_KG_CALLS: &[(&str, &[&str])] = &[
     ),
     ("environment", &["get"]),
     ("project", &["get", "list"]),
-    ("usage", &["show"]),
     ("preference", &["get"]),
     ("plugin", &["list"]),
 ];

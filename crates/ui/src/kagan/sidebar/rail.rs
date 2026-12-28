@@ -58,11 +58,6 @@ pub(in crate::kagan) fn foot(
     window: &mut Window,
     cx: &mut Context<Sidebar>,
 ) -> AnyElement {
-    let usage = sidebar
-        .usage
-        .read(cx)
-        .enabled()
-        .then(|| crate::kagan::usage::control_for(&sidebar.usage, window, cx));
     let count = shelf::count(sidebar, cx);
     let measured = cx.entity().downgrade();
     v_flex()
@@ -75,7 +70,7 @@ pub(in crate::kagan) fn foot(
             foot.child(div().w_full().min_w_0().child(activity))
         })
         .child(hairline("sidebar-util-hairline", cx))
-        .child(util_bar(sidebar, usage, window, cx))
+        .child(util_bar(sidebar, window, cx))
         .on_children_prepainted(move |bounds, window, cx| {
             let Some(bar) = bounds.last() else {
                 return;
@@ -420,22 +415,16 @@ pub(super) fn door(
         .into_any_element()
 }
 
-fn util_bar(
-    sidebar: &mut Sidebar,
-    usage: Option<AnyElement>,
-    window: &mut Window,
-    cx: &mut Context<Sidebar>,
-) -> AnyElement {
+fn util_bar(sidebar: &mut Sidebar, window: &mut Window, cx: &mut Context<Sidebar>) -> AnyElement {
     let settings = settings_door(sidebar, window, cx);
     h_flex()
         .id("sidebar-util-bar")
         .w_full()
         .h(px(fixed::BAR_HEIGHT))
         .items_center()
-        .justify_between()
+        .justify_end()
         .gap(px(space(SpaceStep::Xs, cx)))
         .ui_observe_as(Facts::label("List foot", "utilities"))
-        .child(usage.unwrap_or_else(|| div().into_any_element()))
         .child(settings)
         .into_any_element()
 }

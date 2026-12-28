@@ -3,9 +3,8 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
-use std::time::Duration;
 
-use kg_domain::{EnvironmentId, OpError, ProjectId, ThreadId, ThreadIndicator};
+use kg_domain::{EnvironmentId, ProjectId, ThreadId, ThreadIndicator};
 
 use crate::host::database::Result;
 use crate::runtime::RuntimeTask;
@@ -220,69 +219,4 @@ pub fn reset() {
 
 pub(crate) fn current() -> Option<TestWorkspace> {
     kg_process::lock(&CURRENT).clone()
-}
-
-pub(crate) fn update<R>(update: impl FnOnce(&mut Workspace, &mut WorkspaceCx) -> R) -> Result<R> {
-    let workspace = current().ok_or_else(|| OpError::Failed("workspace is not open".into()))?;
-    workspace.handle().update(update)
-}
-
-#[cfg(any(test, feature = "test"))]
-pub fn use_codex_source<C: ?Sized>(
-    _cx: &mut C,
-    codex_home: Option<std::path::PathBuf>,
-    codex_url: String,
-) {
-    let _ = update(|workspace, _| {
-        workspace.usage.use_source(codex_home, codex_url);
-    });
-}
-
-#[cfg(any(test, feature = "test"))]
-pub fn use_claude_path<C: ?Sized>(cx: &mut C, path: Option<std::ffi::OsString>) {
-    let _ = cx;
-    let _ = update(|workspace, _| workspace.usage.use_claude_path(path));
-}
-
-#[cfg(any(test, feature = "test"))]
-pub fn use_claude_timeout<C: ?Sized>(cx: &mut C, timeout: Duration) {
-    let _ = cx;
-    let _ = update(|workspace, _| {
-        workspace.usage.use_claude_timeout(timeout);
-    });
-}
-
-#[cfg(any(test, feature = "test"))]
-pub fn use_codex_timeout<C: ?Sized>(cx: &mut C, timeout: Duration) {
-    let _ = cx;
-    let _ = update(|workspace, _| workspace.usage.use_timeout(timeout));
-}
-
-#[cfg(any(test, feature = "test"))]
-pub fn use_opencode_source<C: ?Sized>(_cx: &mut C, data: Option<std::path::PathBuf>, url: String) {
-    let _ = update(|workspace, _| {
-        workspace.usage.use_opencode_source(data, url);
-    });
-}
-
-#[cfg(any(test, feature = "test"))]
-pub fn use_agy_path<C: ?Sized>(
-    cx: &mut C,
-    path: Option<std::ffi::OsString>,
-    home: Option<std::path::PathBuf>,
-) {
-    let _ = cx;
-    let _ = update(|workspace, _| workspace.usage.use_agy_path(path, home));
-}
-
-#[cfg(any(test, feature = "test"))]
-pub fn use_agy_timeout<C: ?Sized>(cx: &mut C, timeout: Duration) {
-    let _ = cx;
-    let _ = update(|workspace, _| workspace.usage.use_agy_timeout(timeout));
-}
-
-#[cfg(any(test, feature = "test"))]
-pub fn advance_usage_clock<C: ?Sized>(cx: &mut C, by: Duration) {
-    let _ = cx;
-    let _ = update(|workspace, _| workspace.usage.advance(by));
 }

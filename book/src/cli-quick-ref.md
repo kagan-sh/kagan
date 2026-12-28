@@ -43,11 +43,9 @@ kg automation pause <id>
 kg automation resume <id>
 ```
 
-## Usage & Environment
+## Environment
 
 ```bash
-kg usage show
-kg usage refresh
 kg env list
 kg env set API_KEY < secret.txt
 ```
@@ -67,7 +65,6 @@ kg skill new my-skill
 ```bash
 kg theme set night dark
 kg preference set density compact
-kg preference set usage-limits false
 kg keymap check
 kg diagnostics export
 ```

@@ -231,7 +231,6 @@ pub struct Workspace {
     // The archived delete's waiting questions; a restore or archive withdraws the words they name.
     pub(crate) archived_delete_questions: BTreeSet<PendingInteractionId>,
     pub(crate) diffs: std::sync::Arc<crate::diff::Cache>,
-    pub(crate) usage: crate::usage::Cache,
     pub(crate) saved_programs: Vec<kg_domain::SavedProgram>,
     pub(crate) saved_icons: BTreeMap<PathBuf, std::sync::Arc<[u8]>>,
     pub(crate) saved_icon_stamps: BTreeMap<PathBuf, (std::time::SystemTime, u64)>,

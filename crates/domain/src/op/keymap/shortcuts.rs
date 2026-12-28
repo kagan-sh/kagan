@@ -159,7 +159,6 @@ pub const SHORTCUTS: &[Shortcut] = &[
     bind("Thread8", "kagan::Thread8", "primary-8", "Thread 8", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::Window)),
     bind("Thread9", "kagan::Thread9", "primary-9", "Thread 9", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Threads, ShortcutGroup::Window)),
     bind("OpenSettings", "kagan::OpenSettings", "primary-,", "Settings", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Settings, ShortcutGroup::Window)),
-    bind_mac("OpenUsage", "kagan::OpenUsage", "ctrl-shift-k u", "secondary-alt-u", "Provider usage", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),
     bind_mac("OpenSkills", "kagan::OpenSkills", "ctrl-shift-k k", "secondary-alt-k", "Skills", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),
     bind_mac("OpenAutomations", "kagan::OpenAutomations", "ctrl-shift-k a", "secondary-alt-a", "Automations", (ShortcutScope::Window, ShortcutWhen::Always, CommandGroup::Window, ShortcutGroup::Window)),
     bind_mac("UseProjectFolder", "kagan::UseProjectFolder", "ctrl-shift-k p", "secondary-alt-p", "Project folder", (ShortcutScope::Start, ShortcutWhen::NewThread, CommandGroup::NewThread, ShortcutGroup::NewThread)),

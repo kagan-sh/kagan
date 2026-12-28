@@ -84,14 +84,15 @@ async fn diagnostics_omits_secrets_and_names_bad_geometry(cx: &mut TestAppContex
                     }],
                 )
                 .unwrap();
-            let conn = rusqlite::Connection::open(&db).unwrap();
-            conn.execute(
-                "INSERT INTO terminal_screens \
-                    (thread_id, started_seq, cols, rows, replay, history_dropped, screen_kept) \
-                 VALUES ('thr_secret', ?1, 9999, 24, ?2, 9, 1)",
-                rusqlite::params![started[0].seq, b"pw-replay-9f3a"],
-            )
-            .unwrap();
+            kg_store::Store::open(&db)
+                .unwrap()
+                .test_execute_batch(&format!(
+                    "INSERT INTO terminal_screens \
+                        (thread_id, started_seq, cols, rows, replay, history_dropped, screen_kept) \
+                     VALUES ('thr_secret', {}, 9999, 24, CAST('pw-replay-9f3a' AS BLOB), 9, 1)",
+                    started[0].seq
+                ))
+                .unwrap();
             plant_secret_plugins(store, &root);
         })
         .await;

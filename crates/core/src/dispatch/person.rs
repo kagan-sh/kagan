@@ -63,8 +63,7 @@ pub fn asks_person(op: &Op) -> bool {
         | Op::Diff(_)
         | Op::Preview(_)
         | Op::Diagnostics(_)
-        | Op::Update(_)
-        | Op::Usage(_) => false,
+        | Op::Update(_) => false,
     }
 }
 

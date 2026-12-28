@@ -5,7 +5,6 @@ use crate::kagan::actions::{
 use crate::kagan::chat::view::PickComposerRow;
 use crate::kagan::chord::{bind, chord_for};
 use crate::kagan::commands::state::{LayerNext, LayerPrevious, SavedPromptEnter};
-use crate::kagan::usage::state::{Next, Previous};
 use gpui::{
     Action, App, AppContext as _, AsyncApp, Global, KeyBinding, NoAction, Subscription, Task,
     is_unbind,
@@ -39,12 +38,6 @@ fn contextual_bindings() -> Vec<KeyBinding> {
             ),
             KeyBinding::new("tab", LayerNext, Some("CommandList")),
             KeyBinding::new("shift-tab", LayerPrevious, Some("CommandList")),
-            KeyBinding::new("tab", Next, Some(crate::kagan::usage::state::CONTEXT)),
-            KeyBinding::new(
-                "shift-tab",
-                Previous,
-                Some(crate::kagan::usage::state::CONTEXT),
-            ),
             KeyBinding::new("tab", NoAction, Some(CHAT_MENU)),
             KeyBinding::new("shift-tab", NoAction, Some(CHAT_MENU)),
             KeyBinding::new("enter", PickComposerRow, Some(CHAT_MENU)),

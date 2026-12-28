@@ -297,13 +297,6 @@ pub(super) struct Flag {
     pub(super) key: &'static str,
 }
 
-pub(super) const USAGE_FLAG: Flag = Flag {
-    id: "usage-limits",
-    title: "Provider usage",
-    body: "Show how much of your Claude and Codex limits you have used, in the sidebar footer. Claude: kagan runs the installed `claude` for a moment to ask your usage. Codex: kagan reads Codex's sign-in file and asks chatgpt.com. Nothing is saved.",
-    key: kg_domain::prefs::USAGE_LIMITS,
-};
-
 pub(super) const PLUGIN_STATUS_FLAG: Flag = Flag {
     id: "plugin-status",
     title: "Plugin status",
