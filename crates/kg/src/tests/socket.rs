@@ -1005,6 +1005,18 @@ pub(crate) fn empty_snapshot(generation: u64) -> Arc<WorkspaceSnapshot> {
     })
 }
 
+pub(crate) fn empty_host_snapshot() -> HostSnapshot {
+    HostSnapshot {
+        workspace: empty_snapshot(0),
+        sections: Vec::new(),
+        saved_programs: Vec::new(),
+        thread_runtimes: std::collections::BTreeMap::new(),
+        queued: std::collections::BTreeMap::new(),
+        pending_interactions: Vec::new(),
+        standalone_approvals: Vec::new(),
+    }
+}
+
 struct TestHost {
     bus: CoreEventBus,
     snapshot: Mutex<Arc<WorkspaceSnapshot>>,
@@ -1057,7 +1069,12 @@ impl Host for TestHost {
     fn snapshot(&self) -> Result<HostSnapshot, OpError> {
         Ok(HostSnapshot {
             workspace: Arc::clone(&*kg_process::lock(&self.snapshot)),
-            pending: kg_process::lock(&self.pending).clone(),
+            sections: Vec::new(),
+            saved_programs: Vec::new(),
+            thread_runtimes: std::collections::BTreeMap::new(),
+            queued: std::collections::BTreeMap::new(),
+            pending_interactions: kg_process::lock(&self.pending).clone(),
+            standalone_approvals: Vec::new(),
         })
     }
 
@@ -1119,10 +1136,7 @@ impl Host for WaitingHost {
     }
 
     fn snapshot(&self) -> Result<HostSnapshot, OpError> {
-        Ok(HostSnapshot {
-            workspace: empty_snapshot(0),
-            pending: Vec::new(),
-        })
+        Ok(empty_host_snapshot())
     }
 
     fn subscribe(&self) -> Result<CoreEventSubscription, OpError> {
@@ -1323,9 +1337,11 @@ fn v1_subscribe_sends_snapshot_and_filtered_events() {
         };
         assert_eq!(dirty, thread_id);
     }
+    let mut next = event;
+    next.seq += 1;
     assert!(host.bus.publish(CoreEvent::ThreadEvent {
         project_id: ProjectId("p1".into()),
-        event: Box::new(event),
+        event: Box::new(next),
     }));
     let HostFrame::Event(HostEvent::ThreadEvent { .. }) = client.frame() else {
         panic!("expected a thread event");

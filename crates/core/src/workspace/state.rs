@@ -3,8 +3,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use kg_domain::{
-    EnvironmentId, EnvironmentProvider, EnvironmentStatus, ProjectId, SavedProgram, ThreadActivity,
-    ThreadId, ThreadIndicator, Timestamp,
+    EnvironmentId, EnvironmentProvider, EnvironmentStatus, PendingInteraction,
+    PendingInteractionId, ProjectId, QueuedMessage, SavedProgram, ThreadActivity, ThreadId,
+    ThreadIndicator, Timestamp,
 };
 
 use crate::workspace::WorkspaceCx;
@@ -193,7 +194,6 @@ impl Workspace {
         );
         self.thread_indicator_with(thread, asked)
     }
-    #[cfg(test)]
     #[must_use]
     pub fn thread_runtime(&self, id: &ThreadId) -> Option<kg_domain::ThreadRuntime> {
         let thread = self.threads.get(id)?;
@@ -217,15 +217,81 @@ impl Workspace {
             forks,
         })
     }
-    #[cfg(test)]
     #[must_use]
-    pub fn thread_runtimes(&self) -> HashMap<ThreadId, kg_domain::ThreadRuntime> {
+    pub fn thread_runtimes(&self) -> BTreeMap<ThreadId, kg_domain::ThreadRuntime> {
         self.threads
             .keys()
             .filter_map(|id| self.thread_runtime(id).map(|runtime| (id.clone(), runtime)))
             .collect()
     }
-    #[cfg(test)]
+    #[must_use]
+    pub fn queued_messages(&self) -> BTreeMap<ThreadId, Vec<QueuedMessage>> {
+        self.runs
+            .iter()
+            .filter(|(id, _)| self.threads.contains_key(*id))
+            .filter_map(|(id, run)| {
+                let rows = run.queue.rows();
+                (!rows.is_empty()).then(|| (id.clone(), rows.to_vec()))
+            })
+            .collect()
+    }
+    #[must_use]
+    pub fn thread_pending_interactions(&self) -> Vec<PendingInteraction> {
+        let mut interactions: Vec<_> = self
+            .pending
+            .values()
+            .filter_map(|waiting| match &waiting.kind {
+                super::WaitingKind::Thread(thread_id) => self
+                    .threads
+                    .get(thread_id)
+                    .is_some_and(|thread| thread.record.archived_at.is_none())
+                    .then(|| waiting.interaction.clone()),
+                super::WaitingKind::Standalone(_) => None,
+            })
+            .collect();
+        interactions.sort_by(|left, right| {
+            left.created_at
+                .0
+                .cmp(&right.created_at.0)
+                .then_with(|| left.id.0.cmp(&right.id.0))
+        });
+        interactions
+    }
+    #[must_use]
+    pub fn standalone_pending_approvals(&self) -> Vec<PendingInteraction> {
+        let mut approvals: Vec<_> = self
+            .pending
+            .values()
+            .filter_map(|waiting| match &waiting.kind {
+                super::WaitingKind::Standalone(_) => Some(waiting.interaction.clone()),
+                super::WaitingKind::Thread(_) => None,
+            })
+            .collect();
+        approvals.sort_by(|left, right| {
+            left.created_at
+                .0
+                .cmp(&right.created_at.0)
+                .then_with(|| left.id.0.cmp(&right.id.0))
+        });
+        approvals
+    }
+    #[must_use]
+    pub fn interaction_title(
+        &self,
+        thread_id: Option<&ThreadId>,
+        id: &PendingInteractionId,
+    ) -> Option<String> {
+        let waiting = self.pending.get(id)?;
+        match (thread_id, &waiting.kind) {
+            (Some(thread), super::WaitingKind::Thread(waiting_thread))
+                if thread == waiting_thread =>
+            {
+                Some(waiting.interaction.title.clone())
+            }
+            (None, super::WaitingKind::Standalone(_)) => Some(waiting.interaction.title.clone()),
+            _ => None,
+        }
+    }
     fn recovery_line(&self, id: &ThreadId) -> Option<String> {
         if !self.recovery(id) {
             return None;

@@ -7,12 +7,14 @@ use std::io::{self, BufRead, Write};
 
 use kg_domain::{
     Environment, Event, Op, OpError, OpResult, PendingInteraction, PendingInteractionId, Project,
-    ProjectId, Thread, ThreadId,
+    ProjectId, QueuedMessage, SavedProgram, Section, Thread, ThreadId, ThreadRuntime,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
+mod compact;
 mod crypto;
+mod digest;
 mod framing;
 mod noise;
 mod snapshot;
@@ -20,16 +22,18 @@ mod snapshot;
 mod tests;
 mod v2;
 
+pub use compact::{CompactGrid, CompactRow, GridMeta, GridRowDiff, GridUpdate, StyledSpan};
 pub use crypto::{
-    ApprovalReceipt, CryptoError, DeviceId, DeviceScope, Domain, HostId, PairingUri,
-    SigningKeypair, VerifyingPubkey,
+    CryptoError, DeviceId, DeviceScope, Domain, HostId, PairingUri, SigningKeypair, VerifyingPubkey,
+};
+pub use digest::{
+    ApprovalDigests, ApprovalReceipt, approval_digests, fields_digest, prompt_digest,
 };
 pub use framing::FrameReader;
 pub use noise::{NoiseHandshake, NoiseReader, NoiseSession, NoiseStream, NoiseWriter};
 pub use snapshot::{
-    CompactGrid, CompactRow, GridAnsi, GridCell, GridColor, GridCursor, GridHyperlink, GridMeta,
-    GridMotion, GridMouse, GridRowDiff, GridSelection, GridSnapshot, GridUpdate, GridWeight,
-    StyledSpan,
+    GridAnsi, GridCell, GridColor, GridCursor, GridHyperlink, GridMotion, GridMouse, GridSelection,
+    GridSnapshot, GridWeight,
 };
 pub use v2::{Capabilities, NotificationEvent, PreferenceDelta, WorkspaceDelta, WorkspaceState};
 
@@ -142,6 +146,8 @@ pub enum ClientFrame {
         id: u64,
         thread_id: ThreadId,
         interaction_id: PendingInteractionId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        receipt: Option<ApprovalReceipt>,
     },
     ApproveSetup {
         id: u64,
@@ -198,6 +204,19 @@ pub enum HostFrame {
         projects: Vec<Project>,
         threads: Vec<Thread>,
         environments: Vec<Environment>,
+        #[serde(default)]
+        sections: Vec<Section>,
+        #[serde(default)]
+        saved_programs: Vec<SavedProgram>,
+        #[serde(default)]
+        thread_runtimes: BTreeMap<ThreadId, ThreadRuntime>,
+        #[serde(default)]
+        queued: BTreeMap<ThreadId, Vec<QueuedMessage>>,
+        #[serde(default)]
+        pending_interactions: Vec<PendingInteraction>,
+        #[serde(default)]
+        standalone_approvals: Vec<PendingInteraction>,
+        #[serde(default)]
         pending: Vec<PendingInteraction>,
     },
     PairRedeemed {
@@ -220,6 +239,10 @@ pub enum HostEvent {
         projects: Vec<Project>,
         threads: Vec<Thread>,
         environments: Vec<Environment>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        sections: Vec<Section>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        saved_programs: Vec<SavedProgram>,
     },
     ThreadEvent {
         thread_id: ThreadId,
@@ -237,6 +260,30 @@ pub enum HostEvent {
     PreferenceChanged(PreferenceDelta),
     GridUpdate(GridUpdate),
     WorkspaceDelta(WorkspaceDelta),
+    Lagged {
+        skipped: u64,
+    },
+    Resync {
+        generation: u64,
+    },
+}
+
+#[must_use]
+pub fn setup_interaction_id(project_id: &ProjectId, hash: &str) -> String {
+    format!("setup:{}:{hash}", project_id.0)
+}
+
+#[must_use]
+pub fn setup_prompt(project_id: &ProjectId, hash: &str) -> String {
+    format!(
+        "Approve setup script for project {} at {hash}",
+        project_id.0
+    )
+}
+
+#[must_use]
+pub fn setup_option_id(run: bool) -> &'static str {
+    if run { "approve" } else { "decline" }
 }
 
 #[derive(Debug, thiserror::Error)]

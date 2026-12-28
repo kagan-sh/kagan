@@ -4,7 +4,7 @@ use ed25519_dalek::SigningKey;
 
 use crate::{
     ApprovalReceipt, CryptoError, DeviceId, Domain, HostId, PairingUri, SigningKeypair,
-    VerifyingPubkey,
+    VerifyingPubkey, approval_digests,
 };
 
 fn sample_keypair(seed: u8) -> SigningKeypair {
@@ -294,4 +294,59 @@ fn pairing_uri_encodes_and_parses() {
     ] {
         assert!(PairingUri::parse(bad).is_err(), "should reject {bad}");
     }
+}
+
+#[test]
+fn approval_digests_bind_the_prompt_and_fields_canonically() {
+    let empty = std::collections::BTreeMap::new();
+    let first = approval_digests("Approve the install?", &empty);
+    let same = approval_digests("Approve the install?", &empty);
+    assert_eq!(first, same);
+    let other_prompt = approval_digests("Approve the removal?", &empty);
+    assert_ne!(first.prompt_digest, other_prompt.prompt_digest);
+    assert_eq!(first.fields_digest, other_prompt.fields_digest);
+    let fields = std::collections::BTreeMap::from([
+        ("answer".to_string(), serde_json::json!("yes")),
+        ("count".to_string(), serde_json::json!(2)),
+    ]);
+    let with_fields = approval_digests("Approve the install?", &fields);
+    assert_eq!(first.prompt_digest, with_fields.prompt_digest);
+    assert_ne!(first.fields_digest, with_fields.fields_digest);
+    let mut receipt = ApprovalReceipt {
+        host_id: HostId::from_pubkey_bytes([2u8; 32]),
+        handshake_hash: [3u8; 32],
+        interaction_id: "appr_1".into(),
+        prompt_digest: with_fields.prompt_digest,
+        option_id: "approve".into(),
+        fields_digest: with_fields.fields_digest,
+        device_id: sample_keypair(5).verifying_key().device_id(),
+        signature: String::new(),
+    };
+    receipt.sign(&sample_keypair(5));
+    assert_eq!(
+        receipt.check_digests("Approve the install?", &fields),
+        Ok(())
+    );
+    assert_eq!(
+        receipt.check_digests("Another prompt", &fields),
+        Err(CryptoError::PromptMismatch)
+    );
+    let mut tampered = fields.clone();
+    tampered.insert("answer".into(), serde_json::json!("no"));
+    assert_eq!(
+        receipt.check_digests("Approve the install?", &tampered),
+        Err(CryptoError::FieldsMismatch)
+    );
+    let nested = std::collections::BTreeMap::from([(
+        "meta".to_string(),
+        serde_json::json!({"b": 1, "a": 2}),
+    )]);
+    let reordered = std::collections::BTreeMap::from([(
+        "meta".to_string(),
+        serde_json::json!({"a": 2, "b": 1}),
+    )]);
+    assert_eq!(
+        approval_digests("Nested", &nested),
+        approval_digests("Nested", &reordered)
+    );
 }

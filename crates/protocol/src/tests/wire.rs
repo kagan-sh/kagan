@@ -206,6 +206,7 @@ fn host_event_v2_variants_roundtrip() {
         }),
         HostEvent::GridUpdate(GridUpdate {
             terminal: Some(2),
+            thread_id: Some(ThreadId("t1".into())),
             rows: vec![GridRowDiff {
                 row: 1,
                 spans: vec![StyledSpan {
@@ -215,11 +216,16 @@ fn host_event_v2_variants_roundtrip() {
             }],
             row_count: Some(3),
             meta: None,
+            display_offset: 1,
+            history_size: 4,
+            version: 5,
         }),
         HostEvent::WorkspaceDelta(WorkspaceDelta {
             generation: 7,
             ..WorkspaceDelta::default()
         }),
+        HostEvent::Lagged { skipped: 3 },
+        HostEvent::Resync { generation: 9 },
     ];
     for event in &events {
         roundtrip(event);

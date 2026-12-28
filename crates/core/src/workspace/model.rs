@@ -253,7 +253,6 @@ pub struct Workspace {
     pub(crate) refresh: Refresh,
     pub(crate) archived_purge_at: Option<kg_domain::Timestamp>,
     pub(crate) bus: crate::bus::CoreEventBus,
-    pub(crate) preferences: crate::bus::PreferenceBus,
     pub(crate) snapshot_generation: u64,
     pub(crate) snapshot: std::sync::Mutex<Option<std::sync::Arc<crate::bus::WorkspaceSnapshot>>>,
     #[cfg(any(test, feature = "test"))]
@@ -345,7 +344,6 @@ impl Workspace {
 pub(crate) struct Shared {
     pub(crate) state: Mutex<Workspace>,
     pub(crate) bus: crate::bus::CoreEventBus,
-    pub(crate) preferences: crate::bus::PreferenceBus,
     pub(crate) operations: OrderedRuntime,
     pub(crate) closed: AtomicBool,
     pub(crate) watchers: Mutex<Vec<(u64, Watcher)>>,

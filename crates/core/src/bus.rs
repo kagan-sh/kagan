@@ -60,14 +60,8 @@ pub enum CoreEvent {
         thread_id: ThreadId,
         extra: Option<u32>,
     },
+    PreferenceChanged(PreferenceChanged),
     Workspace(WorkspaceEvent),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum PreferenceItem {
-    Changed(Arc<PreferenceChanged>),
-    Lagged(u64),
-    Closed,
 }
 
 #[derive(Clone, Debug)]
@@ -109,63 +103,6 @@ async fn recv<T>(receiver: &mut broadcast::Receiver<Arc<T>>) -> BroadcastItem<T>
         Ok(event) => BroadcastItem::Event(event),
         Err(broadcast::error::RecvError::Lagged(skipped)) => BroadcastItem::Lagged(skipped),
         Err(broadcast::error::RecvError::Closed) => BroadcastItem::Closed,
-    }
-}
-
-#[derive(Clone, Debug)]
-pub struct PreferenceBus {
-    bus: BroadcastBus<PreferenceChanged>,
-}
-
-pub struct PreferenceSubscription {
-    receiver: broadcast::Receiver<Arc<PreferenceChanged>>,
-}
-
-impl fmt::Debug for PreferenceSubscription {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("PreferenceSubscription")
-    }
-}
-
-impl Default for PreferenceBus {
-    fn default() -> Self {
-        Self::new(EVENT_CAPACITY)
-    }
-}
-
-impl PreferenceBus {
-    #[must_use]
-    pub fn new(capacity: usize) -> Self {
-        Self {
-            bus: BroadcastBus::new(capacity),
-        }
-    }
-
-    #[must_use]
-    pub fn subscribe(&self) -> PreferenceSubscription {
-        PreferenceSubscription {
-            receiver: self.bus.subscribe(),
-        }
-    }
-
-    #[must_use]
-    pub fn has_subscribers(&self) -> bool {
-        self.bus.has_subscribers()
-    }
-
-    #[must_use]
-    pub fn publish(&self, event: PreferenceChanged) -> bool {
-        self.bus.publish(event)
-    }
-}
-
-impl PreferenceSubscription {
-    pub async fn recv(&mut self) -> PreferenceItem {
-        match recv(&mut self.receiver).await {
-            BroadcastItem::Event(event) => PreferenceItem::Changed(event),
-            BroadcastItem::Lagged(skipped) => PreferenceItem::Lagged(skipped),
-            BroadcastItem::Closed => PreferenceItem::Closed,
-        }
     }
 }
 

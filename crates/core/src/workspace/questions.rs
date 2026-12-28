@@ -195,18 +195,10 @@ fn standalone(
     }
     let (answer, answered) = async_channel::bounded(1);
     let inserted = handle.update(|workspace, cx| {
+        let created_at = workspace.clock_now();
         workspace.pending.insert(
             id.clone(),
-            super::Waiting {
-                kind: super::WaitingKind::Standalone(super::waiting::Approval {
-                    id: id.clone(),
-                    title,
-                    detail,
-                    options,
-                }),
-                answer,
-                for_a_person: true,
-            },
+            super::Waiting::standalone(id.clone(), title, detail, options, created_at, answer),
         );
         cx.emit(crate::WorkspaceEvent::Open);
         workspace.emit_changed(cx);

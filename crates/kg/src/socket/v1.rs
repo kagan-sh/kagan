@@ -1,11 +1,12 @@
-use std::{io, sync::Arc};
+use std::{collections::BTreeMap, io, sync::Arc};
 
-use kg_domain::{Op, OpError, OpResult};
+use kg_domain::{InteractionOption, Op, OpError, OpResult, PendingInteractionId, ThreadId};
 use kg_protocol::{
     AnswerTarget, ApprovalReceipt, ClientFrame, ClientHello, ClientRole, DeviceScope, FrameReader,
-    FrameResult, HostFrame, MAX_FRAME_BYTES, MAX_PREAUTH_FRAME_BYTES, PROTOCOL_VERSION,
-    decode_line,
+    FrameResult, HostEvent, HostFrame, MAX_FRAME_BYTES, MAX_PREAUTH_FRAME_BYTES, PROTOCOL_VERSION,
+    Topic, decode_line, setup_interaction_id, setup_option_id, setup_prompt,
 };
+use serde_json::Value;
 
 mod auth;
 mod events;
@@ -141,11 +142,10 @@ async fn serve(
         return Ok(());
     };
     let subscriber = Arc::clone(host);
-    let (events, preferences, hello_frame) = spawn_blocking(move || {
+    let (events, hello_frame) = spawn_blocking(move || {
         let events = subscriber.subscribe().map_err(|error| error.to_string())?;
-        let preferences = subscriber.subscribe_preferences();
         let hello = subscriber.hello();
-        Ok::<_, String>((events, preferences, hello))
+        Ok::<_, String>((events, hello))
     })
     .await
     .map_err(io::Error::other)?;
@@ -166,7 +166,6 @@ async fn serve(
         Arc::clone(&session),
         Arc::clone(host),
         events,
-        preferences,
         event_stopped,
     );
     let result = read_frames(
@@ -480,42 +479,38 @@ async fn handle_frame(
             fields,
             receipt,
         } => {
-            if !allow_person(session, id) {
-                return;
-            }
-            let interaction_id = match &target {
-                AnswerTarget::Thread { interaction_id, .. }
-                | AnswerTarget::Standalone { interaction_id } => interaction_id.0.as_str(),
-            };
-            if let Err(error) =
-                check_receipt(session, auth, receipt.as_ref(), interaction_id, &option_id).await
-            {
-                let _ = session.send(&error_reply(id, error));
-                return;
-            }
-            let host = Arc::clone(host);
-            spawn_reply(session, id, move || match target {
-                AnswerTarget::Thread {
-                    thread_id,
-                    interaction_id,
-                } => host.answer(&thread_id, interaction_id, option_id, fields),
-                AnswerTarget::Standalone { interaction_id } => {
-                    host.answer_standalone(interaction_id, option_id)
-                }
-            });
+            person_answer(
+                session,
+                host,
+                auth,
+                PersonRequest {
+                    id,
+                    target,
+                    option_id,
+                    fields,
+                    receipt,
+                },
+            )
+            .await;
         }
         ClientFrame::CancelQuestion {
             id,
             thread_id,
             interaction_id,
+            receipt,
         } => {
-            if !allow_person(session, id) {
-                return;
-            }
-            let host = Arc::clone(host);
-            spawn_reply(session, id, move || {
-                host.cancel_question(&thread_id, interaction_id)
-            });
+            cancel_question(
+                session,
+                host,
+                auth,
+                CancelRequest {
+                    id,
+                    thread_id,
+                    interaction_id,
+                    receipt,
+                },
+            )
+            .await;
         }
         ClientFrame::ApproveSetup {
             id,
@@ -524,21 +519,19 @@ async fn handle_frame(
             run,
             receipt,
         } => {
-            if !allow_person(session, id) {
-                return;
-            }
-            let interaction_id = format!("setup:{}:{hash}", project_id.0);
-            let option_id = if run { "approve" } else { "decline" };
-            if let Err(error) =
-                check_receipt(session, auth, receipt.as_ref(), &interaction_id, option_id).await
-            {
-                let _ = session.send(&error_reply(id, error));
-                return;
-            }
-            let host = Arc::clone(host);
-            spawn_reply(session, id, move || {
-                host.approve_setup(project_id, hash, run)
-            });
+            approve_setup(
+                session,
+                host,
+                auth,
+                SetupRequest {
+                    id,
+                    project_id,
+                    hash,
+                    run,
+                    receipt,
+                },
+            )
+            .await;
         }
         ClientFrame::Ping { seq } => {
             let _ = session.send(&HostFrame::Pong { seq });
@@ -557,37 +550,221 @@ async fn handle_frame(
     }
 }
 
+struct PersonRequest {
+    id: u64,
+    target: AnswerTarget,
+    option_id: String,
+    fields: BTreeMap<String, Value>,
+    receipt: Option<ApprovalReceipt>,
+}
+
+struct CancelRequest {
+    id: u64,
+    thread_id: ThreadId,
+    interaction_id: PendingInteractionId,
+    receipt: Option<ApprovalReceipt>,
+}
+
+struct SetupRequest {
+    id: u64,
+    project_id: kg_domain::ProjectId,
+    hash: String,
+    run: bool,
+    receipt: Option<ApprovalReceipt>,
+}
+
+async fn person_answer(
+    session: &Arc<Session>,
+    host: &Arc<dyn Host>,
+    auth: Option<&Arc<HostAuth>>,
+    request: PersonRequest,
+) {
+    let PersonRequest {
+        id,
+        target,
+        option_id,
+        fields,
+        receipt,
+    } = request;
+    let (thread_id, interaction_id) = match &target {
+        AnswerTarget::Thread {
+            thread_id,
+            interaction_id,
+        } => (Some(thread_id), interaction_id.0.as_str()),
+        AnswerTarget::Standalone { interaction_id } => (None, interaction_id.0.as_str()),
+    };
+    let check = ReceiptCheck {
+        receipt: receipt.as_ref(),
+        thread_id,
+        interaction_id,
+        option_id: &option_id,
+        prompt: None,
+        fields: &fields,
+    };
+    if !allow_person_action(session, auth, host, id, check).await {
+        return;
+    }
+    let host = Arc::clone(host);
+    spawn_reply(session, id, move || match target {
+        AnswerTarget::Thread {
+            thread_id,
+            interaction_id,
+        } => host.answer(&thread_id, interaction_id, option_id, fields),
+        AnswerTarget::Standalone { interaction_id } => {
+            host.answer_standalone(interaction_id, option_id)
+        }
+    });
+}
+
+async fn cancel_question(
+    session: &Arc<Session>,
+    host: &Arc<dyn Host>,
+    auth: Option<&Arc<HostAuth>>,
+    request: CancelRequest,
+) {
+    let CancelRequest {
+        id,
+        thread_id,
+        interaction_id,
+        receipt,
+    } = request;
+    let fields = BTreeMap::new();
+    let check = ReceiptCheck {
+        receipt: receipt.as_ref(),
+        thread_id: Some(&thread_id),
+        interaction_id: &interaction_id.0,
+        option_id: InteractionOption::CANCEL,
+        prompt: None,
+        fields: &fields,
+    };
+    if !allow_person_action(session, auth, host, id, check).await {
+        return;
+    }
+    let host = Arc::clone(host);
+    spawn_reply(session, id, move || {
+        host.cancel_question(&thread_id, interaction_id)
+    });
+}
+
+async fn approve_setup(
+    session: &Arc<Session>,
+    host: &Arc<dyn Host>,
+    auth: Option<&Arc<HostAuth>>,
+    request: SetupRequest,
+) {
+    let SetupRequest {
+        id,
+        project_id,
+        hash,
+        run,
+        receipt,
+    } = request;
+    let interaction_id = setup_interaction_id(&project_id, &hash);
+    let option_id = setup_option_id(run);
+    let prompt = setup_prompt(&project_id, &hash);
+    let fields = BTreeMap::new();
+    let check = ReceiptCheck {
+        receipt: receipt.as_ref(),
+        thread_id: None,
+        interaction_id: &interaction_id,
+        option_id,
+        prompt: Some(&prompt),
+        fields: &fields,
+    };
+    if !allow_person_action(session, auth, host, id, check).await {
+        return;
+    }
+    let host = Arc::clone(host);
+    spawn_reply(session, id, move || {
+        host.approve_setup(project_id, hash, run)
+    });
+}
+
+async fn allow_person_action(
+    session: &Arc<Session>,
+    auth: Option<&Arc<HostAuth>>,
+    host: &Arc<dyn Host>,
+    id: u64,
+    check: ReceiptCheck<'_>,
+) -> bool {
+    if !allow_person(session, id) {
+        return false;
+    }
+    match check_receipt(session, auth, host, check).await {
+        Ok(()) => true,
+        Err(error) => {
+            let _ = session.send(&error_reply(id, error));
+            false
+        }
+    }
+}
+
+struct ReceiptCheck<'a> {
+    receipt: Option<&'a ApprovalReceipt>,
+    thread_id: Option<&'a ThreadId>,
+    interaction_id: &'a str,
+    option_id: &'a str,
+    prompt: Option<&'a str>,
+    fields: &'a BTreeMap<String, Value>,
+}
+
 async fn check_receipt(
     session: &Session,
     auth: Option<&Arc<HostAuth>>,
-    receipt: Option<&ApprovalReceipt>,
-    interaction_id: &str,
-    option_id: &str,
+    host: &Arc<dyn Host>,
+    check: ReceiptCheck<'_>,
 ) -> Result<(), OpError> {
     let peer = session.peer().clone();
     let auth = auth.cloned();
-    let receipt = receipt.cloned();
-    let interaction_id = interaction_id.to_owned();
-    let option_id = option_id.to_owned();
+    let host = Arc::clone(host);
+    let receipt = check.receipt.cloned();
+    let thread_id = check.thread_id.cloned();
+    let interaction_id = check.interaction_id.to_owned();
+    let option_id = check.option_id.to_owned();
+    let prompt = check.prompt.map(str::to_owned);
+    let fields = check.fields.clone();
     spawn_blocking(move || {
-        verify_receipt(
-            &peer,
-            auth.as_ref(),
-            receipt.as_ref(),
-            &interaction_id,
-            &option_id,
-        )
+        let prompt = match prompt {
+            Some(prompt) => Some(prompt),
+            None if receipt.is_some() => host.interaction_title(
+                thread_id.as_ref(),
+                &PendingInteractionId(interaction_id.clone()),
+            )?,
+            None => None,
+        };
+        verify_receipt(&VerifyReceipt {
+            peer: &peer,
+            auth: auth.as_ref(),
+            receipt: receipt.as_ref(),
+            prompt: prompt.as_deref(),
+            interaction_id: &interaction_id,
+            option_id: &option_id,
+            fields: &fields,
+        })
     })
     .await
 }
 
-fn verify_receipt(
-    peer: &SessionPeer,
-    auth: Option<&Arc<HostAuth>>,
-    receipt: Option<&ApprovalReceipt>,
-    interaction_id: &str,
-    option_id: &str,
-) -> Result<(), OpError> {
+struct VerifyReceipt<'a> {
+    peer: &'a SessionPeer,
+    auth: Option<&'a Arc<HostAuth>>,
+    receipt: Option<&'a ApprovalReceipt>,
+    prompt: Option<&'a str>,
+    interaction_id: &'a str,
+    option_id: &'a str,
+    fields: &'a BTreeMap<String, Value>,
+}
+
+fn verify_receipt(check: &VerifyReceipt<'_>) -> Result<(), OpError> {
+    let VerifyReceipt {
+        peer,
+        auth,
+        receipt,
+        prompt,
+        interaction_id,
+        option_id,
+        fields,
+    } = *check;
     if peer.device_id.is_some() && peer.handshake_hash.is_some() && receipt.is_none() {
         return Err(OpError::Invalid(
             "a remote paired session requires an approval receipt".into(),
@@ -629,13 +806,27 @@ fn verify_receipt(
     }
     receipt
         .verify(&pubkey, &auth.host_id(), &handshake_hash)
+        .map_err(|error| OpError::Invalid(format!("approval receipt rejected: {error}")))?;
+    let prompt = prompt.ok_or_else(|| {
+        OpError::Invalid("the approval receipt has no prompt for this interaction".into())
+    })?;
+    receipt
+        .check_digests(prompt, fields)
         .map_err(|error| OpError::Invalid(format!("approval receipt rejected: {error}")))
 }
 
 async fn control_frame(session: &Arc<Session>, host: &Arc<dyn Host>, frame: ClientFrame) {
     match frame {
-        ClientFrame::Subscribe { topics, .. } => {
+        ClientFrame::Subscribe { topics, since_seq } => {
+            let mut cursors = session.lock_thread_cursors().await;
             let non_empty = !topics.is_empty();
+            let thread_topics: Vec<ThreadId> = topics
+                .iter()
+                .filter_map(|topic| match topic {
+                    Topic::ThreadEvents { thread_id } => Some(thread_id.clone()),
+                    _ => None,
+                })
+                .collect();
             let allowed = {
                 let mut set = kg_process::lock(&session.topics);
                 let mut allowed = true;
@@ -652,8 +843,39 @@ async fn control_frame(session: &Arc<Session>, host: &Arc<dyn Host>, frame: Clie
                 session.disconnect();
                 return;
             }
+            let base = since_seq.unwrap_or(0);
+            for thread_id in &thread_topics {
+                cursors
+                    .entry(thread_id.clone())
+                    .and_modify(|cursor| *cursor = (*cursor).max(base))
+                    .or_insert(base);
+            }
             if non_empty {
                 events::send_snapshot(session, host).await;
+                if since_seq.is_some() {
+                    for thread_id in thread_topics {
+                        if session.is_closed() {
+                            return;
+                        }
+                        let after = cursors.get(&thread_id).copied().unwrap_or(base);
+                        let subscriber = Arc::clone(host);
+                        let requested = thread_id.clone();
+                        let replayed =
+                            spawn_blocking(move || subscriber.replay_events(&requested, after))
+                                .await;
+                        let Ok(events) = replayed else {
+                            let _ =
+                                session.send(&HostFrame::Event(HostEvent::Lagged { skipped: 0 }));
+                            continue;
+                        };
+                        for event in events {
+                            if session.is_closed() {
+                                return;
+                            }
+                            let _ = session.send_thread_event(&mut cursors, &event);
+                        }
+                    }
+                }
             }
         }
         ClientFrame::Unsubscribe { topics } => {

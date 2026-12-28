@@ -555,10 +555,7 @@ mod tests {
         }
 
         fn snapshot(&self) -> std::result::Result<HostSnapshot, OpError> {
-            Ok(HostSnapshot {
-                workspace: crate::tests::socket::empty_snapshot(0),
-                pending: Vec::new(),
-            })
+            Ok(crate::tests::socket::empty_host_snapshot())
         }
 
         fn subscribe(&self) -> std::result::Result<CoreEventSubscription, OpError> {
