@@ -6,6 +6,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
     task::{Context, Poll, Waker},
+    time::Duration,
 };
 
 use super::*;
@@ -70,33 +71,35 @@ fn blocked_outgoing() -> (Outgoing, Arc<BlockedState>, std::sync::mpsc::Receiver
 fn coalesced_events_replace_queued_entries_in_place() {
     let (outgoing, state, entered) = blocked_outgoing();
     let (session, _stopped) = Session::open_with(outgoing, false);
-    let key = CoalesceKey::Workspace;
+    let key = CoalesceKey::Pending;
     assert!(session.send_coalesced(
         key.clone(),
-        &HostFrame::Event(HostEvent::WorkspaceChanged {
-            generation: 1,
-            projects: Vec::new(),
-            threads: Vec::new(),
-            environments: Vec::new(),
+        &HostFrame::Event(HostEvent::PendingChanged {
+            pending: Vec::new(),
         }),
     ));
     entered
         .recv_timeout(Duration::from_secs(5))
         .expect("writer entered its first write");
-    for generation in 2..=10 {
-        assert!(session.send_coalesced(
-            key.clone(),
-            &HostFrame::Event(HostEvent::WorkspaceChanged {
-                generation,
-                projects: Vec::new(),
-                threads: Vec::new(),
-                environments: Vec::new(),
-            }),
-        ));
-    }
+    let pending = vec![kg_domain::PendingInteraction {
+        id: kg_domain::PendingInteractionId("i1".into()),
+        thread_id: ThreadId("t1".into()),
+        title: "Approve?".into(),
+        options: Vec::new(),
+        fields: None,
+        detail: None,
+        other: false,
+        created_at: kg_domain::Timestamp(1),
+    }];
+    assert!(session.send_coalesced(
+        key.clone(),
+        &HostFrame::Event(HostEvent::PendingChanged {
+            pending: pending.clone(),
+        }),
+    ));
     let outbound = kg_process::lock(&session.outbound);
     assert_eq!(outbound.queue.len(), 1);
-    assert!(outbound.queue[0].line.contains("\"generation\":10"));
+    assert!(outbound.queue[0].line.contains("\"Approve?\""));
     drop(outbound);
     state.release();
     session.disconnect();

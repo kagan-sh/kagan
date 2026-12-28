@@ -23,11 +23,9 @@ use super::waiting::{Question, Raised, Reply, Requester, Waiting, WaitingKind};
 impl WorkspaceHandle {
     pub(crate) fn open_state(state: Workspace, operations: OrderedRuntime) -> Self {
         let bus = state.bus.clone();
-        let preferences = state.preferences.clone();
         let shared = Shared {
             state: Mutex::new(state),
             bus,
-            preferences,
             operations,
             closed: AtomicBool::new(false),
             watchers: Mutex::new(Vec::new()),
@@ -118,13 +116,11 @@ impl WorkspaceHandle {
         }
     }
 
-    #[must_use]
-    pub fn subscribe_preferences(&self) -> crate::bus::PreferenceSubscription {
-        self.shared.preferences.subscribe()
-    }
-
     pub(crate) fn publish_preference(&self, event: kg_domain::prefs::PreferenceChanged) {
-        let _ = self.shared.preferences.publish(event);
+        let _ = self
+            .shared
+            .bus
+            .publish(crate::bus::CoreEvent::PreferenceChanged(event));
     }
 
     /// # Errors
@@ -291,6 +287,24 @@ impl WorkspaceHandle {
 
     pub(crate) fn wake_watch(&self) -> Result<()> {
         self.update(|workspace, _| workspace.watch.wake())
+    }
+
+    /// # Errors
+    /// Returns an error when the workspace or event store cannot be read.
+    pub async fn events_after(&self, id: &ThreadId, after: u64) -> Result<Vec<kg_domain::Event>> {
+        let database = self.database()?;
+        let id = id.clone();
+        database
+            .call(move |store| {
+                store.events(
+                    &id,
+                    kg_store::SeqRange::after(after),
+                    None,
+                    kg_domain::Order::Asc,
+                    None,
+                )
+            })
+            .await
     }
 
     pub(crate) async fn events(&self, id: ThreadId, kinds: Vec<EventKind>) -> Result<()> {
@@ -477,6 +491,7 @@ impl WorkspaceHandle {
             }
             let waiting = Waiting {
                 kind: WaitingKind::Thread(thread_id),
+                interaction: interaction.clone(),
                 answer,
                 for_a_person,
             };

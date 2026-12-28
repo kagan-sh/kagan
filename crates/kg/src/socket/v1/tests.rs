@@ -7,10 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use async_channel::Receiver;
-use kg_core::{
-    CoreEvent, CoreEventBus, CoreEventSubscription, PreferenceBus, PreferenceSubscription,
-    WorkspaceEvent, WorkspaceSnapshot,
-};
+use kg_core::{CoreEvent, CoreEventBus, CoreEventSubscription, WorkspaceEvent, WorkspaceSnapshot};
 use kg_domain::{
     Op, OpError, OpResult, PendingInteraction, PendingInteractionId, PreferenceChanged, ProjectId,
     ThreadId, Timestamp,
@@ -18,8 +15,8 @@ use kg_domain::{
 use kg_protocol::{
     AnswerTarget, ApprovalReceipt, Capabilities, ClientFrame, ClientHello, ClientRole, DeviceScope,
     Domain, GridSnapshot, HostEvent, HostFrame, HostId, NoiseHandshake, NoiseStream,
-    NotificationEvent, PROTOCOL_VERSION, ServerHello, SigningKeypair, Topic, decode_line,
-    encode_line,
+    NotificationEvent, PROTOCOL_VERSION, ServerHello, SigningKeypair, Topic, approval_digests,
+    decode_line, encode_line, setup_prompt,
 };
 
 use super::*;
@@ -147,7 +144,6 @@ impl TestClient {
 
 struct AuthHost {
     bus: CoreEventBus,
-    preferences: PreferenceBus,
     snapshot: Mutex<Arc<WorkspaceSnapshot>>,
     pending: Mutex<Vec<PendingInteraction>>,
     answers: Mutex<Vec<String>>,
@@ -161,7 +157,6 @@ impl AuthHost {
     fn new() -> Arc<Self> {
         Arc::new(Self {
             bus: CoreEventBus::new(16),
-            preferences: PreferenceBus::new(16),
             snapshot: Mutex::new(Arc::new(WorkspaceSnapshot {
                 generation: 1,
                 projects: Vec::new(),
@@ -214,18 +209,35 @@ impl Host for AuthHost {
     }
 
     fn snapshot(&self) -> Result<HostSnapshot, OpError> {
+        let pending = kg_process::lock(&self.pending).clone();
+        let mut pending_interactions = Vec::new();
+        let mut standalone_approvals = Vec::new();
+        for interaction in pending {
+            if interaction.thread_id.0.is_empty() {
+                standalone_approvals.push(interaction);
+            } else {
+                pending_interactions.push(interaction);
+            }
+        }
+        let workspace = Arc::clone(&kg_process::lock(&self.snapshot));
         Ok(HostSnapshot {
-            workspace: Arc::clone(&kg_process::lock(&self.snapshot)),
-            pending: kg_process::lock(&self.pending).clone(),
+            sections: workspace.sections.clone(),
+            saved_programs: workspace.saved_programs.clone(),
+            workspace,
+            thread_runtimes: std::collections::BTreeMap::new(),
+            queued: std::collections::BTreeMap::new(),
+            pending_interactions,
+            standalone_approvals,
         })
     }
 
     fn snapshot_for(&self, workspace: bool, pending: bool) -> Result<EventSnapshot, OpError> {
         kg_process::lock(&self.snapshot_for).push((workspace, pending));
         let snapshot = self.snapshot()?;
+        let pending = pending.then(|| snapshot.pending());
         Ok(EventSnapshot {
             workspace: workspace.then_some(snapshot.workspace),
-            pending: pending.then_some(snapshot.pending),
+            pending,
         })
     }
 
@@ -233,8 +245,22 @@ impl Host for AuthHost {
         Ok(self.bus.subscribe())
     }
 
-    fn subscribe_preferences(&self) -> Option<PreferenceSubscription> {
-        Some(self.preferences.subscribe())
+    fn interaction_title(
+        &self,
+        thread_id: Option<&ThreadId>,
+        interaction_id: &PendingInteractionId,
+    ) -> Result<Option<String>, OpError> {
+        let pending = kg_process::lock(&self.pending);
+        Ok(pending
+            .iter()
+            .find(|interaction| {
+                &interaction.id == interaction_id
+                    && match thread_id {
+                        Some(thread_id) => &interaction.thread_id == thread_id,
+                        None => interaction.thread_id.0.is_empty(),
+                    }
+            })
+            .map(|interaction| interaction.title.clone()))
     }
 
     fn notification(&self, event: &WorkspaceEvent) -> Result<Option<NotificationEvent>, OpError> {
@@ -391,6 +417,7 @@ fn cli_and_host_token_sessions_reject_ui_and_person_answers() {
         id: 2,
         thread_id: ThreadId("t1".into()),
         interaction_id: PendingInteractionId("appr_1".into()),
+        receipt: None,
     });
     assert!(matches!(cli.reply(2), Err(OpError::Invalid(_))));
     assert!(kg_process::lock(&host.answers).is_empty());
@@ -445,6 +472,7 @@ fn paired_tokens_accept_ui_role_and_person_answers() {
         id: 5,
         thread_id: ThreadId("t1".into()),
         interaction_id: PendingInteractionId("int_1".into()),
+        receipt: None,
     });
     assert!(matches!(ui.reply(5), Ok(result) if *result == OpResult::Done));
     ui.send(&ClientFrame::ApproveSetup {
@@ -530,6 +558,44 @@ fn local_socket_without_auth_refuses_ui_and_person_answers() {
     });
     assert!(matches!(cli.reply(12), Err(OpError::Invalid(message)) if message == WINDOW_ONLY));
     assert!(kg_process::lock(&host.answers).is_empty());
+}
+
+#[test]
+fn workspace_generation_jump_emits_resync_before_the_full_workspace() {
+    let (dir, auth) = auth_dir();
+    let host = AuthHost::new();
+    let (_socket_dir, name) = test_name("resync");
+    spawn_server(
+        &name,
+        Arc::clone(&host) as Arc<dyn Host>,
+        Some(Arc::clone(&auth)),
+    );
+    let caps = Capabilities {
+        workspace_deltas: true,
+        compact_grid: false,
+    };
+    let (mut client, _) =
+        TestClient::hello_with(&name, ClientRole::Cli, Some(host_token(&dir)), caps);
+    client.send(&ClientFrame::Subscribe {
+        topics: vec![Topic::Workspace],
+        since_seq: None,
+    });
+    let HostFrame::Snapshot { generation: 1, .. } = client.frame() else {
+        panic!("expected the initial snapshot");
+    };
+    set_generation(&host, 9);
+    assert!(
+        host.bus
+            .publish(CoreEvent::WorkspaceChanged { generation: 9 })
+    );
+    assert_eq!(
+        client.frame(),
+        HostFrame::Event(HostEvent::Resync { generation: 9 })
+    );
+    assert!(matches!(
+        client.frame(),
+        HostFrame::Event(HostEvent::WorkspaceChanged { generation: 9, .. })
+    ));
 }
 
 #[test]
@@ -664,7 +730,10 @@ fn workspace_bursts_are_coalesced_without_disconnecting() {
             | HostFrame::Event(HostEvent::WorkspaceChanged { generation: 40, .. }) => break,
             HostFrame::Snapshot { .. }
             | HostFrame::Event(
-                HostEvent::PendingChanged { .. } | HostEvent::WorkspaceChanged { .. },
+                HostEvent::PendingChanged { .. }
+                | HostEvent::WorkspaceChanged { .. }
+                | HostEvent::Resync { .. }
+                | HostEvent::Lagged { .. },
             ) => {}
             other => panic!("unexpected frame {other:?}"),
         }
@@ -770,14 +839,20 @@ fn notifications_and_shared_preferences_are_mirrored_to_subscribed_sessions() {
     assert_eq!(paused["payload"]["title"], "nightly");
     assert_eq!(paused["payload"]["body"], "3 failed");
 
-    assert!(host.preferences.publish(PreferenceChanged {
-        key: "density".into(),
-        value: serde_json::json!("compact"),
-    }));
-    assert!(host.preferences.publish(PreferenceChanged {
-        key: "notify".into(),
-        value: serde_json::json!("asks"),
-    }));
+    assert!(
+        host.bus
+            .publish(CoreEvent::PreferenceChanged(PreferenceChanged {
+                key: "density".into(),
+                value: serde_json::json!("compact"),
+            }))
+    );
+    assert!(
+        host.bus
+            .publish(CoreEvent::PreferenceChanged(PreferenceChanged {
+                key: "notify".into(),
+                value: serde_json::json!("asks"),
+            }))
+    );
     let preference = client.raw();
     assert_eq!(preference["type"], "event");
     assert_eq!(preference["payload"]["type"], "preference_changed");
@@ -799,10 +874,13 @@ fn unsubscribed_cli_callers_receive_no_push_events() {
                 kg_domain::NotifyReason::Asked,
             )))
     );
-    assert!(host.preferences.publish(PreferenceChanged {
-        key: "notify".into(),
-        value: serde_json::json!("asks"),
-    }));
+    assert!(
+        host.bus
+            .publish(CoreEvent::PreferenceChanged(PreferenceChanged {
+                key: "notify".into(),
+                value: serde_json::json!("asks"),
+            }))
+    );
     client.send(&ClientFrame::Dispatch {
         id: 1,
         op: Box::new(Op::Sidebar),
@@ -891,6 +969,30 @@ fn paired_ui(
     (stream, hello, hash)
 }
 
+fn receipt_with(
+    key: &SigningKeypair,
+    host_id: HostId,
+    hash: [u8; 32],
+    interaction_id: &str,
+    option_id: &str,
+    prompt: &str,
+    fields: &BTreeMap<String, serde_json::Value>,
+) -> ApprovalReceipt {
+    let digests = approval_digests(prompt, fields);
+    let mut receipt = ApprovalReceipt {
+        host_id,
+        handshake_hash: hash,
+        interaction_id: interaction_id.to_owned(),
+        prompt_digest: digests.prompt_digest,
+        option_id: option_id.to_owned(),
+        fields_digest: digests.fields_digest,
+        device_id: key.verifying_key().device_id(),
+        signature: String::new(),
+    };
+    receipt.sign(key);
+    receipt
+}
+
 fn receipt_for(
     key: &SigningKeypair,
     host_id: HostId,
@@ -898,18 +1000,35 @@ fn receipt_for(
     interaction_id: &str,
     option_id: &str,
 ) -> ApprovalReceipt {
-    let mut receipt = ApprovalReceipt {
+    receipt_with(
+        key,
         host_id,
-        handshake_hash: hash,
-        interaction_id: interaction_id.to_owned(),
-        prompt_digest: [9; 32],
-        option_id: option_id.to_owned(),
-        fields_digest: [8; 32],
-        device_id: key.verifying_key().device_id(),
-        signature: String::new(),
-    };
-    receipt.sign(key);
-    receipt
+        hash,
+        interaction_id,
+        option_id,
+        "Install?",
+        &BTreeMap::new(),
+    )
+}
+
+fn setup_receipt_for(
+    key: &SigningKeypair,
+    host_id: HostId,
+    hash: [u8; 32],
+    interaction_id: &str,
+    option_id: &str,
+) -> ApprovalReceipt {
+    let project = ProjectId("p1".into());
+    let prompt = setup_prompt(&project, "abc");
+    receipt_with(
+        key,
+        host_id,
+        hash,
+        interaction_id,
+        option_id,
+        &prompt,
+        &BTreeMap::new(),
+    )
 }
 
 #[test]
@@ -1248,7 +1367,7 @@ fn approval_receipts_cover_setup_approvals() {
     let (key, _, _) = pair_for_test(&auth, "phone");
     let (mut paired, _, hash) = paired_ui(addr, &auth, &key);
     let host_id = auth.host_id();
-    let setup_receipt = receipt_for(&key, host_id, hash, "setup:p1:abc", "approve");
+    let setup_receipt = setup_receipt_for(&key, host_id, hash, "setup:p1:abc", "approve");
     paired
         .write_frame_line(&ClientFrame::ApproveSetup {
             id: 4,
@@ -1264,7 +1383,7 @@ fn approval_receipts_cover_setup_approvals() {
     };
     let result: Result<Box<OpResult>, OpError> = result.into();
     assert_eq!(result, Ok(Box::new(OpResult::Done)));
-    let mut bad_setup = receipt_for(&key, host_id, hash, "setup:p1:abc", "approve");
+    let mut bad_setup = setup_receipt_for(&key, host_id, hash, "setup:p1:abc", "approve");
     bad_setup.signature.push('0');
     paired
         .write_frame_line(&ClientFrame::ApproveSetup {
@@ -1379,7 +1498,7 @@ fn approval_receipts_cannot_be_replayed_or_omitted_for_setup_approvals() {
     let (key, _, _) = pair_for_test(&auth, "phone");
     let (mut paired, _, hash) = paired_ui(addr, &auth, &key);
     let host_id = auth.host_id();
-    let setup = receipt_for(&key, host_id, hash, "setup:p1:abc", "approve");
+    let setup = setup_receipt_for(&key, host_id, hash, "setup:p1:abc", "approve");
     for (id, project, setup_hash, run) in [
         (5, "p2", "abc", true),
         (6, "p1", "def", true),
@@ -1434,15 +1553,15 @@ fn ping_pong_and_capability_events_are_pushed() {
     let HostFrame::Snapshot { .. } = client.frame() else {
         panic!("expected a snapshot");
     };
-    set_generation(&host, 9);
+    set_generation(&host, 2);
     assert!(
         host.bus
-            .publish(CoreEvent::WorkspaceChanged { generation: 9 })
+            .publish(CoreEvent::WorkspaceChanged { generation: 2 })
     );
     let HostFrame::Event(HostEvent::WorkspaceDelta(delta)) = client.frame() else {
         panic!("expected a workspace delta");
     };
-    assert_eq!(delta.generation, 9);
+    assert_eq!(delta.generation, 2);
     assert!(host.bus.publish(CoreEvent::ScreenDirty {
         thread_id,
         extra: Some(2),

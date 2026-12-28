@@ -1,26 +1,30 @@
 use std::{
-    collections::{HashMap, HashSet, VecDeque},
+    collections::{BTreeMap, HashMap, HashSet, VecDeque},
     fmt,
     sync::{
         Arc, Mutex, Once, Weak,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
-    time::Duration,
 };
 
 use async_channel::{Receiver, Sender};
-use kg_domain::ThreadId;
+use kg_domain::{Event, ThreadId};
 use kg_protocol::{
-    Capabilities, DeviceId, HostEvent, HostFrame, Topic, VerifyingPubkey, encode_line,
+    Capabilities, CompactGrid, DeviceId, HostEvent, HostFrame, Topic, VerifyingPubkey,
+    WorkspaceState, encode_line,
 };
 use serde::Serialize;
 use tokio::sync::watch;
 
 use super::transport::Outgoing;
 
+mod dirty;
+mod writer;
+
+use dirty::DirtyScreens;
+
 const OUTBOUND: usize = 32;
 const MAX_IN_FLIGHT: usize = 32;
-const SCREEN_TICK: Duration = Duration::from_millis(33);
 
 #[derive(Default)]
 pub(super) struct Topics {
@@ -69,7 +73,6 @@ impl Topics {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum CoalesceKey {
-    Workspace,
     Pending,
     Screen(ThreadId, Option<u32>),
 }
@@ -77,12 +80,21 @@ pub(super) enum CoalesceKey {
 struct Queued {
     key: Option<CoalesceKey>,
     line: String,
+    workspace: Option<WorkspaceState>,
 }
 
 #[derive(Default)]
 struct Outbound {
     queue: VecDeque<Queued>,
     closed: bool,
+}
+
+pub(super) type GridKey = (ThreadId, Option<u32>);
+
+#[derive(Default)]
+struct PendingSync {
+    workspace: Option<WorkspaceState>,
+    grids: BTreeMap<GridKey, CompactGrid>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -177,6 +189,8 @@ pub(super) struct Session {
     event_stop: Mutex<Option<Sender<()>>>,
     pub(super) gone: Receiver<()>,
     pub(super) topics: Mutex<Topics>,
+    sync: Mutex<PendingSync>,
+    thread_cursors: tokio::sync::Mutex<HashMap<ThreadId, u64>>,
     dirty: Arc<DirtyScreens>,
     in_flight: AtomicUsize,
     can_answer: bool,
@@ -210,6 +224,8 @@ impl Session {
             event_stop: Mutex::new(Some(event_stop)),
             gone,
             topics: Mutex::new(Topics::default()),
+            sync: Mutex::new(PendingSync::default()),
+            thread_cursors: tokio::sync::Mutex::new(HashMap::new()),
             dirty: Arc::clone(&dirty),
             in_flight: AtomicUsize::new(0),
             can_answer: options.can_answer,
@@ -222,8 +238,24 @@ impl Session {
         if let (Some(active), Some(device_id)) = (&session.active, session.peer.device_id) {
             active.register(device_id, &session);
         }
-        spawn_writer(Arc::clone(&session), outgoing, wake_rx, cancel_rx);
-        dirty.start(Arc::clone(&session), dirty_rx, session.cancel.subscribe());
+        writer::spawn_writer(Arc::clone(&session), outgoing, wake_rx, cancel_rx);
+        let delivery = Arc::clone(&session);
+        dirty.start(
+            dirty_rx,
+            session.cancel.subscribe(),
+            move |thread_id, terminal| {
+                if delivery.is_closed() || !delivery.screen_subscribed(&thread_id) {
+                    return;
+                }
+                let _ = delivery.send_coalesced(
+                    CoalesceKey::Screen(thread_id.clone(), terminal),
+                    &HostFrame::Event(HostEvent::ScreenDirty {
+                        thread_id,
+                        terminal,
+                    }),
+                );
+            },
+        );
         (session, event_stopped)
     }
 
@@ -251,13 +283,61 @@ impl Session {
         kg_process::lock(&self.topics).contains(topic)
     }
 
+    pub(super) fn has_topics(&self) -> bool {
+        kg_process::lock(&self.topics).total() > 0
+    }
+
     pub(super) fn screen_dirty(&self, thread_id: &ThreadId, terminal: Option<u32>) {
         if self.screen_subscribed(thread_id) {
             self.dirty.mark(thread_id.clone(), terminal);
         }
     }
 
-    fn screen_subscribed(&self, thread_id: &ThreadId) -> bool {
+    pub(super) fn set_workspace(&self, workspace: WorkspaceState) {
+        if self.is_closed() {
+            return;
+        }
+        kg_process::lock(&self.sync).workspace = Some(workspace);
+        let _ = self.wake.try_send(());
+    }
+
+    pub(super) fn set_grid(&self, thread_id: ThreadId, terminal: Option<u32>, grid: CompactGrid) {
+        if self.is_closed() {
+            return;
+        }
+        kg_process::lock(&self.sync)
+            .grids
+            .insert((thread_id, terminal), grid);
+        let _ = self.wake.try_send(());
+    }
+
+    pub(super) async fn lock_thread_cursors(
+        &self,
+    ) -> tokio::sync::MutexGuard<'_, HashMap<ThreadId, u64>> {
+        self.thread_cursors.lock().await
+    }
+
+    pub(super) fn send_thread_event(
+        &self,
+        cursors: &mut HashMap<ThreadId, u64>,
+        event: &Event,
+    ) -> bool {
+        if let Some(last) = cursors.get_mut(&event.thread_id)
+            && event.seq <= *last
+        {
+            return false;
+        }
+        let sent = self.send(&HostFrame::Event(HostEvent::ThreadEvent {
+            thread_id: event.thread_id.clone(),
+            event: Box::new(event.clone()),
+        }));
+        if sent {
+            cursors.insert(event.thread_id.clone(), event.seq);
+        }
+        sent
+    }
+
+    pub(super) fn screen_subscribed(&self, thread_id: &ThreadId) -> bool {
         kg_process::lock(&self.topics).screen(thread_id)
     }
 
@@ -277,7 +357,23 @@ impl Session {
         self.send_keyed(Some(key), frame)
     }
 
+    pub(super) fn send_snapshot(&self, frame: &impl Serialize, workspace: WorkspaceState) -> bool {
+        if self.is_closed() {
+            return false;
+        }
+        self.send_keyed_with(None, frame, Some(workspace))
+    }
+
     fn send_keyed(&self, key: Option<CoalesceKey>, frame: &impl Serialize) -> bool {
+        self.send_keyed_with(key, frame, None)
+    }
+
+    fn send_keyed_with(
+        &self,
+        key: Option<CoalesceKey>,
+        frame: &impl Serialize,
+        workspace: Option<WorkspaceState>,
+    ) -> bool {
         if self.is_closed() {
             return false;
         }
@@ -303,7 +399,11 @@ impl Session {
             self.disconnect();
             return false;
         }
-        outbound.queue.push_back(Queued { key, line });
+        outbound.queue.push_back(Queued {
+            key,
+            line,
+            workspace,
+        });
         drop(outbound);
         let _ = self.wake.try_send(());
         true
@@ -325,156 +425,49 @@ impl Session {
     }
 }
 
+impl writer::WriterSession for Session {
+    fn writer_closed(&self) -> bool {
+        self.is_closed()
+    }
+
+    fn writer_capabilities(&self) -> &Capabilities {
+        &self.capabilities
+    }
+
+    fn writer_next(&self) -> Option<writer::WriteItem> {
+        {
+            let mut outbound = kg_process::lock(&self.outbound);
+            if let Some(queued) = outbound.queue.pop_front() {
+                return Some(writer::WriteItem::Frame {
+                    line: queued.line,
+                    workspace: queued.workspace,
+                });
+            }
+        }
+        let mut sync = kg_process::lock(&self.sync);
+        if let Some(workspace) = sync.workspace.take() {
+            return Some(writer::WriteItem::Workspace(workspace));
+        }
+        let key = sync.grids.keys().next().cloned()?;
+        let grid = sync.grids.remove(&key)?;
+        Some(writer::WriteItem::Grid {
+            thread_id: key.0,
+            terminal: key.1,
+            grid,
+        })
+    }
+
+    fn writer_disconnect(&self) {
+        self.disconnect();
+    }
+}
+
 struct JobGuard(Arc<Session>);
 
 impl Drop for JobGuard {
     fn drop(&mut self) {
         self.0.in_flight.fetch_sub(1, Ordering::AcqRel);
     }
-}
-
-struct DirtyState {
-    threads: HashSet<(ThreadId, Option<u32>)>,
-    closed: bool,
-}
-
-struct DirtyScreens {
-    state: Mutex<DirtyState>,
-    signal: Sender<()>,
-}
-
-impl DirtyScreens {
-    fn new(signal: Sender<()>) -> Self {
-        Self {
-            state: Mutex::new(DirtyState {
-                threads: HashSet::new(),
-                closed: false,
-            }),
-            signal,
-        }
-    }
-
-    fn mark(&self, thread_id: ThreadId, terminal: Option<u32>) {
-        {
-            let mut state = kg_process::lock(&self.state);
-            if state.closed {
-                return;
-            }
-            state.threads.insert((thread_id, terminal));
-        }
-        let _ = self.signal.try_send(());
-    }
-
-    fn close(&self) {
-        kg_process::lock(&self.state).closed = true;
-        self.signal.close();
-    }
-
-    fn start(
-        self: Arc<Self>,
-        session: Arc<Session>,
-        dirty: Receiver<()>,
-        mut cancel: watch::Receiver<bool>,
-    ) {
-        super::transport::spawn_task(async move {
-            loop {
-                let stopped = tokio::select! {
-                    biased;
-                    changed = cancel.changed() => changed.is_err() || *cancel.borrow(),
-                    result = dirty.recv() => {
-                        if result.is_err() {
-                            return;
-                        }
-                        false
-                    }
-                };
-                if stopped {
-                    return;
-                }
-                tokio::select! {
-                    biased;
-                    changed = cancel.changed() => {
-                        if changed.is_err() || *cancel.borrow() {
-                            return;
-                        }
-                    }
-                    () = tokio::time::sleep(SCREEN_TICK) => {}
-                }
-                let batch = {
-                    let mut state = kg_process::lock(&self.state);
-                    if state.closed {
-                        return;
-                    }
-                    std::mem::take(&mut state.threads)
-                };
-                if batch.is_empty() {
-                    continue;
-                }
-                for (thread_id, terminal) in batch {
-                    if session.is_closed() {
-                        return;
-                    }
-                    if session.screen_subscribed(&thread_id) {
-                        let _ = session.send_coalesced(
-                            CoalesceKey::Screen(thread_id.clone(), terminal),
-                            &HostFrame::Event(HostEvent::ScreenDirty {
-                                thread_id: thread_id.clone(),
-                                terminal,
-                            }),
-                        );
-                    }
-                }
-            }
-        });
-    }
-}
-
-fn spawn_writer(
-    session: Arc<Session>,
-    mut outgoing: Outgoing,
-    wake: Receiver<()>,
-    mut cancel: watch::Receiver<bool>,
-) {
-    super::transport::spawn_task(async move {
-        loop {
-            if session.is_closed() {
-                break;
-            }
-            let line = {
-                let mut outbound = kg_process::lock(&session.outbound);
-                if outbound.closed || session.is_closed() {
-                    None
-                } else {
-                    outbound.queue.pop_front().map(|queued| queued.line)
-                }
-            };
-            if let Some(line) = line {
-                let written = tokio::select! {
-                    biased;
-                    changed = cancel.changed() => {
-                        if changed.is_err() || *cancel.borrow() {
-                            break;
-                        }
-                        Ok(())
-                    }
-                    result = outgoing.write_line(&line) => result,
-                };
-                if written.is_err() {
-                    break;
-                }
-                continue;
-            }
-            let continue_waiting = tokio::select! {
-                biased;
-                changed = cancel.changed() => changed.is_ok() && !*cancel.borrow(),
-                result = wake.recv() => result.is_ok(),
-            };
-            if !continue_waiting {
-                break;
-            }
-        }
-        session.disconnect();
-    });
 }
 
 pub(super) fn spawn_job(

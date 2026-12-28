@@ -82,8 +82,42 @@ pub(crate) enum WaitingKind {
 
 pub(crate) struct Waiting {
     pub(crate) kind: WaitingKind,
+    pub(crate) interaction: kg_domain::PendingInteraction,
     pub(crate) answer: Sender<Reply>,
     pub(crate) for_a_person: bool,
+}
+
+impl Waiting {
+    pub(crate) fn standalone(
+        id: PendingInteractionId,
+        title: String,
+        detail: Option<ApprovalDetail>,
+        options: Vec<InteractionOption>,
+        created_at: Timestamp,
+        answer: Sender<Reply>,
+    ) -> Self {
+        let interaction = kg_domain::PendingInteraction {
+            id: id.clone(),
+            thread_id: ThreadId(String::new()),
+            title: title.clone(),
+            options: options.clone(),
+            fields: None,
+            detail: detail.clone(),
+            other: false,
+            created_at,
+        };
+        Self {
+            kind: WaitingKind::Standalone(Approval {
+                id,
+                title,
+                detail,
+                options,
+            }),
+            interaction,
+            answer,
+            for_a_person: true,
+        }
+    }
 }
 
 #[derive(Clone)]

@@ -87,13 +87,17 @@ pub enum CryptoError {
     HandshakeMismatch,
     #[error("receipt device mismatch")]
     DeviceMismatch,
+    #[error("receipt prompt mismatch")]
+    PromptMismatch,
+    #[error("receipt fields mismatch")]
+    FieldsMismatch,
     #[error("invalid pairing uri")]
     InvalidPairingUri,
     #[error("invalid hex")]
     InvalidHex,
 }
 
-fn sha256(parts: &[&[u8]]) -> [u8; 32] {
+pub(super) fn sha256(parts: &[&[u8]]) -> [u8; 32] {
     let mut hasher = Sha256::new();
     for part in parts {
         hasher.update(part);
@@ -336,70 +340,6 @@ impl VerifyingPubkey {
         key.verify_strict(&payload, &signature)
             .map_err(|_| CryptoError::InvalidSignature)
     }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ApprovalReceipt {
-    pub host_id: HostId,
-    pub handshake_hash: [u8; 32],
-    pub interaction_id: String,
-    pub prompt_digest: [u8; 32],
-    pub option_id: String,
-    pub fields_digest: [u8; 32],
-    pub device_id: DeviceId,
-    pub signature: String,
-}
-
-impl ApprovalReceipt {
-    pub fn sign(&mut self, keypair: &SigningKeypair) {
-        self.device_id = keypair.verifying_key().device_id();
-        let payload = self.payload();
-        self.signature = kg_domain::hex::encode(&keypair.sign(Domain::Approve, &payload));
-    }
-
-    /// # Errors
-    /// Returns a mismatch error for a wrong host, handshake, or device, or an invalid signature
-    /// when the signed payload does not verify.
-    pub fn verify(
-        &self,
-        key: &VerifyingPubkey,
-        host_id: &HostId,
-        handshake_hash: &[u8; 32],
-    ) -> Result<(), CryptoError> {
-        if self.host_id != *host_id {
-            return Err(CryptoError::HostMismatch);
-        }
-        if self.handshake_hash != *handshake_hash {
-            return Err(CryptoError::HandshakeMismatch);
-        }
-        if self.device_id != key.device_id() {
-            return Err(CryptoError::DeviceMismatch);
-        }
-        let bytes = kg_domain::hex::decode(&self.signature)
-            .map_err(|_| CryptoError::InvalidSignatureEncoding)?;
-        let signature: [u8; 64] = bytes
-            .try_into()
-            .map_err(|_| CryptoError::InvalidSignatureEncoding)?;
-        key.verify_strict(Domain::Approve, &self.payload(), &signature)
-    }
-
-    fn payload(&self) -> Vec<u8> {
-        let mut out = Vec::new();
-        out.extend_from_slice(self.host_id.as_pubkey_bytes());
-        out.extend_from_slice(&self.handshake_hash);
-        push_text(&mut out, &self.interaction_id);
-        out.extend_from_slice(&self.prompt_digest);
-        push_text(&mut out, &self.option_id);
-        out.extend_from_slice(&self.fields_digest);
-        out.extend_from_slice(self.device_id.as_pubkey_bytes());
-        out
-    }
-}
-
-fn push_text(out: &mut Vec<u8>, text: &str) {
-    let len = u64::try_from(text.len()).unwrap_or(u64::MAX);
-    out.extend_from_slice(&len.to_be_bytes());
-    out.extend_from_slice(text.as_bytes());
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

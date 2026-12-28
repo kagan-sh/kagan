@@ -1,17 +1,31 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use async_channel::Receiver;
-use kg_core::{CoreEventSubscription, PreferenceSubscription, WorkspaceEvent, WorkspaceSnapshot};
+use kg_core::{CoreEventSubscription, WorkspaceEvent, WorkspaceSnapshot};
 use kg_domain::{
-    Op, OpError, OpResult, PendingInteraction, PendingInteractionId, ProjectId, ThreadId,
+    Event, Op, OpError, OpResult, PendingInteraction, PendingInteractionId, ProjectId,
+    QueuedMessage, SavedProgram, Section, ThreadId, ThreadRuntime,
 };
-use kg_protocol::{GridSnapshot, NotificationEvent, ServerHello};
+use kg_protocol::{CompactGrid, GridSnapshot, NotificationEvent, ServerHello};
 use serde_json::Value;
 
 #[derive(Clone, Debug)]
 pub(crate) struct HostSnapshot {
     pub(crate) workspace: Arc<WorkspaceSnapshot>,
-    pub(crate) pending: Vec<PendingInteraction>,
+    pub(crate) sections: Vec<Section>,
+    pub(crate) saved_programs: Vec<SavedProgram>,
+    pub(crate) thread_runtimes: BTreeMap<ThreadId, ThreadRuntime>,
+    pub(crate) queued: BTreeMap<ThreadId, Vec<QueuedMessage>>,
+    pub(crate) pending_interactions: Vec<PendingInteraction>,
+    pub(crate) standalone_approvals: Vec<PendingInteraction>,
+}
+
+impl HostSnapshot {
+    pub(crate) fn pending(&self) -> Vec<PendingInteraction> {
+        let mut pending = self.pending_interactions.clone();
+        pending.extend(self.standalone_approvals.iter().cloned());
+        pending
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -25,16 +39,24 @@ pub(crate) trait Host: Send + Sync + 'static {
     fn snapshot(&self) -> Result<HostSnapshot, OpError>;
     fn snapshot_for(&self, workspace: bool, pending: bool) -> Result<EventSnapshot, OpError> {
         let snapshot = self.snapshot()?;
+        let pending_items = pending.then(|| snapshot.pending());
         Ok(EventSnapshot {
             workspace: workspace.then_some(snapshot.workspace),
-            pending: pending.then_some(snapshot.pending),
+            pending: pending_items,
         })
     }
     fn subscribe(&self) -> Result<CoreEventSubscription, OpError>;
-    fn subscribe_preferences(&self) -> Option<PreferenceSubscription> {
-        None
-    }
     fn notification(&self, _event: &WorkspaceEvent) -> Result<Option<NotificationEvent>, OpError> {
+        Ok(None)
+    }
+    fn replay_events(&self, _thread_id: &ThreadId, _after: u64) -> Result<Vec<Event>, OpError> {
+        Ok(Vec::new())
+    }
+    fn interaction_title(
+        &self,
+        _thread_id: Option<&ThreadId>,
+        _interaction_id: &PendingInteractionId,
+    ) -> Result<Option<String>, OpError> {
         Ok(None)
     }
     fn dispatch(
@@ -46,6 +68,10 @@ pub(crate) trait Host: Send + Sync + 'static {
     fn grid(&self, thread_id: &ThreadId) -> Option<GridSnapshot>;
     fn grid_terminal(&self, thread_id: &ThreadId, _terminal: Option<u32>) -> Option<GridSnapshot> {
         self.grid(thread_id)
+    }
+    fn compact_grid(&self, thread_id: &ThreadId, terminal: Option<u32>) -> Option<CompactGrid> {
+        self.grid_terminal(thread_id, terminal)
+            .map(|snapshot| CompactGrid::from_snapshot(&snapshot))
     }
     fn answer(
         &self,

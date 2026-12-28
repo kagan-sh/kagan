@@ -230,6 +230,7 @@ fn local_cli_cannot_pair_or_answer_for_the_person() {
         id: 5,
         thread_id: ThreadId("thr_1".into()),
         interaction_id: PendingInteractionId("int_1".into()),
+        receipt: None,
     });
     assert!(matches!(error(&mut cli, 5), OpError::Invalid(_)));
 

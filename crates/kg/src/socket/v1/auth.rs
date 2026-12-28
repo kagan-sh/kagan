@@ -56,11 +56,11 @@ impl HostAuth {
             .cloned()
     }
 
-    pub(super) fn start_pairing(&self, label: &str) -> io::Result<PairingChallenge> {
+    pub(crate) fn start_pairing(&self, label: &str) -> io::Result<PairingChallenge> {
         kg_process::lock(&self.paired).start_pairing(label, Instant::now())
     }
 
-    pub(super) fn confirm_pairing(&self, code: &str) -> io::Result<(PairedDevice, String)> {
+    pub(crate) fn confirm_pairing(&self, code: &str) -> io::Result<(PairedDevice, String)> {
         kg_process::lock(&self.paired).confirm_pairing(code, Instant::now())
     }
 

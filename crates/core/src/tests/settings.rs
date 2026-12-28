@@ -240,10 +240,22 @@ async fn branch_prefix_must_start_a_git_branch(cx: &mut TestAppContext) {
 
 #[gpui::test]
 async fn setting_a_preference_emits_a_typed_change_event(cx: &mut TestAppContext) {
+    async fn next_preference(
+        changes: &mut crate::CoreEventSubscription,
+    ) -> kg_domain::prefs::PreferenceChanged {
+        loop {
+            let crate::CoreEventItem::Event(event) = changes.recv().await else {
+                panic!("preference change")
+            };
+            if let crate::CoreEvent::PreferenceChanged(change) = event.as_ref() {
+                return change.clone();
+            }
+        }
+    }
     let fixture = Fixture::new(cx).await;
     let mut changes = fixture
         .workspace
-        .read_with(cx, |workspace, _| workspace.subscribe_preferences());
+        .read_with(cx, |workspace, _| workspace.subscribe_events());
     op(
         Op::Preference(PreferenceOp::Set {
             key: prefs::NOTIFY.into(),
@@ -253,9 +265,7 @@ async fn setting_a_preference_emits_a_typed_change_event(cx: &mut TestAppContext
     )
     .await
     .unwrap();
-    let crate::PreferenceItem::Changed(change) = changes.recv().await else {
-        panic!("preference change")
-    };
+    let change = next_preference(&mut changes).await;
     assert_eq!(change.key, prefs::NOTIFY);
     assert_eq!(change.value, json!("asks"));
     assert_eq!(change.scope(), kg_domain::prefs::PreferenceScope::Shared);
@@ -268,9 +278,7 @@ async fn setting_a_preference_emits_a_typed_change_event(cx: &mut TestAppContext
     )
     .await
     .unwrap();
-    let crate::PreferenceItem::Changed(change) = changes.recv().await else {
-        panic!("preference change")
-    };
+    let change = next_preference(&mut changes).await;
     assert_eq!(change.key, prefs::DENSITY);
     assert_eq!(
         change.scope(),

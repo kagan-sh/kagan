@@ -37,8 +37,8 @@ mod workspace;
 
 pub use attention::{Attention, attention};
 pub use bus::{
-    CoreEvent, CoreEventBus, CoreEventItem, CoreEventSubscription, PreferenceBus, PreferenceItem,
-    PreferenceSubscription, WorkspaceEvent, WorkspaceSnapshot,
+    CoreEvent, CoreEventBus, CoreEventItem, CoreEventSubscription, WorkspaceEvent,
+    WorkspaceSnapshot,
 };
 pub use check::{CheckError, check};
 pub use cron::{Cron, CronError};
