@@ -1,3 +1,7 @@
+#[cfg(test)]
+#[path = "app/client_e2e_test.rs"]
+mod client_e2e;
+
 use std::ffi::OsStr;
 
 use super::{drop_gdk_scale, force_x11, gdk_allows_x11, scale_override};

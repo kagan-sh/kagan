@@ -54,6 +54,7 @@ deny = [
             "hyper-rustls",
             "hyper-util",
             "kg",
+            "kg-client",
             "kg-core",
             "kg-plugins",
             "reqwest",

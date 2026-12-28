@@ -4080,6 +4080,7 @@ dependencies = [
  "gpui-fast-platform",
  "image",
  "keyring-core",
+ "kg-client",
  "kg-core",
  "kg-domain",
  "kg-kit",
@@ -4102,6 +4103,18 @@ dependencies = [
  "tokio",
  "url",
  "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "kg-client"
+version = "0.27.0"
+dependencies = [
+ "kg-domain",
+ "kg-protocol",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.24",
+ "tokio",
 ]
 
 [[package]]
