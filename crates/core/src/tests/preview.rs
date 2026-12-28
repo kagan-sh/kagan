@@ -608,6 +608,18 @@ fn preview_supports_only_files_it_can_show() {
     assert!(!preview_supports(&write("empty.txt", b"")));
     assert!(!preview_supports(&write("bom.txt", "\u{feff}".as_bytes())));
     assert!(!preview_supports(&write("huge.png", &png(8_001, 5_000))));
+    assert!(!preview_supports(&write("zero-w.png", &png(0, 1))));
+    assert!(!preview_supports(&write("zero-h.png", &png(1, 0))));
+    let jpeg = |width: u16, height: u16| {
+        let mut bytes = vec![0xff, 0xd8, 0xff, 0xc0, 0x00, 0x0b, 0x08];
+        bytes.extend_from_slice(&height.to_be_bytes());
+        bytes.extend_from_slice(&width.to_be_bytes());
+        bytes.extend_from_slice(&[0x03, 0xff, 0xd9]);
+        bytes
+    };
+    assert!(preview_supports(&write("valid.jpg", &jpeg(2, 2))));
+    assert!(!preview_supports(&write("zero-w.jpg", &jpeg(0, 1))));
+    assert!(!preview_supports(&write("zero-h.jpg", &jpeg(1, 0))));
     let big = vec![b'a'; 1024 * 1024 + 1];
     assert!(!preview_supports(&write("big.txt", &big)));
     let folder = dir.path().join("folder");
