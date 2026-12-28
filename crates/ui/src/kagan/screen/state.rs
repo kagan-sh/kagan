@@ -49,10 +49,6 @@ pub(in crate::kagan) enum Center {
         page: Entity<crate::kagan::automations::state::Page>,
         _leave: Subscription,
     },
-    Design {
-        page: Entity<crate::kagan::design::state::Page>,
-        _leave: Subscription,
-    },
 }
 
 pub(super) struct Pending {

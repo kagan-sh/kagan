@@ -17,7 +17,7 @@ use kg_kit::component::input::TextareaState;
 use kg_kit::component::message_scroller::MessageScrollerState;
 
 use super::part;
-use super::{draft, embed, meridian};
+use super::{draft, embed};
 use crate::design::note::ComposerNote;
 
 // The box's own keys, taken before the text area's bindings and the window's Escape: lists take
@@ -207,7 +207,6 @@ impl ChatView {
             visible: true,
             row_width: None,
             track_height: None,
-            meridian: meridian::new(window, cx),
             ticker: Ticker::default(),
             column: None,
             notice: None,
@@ -253,12 +252,6 @@ impl ChatView {
     #[cfg(test)]
     pub(crate) fn following_tail(&self, cx: &App) -> bool {
         self.scroller.read(cx).is_following_tail()
-    }
-
-    // How often the meridian's marks have been built, for the test that a frame reads them.
-    #[cfg(test)]
-    pub(crate) fn mark_builds(&self) -> usize {
-        self.transcript.mark_builds
     }
 
     pub(crate) fn draft(&self, cx: &App) -> String {
@@ -379,7 +372,6 @@ impl ChatView {
                 self.frame.scroller_quiet = false;
             }
         }
-        self.sync_meridian(cx);
         self.tick(cx);
         if self.visible {
             cx.notify();
@@ -387,12 +379,7 @@ impl ChatView {
     }
 
     fn sync_message_focus(&mut self, cx: &mut Context<Self>) {
-        let keys: BTreeSet<u64> = self
-            .transcript
-            .messages
-            .iter()
-            .map(|message| message.key)
-            .collect();
+        let keys: BTreeSet<u64> = self.transcript.messages().map(|(key, _)| key).collect();
         self.message_focus.retain(|id, _| keys.contains(id));
         for key in keys {
             self.message_focus

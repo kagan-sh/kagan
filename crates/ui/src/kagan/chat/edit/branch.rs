@@ -72,9 +72,8 @@ impl ChatView {
             return false;
         }
         self.transcript
-            .messages
-            .iter()
-            .any(|message| message.key == seq && message.role == kg_domain::Role::User)
+            .messages()
+            .any(|(key, role)| key == seq && role == kg_domain::Role::User)
     }
 
     pub(in crate::kagan::chat) fn continue_after(&self, seq: u64, cx: &App) -> Option<u64> {
@@ -83,10 +82,9 @@ impl ChatView {
         }
         let next = self
             .transcript
-            .messages
-            .iter()
-            .filter(|message| message.key > seq && message.role == kg_domain::Role::User)
-            .map(|message| message.key)
+            .messages()
+            .filter(|(key, role)| *key > seq && *role == kg_domain::Role::User)
+            .map(|(key, _)| key)
             .min()?;
         if !self.has_fork_point(next, cx) && self.is_fork_session(cx) {
             return None;
@@ -103,9 +101,8 @@ impl ChatView {
         }
         let tail = !self
             .transcript
-            .messages
-            .iter()
-            .any(|message| message.key > seq && message.role == kg_domain::Role::User);
+            .messages()
+            .any(|(key, role)| key > seq && role == kg_domain::Role::User);
         tail && !self.thread_busy(cx) && self.queue_empty(cx)
     }
 }

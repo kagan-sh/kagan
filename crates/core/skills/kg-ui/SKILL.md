@@ -1,6 +1,6 @@
 ---
 name: kg-ui
-description: "Drive, click, type into, screenshot, or open the design gallery in the kagan window with kg ui instead of cliclick, osascript, or screencapture. Cannot approve powers."
+description: "Drive, click, type into, or screenshot the kagan window with kg ui instead of cliclick, osascript, or screencapture. Cannot approve powers."
 ---
 
 # Driving the kagan Window (`kg ui`)
@@ -14,7 +14,6 @@ You are running inside the **kagan desktop IDE**. `kg ui` controls the kagan win
 | Inspect kagan UI elements or ids | `kg ui snapshot` | Do not guess coordinates or use AppleScript/accessibility dumps |
 | Click, type, press keys, scroll, or drag in kagan | `kg ui click <id>`, `kg ui type <text>`, `kg ui key <keystroke>`, `kg ui scroll <id> <dy>`, `kg ui drag <from> <to>`, `kg ui drop` | NEVER use `cliclick`, `osascript`, or OS mouse/keyboard tools |
 | Capture a screenshot of the kagan window | `kg ui screenshot <path>` | Do not use `screencapture` or external screenshot tools |
-| Inspect design tokens or component states | `kg ui design` | Do not build a throwaway test page |
 | Drive a web page inside kagan's Browser tab | `kg browser open <url> $KG_THREAD_ID`, `kg browser snapshot $KG_THREAD_ID`, `kg browser click <ref> $KG_THREAD_ID` | Do not use `kg ui` for the Browser tab |
 | Drive controls inside a plugin web panel | In a `kg plugin preview` window: `kg ui snapshot`, then `kg ui fill <panel-node-id>/<n> <text>`, `kg ui press <panel-node-id>/<n> <key>`, `kg ui select <panel-node-id>/<n> <option>` | In the person's main window these page actions are refused; snapshot works in any window |
 | QA a local plugin you are developing | `kg plugin preview start <path>`, then prefix `kg ui` with the printed `KG_DATA_DIR` and `KG_SOCKET` | Do not drive the person's main kagan window for plugin QA |

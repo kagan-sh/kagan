@@ -203,10 +203,6 @@ pub(crate) fn show_skills(cx: &mut App) -> Task<gpui::Result<()>> {
     show_then(cx, Some(Box::new(Kagan::show_skills)))
 }
 
-pub(crate) fn show_design(cx: &mut App) -> Task<gpui::Result<()>> {
-    show_then(cx, Some(Box::new(Kagan::open_design)))
-}
-
 pub(crate) fn show_automations(project: Option<ProjectId>, cx: &mut App) -> Task<gpui::Result<()>> {
     show_then(
         cx,

@@ -10,7 +10,7 @@ use kg_kit::component::message_scroller::{MessageScroller, MessageScrollerState}
 use kg_kit::component::scroll::Scrollbar;
 use kg_kit::component::v_flex;
 
-use super::{CONTEXT, composer, meridian, work};
+use super::{CONTEXT, composer, work};
 use crate::design::geometry::chat::TRANSCRIPT_ROW_INSET;
 use crate::design::{IconButton, SpaceStep, fixed, space};
 use crate::kagan::actions::{CancelTurn, ContinueInNewThread, EditMessage, SendChat};
@@ -101,7 +101,6 @@ impl ChatView {
         let scroller = self.scroller.clone();
         let empty = self.transcript.rows.is_empty();
         let empty_text = composer::empty_text(self, cx);
-        let meridian = meridian::render(self, &weak, window, cx);
         // The row the top cuts, so its edge dissolves like the bottom's, and whether the reader is
         // away from the live end, which is the one time the way back is drawn.
         let top = scroller.read(cx).logical_scroll_top();
@@ -144,20 +143,6 @@ impl ChatView {
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| this.copied_release(window, cx)),
             )
-            // Opt+Up and Opt+Down step between the person's messages while they read. The chord
-            // is not bound anywhere else; in a text field the field keeps it.
-            .capture_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
-                if !event.keystroke.modifiers.alt {
-                    return;
-                }
-                let forward = match event.keystroke.key.as_str() {
-                    "down" => true,
-                    "up" => false,
-                    _ => return,
-                };
-                this.meridian_step_prompt(forward, cx);
-                cx.stop_propagation();
-            }))
             .child(
                 v_flex()
                     .flex_1()
@@ -205,10 +190,8 @@ impl ChatView {
                         )
                     }),
             )
-            // The meridian is drawn after the top fade, and the fade ends before the scroll bar's
-            // lane, so neither the top tick nor the bar's head is painted over.
+            // The top fade ends before the scroll bar's lane, so the bar's head is not painted over.
             .when(cut, |root| root.child(top_fade(cx)))
-            .children(meridian)
             .when(away, |root| {
                 root.child(jump_to_latest(scroller.clone(), window, cx))
             })

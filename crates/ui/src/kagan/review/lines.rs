@@ -238,23 +238,7 @@ impl Kagan {
             marked,
             cx,
         ));
-        let styled = match self.screen.review() {
-            Some(review) => {
-                let theme = cx.theme().highlight_theme.clone();
-                let state = crate::theme::ThemeState::global(cx);
-                let state = state.read(cx);
-                let theme_key = format!("{}:{:?}", state.theme_id(), state.mode);
-                let paint = super::syntax::Paint {
-                    theme: theme.as_ref(),
-                    revision: &review.syntax_revision,
-                    theme_key: &theme_key,
-                };
-                review
-                    .syntax
-                    .styled_line(side, number, &line.text, changed, color, &paint)
-            }
-            None => gpui::StyledText::new(line.text.clone()),
-        };
+        let styled = styled_line(&line.text, changed, color);
         row.child(painted_line(styled, wrap, cx)).into_any_element()
     }
     fn review_edge(&self) -> gpui::Pixels {
@@ -421,6 +405,38 @@ pub(super) fn step_line(
             .find_map(|(index, row)| row_line_key(row).map(|key| (key, index)))
     };
     step.or(Some((cursor, at)))
+}
+
+fn styled_line(
+    text: &str,
+    changed: Option<&std::ops::Range<usize>>,
+    tint: Option<gpui::Hsla>,
+) -> gpui::StyledText {
+    let highlight = match (changed, tint) {
+        (Some(range), Some(tint))
+            if range.end <= text.len()
+                && range.start < range.end
+                && text.is_char_boundary(range.start)
+                && text.is_char_boundary(range.end)
+                && text
+                    .get(range.clone())
+                    .is_some_and(|word| !word.trim().is_empty()) =>
+        {
+            Some((
+                range.clone(),
+                gpui::HighlightStyle {
+                    background_color: Some(tint.opacity(alpha::WORD_TINT)),
+                    ..Default::default()
+                },
+            ))
+        }
+        _ => None,
+    };
+    let styled = gpui::StyledText::new(text.to_owned());
+    match highlight {
+        Some(highlight) => styled.with_highlights([highlight]),
+        None => styled,
+    }
 }
 
 fn painted_line(styled: gpui::StyledText, wrap: bool, cx: &Context<Kagan>) -> AnyElement {

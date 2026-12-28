@@ -453,13 +453,9 @@ impl ChatView {
     pub(super) fn edit_message(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let candidates: Vec<u64> = self
             .transcript
-            .messages
-            .iter()
-            .filter(|message| {
-                message.role == kg_domain::Role::User
-                    && self.can_edit(message.key, message.role, cx)
-            })
-            .map(|message| message.key)
+            .messages()
+            .filter(|(key, role)| *role == kg_domain::Role::User && self.can_edit(*key, *role, cx))
+            .map(|(key, _)| key)
             .collect();
         let Some(target) = self.pick_target(candidates, window) else {
             let hint = edit_hint(self.archived(cx), self.is_acp_thread(cx));
@@ -473,12 +469,11 @@ impl ChatView {
     pub(super) fn continue_thread(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let candidates: Vec<u64> = self
             .transcript
-            .messages
-            .iter()
-            .filter(|message| {
-                message.role == kg_domain::Role::Agent && self.can_continue_here(message.key, cx)
+            .messages()
+            .filter(|(key, role)| {
+                *role == kg_domain::Role::Agent && self.can_continue_here(*key, cx)
             })
-            .map(|message| message.key)
+            .map(|(key, _)| key)
             .collect();
         let Some(target) = self.pick_target(candidates, window) else {
             self.notice = Some(ComposerNote::hint("Nothing to continue yet."));

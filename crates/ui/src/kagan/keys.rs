@@ -281,7 +281,6 @@ pub(crate) fn install_keys(cx: &mut App) {
     cx.bind_keys(super::archived::bindings());
     cx.bind_keys(super::shown::bindings());
     cx.bind_keys(super::automations::bindings());
-    cx.bind_keys(super::design::bindings());
     cx.bind_keys(settings::bindings());
     cx.bind_keys(settings::project::bindings());
     cx.bind_keys(super::changes::bindings());

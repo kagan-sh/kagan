@@ -34,7 +34,6 @@ gpui-fast = { version = "=0.1.22", features = ["windows-manifest-provided-by-hos
 gpui-fast-platform = { package = "gpui-fast-platform", version = "=0.1.22", default-features = false, features = ["font-kit", "wayland", "runtime_shaders", "x11", "offscreen"] }
 keyring-core = "=1.1.0"
 libc = "=0.2.192"
-mermaid-svg = "=0.8.0"
 block2 = "=0.6.2"
 gdkx11 = "=0.19.0"
 gtk = "=0.19.0"

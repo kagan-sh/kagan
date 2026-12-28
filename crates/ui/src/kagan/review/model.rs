@@ -1,4 +1,3 @@
-use crate::kagan::review::syntax::Syntax;
 use crate::kagan::{
     ThreadKey,
     review::rows::{ReviewRow, SplitRow},
@@ -47,8 +46,6 @@ pub(in crate::kagan) struct Review {
     pub(in crate::kagan) rows: Vec<ReviewRow>,
     pub(super) widest_row: Option<usize>,
     pub(super) split: Vec<SplitRow>,
-    pub(super) syntax: Syntax,
-    pub(super) syntax_revision: String,
     pub(super) expanded: BTreeSet<u32>,
     pub(super) filter: Entity<InputState>,
     pub(super) _filter_watch: Subscription,

@@ -4,7 +4,7 @@
 allow_expect 63
 vendor_ceiling 67198
 crate core 39763
-crate domain 11775
+crate domain 11771
 crate kg 8686
 crate plugins 21236
 crate process 753
@@ -12,12 +12,12 @@ crate protocol 1879
 crate script 3912
 crate store 3351
 crate terminal 4054
-crate ui 95188
+crate ui 88186
 crate webview 7396
-max_impl Kagan 82
-max_impl ChatView 19
+max_impl Kagan 81
+max_impl ChatView 18
 max_impl Workspace 17
-max_impl Page 13
+max_impl Page 8
 max_impl PluginHost 10
 max_impl WorkspaceHandle 9
 max_impl Platform 4
@@ -28,7 +28,7 @@ max_impl Sidebar 5
 max_impl Draft 4
 max_impl Drafts 4
 max_impl Error 4
-max_impl Kind 4
+max_impl Kind 3
 max_impl OpError 4
 max_impl Shared 4
 max_impl Slot 4
@@ -50,7 +50,7 @@ max_impl TerminalView 3
 max_impl AgentAnnotations 2
 max_impl Button 2
 max_impl Cache 2
-max_impl Card 2
+max_impl Card 1
 max_impl Cards 2
 max_impl Child 2
 max_impl Client 2
@@ -59,7 +59,7 @@ max_impl Cursor 2
 max_impl E 2
 max_impl Ending 2
 max_impl Facts 2
-max_impl Fence 2
+max_impl Fence 1
 max_impl Field 2
 max_impl Folder 1
 max_impl Grid 2
@@ -71,7 +71,6 @@ max_impl Job 2
 max_impl Layout 2
 max_impl MasterPty 2
 max_impl Menu 2
-max_impl Meridian 2
 max_impl NativeWebViewSurface 2
 max_impl Parser 2
 max_impl Place 2
