@@ -97,7 +97,7 @@ pub(crate) async fn run(
         AutomationOp::Open { project_id } => open(handle, &database, project_id).await?,
     };
     if changes {
-        handle.refresh().await?;
+        handle.changed()?;
     }
     Ok(result)
 }
@@ -188,7 +188,7 @@ async fn halt(
     database
         .call(move |store| store.set_automation_paused(&id, true, at))
         .await?;
-    handle.refresh().await?;
+    handle.changed()?;
     let reason = format!("{FAILED_RUNS_LIMIT} runs failed in a row");
     let name = automation.name.clone();
     handle.update(|_, cx| {
@@ -305,7 +305,7 @@ async fn remember(
     database
         .call(move |store| store.record_automation_run(&id, &thread_id, now, next, kind))
         .await?;
-    handle.refresh().await
+    handle.changed()
 }
 
 // A start that never made a thread is kept on the automation. A scheduled run waits for its next
@@ -333,7 +333,7 @@ async fn failed_start(
             .call(move |store| store.postpone_automation(&id, next, &reason))
             .await?;
     }
-    handle.refresh().await
+    handle.changed()
 }
 
 async fn thread_saved(database: &Database, id: &ThreadId) -> Result<bool> {

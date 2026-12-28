@@ -254,9 +254,7 @@ async fn project_op(
         }
         ProjectOp::Get { id } => database.project(&id).await.map(OpResult::Project),
         ProjectOp::Add { path } => {
-            let project = database
-                .call(move |store| Ok(add_project(store, &path)))
-                .await??;
+            let project = add_project(handle, database, path).await?;
             handle.refresh().await?;
             Ok(OpResult::Project(project))
         }

@@ -48,6 +48,41 @@ async fn load_thread(fixture: &Fixture, thread: kg_domain::Thread, cx: &mut Test
         .unwrap();
 }
 
+fn store_ended_screen(
+    store: &mut kg_store::Store,
+    project: &ProjectId,
+    id: &ThreadId,
+    replay: Vec<u8>,
+    screen_kept: bool,
+) {
+    let record = idle_thread(&id.0, project.clone());
+    store.put_thread(&record).unwrap();
+    let started = store
+        .append_events(id, Timestamp(1), [EventKind::Started])
+        .unwrap();
+    store
+        .append_events(
+            id,
+            Timestamp(2),
+            [EventKind::Exited {
+                code: Some(3),
+                signal: None,
+            }],
+        )
+        .unwrap();
+    store
+        .put_screen(&kg_store::ScreenRow {
+            thread_id: id.clone(),
+            started_seq: started[0].seq,
+            cols: 80,
+            rows: 24,
+            replay,
+            history_dropped: 0,
+            screen_kept,
+        })
+        .unwrap();
+}
+
 #[gpui::test]
 async fn the_workspace_lists_the_thread_records_it_loaded(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
@@ -212,33 +247,8 @@ async fn a_local_only_run_change_leaves_the_refresh_snapshot_valid(cx: &mut Test
 async fn applying_a_refresh_leaves_the_generation_alone(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let id = ThreadId("thr_ended".into());
-    let record = idle_thread("thr_ended", fixture.project.clone());
     let mut store = kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3")).unwrap();
-    store.put_thread(&record).unwrap();
-    let started = store
-        .append_events(&id, Timestamp(1), [EventKind::Started])
-        .unwrap();
-    store
-        .append_events(
-            &id,
-            Timestamp(2),
-            [EventKind::Exited {
-                code: Some(3),
-                signal: None,
-            }],
-        )
-        .unwrap();
-    store
-        .put_screen(&kg_store::ScreenRow {
-            thread_id: id.clone(),
-            started_seq: started[0].seq,
-            cols: 80,
-            rows: 24,
-            replay: Vec::new(),
-            history_dropped: 0,
-            screen_kept: false,
-        })
-        .unwrap();
+    store_ended_screen(&mut store, &fixture.project, &id, Vec::new(), false);
     drop(store);
     let mut events = fixture
         .workspace
@@ -280,9 +290,7 @@ async fn applying_a_refresh_leaves_the_generation_alone(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
-async fn a_refresh_answers_under_constant_activity_and_converges_when_it_stops(
-    cx: &mut TestAppContext,
-) {
+async fn a_refresh_waits_while_stale_and_converges_when_it_stops(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
     let (release, entered) = hold_refresh(&fixture, cx);
@@ -290,53 +298,99 @@ async fn a_refresh_answers_under_constant_activity_and_converges_when_it_stops(
     let refresh = cx.update(|cx| cx.spawn(async move |cx| Workspace::refresh(&this, cx).await));
 
     let mut bumps = 0;
-    loop {
+    let mut released = false;
+    for _ in 0..200 {
         cx.run_until_parked();
-        if refresh.is_ready() {
-            break;
-        }
         assert!(
-            bumps < 4,
-            "a refresh kept retrying while local state kept changing"
+            !refresh.is_ready(),
+            "a refresh answered while its loaded snapshot was stale"
         );
         if entered.try_recv().is_ok() {
-            cx.update(|cx| {
-                fixture
-                    .workspace
-                    .update(cx, |workspace, _| workspace.touch());
-            });
-            bumps += 1;
-            release.try_send(()).unwrap();
+            if bumps < 2 {
+                if bumps == 1 {
+                    let store =
+                        kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3")).unwrap();
+                    store.set_title(&id, "Fresh").unwrap();
+                    drop(store);
+                }
+                cx.update(|cx| {
+                    fixture
+                        .workspace
+                        .update(cx, |workspace, _| workspace.touch());
+                });
+                bumps += 1;
+                release.try_send(()).unwrap();
+            } else {
+                release_refresh(&fixture, &release, cx);
+                released = true;
+                break;
+            }
         }
         cx.executor()
             .advance_clock(std::time::Duration::from_millis(50));
     }
-    assert_eq!(
-        bumps, 2,
-        "one immediate retry at most before the caller is answered"
+    assert!(
+        released,
+        "the refresh never reached a load after activity stopped"
     );
+    assert_eq!(bumps, 2, "the waiter outlived three stale loads");
     refresh.await.unwrap();
-    release_refresh(&fixture, &release, cx);
+    let title = fixture.workspace.read_with(cx, |workspace, cx| {
+        workspace.thread(&id).unwrap().read(cx).record.title.clone()
+    });
+    assert_eq!(title, "Fresh", "the fresh load applied on convergence");
+}
 
-    let store = kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3")).unwrap();
-    store.set_title(&id, "Fresh").unwrap();
-    drop(store);
-    let mut applied = false;
+#[gpui::test]
+async fn a_refresh_waiter_never_answers_a_discarded_load(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (id, _reap) = started(&fixture, program(), cx).await;
+    let (release, entered) = hold_refresh(&fixture, cx);
+    let this = fixture.workspace.downgrade();
+    let refresh = cx.update(|cx| cx.spawn(async move |cx| Workspace::refresh(&this, cx).await));
+    entered.recv().await.unwrap();
+    cx.update(|cx| {
+        fixture
+            .workspace
+            .update(cx, |workspace, _| workspace.touch());
+    });
+    release.try_send(()).ok();
+    let mut reached = false;
     for _ in 0..20 {
         cx.executor()
             .advance_clock(std::time::Duration::from_millis(50));
         cx.run_until_parked();
-        let title = fixture.workspace.read_with(cx, |workspace, cx| {
-            workspace.thread(&id).unwrap().read(cx).record.title.clone()
-        });
-        if title == "Fresh" {
-            applied = true;
+        if entered.try_recv().is_ok() {
+            reached = true;
             break;
         }
+        assert!(
+            !refresh.is_ready(),
+            "a discarded load answered its refresh waiter"
+        );
+    }
+    assert!(reached, "the stale load never retried");
+    cx.update(|cx| {
+        fixture
+            .workspace
+            .update(cx, |workspace, _| workspace.touch());
+    });
+    release.try_send(()).ok();
+    for _ in 0..10 {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(50));
+        cx.run_until_parked();
     }
     assert!(
-        applied,
-        "the follow-up refresh did not apply once activity stopped"
+        !refresh.is_ready(),
+        "a refresh waiter must wait for a fresh load that started after its request"
+    );
+    release_refresh(&fixture, &release, cx);
+    refresh.await.unwrap();
+    assert!(
+        fixture
+            .workspace
+            .read_with(cx, |workspace, _| workspace.thread(&id).is_some())
     );
 }
 
@@ -648,6 +702,9 @@ async fn a_non_structural_thread_event_advances_the_snapshot_generation(cx: &mut
 #[gpui::test]
 async fn standalone_approvals_are_readable_until_answered(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
+    let before_ask = fixture
+        .workspace
+        .read_with(cx, |workspace, _| workspace.snapshot().generation);
     let asked = cx.update(|cx| {
         Workspace::ask_for_person(
             None,
@@ -663,6 +720,13 @@ async fn standalone_approvals_are_readable_until_answered(cx: &mut TestAppContex
         .read_with(cx, |workspace, _| workspace.standalone_approvals());
     assert_eq!(approvals.len(), 1);
     assert_eq!(approvals[0].title, "Install plugin?");
+    let before_answer = fixture
+        .workspace
+        .read_with(cx, |workspace, _| workspace.snapshot().generation);
+    assert!(
+        before_answer > before_ask,
+        "asking the person advances the snapshot generation"
+    );
     cx.update(|cx| Workspace::answer_standalone(approvals[0].id.clone(), "decline".into(), cx))
         .await
         .unwrap();
@@ -672,5 +736,56 @@ async fn standalone_approvals_are_readable_until_answered(cx: &mut TestAppContex
             .workspace
             .read_with(cx, |workspace, _| workspace.standalone_approvals())
             .is_empty()
+    );
+    let after_answer = fixture
+        .workspace
+        .read_with(cx, |workspace, _| workspace.snapshot().generation);
+    assert!(
+        after_answer > before_answer,
+        "answering a standalone approval advances the snapshot generation"
+    );
+}
+
+#[gpui::test]
+async fn restoring_a_saved_screen_advances_the_snapshot_generation(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let id = ThreadId("thr_restore".into());
+    let mut store = kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3")).unwrap();
+    store_ended_screen(
+        &mut store,
+        &fixture.project,
+        &id,
+        b"kept screen\n".to_vec(),
+        true,
+    );
+    drop(store);
+    let mut events = fixture
+        .workspace
+        .read_with(cx, |workspace, _| workspace.subscribe_events());
+    let this = fixture.workspace.downgrade();
+    cx.update(|cx| cx.spawn(async move |cx| Workspace::refresh(&this, cx).await))
+        .await
+        .unwrap();
+    let crate::CoreEventItem::Event(first) = events.recv().await else {
+        panic!("expected the applied refresh change");
+    };
+    let crate::CoreEventItem::Event(second) = events.recv().await else {
+        panic!("expected the restored screen change");
+    };
+    let crate::CoreEvent::WorkspaceChanged {
+        generation: applied,
+    } = first.as_ref()
+    else {
+        panic!("the applied refresh announced a changed workspace");
+    };
+    let crate::CoreEvent::WorkspaceChanged {
+        generation: restored,
+    } = second.as_ref()
+    else {
+        panic!("the restored screen announced a changed workspace");
+    };
+    assert!(
+        restored > applied,
+        "restoring a screen advances the generation past the applied load"
     );
 }

@@ -5,7 +5,7 @@ use crate::common::missing;
 use crate::host::database::Result;
 use crate::runtime::RuntimeTask;
 
-use super::{Workspace, WorkspaceEvent, WorkspaceHandle};
+use super::{Workspace, WorkspaceHandle};
 
 impl Workspace {
     fn end(&self, id: &ThreadId) -> Option<&crate::end::End> {
@@ -140,7 +140,7 @@ pub(super) async fn restore_unshown(
             }
         }
         if shown {
-            cx.emit(WorkspaceEvent::Changed);
+            workspace.emit_changed(cx);
         }
     })
 }

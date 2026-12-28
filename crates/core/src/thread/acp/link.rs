@@ -1,6 +1,5 @@
 use kg_domain::{Attachment, Conversation, Cursor};
 
-use super::map;
 use super::wire::ContentBlock;
 use crate::runtime::RuntimeTask;
 use crate::workspace::Raised;
@@ -47,7 +46,7 @@ pub(crate) struct Acp {
     pub(super) edit: Option<Edit>,
     pub(super) placed: std::collections::HashMap<String, u64>,
     pub(super) prompted: Option<u64>,
-    pub(super) unplaced: Option<map::Cursor>,
+    pub(super) _stop: async_channel::Sender<()>,
     pub(super) _connection: RuntimeTask<()>,
 }
 

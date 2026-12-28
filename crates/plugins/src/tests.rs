@@ -643,14 +643,20 @@ fn status_warnings(cx: &mut TestAppContext) -> Vec<String> {
 }
 
 fn standalone_approval(cx: &mut TestAppContext) -> kg_core::Approval {
-    cx.read(|cx| {
-        Workspace::global(cx)
-            .read(cx)
-            .approvals()
-            .next()
-            .cloned()
-            .unwrap()
-    })
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        cx.run_until_parked();
+        let approval = cx.read(|cx| Workspace::global(cx).read(cx).approvals().next().cloned());
+        if let Some(approval) = approval {
+            return approval;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "no standalone approval was raised"
+        );
+        cx.executor().advance_clock(Duration::from_millis(20));
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }
 
 fn emit_events(cx: &mut TestAppContext, events: Vec<kg_domain::Event>) {

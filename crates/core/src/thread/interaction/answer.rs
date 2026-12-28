@@ -131,7 +131,7 @@ pub(crate) async fn cancel(
                 "pending interaction {interaction_id} is not on thread {id}"
             )));
         }
-        cx.emit(crate::WorkspaceEvent::Changed);
+        workspace.emit_changed(cx);
         Ok(())
     })??;
     database

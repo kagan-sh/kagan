@@ -22,6 +22,7 @@ impl Workspace {
             run.shown = None;
             run.acp = None;
             run.acp_task = None;
+            run.chunk_status = None;
         }
     }
     #[cfg(any(test, feature = "test"))]

@@ -119,7 +119,6 @@ pub(super) async fn archive(
 // (the agent files and a worktree's retirement) that the person does not wait for.
 fn set_archived(handle: &WorkspaceHandle, events: Vec<Event>, at: Option<Timestamp>) -> Result<()> {
     handle.update(|workspace, cx| {
-        workspace.touch();
         for event in events {
             if let Some(thread) = workspace.threads.get_mut(&event.thread_id) {
                 thread.record.archived_at = at;
@@ -131,7 +130,7 @@ fn set_archived(handle: &WorkspaceHandle, events: Vec<Event>, at: Option<Timesta
             }
         }
         workspace.withdraw_delete_questions(cx);
-        cx.emit(crate::WorkspaceEvent::Changed);
+        workspace.changed(cx);
     })
 }
 

@@ -329,6 +329,6 @@ impl Workspace {
             return;
         }
         self.set_keymap(keymap, error);
-        cx.emit(crate::WorkspaceEvent::Changed);
+        self.emit_changed(cx);
     }
 }

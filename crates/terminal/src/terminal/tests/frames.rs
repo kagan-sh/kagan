@@ -260,6 +260,25 @@ fn a_selection_and_its_copy_go_through_the_queue_in_order() {
 
 #[cfg(unix)]
 #[test]
+fn reading_the_screen_drains_a_queued_scroll() {
+    let terminal = Terminal::spawn(sh("seq 1 40; sleep 5"), 20, 4).unwrap();
+    let reap = Reap(terminal.process_id());
+    wait_for(&terminal, "40");
+    let shared = terminal.view.shared.clone();
+    let held = lock(&shared.screen);
+    terminal.view().scroll(10);
+    drop(held);
+    let _ = terminal.view().screen();
+    assert_eq!(
+        row_text(&terminal, 0),
+        "28",
+        "the queued scroll reached the screen before it was drawn"
+    );
+    drop(reap);
+}
+
+#[cfg(unix)]
+#[test]
 fn a_transcript_keeps_what_scrolled_off_the_screen() {
     let terminal = Terminal::spawn(sh("seq 1 40; sleep 5"), 20, 4).unwrap();
     let reap = Reap(terminal.process_id());

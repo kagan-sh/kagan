@@ -199,6 +199,7 @@ async fn failed(handle: &WorkspaceHandle, id: &ThreadId, error: OpError) -> Resu
     let _ = handle.update(|workspace, _| {
         crate::thread::halt::request_stop(workspace, id);
     });
+    crate::thread::halt::flush_acp(handle, id).await;
     super::finish::ended(
         handle,
         id.clone(),

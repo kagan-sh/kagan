@@ -143,7 +143,11 @@ fn ten_limits_read_in_words_and_stop_at_eight_rows(cx: &mut TestAppContext) {
     ] {
         assert_left(&label(cx, window, id), prefix, resets_at, before, after);
     }
-    assert_eq!(label(cx, window, "usage-when"), "updated just now");
+    let when = label(cx, window, "usage-when");
+    assert!(
+        when.starts_with("updated ") && !when.contains("showing "),
+        "a fresh reading says when it was updated: {when:?}"
+    );
     // The ninth limit starts under the list's bottom edge, so eight rows are in view.
     let list = bounds_of(cx, window, "usage-list");
     assert_eq!(

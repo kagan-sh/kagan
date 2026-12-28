@@ -8,7 +8,13 @@ use crate::common::{closed, id};
 use crate::host::database::{Database, Result};
 use crate::workspace::WorkspaceHandle;
 
-pub(crate) fn add_project(store: &kg_store::Store, path: &std::path::Path) -> Result<Project> {
+struct PreparedProject {
+    path: std::path::PathBuf,
+    name: String,
+    git_remote_url: Option<String>,
+}
+
+fn inspect_project(path: &std::path::Path) -> Result<PreparedProject> {
     let path = dunce::canonicalize(path).map_err(|error| {
         if error.kind() == std::io::ErrorKind::InvalidFilename {
             OpError::Invalid("the project path is too long".into())
@@ -22,6 +28,29 @@ pub(crate) fn add_project(store: &kg_store::Store, path: &std::path::Path) -> Re
             path.display()
         )));
     }
+    let name = path.file_name().map_or_else(
+        || path.display().to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    );
+    // `get-url` applies url.*.insteadOf, so a machine's https token rewrite
+    // would store an ssh origin as https. The repo config is the origin.
+    let git_remote_url =
+        crate::host::git::git(&path, &["config", "--local", "--get", "remote.origin.url"])
+            .ok()
+            .map(|url| without_credentials(url.trim()));
+    Ok(PreparedProject {
+        path,
+        name,
+        git_remote_url,
+    })
+}
+
+fn add_project_row(store: &kg_store::Store, prepared: PreparedProject) -> Result<Project> {
+    let PreparedProject {
+        path,
+        name,
+        git_remote_url,
+    } = prepared;
     if let Some(project) = store
         .projects()
         .map_err(closed)?
@@ -34,10 +63,6 @@ pub(crate) fn add_project(store: &kg_store::Store, path: &std::path::Path) -> Re
             project.name
         )));
     }
-    let name = path.file_name().map_or_else(
-        || path.display().to_string(),
-        |name| name.to_string_lossy().into_owned(),
-    );
     let sort = store
         .projects()
         .map_err(closed)?
@@ -50,14 +75,7 @@ pub(crate) fn add_project(store: &kg_store::Store, path: &std::path::Path) -> Re
         id: ProjectId(id("prj")),
         kind: ProjectKind::Standard,
         name,
-        // `get-url` applies url.*.insteadOf, so a machine's https token rewrite
-        // would store an ssh origin as https. The repo config is the origin.
-        git_remote_url: crate::host::git::git(
-            &path,
-            &["config", "--local", "--get", "remote.origin.url"],
-        )
-        .ok()
-        .map(|url| without_credentials(url.trim())),
+        git_remote_url,
         path,
         sort,
         program: None,
@@ -67,6 +85,20 @@ pub(crate) fn add_project(store: &kg_store::Store, path: &std::path::Path) -> Re
     }
     store.put_project(&project).map_err(closed)?;
     Ok(project)
+}
+
+pub(crate) async fn add_project(
+    handle: &WorkspaceHandle,
+    database: &Database,
+    path: std::path::PathBuf,
+) -> Result<Project> {
+    let runtime = handle.runtime()?;
+    let prepared = runtime
+        .spawn_blocking(move || inspect_project(&path))
+        .await?;
+    database
+        .call(move |store| Ok(add_project_row(store, prepared)))
+        .await?
 }
 
 fn without_credentials(url: &str) -> String {

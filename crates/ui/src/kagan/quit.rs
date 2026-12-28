@@ -1,5 +1,4 @@
 use std::cell::{Cell, RefCell};
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui::{App, AppContext as _, Global};
 use kg_kit::component::{ActiveTheme as _, WindowExt as _};
@@ -12,8 +11,8 @@ struct QuitPrompt;
 impl Global for QuitPrompt {}
 struct Quitting;
 impl Global for Quitting {}
-
-static CONFIRMED: AtomicBool = AtomicBool::new(false);
+struct Confirmed;
+impl Global for Confirmed {}
 
 thread_local! {
     static APP: RefCell<Option<gpui::AsyncApp>> = const { RefCell::new(None) };
@@ -38,7 +37,7 @@ fn quit_if_none_left(cx: &mut App) {
     // Only kagan's own windows count.
     if super::kagan_windows(cx).is_empty()
         && !cx.has_global::<Quitting>()
-        && !CONFIRMED.load(Ordering::SeqCst)
+        && !cx.has_global::<Confirmed>()
     {
         stop_then(cx, finish_if_none_left);
     }
@@ -127,7 +126,7 @@ fn open_quit_prompt(handle: gpui::AnyWindowHandle, running: usize, cx: &mut App)
 }
 
 pub(crate) fn finish(cx: &mut App) {
-    CONFIRMED.store(true, Ordering::SeqCst);
+    cx.set_global(Confirmed);
     #[cfg(test)]
     REQUESTS.with(|requests| requests.set(requests.get() + 1));
     cx.shutdown();
@@ -193,6 +192,8 @@ pub(super) fn consequence(running: usize) -> String {
 
 #[cfg(target_os = "macos")]
 fn install_should_terminate() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
     use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
 
     static INSTALLED: AtomicBool = AtomicBool::new(false);
@@ -222,18 +223,18 @@ fn install_should_terminate() {
 
 #[cfg(target_os = "macos")]
 fn dock_reply() -> usize {
-    if CONFIRMED.load(Ordering::SeqCst) {
-        return 1;
-    }
     let app = APP.with(|slot| slot.borrow().clone());
     let Some(app) = app else {
         return 1;
     };
+    if app.update(|cx| cx.has_global::<Confirmed>()) {
+        return 1;
+    }
     if app.update(|cx| cx.has_global::<Quitting>()) {
         return 0;
     }
     if app.update(|cx| running(cx)) == 0 {
-        CONFIRMED.store(true, Ordering::SeqCst);
+        app.update(|cx| cx.set_global(Confirmed));
         return 1;
     }
     app.update(ask);
@@ -248,4 +249,18 @@ unsafe extern "C" fn application_should_terminate(
     _sender: *mut objc2::runtime::AnyObject,
 ) -> usize {
     std::panic::catch_unwind(dock_reply).unwrap_or(1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Confirmed;
+    use gpui::TestAppContext;
+
+    #[gpui::test]
+    fn a_confirmed_quit_lives_in_the_app(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            super::finish(cx);
+            assert!(cx.has_global::<Confirmed>());
+        });
+    }
 }

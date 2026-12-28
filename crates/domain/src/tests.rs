@@ -17,7 +17,7 @@ where
 }
 
 // Every `type` tag an old log may hold.
-const TYPES: [&str; 23] = [
+const TYPES: [&str; 24] = [
     "created",
     "started",
     "exited",
@@ -35,6 +35,7 @@ const TYPES: [&str; 23] = [
     "plan",
     "usage",
     "options",
+    "commands",
     "tool",
     "tool.started",
     "tool.ended",
@@ -402,9 +403,14 @@ fn wait_outcome_wire() {
         round_trip(&outcome, &json!(wire));
         assert_eq!(outcome.to_string(), wire);
     }
+    let wait = OpResult::Wait(WaitOutcome::NotBusy);
     assert_eq!(
-        serde_json::to_value(OpResult::Wait(WaitOutcome::NotBusy)).unwrap(),
-        json!({ "text": "not-busy" })
+        serde_json::to_value(&wait).unwrap(),
+        json!({ "wait": "not-busy" })
+    );
+    assert_eq!(
+        serde_json::from_value::<OpResult>(json!({ "wait": "not-busy" })).unwrap(),
+        wait
     );
 }
 
@@ -954,6 +960,9 @@ fn event_type_names_match_the_wire_tag() {
         EventKind::Usage { used: 1, size: 2 },
         EventKind::Options {
             options: Vec::new(),
+        },
+        EventKind::Commands {
+            commands: Vec::new(),
         },
         EventKind::Tool(ToolCall {
             id: String::new(),

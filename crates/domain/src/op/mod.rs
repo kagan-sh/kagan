@@ -210,8 +210,6 @@ pub enum OpResult {
         option: String,
         text: String,
     },
-    /// Serialized as `text` so `kg thread wait --json` keeps the key it printed before.
-    #[serde(rename(serialize = "text", deserialize = "wait"))]
     Wait(WaitOutcome),
     Diagnostics {
         path: PathBuf,

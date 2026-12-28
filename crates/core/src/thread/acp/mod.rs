@@ -38,6 +38,7 @@ mod wire;
 #[path = "acp_test.rs"]
 mod tests;
 
+pub(crate) use consume::ChunkStatus;
 use consume::consume;
 pub(super) use control::cancel;
 use control::{running, send};
@@ -46,6 +47,7 @@ use link::AcpCommand;
 pub(crate) use link::{Acp, Edit, EditOutcome};
 pub(crate) use option::last_options;
 pub(super) use prompt::prompt;
+pub(crate) use prompt::queued_prompt;
 use start::Opening;
 
 const NOT_A_TERMINAL: &str =
@@ -97,6 +99,9 @@ pub(super) async fn start(
     };
     let (events, received) = async_channel::bounded::<AcpEvent>(transport::QUEUE_BACKLOG);
     let (commands, sent) = async_channel::unbounded();
+    let (stop, stopping) = async_channel::bounded(1);
+    let chunk_status = std::sync::Arc::new(ChunkStatus::default());
+    let status = std::sync::Arc::clone(&chunk_status);
     let runtime = handle.runtime()?;
     let protocol = launch.protocol;
     let connection = {
@@ -115,7 +120,7 @@ pub(super) async fn start(
     let reader = record.id.clone();
     let again = matches!(start, Start::Again);
     let consumer = handle.spawn(move |handle| async move {
-        consume(&handle, reader, at, again, received).await;
+        consume(&handle, reader, at, again, received, stopping, status).await;
     });
     handle.update(|workspace, cx| {
         if !wanted(workspace) {
@@ -131,10 +136,11 @@ pub(super) async fn start(
             edit,
             placed: std::collections::HashMap::new(),
             prompted: None,
-            unplaced: None,
+            _stop: stop,
             _connection: connection,
         });
         run.acp_task = Some(consumer);
+        run.chunk_status = Some(chunk_status);
     })?;
     Ok(())
 }

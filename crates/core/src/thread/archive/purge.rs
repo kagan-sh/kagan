@@ -7,11 +7,11 @@ use kg_domain::{
 
 use super::{Tree, forget, names, room_to_vacuum};
 
+use crate::Requester;
 use crate::environment;
 use crate::host::database::{Database, Result};
 use crate::runtime::Runtime;
 use crate::workspace::{DeleteAnswer, WorkspaceHandle};
-use crate::{Requester, WorkspaceEvent};
 
 const DAY_MILLIS: i64 = 86_400_000;
 
@@ -91,7 +91,7 @@ async fn commit_archived(
     handle.hold(crate::workspace::Hold::Delete).await;
     handle.update(|workspace, cx| {
         workspace.freeing_space = true;
-        cx.emit(WorkspaceEvent::Changed);
+        workspace.emit_changed(cx);
     })?;
     let Archived {
         count,
@@ -118,7 +118,7 @@ async fn commit_archived(
     .await;
     handle.update(|workspace, cx| {
         workspace.freeing_space = false;
-        cx.emit(WorkspaceEvent::Changed);
+        workspace.emit_changed(cx);
     })?;
     outcome.map(|space| (count, history, skipped, space))
 }

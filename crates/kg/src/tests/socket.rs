@@ -889,7 +889,14 @@ fn a_request_line_over_the_cap_is_refused_and_the_connection_closes() {
         .expect("the server never answered the long line");
     let reply: serde_json::Value = serde_json::from_str(&first.unwrap()).unwrap();
     assert_eq!(reply["error"]["kind"], "invalid", "{reply}");
-    assert_eq!(after.unwrap(), 0, "the connection stayed open");
+    assert!(
+        matches!(after, Ok(0))
+            || matches!(
+                after,
+                Err(ref err) if err.kind() == std::io::ErrorKind::ConnectionReset
+            ),
+        "the connection stayed open: {after:?}"
+    );
 }
 
 #[test]

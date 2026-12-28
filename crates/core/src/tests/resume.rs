@@ -819,8 +819,25 @@ fn left_to_resume(fixture: &Fixture) -> std::collections::BTreeSet<ThreadId> {
 fn a_resume_list_reads_back_what_was_set_and_remembered() {
     let dir = tempfile::tempdir().unwrap();
     let store = kg_store::Store::open(dir.path().join("kagan.sqlite3")).unwrap();
+    let project = ProjectId("prj_resume".into());
+    store
+        .put_project(&Project {
+            id: project.clone(),
+            kind: ProjectKind::Standard,
+            name: "Resume".into(),
+            path: dir.path().to_path_buf(),
+            git_remote_url: None,
+            sort: 0,
+            program: None,
+        })
+        .unwrap();
     let a = ThreadId("thr_a".into());
     let b = ThreadId("thr_b".into());
+    for id in ["thr_a", "thr_b"] {
+        store
+            .put_thread(&super::idle_thread(id, project.clone()))
+            .unwrap();
+    }
     assert!(resume_threads(&store).unwrap().is_empty());
     set_resume_threads(&store, &std::collections::BTreeSet::from([a.clone()])).unwrap();
     assert_eq!(

@@ -212,9 +212,8 @@ pub(crate) async fn done(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> 
         thread.record.mark = kg_domain::ThreadMark::Done;
     })?;
     handle.update(|workspace, cx| {
-        workspace.touch();
         cx.emit(WorkspaceEvent::Finished(id.clone()));
-        cx.emit(WorkspaceEvent::Changed);
+        workspace.changed(cx);
     })?;
     Ok(())
 }

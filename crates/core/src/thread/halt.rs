@@ -32,6 +32,7 @@ pub(super) async fn end(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
             // The program is running even though the thread is not: Stop ends it here too.
             request_stop(workspace, id);
         })?;
+        flush_acp(handle, id).await;
         close_open_turn(handle, id, turn_open).await?;
         return status(handle, id, ThreadStatus::Idle).await;
     }
@@ -47,6 +48,7 @@ pub(super) async fn end(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
                         .and_then(|run| run.stopping.take())
                 })?
                 .unwrap_or(StopReason::Stop);
+            flush_acp(handle, id).await;
             // An ACP thread has no watcher to report the end, so the stop records it here.
             crate::thread::finish::ended(handle, id.clone(), super::finish::stopped(reason))
                 .await?;
@@ -105,9 +107,26 @@ pub(crate) fn request_stop(workspace: &mut crate::Workspace, id: &ThreadId) -> b
     true
 }
 
+pub(crate) async fn flush_acp(handle: &WorkspaceHandle, id: &ThreadId) {
+    let status = handle.update(|workspace, _| {
+        workspace
+            .runs
+            .get(id)
+            .and_then(|run| run.chunk_status.clone())
+    });
+    if let Ok(Some(status)) = status {
+        status.settled().await;
+    }
+    let _ = handle.update(|workspace, _| {
+        if let Some(run) = workspace.runs.get_mut(id) {
+            run.acp_task = None;
+            run.chunk_status = None;
+        }
+    });
+}
+
 fn release(run: &mut Run) -> bool {
     if run.acp.take().is_some() {
-        run.acp_task = None;
         return true;
     }
     let Some(Shown::Running(terminal)) = &run.shown else {

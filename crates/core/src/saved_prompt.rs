@@ -34,6 +34,7 @@ pub(crate) async fn run(
                     store.insert_saved_prompt(&stored)
                 })
                 .await?;
+            handle.changed()?;
             Ok(OpResult::SavedPrompt(prompt))
         }
         SavedPromptOp::Edit { id, title, body } => {
@@ -46,6 +47,7 @@ pub(crate) async fn run(
                 })
                 .await?
                 .ok_or_else(|| missing("saved prompt", &shown))?;
+            handle.changed()?;
             Ok(OpResult::SavedPrompt(prompt))
         }
         SavedPromptOp::Search { text } => {
@@ -64,6 +66,7 @@ pub(crate) async fn run(
                 })
                 .await?
                 .ok_or_else(|| missing("saved prompt", &id))?;
+            handle.changed()?;
             Ok(OpResult::SavedPrompt(prompt))
         }
         SavedPromptOp::Delete { id } => {
@@ -83,6 +86,7 @@ pub(crate) async fn run(
             database
                 .call(move |store| store.delete_saved_prompt(&prompt.id))
                 .await?;
+            handle.changed()?;
             Ok(OpResult::Done)
         }
         SavedPromptOp::Send { id, thread_id } => {

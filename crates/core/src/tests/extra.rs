@@ -152,6 +152,9 @@ async fn numbers_are_not_reused_and_close_ends_one(cx: &mut TestAppContext) {
     assert_eq!(open(&id, cx).await, 1);
     assert_eq!(open(&id, cx).await, 2);
     assert_eq!(numbers(&id, cx).await, vec![1, 2]);
+    let before_close = fixture
+        .workspace
+        .read_with(cx, |workspace, _| workspace.snapshot().generation);
     terminal(
         TerminalOp::Close {
             id: id.clone(),
@@ -161,6 +164,13 @@ async fn numbers_are_not_reused_and_close_ends_one(cx: &mut TestAppContext) {
     )
     .await
     .unwrap();
+    let after_close = fixture
+        .workspace
+        .read_with(cx, |workspace, _| workspace.snapshot().generation);
+    assert!(
+        after_close > before_close,
+        "closing an extra terminal advances the snapshot generation"
+    );
     assert_eq!(numbers(&id, cx).await, vec![2]);
     assert!(matches!(
         terminal(

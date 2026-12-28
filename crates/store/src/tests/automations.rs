@@ -35,6 +35,7 @@ fn an_automation_keeps_its_environment_options_and_runs_and_goes_with_its_projec
     let mut store = store();
     let automation = saved(AutomationTime::Every { minutes: 15 });
     store.insert_automation(&automation).unwrap();
+    store.put_thread(&thread("thr_1", 1)).unwrap();
     store
         .record_automation_run(
             &automation.id,
@@ -74,6 +75,7 @@ fn a_manual_run_does_not_move_the_next_run() {
     let mut store = store();
     let automation = saved(AutomationTime::Daily { hour: 9, minute: 0 });
     store.insert_automation(&automation).unwrap();
+    store.put_thread(&thread("thr_1", 1)).unwrap();
     store
         .record_automation_run(
             &automation.id,
@@ -275,6 +277,7 @@ fn a_failed_start_is_kept_until_a_run_starts() {
     assert_eq!(failed.last_error.as_deref(), Some("no such program"));
     assert_eq!(failed.next_at, Some(Timestamp(9)));
 
+    store.put_thread(&thread("thr_1", 1)).unwrap();
     store
         .record_automation_run(
             &automation.id,
@@ -337,10 +340,12 @@ fn an_automation_reads_only_its_last_ten_runs() {
     let automation = saved(AutomationTime::Every { minutes: 15 });
     store.insert_automation(&automation).unwrap();
     for minute in 1..=12 {
+        let id = format!("thr_{minute}");
+        store.put_thread(&thread(&id, minute)).unwrap();
         store
             .record_automation_run(
                 &automation.id,
-                &ThreadId(format!("thr_{minute}")),
+                &ThreadId(id),
                 Timestamp(minute),
                 Some(Timestamp(minute + 1)),
                 RunKind::Scheduled,

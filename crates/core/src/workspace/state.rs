@@ -12,7 +12,7 @@ use crate::workspace::screens::remember;
 use crate::{Environment, Project, Thread, bus::WorkspaceSnapshot};
 use kg_store::ScreenRow;
 
-use super::{Workspace, WorkspaceEvent};
+use super::Workspace;
 
 pub(crate) const GRACE: i64 = 10_000;
 const ARCHIVE_PURGE_MS: i64 = 60_000;
@@ -70,8 +70,7 @@ impl Workspace {
             return true;
         }
         environment.record = record;
-        self.touch();
-        cx.emit(WorkspaceEvent::Changed);
+        self.changed(cx);
         true
     }
 
@@ -87,8 +86,7 @@ impl Workspace {
             return true;
         }
         project.record = record;
-        self.touch();
-        cx.emit(WorkspaceEvent::Changed);
+        self.changed(cx);
         true
     }
 
@@ -98,8 +96,7 @@ impl Workspace {
         cx: &mut WorkspaceCx,
     ) {
         self.sync_projects(records);
-        self.touch();
-        cx.emit(WorkspaceEvent::Changed);
+        self.changed(cx);
     }
 
     fn sync_projects(&mut self, records: Vec<kg_domain::Project>) {
@@ -379,6 +376,16 @@ impl Workspace {
         self.refresh.generation += 1;
         self.invalidate_snapshot();
     }
+    pub(crate) fn mark_resting(&mut self, id: &ThreadId, cx: &mut WorkspaceCx) {
+        let marked = self.threads.get_mut(id).is_some_and(|thread| {
+            let marked = !thread.resting;
+            thread.resting = true;
+            marked
+        });
+        if marked {
+            self.changed(cx);
+        }
+    }
     pub(crate) fn release_archived(
         &mut self,
         records: &[kg_domain::Thread],
@@ -394,15 +401,17 @@ impl Workspace {
             {
                 continue;
             }
+            let mut released = false;
             if let Some(run) = self.runs.get_mut(&record.id) {
                 let ended = matches!(run.shown, Some(crate::thread::Shown::Ended(_)));
                 dropped |= ended;
-                if run.release() {
-                    cx.emit(WorkspaceEvent::Changed);
-                    self.touch();
-                } else if ended {
+                released = run.release();
+                if !released && ended {
                     self.touch();
                 }
+            }
+            if released {
+                self.changed(cx);
             }
             if let Some(thread) = self.threads.get(&record.id)
                 && thread.running()
@@ -415,6 +424,11 @@ impl Workspace {
     #[cfg(test)]
     pub(crate) fn refresh_generation(&self) -> u64 {
         self.refresh.generation
+    }
+
+    #[cfg(test)]
+    pub(crate) fn refresh_calls(&self) -> u64 {
+        self.refresh.calls
     }
 }
 
@@ -432,7 +446,7 @@ impl Workspace {
         self.run_mut(id).acp = Some(crate::thread::fake::connect(&self.runtime));
         self.pretend_turn(id, crate::thread::turn_state::Signal::Prompt);
         self.watch.wake();
-        cx.emit(crate::WorkspaceEvent::Changed);
+        self.changed(cx);
     }
 
     pub fn pretend_idle_chat(&mut self, id: &ThreadId, cx: &mut WorkspaceCx) {
@@ -443,7 +457,7 @@ impl Workspace {
             crate::thread::queue::drain(&handle, &id).await;
         });
         self.watch.wake();
-        cx.emit(crate::WorkspaceEvent::Changed);
+        self.changed(cx);
     }
 
     pub fn pretend_resting(&mut self, id: &ThreadId, cx: &mut WorkspaceCx) {
@@ -451,8 +465,7 @@ impl Workspace {
             thread.record.status = kg_domain::ThreadStatus::Idle;
             thread.resting = true;
         }
-        self.touch();
-        cx.emit(crate::WorkspaceEvent::Changed);
+        self.changed(cx);
     }
 }
 
@@ -532,8 +545,7 @@ pub(super) fn apply(
         }
     }
     let unshown = remember(workspace, screens);
-    workspace.invalidate_snapshot();
-    cx.emit(WorkspaceEvent::Changed);
+    workspace.emit_changed(cx);
     unshown
 }
 

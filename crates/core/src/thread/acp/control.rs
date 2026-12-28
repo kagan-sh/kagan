@@ -26,6 +26,21 @@ pub(super) fn send(handle: &WorkspaceHandle, id: &ThreadId, command: AcpCommand)
     }
 }
 
+pub(super) fn ready(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
+    let open = handle.update(|workspace, _| {
+        workspace
+            .runs
+            .get(id)
+            .and_then(|run| run.acp.as_ref())
+            .is_some_and(|acp| !acp.commands.is_closed())
+    })?;
+    if open {
+        Ok(())
+    } else {
+        Err(OpError::Invalid(NO_AGENT.into()))
+    }
+}
+
 pub(in crate::thread) async fn cancel(handle: &WorkspaceHandle, id: &ThreadId) -> Result<OpResult> {
     if handle.link(id)? != Link::Acp {
         return Err(OpError::Invalid(

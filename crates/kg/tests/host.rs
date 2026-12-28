@@ -235,11 +235,13 @@ fn host_run_removes_its_socket_on_sigterm() {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data");
     let socket = data.join("kg.sock");
+    let log = dir.path().join("host.log");
+    let log_file = std::fs::File::create(&log).unwrap();
     let mut host = Host(
         kg(&["host", "run", "--listen", "0"], dir.path(), Some(&data))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(Stdio::from(log_file.try_clone().unwrap()))
             .spawn()
             .unwrap(),
     );
@@ -247,15 +249,40 @@ fn host_run_removes_its_socket_on_sigterm() {
     while !socket.exists() {
         assert!(
             Instant::now() < deadline,
-            "kg host run never opened {}",
-            socket.display()
+            "kg host run never opened {}:\n{}",
+            socket.display(),
+            std::fs::read_to_string(&log).unwrap_or_default()
         );
         assert!(
             host.0.try_wait().unwrap().is_none(),
-            "kg host run exited early"
+            "kg host run exited early:\n{}",
+            std::fs::read_to_string(&log).unwrap_or_default()
         );
         thread::sleep(Duration::from_millis(50));
     }
+    // Wait until the request loop answers, not only until the socket file appears, so the
+    // signal lands on an open host rather than partway through its startup.
+    let mut ready = false;
+    while Instant::now() < deadline {
+        let answered = kg(&["thread", "list", "--json"], dir.path(), Some(&data))
+            .output()
+            .is_ok_and(|output| output.status.success());
+        if answered {
+            ready = true;
+            break;
+        }
+        assert!(
+            host.0.try_wait().unwrap().is_none(),
+            "kg host run exited early:\n{}",
+            std::fs::read_to_string(&log).unwrap_or_default()
+        );
+        thread::sleep(Duration::from_millis(50));
+    }
+    assert!(
+        ready,
+        "kg host run never answered a request:\n{}",
+        std::fs::read_to_string(&log).unwrap_or_default()
+    );
     let pid = libc::c_int::try_from(host.0.id()).unwrap();
     // SAFETY: `pid` is this test's live child process and SIGTERM is a valid signal number.
     assert_eq!(unsafe { libc::kill(pid, libc::SIGTERM) }, 0);
@@ -264,11 +291,23 @@ fn host_run_removes_its_socket_on_sigterm() {
         if let Some(status) = host.0.try_wait().unwrap() {
             break status;
         }
-        assert!(Instant::now() < deadline, "kg host run ignored SIGTERM");
+        assert!(
+            Instant::now() < deadline,
+            "kg host run ignored SIGTERM:\n{}",
+            std::fs::read_to_string(&log).unwrap_or_default()
+        );
         thread::sleep(Duration::from_millis(50));
     };
-    assert!(status.success(), "{status}");
-    assert!(!socket.exists(), "kg.sock was left behind");
+    assert!(
+        status.success(),
+        "{status}:\n{}",
+        std::fs::read_to_string(&log).unwrap_or_default()
+    );
+    assert!(
+        !socket.exists(),
+        "kg.sock was left behind:\n{}",
+        std::fs::read_to_string(&log).unwrap_or_default()
+    );
 }
 
 #[cfg(unix)]

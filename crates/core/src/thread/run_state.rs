@@ -10,6 +10,7 @@ pub(crate) struct Run {
     pub(crate) shown: Option<Shown>,
     pub(crate) acp: Option<crate::thread::acp::Acp>,
     pub(crate) acp_task: Option<RuntimeTask<()>>,
+    pub(crate) chunk_status: Option<std::sync::Arc<crate::thread::acp::ChunkStatus>>,
     pub(crate) extras: Extras,
     pub(crate) size: Option<(u16, u16)>,
     pub(crate) started_seq: Option<u64>,

@@ -1,8 +1,7 @@
 use kg_domain::{EventKind, MessageOrigin, OpError, OpResult, Role, ThreadId};
 
 use super::attach::{self, Prepared};
-use super::control::{NO_AGENT, running, send};
-use super::cursor::place_cursor;
+use super::control::{NO_AGENT, ready, running, send};
 use super::link::{AcpCommand, FileSupport};
 use super::mention;
 use super::wire;
@@ -100,6 +99,31 @@ pub(crate) async fn prompt(
     attachments: Vec<kg_domain::Attachment>,
     origin: Option<MessageOrigin>,
 ) -> Result<OpResult> {
+    check_prompt(handle, id, text, &attachments)?;
+    if busy(handle, id)? {
+        // One prompt runs at a time: a message sent while it does waits its turn.
+        return crate::thread::queue::send(handle, id, text.to_owned(), attachments, origin).await;
+    }
+    send_message(handle, id, text, attachments, origin, OnBusy::Queue).await
+}
+
+pub(crate) async fn queued_prompt(
+    handle: &WorkspaceHandle,
+    id: &ThreadId,
+    text: &str,
+    attachments: Vec<kg_domain::Attachment>,
+    origin: Option<MessageOrigin>,
+) -> Result<OpResult> {
+    check_prompt(handle, id, text, &attachments)?;
+    send_message(handle, id, text, attachments, origin, OnBusy::Send).await
+}
+
+fn check_prompt(
+    handle: &WorkspaceHandle,
+    id: &ThreadId,
+    text: &str,
+    attachments: &[kg_domain::Attachment],
+) -> Result<()> {
     handle.thread(id)?;
     if !running(handle, id)? {
         return Err(OpError::Invalid(NO_AGENT.into()));
@@ -109,28 +133,63 @@ pub(crate) async fn prompt(
     }
     // The session's open names what the agent takes. Before it, a prompt with files says so
     // rather than claiming a capability the agent has not spoken about yet.
-    checked_files(handle, id, &attachments)?;
-    if handle.read_thread(id, |thread| thread.turn.open())?
-        || crate::thread::queue::draining(handle, id)
-    {
-        // One prompt runs at a time: a message sent while it does waits its turn.
-        return crate::thread::queue::send(handle, id, text.to_owned(), attachments, origin).await;
-    }
+    checked_files(handle, id, attachments)?;
+    Ok(())
+}
+
+fn busy(handle: &WorkspaceHandle, id: &ThreadId) -> Result<bool> {
+    Ok(handle.read_thread(id, |thread| thread.turn.open())?
+        || crate::thread::queue::draining(handle, id))
+}
+
+#[derive(Clone, Copy)]
+enum OnBusy {
+    Queue,
+    Send,
+}
+
+async fn send_message(
+    handle: &WorkspaceHandle,
+    id: &ThreadId,
+    text: &str,
+    attachments: Vec<kg_domain::Attachment>,
+    origin: Option<MessageOrigin>,
+    on_busy: OnBusy,
+) -> Result<OpResult> {
     let seeded = fallback_history(handle, id).await?;
+    let prepared = prepare_turn(handle, id, text, attachments).await?;
+    // A turn that opened while the files were read takes this one as a waiting message too.
+    if matches!(on_busy, OnBusy::Queue) && busy(handle, id)? {
+        let mut queued = prepared.stored;
+        queued.extend(prepared.carried);
+        return crate::thread::queue::send(handle, id, text.to_owned(), queued, origin).await;
+    }
     match seeded {
         Some(history) => {
             send_turn(
                 handle,
                 id,
                 text,
-                attachments,
+                prepared,
                 Opening::History(&history),
                 origin,
             )
             .await
         }
-        None => send_turn(handle, id, text, attachments, Opening::Fresh, origin).await,
+        None => send_turn(handle, id, text, prepared, Opening::Fresh, origin).await,
     }
+}
+
+pub(crate) async fn edit_turn(
+    handle: &WorkspaceHandle,
+    id: &ThreadId,
+    text: &str,
+    attachments: Vec<kg_domain::Attachment>,
+    opening: Opening<'_>,
+    origin: Option<MessageOrigin>,
+) -> Result<OpResult> {
+    let prepared = prepare_turn(handle, id, text, attachments).await?;
+    send_turn(handle, id, text, prepared, opening, origin).await
 }
 
 pub(super) enum Opening<'a> {
@@ -139,13 +198,11 @@ pub(super) enum Opening<'a> {
     Edit(&'a str),
 }
 
-enum PreparedTurn {
-    Queued(OpResult),
-    Ready {
-        thread: ThreadId,
-        attached: Vec<String>,
-        prepared: Prepared,
-    },
+struct PreparedTurn {
+    attached: Vec<String>,
+    carried: Vec<kg_domain::Attachment>,
+    stored: Vec<kg_domain::Attachment>,
+    blocks: Vec<wire::ContentBlock>,
 }
 
 async fn prepare_turn(
@@ -153,8 +210,6 @@ async fn prepare_turn(
     id: &ThreadId,
     text: &str,
     attachments: Vec<kg_domain::Attachment>,
-    opening: &Opening<'_>,
-    origin: Option<MessageOrigin>,
 ) -> Result<PreparedTurn> {
     handle.thread(id)?;
     let support = checked_files(handle, id, &attachments)?;
@@ -174,44 +229,33 @@ async fn prepare_turn(
         .filter(|attachment| matches!(attachment, kg_domain::Attachment::Mention { .. }))
         .cloned()
         .collect();
-    let prepared = match support {
+    let Prepared { blocks, stored } = match support {
         Some(support) => prepare(handle, id, text, attachments, support).await?,
         None => attach::text_only(text.to_owned()),
     };
-    // A turn that opened while the files were read takes this one as a waiting message too.
-    if !matches!(opening, Opening::Edit(_))
-        && (handle.read_thread(id, |thread| thread.turn.open())?
-            || crate::thread::queue::draining(handle, id))
-    {
-        let mut queued = prepared.stored;
-        queued.extend(carried);
-        let done = crate::thread::queue::send(handle, id, text.to_owned(), queued, origin).await?;
-        return Ok(PreparedTurn::Queued(done));
-    }
-    Ok(PreparedTurn::Ready {
-        thread: id.clone(),
+    Ok(PreparedTurn {
         attached,
-        prepared,
+        carried,
+        stored,
+        blocks,
     })
 }
 
-pub(super) async fn send_turn(
+async fn send_turn(
     handle: &WorkspaceHandle,
     id: &ThreadId,
     text: &str,
-    attachments: Vec<kg_domain::Attachment>,
+    prepared: PreparedTurn,
     opening: Opening<'_>,
     origin: Option<MessageOrigin>,
 ) -> Result<OpResult> {
-    let (thread, attached, prepared) =
-        match prepare_turn(handle, id, text, attachments, &opening, origin.clone()).await? {
-            PreparedTurn::Queued(done) => return Ok(done),
-            PreparedTurn::Ready {
-                thread,
-                attached,
-                prepared,
-            } => (thread, attached, prepared),
-        };
+    let PreparedTurn {
+        attached,
+        carried: _,
+        mut stored,
+        mut blocks,
+    } = prepared;
+    let thread = id.clone();
     let folder = handle.thread_folder(&thread)?;
     let mut targets = mention::find(&folder, text);
     for target in attached.into_iter().map(mention::Target::Thread) {
@@ -223,11 +267,6 @@ pub(super) async fn send_turn(
         .into_iter()
         .filter_map(|target| described(handle, &folder, target))
         .collect();
-    // The send is synchronous, so a refused one leaves no message and no turn behind.
-    let attach::Prepared {
-        mut blocks,
-        mut stored,
-    } = prepared;
     if let Some(lead) = match opening {
         Opening::History(lead) | Opening::Edit(lead) => Some(lead),
         Opening::Fresh => None,
@@ -242,18 +281,14 @@ pub(super) async fn send_turn(
     if let Some(note) = mention::prompt_note(&mentions) {
         append_note(&mut blocks, note);
     }
-    send(handle, id, AcpCommand::Prompt(blocks))?;
+    handle.hold(crate::workspace::Hold::Prompt).await;
+    ready(handle, id)?;
     let now = handle.runtime()?.now();
     handle.update_thread(&thread, |thread| {
         thread.turn.apply(Signal::Prompt, now);
         thread.busy = thread.turn.open();
     })?;
-    handle.update(|workspace, _| {
-        workspace.watch.wake();
-        if let Some(acp) = workspace.runs.get_mut(id).and_then(|run| run.acp.as_mut()) {
-            acp.prompted = None;
-        }
-    })?;
+    handle.update(|workspace, _| workspace.watch.wake())?;
     let kinds = vec![
         EventKind::Message {
             role: Role::User,
@@ -270,18 +305,31 @@ pub(super) async fn send_turn(
         .first()
         .copied()
         .ok_or_else(|| OpError::Failed("the message was not written".into()))?;
-    let mut pending = None;
     handle.update(|workspace, _| {
         if let Some(acp) = workspace.runs.get_mut(id).and_then(|run| run.acp.as_mut()) {
             acp.prompted = Some(seq);
-            if let Some(cursor) = acp.unplaced.take() {
-                acp.placed.insert(cursor.message.clone(), seq);
-                pending = Some(cursor);
-            }
         }
     })?;
-    if let Some(cursor) = pending {
-        place_cursor(handle, id, seq, &cursor).await?;
+    if let Err(error) = send(handle, id, AcpCommand::Prompt(blocks)) {
+        handle.update(|workspace, _| {
+            if let Some(acp) = workspace.runs.get_mut(id).and_then(|run| run.acp.as_mut()) {
+                acp.prompted = None;
+            }
+        })?;
+        handle.update_thread(&thread, |thread| {
+            thread.turn.apply(Signal::Ended, now);
+            thread.busy = thread.turn.open();
+        })?;
+        let _ = handle
+            .events(
+                id.clone(),
+                vec![EventKind::TurnEnded {
+                    outcome: kg_domain::TurnOutcome::Interrupted,
+                    error: Some(error.to_string()),
+                }],
+            )
+            .await;
+        return Err(error);
     }
     Ok(OpResult::Done)
 }

@@ -5,6 +5,146 @@ use super::{id, store, thread};
 use crate::schema::Migration;
 use crate::{Error, Store};
 
+const HISTORICAL_MIGRATIONS: usize = 36;
+
+#[test]
+fn the_historical_migrations_are_hash_locked() {
+    let locked = &crate::schema::MIGRATIONS[..HISTORICAL_MIGRATIONS];
+    assert_eq!(
+        crate::schema::migrations_fingerprint(locked),
+        "5033a770a9767316278e6f480cf3bef465f06866e49bf5e7f56d3f65e428bdab"
+    );
+}
+
+#[test]
+fn the_resume_setting_moves_to_the_resting_column() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("kagan.sqlite3");
+    let mut conn = rusqlite::Connection::open(&path).unwrap();
+    let resting = crate::schema::MIGRATIONS
+        .iter()
+        .position(|migration| {
+            matches!(
+                migration,
+                Migration::Guarded {
+                    table: "threads",
+                    column: "resting",
+                    ..
+                }
+            )
+        })
+        .expect("the resting migration");
+    crate::schema::migrate(
+        &mut conn,
+        crate::schema::MIGRATIONS[..resting].iter().copied(),
+    )
+    .unwrap();
+    insert_project(&conn);
+    for id in ["thr_1", "thr_2"] {
+        insert_thread(&conn, id);
+    }
+    conn.execute(
+        "INSERT INTO settings (key, value) VALUES ('resume-threads', ?1)",
+        [r#"["thr_1","thr_gone"]"#],
+    )
+    .unwrap();
+    drop(conn);
+    let store = Store::open(&path).unwrap();
+    assert!(crate::schema::has_column(&store.conn, "threads", "resting").unwrap());
+    assert_eq!(store.resting_threads().unwrap(), vec![id("thr_1")]);
+    assert_eq!(store.setting("resume-threads").unwrap(), None);
+}
+
+#[test]
+fn terminal_screens_is_a_rowid_table_and_keeps_its_rows() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("kagan.sqlite3");
+    let mut conn = rusqlite::Connection::open(&path).unwrap();
+    let rebuild = crate::schema::MIGRATIONS
+        .iter()
+        .position(|migration| {
+            matches!(migration, Migration::Sql(sql) if sql.contains("ALTER TABLE terminal_screens RENAME"))
+        })
+        .expect("the terminal screens migration");
+    crate::schema::migrate(
+        &mut conn,
+        crate::schema::MIGRATIONS[..rebuild].iter().copied(),
+    )
+    .unwrap();
+    insert_project(&conn);
+    insert_thread(&conn, "thr_1");
+    conn.execute(
+        "INSERT INTO events (thread_id, seq, at, kind) VALUES ('thr_1', 1, 1, '{\"type\":\"started\"}')",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO terminal_screens (thread_id, started_seq, cols, rows, replay, history_dropped, screen_kept) VALUES ('thr_1', 1, 80, 24, X'616263', 0, 1)",
+        [],
+    )
+    .unwrap();
+    drop(conn);
+    let store = Store::open(&path).unwrap();
+    let sql: String = store
+        .conn
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'terminal_screens'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(!sql.to_uppercase().contains("WITHOUT ROWID"));
+    assert_eq!(
+        store.screen_replay(&id("thr_1")).unwrap(),
+        Some(b"abc".to_vec())
+    );
+}
+
+#[test]
+fn automation_runs_cascade_when_their_thread_is_deleted() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("kagan.sqlite3");
+    let mut conn = rusqlite::Connection::open(&path).unwrap();
+    let rebuild = crate::schema::MIGRATIONS
+        .iter()
+        .position(|migration| {
+            matches!(migration, Migration::Sql(sql) if sql.contains("CREATE TABLE automation_runs_new"))
+        })
+        .expect("the automation runs migration");
+    crate::schema::migrate(
+        &mut conn,
+        crate::schema::MIGRATIONS[..rebuild].iter().copied(),
+    )
+    .unwrap();
+    insert_project(&conn);
+    insert_thread(&conn, "thr_1");
+    let time = serde_json::to_string(&kg_domain::AutomationTime::Every { minutes: 30 }).unwrap();
+    conn.execute(
+        "INSERT INTO automations (id, project_id, name, body, program, time, paused) VALUES ('auto_1', 'prj_1', 'Every', 'ping', 'claude', ?1, 0)",
+        [time],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO automation_runs (automation_id, thread_id, started_at) VALUES ('auto_1', 'thr_1', 1), ('auto_1', 'thr_gone', 2)",
+        [],
+    )
+    .unwrap();
+    drop(conn);
+    let store = Store::open(&path).unwrap();
+    let count = |store: &Store| -> i64 {
+        store
+            .conn
+            .query_row("SELECT COUNT(*) FROM automation_runs", [], |row| row.get(0))
+            .unwrap()
+    };
+    assert_eq!(count(&store), 1, "an orphaned run is dropped");
+    store
+        .conn
+        .execute("DELETE FROM threads WHERE id = 'thr_1'", [])
+        .unwrap();
+    assert_eq!(count(&store), 0, "a thread delete cascades to its runs");
+}
+
 // The migrations the release branch shipped before the ask card: the prefix before the Other
 // column. Migrations apply by position, so a released database is a prefix, not a filtered list.
 fn released() -> Vec<Migration<'static>> {
@@ -24,6 +164,14 @@ fn insert_project(conn: &rusqlite::Connection) {
     conn.execute(
         "INSERT INTO projects (id, kind, name, path) VALUES ('prj_1', 'standard', 'kagan', '/code/kagan')",
         [],
+    )
+    .unwrap();
+}
+
+fn insert_thread(conn: &rusqlite::Connection, id: &str) {
+    conn.execute(
+        "INSERT INTO threads (id, project_id, title, provider, status, visibility, pinned, latest_attention_at, created_at, updated_at) VALUES (?1, 'prj_1', 't', 'claude-code', 'idle', 'visible', 0, 1, 1, 1)",
+        [id],
     )
     .unwrap();
 }
