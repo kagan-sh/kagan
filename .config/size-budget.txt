@@ -5,10 +5,10 @@ allow_expect 51
 vendor_ceiling 45962
 crate core 37110
 crate domain 5895
-crate kg 13704
+crate kg 14086
 crate plugins 17431
 crate process 753
-crate protocol 1909
+crate protocol 2165
 crate script 3343
 crate store 3350
 crate terminal 3779

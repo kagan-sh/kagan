@@ -48,11 +48,13 @@ webview2-com = "=0.39.1"
 x11 = "=2.21.0"
 rustix = { version = "=1.1.7", features = ["process"] }
 sha2 = "=0.11.3"
-snow = { version = "=0.10.3", default-features = false, features = ["default-resolver", "std", "use-chacha20poly1305", "use-curve25519", "use-getrandom", "use-sha2"] }
+snow = { version = "=0.10.3", default-features = false, features = ["default-resolver", "std", "use-chacha20poly1305", "use-curve25519", "use-getrandom", "use-sha2", "risky-raw-split"] }
+chacha20poly1305 = { version = "=0.11.0", default-features = false, features = ["alloc"] }
 tempfile = "=3.27.0"
 tokio = { version = "=1.55.0", features = ["rt-multi-thread", "sync", "time"] }
 url = "=2.5.9"
 uuid = { version = "=1.30.0", features = ["v4"] }
+zeroize = "=1.9.1"
 rusqlite = { version = "=0.44.0", features = ["bundled", "fallible_uint"] }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"

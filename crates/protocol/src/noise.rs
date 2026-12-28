@@ -2,11 +2,14 @@ use std::fmt;
 use std::io::{self, Read, Write};
 
 use serde::Serialize;
-use snow::{Builder, HandshakeState, TransportState};
+use snow::{Builder, HandshakeState};
 
 use crate::MAX_FRAME_BYTES;
 use crate::crypto::{Domain, SigningKeypair, VerifyingPubkey};
 use crate::encode_line;
+
+mod cipher;
+use cipher::CipherState;
 
 const IK_PATTERN: &str = "Noise_IK_25519_ChaChaPoly_SHA256";
 const XX_PATTERN: &str = "Noise_XX_25519_ChaChaPoly_SHA256";
@@ -16,23 +19,6 @@ const FLAG_FINAL: u8 = 0x00;
 const FLAG_MORE: u8 = 0x01;
 const FLAG_REKEY: u8 = 0x02;
 const REKEY_BYTE_LIMIT: u64 = 1 << 30;
-
-pub struct NoiseStream<S> {
-    stream: S,
-    transport: TransportState,
-    handshake_hash: [u8; 32],
-    remote_static: Option<[u8; 32]>,
-    bytes_written: u64,
-}
-
-impl<S> fmt::Debug for NoiseStream<S> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("NoiseStream")
-            .field("handshake_hash", &self.handshake_hash)
-            .field("remote_static", &self.remote_static)
-            .finish_non_exhaustive()
-    }
-}
 
 fn noise_error(error: &snow::Error) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, error.to_string())
@@ -105,35 +91,31 @@ fn read_frame(stream: &mut impl Read) -> io::Result<Option<Vec<u8>>> {
     Ok(Some(frame))
 }
 
-fn write_handshake(stream: &mut impl Write, state: &mut HandshakeState) -> io::Result<()> {
-    let mut message = vec![0u8; 4096];
-    let len = state
-        .write_message(&[], &mut message)
-        .map_err(|error| noise_error(&error))?;
-    write_frame(stream, &message[..len])?;
+fn write_handshake(stream: &mut impl Write, state: &mut NoiseHandshake) -> io::Result<()> {
+    let message = state.write_message()?;
+    write_frame(stream, &message)?;
     stream.flush()
 }
 
-fn read_handshake(stream: &mut impl Read, state: &mut HandshakeState) -> io::Result<()> {
+fn read_handshake(stream: &mut impl Read, state: &mut NoiseHandshake) -> io::Result<()> {
     let ciphertext = read_frame(stream)?.ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::UnexpectedEof,
             "the peer closed the connection during the handshake",
         )
     })?;
-    let mut payload = vec![0u8; ciphertext.len()];
-    state
-        .read_message(&ciphertext, &mut payload)
-        .map_err(|error| noise_error(&error))?;
-    Ok(())
+    state.read_message(&ciphertext)
 }
 
-fn finish<S>(stream: S, handshake: HandshakeState) -> io::Result<NoiseStream<S>> {
-    let handshake_hash: [u8; 32] = handshake
+fn session_of(state: &mut HandshakeState) -> io::Result<NoiseSession> {
+    if !state.is_handshake_finished() {
+        return Err(invalid("the noise handshake is not finished"));
+    }
+    let handshake_hash: [u8; 32] = state
         .get_handshake_hash()
         .try_into()
         .map_err(|_| invalid("unexpected handshake hash length"))?;
-    let remote_static = match handshake.get_remote_static() {
+    let remote_static = match state.get_remote_static() {
         Some(bytes) => Some(
             bytes
                 .try_into()
@@ -141,16 +123,310 @@ fn finish<S>(stream: S, handshake: HandshakeState) -> io::Result<NoiseStream<S>>
         ),
         None => None,
     };
-    let transport = handshake
-        .into_transport_mode()
-        .map_err(|error| noise_error(&error))?;
-    Ok(NoiseStream {
-        stream,
-        transport,
+    let (initiator_egress, responder_egress) = state.dangerously_get_raw_split();
+    let (incoming, outgoing) = if state.is_initiator() {
+        (responder_egress, initiator_egress)
+    } else {
+        (initiator_egress, responder_egress)
+    };
+    Ok(NoiseSession {
         handshake_hash,
         remote_static,
-        bytes_written: 0,
+        incoming: CipherState::new(incoming),
+        outgoing: CipherState::new(outgoing),
     })
+}
+
+pub struct NoiseHandshake {
+    state: HandshakeState,
+}
+
+impl fmt::Debug for NoiseHandshake {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NoiseHandshake").finish_non_exhaustive()
+    }
+}
+
+impl NoiseHandshake {
+    /// # Errors
+    /// Returns an I/O error when the local key or remote key is invalid.
+    pub fn connect_ik(local: &SigningKeypair, remote: &VerifyingPubkey) -> io::Result<Self> {
+        let private = local.x25519_private_bytes();
+        let public = remote
+            .x25519_public_bytes()
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        Ok(Self {
+            state: build_state(
+                IK_PATTERN,
+                Domain::NoiseIk.prefix(),
+                &private,
+                Some(&public),
+                true,
+            )?,
+        })
+    }
+
+    /// # Errors
+    /// Returns an I/O error when the local key is invalid.
+    pub fn accept_ik(local: &SigningKeypair) -> io::Result<Self> {
+        let private = local.x25519_private_bytes();
+        Ok(Self {
+            state: build_state(IK_PATTERN, Domain::NoiseIk.prefix(), &private, None, false)?,
+        })
+    }
+
+    /// # Errors
+    /// Returns an I/O error when the local key is invalid.
+    pub fn connect_xx(local: &SigningKeypair) -> io::Result<Self> {
+        let private = local.x25519_private_bytes();
+        Ok(Self {
+            state: build_state(XX_PATTERN, Domain::NoiseXx.prefix(), &private, None, true)?,
+        })
+    }
+
+    /// # Errors
+    /// Returns an I/O error when the local key is invalid.
+    pub fn accept_xx(local: &SigningKeypair) -> io::Result<Self> {
+        let private = local.x25519_private_bytes();
+        Ok(Self {
+            state: build_state(XX_PATTERN, Domain::NoiseXx.prefix(), &private, None, false)?,
+        })
+    }
+
+    /// # Errors
+    /// Returns an I/O error when the handshake message cannot be encoded.
+    pub fn write_message(&mut self) -> io::Result<Vec<u8>> {
+        let mut message = vec![0u8; 4096];
+        let len = self
+            .state
+            .write_message(&[], &mut message)
+            .map_err(|error| noise_error(&error))?;
+        message.truncate(len);
+        Ok(message)
+    }
+
+    /// # Errors
+    /// Returns an I/O error when the handshake message fails authentication or is malformed.
+    pub fn read_message(&mut self, ciphertext: &[u8]) -> io::Result<()> {
+        let mut payload = vec![0u8; ciphertext.len()];
+        self.state
+            .read_message(ciphertext, &mut payload)
+            .map_err(|error| noise_error(&error))?;
+        Ok(())
+    }
+
+    /// # Errors
+    /// Returns an I/O error when the handshake is not complete.
+    pub fn into_session(mut self) -> io::Result<NoiseSession> {
+        session_of(&mut self.state)
+    }
+}
+
+pub struct NoiseSession {
+    handshake_hash: [u8; 32],
+    remote_static: Option<[u8; 32]>,
+    incoming: CipherState,
+    outgoing: CipherState,
+}
+
+impl fmt::Debug for NoiseSession {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NoiseSession")
+            .field("handshake_hash", &self.handshake_hash)
+            .field("remote_static", &self.remote_static)
+            .finish_non_exhaustive()
+    }
+}
+
+impl NoiseSession {
+    #[must_use]
+    pub fn handshake_hash(&self) -> [u8; 32] {
+        self.handshake_hash
+    }
+
+    #[must_use]
+    pub fn remote_static(&self) -> Option<[u8; 32]> {
+        self.remote_static
+    }
+
+    #[must_use]
+    pub fn split(self) -> (NoiseReader, NoiseWriter) {
+        (
+            NoiseReader {
+                cipher: self.incoming,
+                message: Vec::new(),
+                reading: false,
+                rekeyed_this_step: false,
+            },
+            NoiseWriter {
+                cipher: self.outgoing,
+                bytes_written: 0,
+            },
+        )
+    }
+}
+
+pub struct NoiseReader {
+    cipher: CipherState,
+    message: Vec<u8>,
+    reading: bool,
+    rekeyed_this_step: bool,
+}
+
+impl fmt::Debug for NoiseReader {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NoiseReader").finish_non_exhaustive()
+    }
+}
+
+impl NoiseReader {
+    /// # Errors
+    /// Returns an I/O error when the frame is malformed, unauthenticated, or the message exceeds
+    /// `max_bytes`.
+    pub fn accept_frame(
+        &mut self,
+        ciphertext: &[u8],
+        max_bytes: usize,
+    ) -> io::Result<Option<Vec<u8>>> {
+        if ciphertext.len() < TAG_BYTES + 1 {
+            return Err(invalid("noise frame is too short"));
+        }
+        let plain = self.cipher.decrypt(ciphertext)?;
+        let Some((&flag, payload)) = plain.split_first() else {
+            return Err(invalid("noise frame has no header"));
+        };
+        match flag {
+            FLAG_REKEY if payload.is_empty() => {
+                if self.rekeyed_this_step {
+                    return Err(invalid("consecutive noise rekey frames"));
+                }
+                self.rekeyed_this_step = true;
+                self.cipher.rekey()?;
+                Ok(None)
+            }
+            FLAG_MORE if payload.is_empty() => Err(invalid("empty noise continuation frame")),
+            FLAG_FINAL | FLAG_MORE => {
+                if self.message.len().saturating_add(payload.len()) > max_bytes {
+                    return Err(invalid("message is over the size limit"));
+                }
+                self.rekeyed_this_step = false;
+                self.message.extend_from_slice(payload);
+                if flag == FLAG_FINAL {
+                    self.reading = false;
+                    return Ok(Some(std::mem::take(&mut self.message)));
+                }
+                self.reading = true;
+                Ok(None)
+            }
+            _ => Err(invalid("unknown noise frame flag")),
+        }
+    }
+
+    /// # Errors
+    /// Returns an I/O error when the peer closed the connection inside a message.
+    pub fn eof(&mut self) -> io::Result<Option<Vec<u8>>> {
+        if self.reading {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "the peer closed the connection inside a message",
+            ));
+        }
+        Ok(None)
+    }
+}
+
+pub struct NoiseWriter {
+    cipher: CipherState,
+    bytes_written: u64,
+}
+
+impl fmt::Debug for NoiseWriter {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NoiseWriter").finish_non_exhaustive()
+    }
+}
+
+impl NoiseWriter {
+    /// # Errors
+    /// Returns an I/O error when a chunk cannot be encrypted.
+    pub fn encrypt_message(&mut self, payload: &[u8]) -> io::Result<Vec<u8>> {
+        let mut wire = Vec::new();
+        let mut chunks = payload.chunks(MAX_CHUNK_BYTES).peekable();
+        let mut wrote = false;
+        while let Some(chunk) = chunks.next() {
+            let flag = if chunks.peek().is_some() {
+                FLAG_MORE
+            } else {
+                FLAG_FINAL
+            };
+            self.write_chunk(&mut wire, flag, chunk)?;
+            wrote = true;
+        }
+        if !wrote {
+            self.write_chunk(&mut wire, FLAG_FINAL, &[])?;
+        }
+        Ok(wire)
+    }
+
+    fn write_chunk(&mut self, wire: &mut Vec<u8>, flag: u8, chunk: &[u8]) -> io::Result<()> {
+        let mut plain = Vec::with_capacity(chunk.len().saturating_add(1));
+        plain.push(flag);
+        plain.extend_from_slice(chunk);
+        let ciphertext = self.cipher.encrypt(&plain)?;
+        push_frame(wire, &ciphertext)?;
+        self.bytes_written = self
+            .bytes_written
+            .saturating_add(u64::try_from(ciphertext.len()).unwrap_or(u64::MAX));
+        if self.bytes_written >= REKEY_BYTE_LIMIT {
+            self.send_rekey(wire)?;
+        }
+        Ok(())
+    }
+
+    fn send_rekey(&mut self, wire: &mut Vec<u8>) -> io::Result<()> {
+        let ciphertext = self.cipher.encrypt(&[FLAG_REKEY])?;
+        push_frame(wire, &ciphertext)?;
+        self.cipher.rekey()?;
+        self.bytes_written = 0;
+        Ok(())
+    }
+}
+
+fn push_frame(wire: &mut Vec<u8>, frame: &[u8]) -> io::Result<()> {
+    let len = u16::try_from(frame.len()).map_err(|_| invalid("noise frame is too large"))?;
+    wire.extend_from_slice(&len.to_be_bytes());
+    wire.extend_from_slice(frame);
+    Ok(())
+}
+
+pub struct NoiseStream<S> {
+    stream: S,
+    reader: NoiseReader,
+    writer: NoiseWriter,
+    handshake_hash: [u8; 32],
+    remote_static: Option<[u8; 32]>,
+}
+
+impl<S> fmt::Debug for NoiseStream<S> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NoiseStream")
+            .field("handshake_hash", &self.handshake_hash)
+            .field("remote_static", &self.remote_static)
+            .finish_non_exhaustive()
+    }
+}
+
+fn finish<S>(stream: S, session: NoiseSession) -> NoiseStream<S> {
+    let handshake_hash = session.handshake_hash;
+    let remote_static = session.remote_static;
+    let (reader, writer) = session.split();
+    NoiseStream {
+        stream,
+        reader,
+        writer,
+        handshake_hash,
+        remote_static,
+    }
 }
 
 impl<S: Read + Write> NoiseStream<S> {
@@ -161,52 +437,39 @@ impl<S: Read + Write> NoiseStream<S> {
         local: &SigningKeypair,
         remote: &VerifyingPubkey,
     ) -> io::Result<Self> {
-        let private = local.x25519_private_bytes();
-        let public = remote
-            .x25519_public_bytes()
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-        let mut state = build_state(
-            IK_PATTERN,
-            Domain::NoiseIk.prefix(),
-            &private,
-            Some(&public),
-            true,
-        )?;
+        let mut state = NoiseHandshake::connect_ik(local, remote)?;
         write_handshake(&mut stream, &mut state)?;
         read_handshake(&mut stream, &mut state)?;
-        finish(stream, state)
+        Ok(finish(stream, state.into_session()?))
     }
 
     /// # Errors
     /// Returns an I/O error when the handshake message cannot be read, written, or verified.
     pub fn accept_ik(mut stream: S, local: &SigningKeypair) -> io::Result<Self> {
-        let private = local.x25519_private_bytes();
-        let mut state = build_state(IK_PATTERN, Domain::NoiseIk.prefix(), &private, None, false)?;
+        let mut state = NoiseHandshake::accept_ik(local)?;
         read_handshake(&mut stream, &mut state)?;
         write_handshake(&mut stream, &mut state)?;
-        finish(stream, state)
+        Ok(finish(stream, state.into_session()?))
     }
 
     /// # Errors
     /// Returns an I/O error when the handshake message cannot be written, read, or verified.
     pub fn connect_xx(mut stream: S, local: &SigningKeypair) -> io::Result<Self> {
-        let private = local.x25519_private_bytes();
-        let mut state = build_state(XX_PATTERN, Domain::NoiseXx.prefix(), &private, None, true)?;
+        let mut state = NoiseHandshake::connect_xx(local)?;
         write_handshake(&mut stream, &mut state)?;
         read_handshake(&mut stream, &mut state)?;
         write_handshake(&mut stream, &mut state)?;
-        finish(stream, state)
+        Ok(finish(stream, state.into_session()?))
     }
 
     /// # Errors
     /// Returns an I/O error when the handshake message cannot be read, written, or verified.
     pub fn accept_xx(mut stream: S, local: &SigningKeypair) -> io::Result<Self> {
-        let private = local.x25519_private_bytes();
-        let mut state = build_state(XX_PATTERN, Domain::NoiseXx.prefix(), &private, None, false)?;
+        let mut state = NoiseHandshake::accept_xx(local)?;
         read_handshake(&mut stream, &mut state)?;
         write_handshake(&mut stream, &mut state)?;
         read_handshake(&mut stream, &mut state)?;
-        finish(stream, state)
+        Ok(finish(stream, state.into_session()?))
     }
 
     #[must_use]
@@ -222,54 +485,12 @@ impl<S: Read + Write> NoiseStream<S> {
     /// # Errors
     /// Returns an I/O error when reading or decrypting fails or the message exceeds `max_bytes`.
     pub fn read_message(&mut self, max_bytes: usize) -> io::Result<Option<Vec<u8>>> {
-        let mut message = Vec::new();
-        let mut reading = false;
-        let mut rekeyed_this_step = false;
         loop {
             let Some(ciphertext) = read_frame(&mut self.stream)? else {
-                if !reading {
-                    return Ok(None);
-                }
-                return Err(io::Error::new(
-                    io::ErrorKind::UnexpectedEof,
-                    "the peer closed the connection inside a message",
-                ));
+                return self.reader.eof();
             };
-            if ciphertext.len() < TAG_BYTES + 1 {
-                return Err(invalid("noise frame is too short"));
-            }
-            let mut plain = vec![0u8; ciphertext.len()];
-            let len = self
-                .transport
-                .read_message(&ciphertext, &mut plain)
-                .map_err(|error| noise_error(&error))?;
-            plain.truncate(len);
-            let Some((&flag, payload)) = plain.split_first() else {
-                return Err(invalid("noise frame has no header"));
-            };
-            match flag {
-                FLAG_REKEY if payload.is_empty() => {
-                    if rekeyed_this_step {
-                        return Err(invalid("consecutive noise rekey frames"));
-                    }
-                    rekeyed_this_step = true;
-                    self.transport.rekey_incoming();
-                }
-                FLAG_MORE if payload.is_empty() => {
-                    return Err(invalid("empty noise continuation frame"));
-                }
-                FLAG_FINAL | FLAG_MORE => {
-                    if message.len().saturating_add(payload.len()) > max_bytes {
-                        return Err(invalid("message is over the size limit"));
-                    }
-                    rekeyed_this_step = false;
-                    message.extend_from_slice(payload);
-                    if flag == FLAG_FINAL {
-                        return Ok(Some(message));
-                    }
-                    reading = true;
-                }
-                _ => return Err(invalid("unknown noise frame flag")),
+            if let Some(message) = self.reader.accept_frame(&ciphertext, max_bytes)? {
+                return Ok(Some(message));
             }
         }
     }
@@ -277,20 +498,8 @@ impl<S: Read + Write> NoiseStream<S> {
     /// # Errors
     /// Returns an I/O error when encrypting or writing a frame fails.
     pub fn write_message(&mut self, payload: &[u8]) -> io::Result<()> {
-        let mut chunks = payload.chunks(MAX_CHUNK_BYTES).peekable();
-        let mut wrote = false;
-        while let Some(chunk) = chunks.next() {
-            let flag = if chunks.peek().is_some() {
-                FLAG_MORE
-            } else {
-                FLAG_FINAL
-            };
-            self.write_chunk(flag, chunk)?;
-            wrote = true;
-        }
-        if !wrote {
-            self.write_chunk(FLAG_FINAL, &[])?;
-        }
+        let wire = self.writer.encrypt_message(payload)?;
+        self.stream.write_all(&wire)?;
         self.stream.flush()
     }
 
@@ -315,39 +524,8 @@ impl<S: Read + Write> NoiseStream<S> {
 
     #[cfg(test)]
     pub(crate) fn write_empty_continuation(&mut self) -> io::Result<()> {
-        self.write_chunk(FLAG_MORE, &[])
-    }
-
-    fn write_chunk(&mut self, flag: u8, chunk: &[u8]) -> io::Result<()> {
-        let mut plain = Vec::with_capacity(chunk.len().saturating_add(1));
-        plain.push(flag);
-        plain.extend_from_slice(chunk);
-        let mut ciphertext = vec![0u8; plain.len().saturating_add(TAG_BYTES)];
-        let len = self
-            .transport
-            .write_message(&plain, &mut ciphertext)
-            .map_err(|error| noise_error(&error))?;
-        ciphertext.truncate(len);
-        write_frame(&mut self.stream, &ciphertext)?;
-        self.bytes_written = self
-            .bytes_written
-            .saturating_add(u64::try_from(len).unwrap_or(u64::MAX));
-        if self.bytes_written >= REKEY_BYTE_LIMIT {
-            self.send_rekey()?;
-        }
-        Ok(())
-    }
-
-    fn send_rekey(&mut self) -> io::Result<()> {
-        let mut ciphertext = vec![0u8; TAG_BYTES + 1];
-        let len = self
-            .transport
-            .write_message(&[FLAG_REKEY], &mut ciphertext)
-            .map_err(|error| noise_error(&error))?;
-        ciphertext.truncate(len);
-        write_frame(&mut self.stream, &ciphertext)?;
-        self.transport.rekey_outgoing();
-        self.bytes_written = 0;
-        Ok(())
+        let mut wire = Vec::new();
+        self.writer.write_chunk(&mut wire, FLAG_MORE, &[])?;
+        self.stream.write_all(&wire)
     }
 }

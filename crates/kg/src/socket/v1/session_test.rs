@@ -1,110 +1,75 @@
-use std::io;
-use std::sync::mpsc;
+use std::{
+    io,
+    pin::Pin,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    task::{Context, Poll, Waker},
+};
 
 use super::*;
-use crate::socket::v1::transport::Transport;
+use crate::socket::v1::transport::{BoxWrite, Outgoing};
 
-struct PausedShutdown {
-    entered: Mutex<Option<mpsc::Sender<()>>>,
-    release: Mutex<Option<mpsc::Receiver<()>>>,
-    shut: Arc<AtomicBool>,
+#[derive(Default)]
+struct BlockedState {
+    released: AtomicBool,
+    waker: Mutex<Option<Waker>>,
 }
 
-impl Transport for PausedShutdown {
-    fn read(&self, _buf: &mut [u8]) -> io::Result<usize> {
-        Ok(0)
-    }
-
-    fn write(&self, buf: &[u8]) -> io::Result<usize> {
-        Ok(buf.len())
-    }
-
-    fn flush(&self) -> io::Result<()> {
-        Ok(())
-    }
-
-    fn shutdown(&self) {
-        if let Some(entered) = kg_process::lock(&self.entered).take() {
-            let _ = entered.send(());
+impl BlockedState {
+    fn release(&self) {
+        self.released.store(true, Ordering::Release);
+        if let Some(waker) = kg_process::lock(&self.waker).take() {
+            waker.wake();
         }
-        if let Some(release) = kg_process::lock(&self.release).take() {
-            let _ = release.recv();
-        }
-        self.shut.store(true, Ordering::Release);
     }
-}
-
-#[test]
-fn concurrent_disconnect_waits_for_transport_shutdown() {
-    let (entered_tx, entered_rx) = mpsc::channel();
-    let (release_tx, release_rx) = mpsc::channel();
-    let shut = Arc::new(AtomicBool::new(false));
-    let conn = Conn::new(PausedShutdown {
-        entered: Mutex::new(Some(entered_tx)),
-        release: Mutex::new(Some(release_rx)),
-        shut: Arc::clone(&shut),
-    });
-    let (session, _stopped) = Session::open_with(conn, false);
-    let first = Arc::clone(&session);
-    let first_handle = thread::spawn(move || first.disconnect());
-    entered_rx
-        .recv_timeout(Duration::from_secs(5))
-        .expect("first disconnect entered shutdown");
-
-    let second = Arc::clone(&session);
-    let (second_done_tx, second_done_rx) = mpsc::channel();
-    let second_handle = thread::spawn(move || {
-        second.disconnect();
-        let _ = second_done_tx.send(());
-    });
-
-    assert!(
-        second_done_rx
-            .recv_timeout(Duration::from_millis(50))
-            .is_err(),
-        "second disconnect returned before transport shutdown finished"
-    );
-    let _ = release_tx.send(());
-    second_done_rx
-        .recv_timeout(Duration::from_secs(5))
-        .expect("second disconnect completed");
-    assert!(shut.load(Ordering::Acquire));
-    first_handle.join().expect("first disconnect joined");
-    second_handle.join().expect("second disconnect joined");
 }
 
 struct BlockedWrite {
-    entered: Mutex<Option<mpsc::Sender<()>>>,
+    state: Arc<BlockedState>,
+    entered: Mutex<Option<std::sync::mpsc::Sender<()>>>,
 }
 
-impl Transport for BlockedWrite {
-    fn read(&self, _buf: &mut [u8]) -> io::Result<usize> {
-        Ok(0)
-    }
-
-    fn write(&self, buf: &[u8]) -> io::Result<usize> {
+impl tokio::io::AsyncWrite for BlockedWrite {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        _buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        if self.state.released.load(Ordering::Acquire) {
+            return Poll::Ready(Err(io::Error::other("released")));
+        }
         if let Some(entered) = kg_process::lock(&self.entered).take() {
             let _ = entered.send(());
-            thread::sleep(Duration::from_millis(100));
         }
-        Ok(buf.len())
+        *kg_process::lock(&self.state.waker) = Some(cx.waker().clone());
+        Poll::Pending
     }
 
-    fn flush(&self) -> io::Result<()> {
-        Ok(())
+    fn poll_flush(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Poll::Ready(Ok(()))
     }
 
-    fn shutdown(&self) {}
+    fn poll_shutdown(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+}
+
+fn blocked_outgoing() -> (Outgoing, Arc<BlockedState>, std::sync::mpsc::Receiver<()>) {
+    let state = Arc::new(BlockedState::default());
+    let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+    let writer: BoxWrite = Box::pin(BlockedWrite {
+        state: Arc::clone(&state),
+        entered: Mutex::new(Some(entered_tx)),
+    });
+    (Outgoing::Plain(writer), state, entered_rx)
 }
 
 #[test]
 fn coalesced_events_replace_queued_entries_in_place() {
-    let (entered_tx, entered_rx) = mpsc::channel();
-    let (release_tx, _release_rx) = mpsc::channel::<()>();
-    let conn = Conn::new(BlockedWrite {
-        entered: Mutex::new(Some(entered_tx)),
-    });
-    let (session, _stopped) = Session::open_with(conn, false);
+    let (outgoing, state, entered) = blocked_outgoing();
+    let (session, _stopped) = Session::open_with(outgoing, false);
     let key = CoalesceKey::Workspace;
     assert!(session.send_coalesced(
         key.clone(),
@@ -115,7 +80,7 @@ fn coalesced_events_replace_queued_entries_in_place() {
             environments: Vec::new(),
         }),
     ));
-    entered_rx
+    entered
         .recv_timeout(Duration::from_secs(5))
         .expect("writer entered its first write");
     for generation in 2..=10 {
@@ -133,21 +98,37 @@ fn coalesced_events_replace_queued_entries_in_place() {
     assert_eq!(outbound.queue.len(), 1);
     assert!(outbound.queue[0].line.contains("\"generation\":10"));
     drop(outbound);
-    let _ = release_tx.send(());
+    state.release();
     session.disconnect();
 }
 
 #[test]
+fn a_full_outbound_queue_disconnects_the_session() {
+    let (outgoing, state, entered) = blocked_outgoing();
+    let (session, _stopped) = Session::open_with(outgoing, false);
+    assert!(session.send(&HostFrame::Pong { seq: 0 }));
+    entered
+        .recv_timeout(Duration::from_secs(5))
+        .expect("writer entered its first write");
+    for seq in 1..=OUTBOUND {
+        assert!(!session.is_closed());
+        assert!(session.send(&HostFrame::Pong {
+            seq: u64::try_from(seq).unwrap_or(u64::MAX),
+        }));
+    }
+    assert!(!session.is_closed());
+    assert!(!session.send(&HostFrame::Pong { seq: 100 }));
+    assert!(session.is_closed());
+    state.release();
+}
+
+#[test]
 fn spawn_job_runs_off_the_session_thread_on_tokio() {
-    let (entered_tx, entered_rx) = mpsc::channel();
-    let conn = Conn::new(PausedShutdown {
-        entered: Mutex::new(None),
-        release: Mutex::new(None),
-        shut: Arc::new(AtomicBool::new(false)),
-    });
-    let (session, _stopped) = Session::open_with(conn, false);
+    let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+    let (outgoing, _state, _entered) = blocked_outgoing();
+    let (session, _stopped) = Session::open_with(outgoing, false);
     let started = spawn_job(&session, move || {
-        let name = thread::current().name().map(str::to_owned);
+        let name = std::thread::current().name().map(str::to_owned);
         let _ = entered_tx.send(name);
         HostFrame::Grid { id: 1, grid: None }
     });

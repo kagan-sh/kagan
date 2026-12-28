@@ -23,10 +23,8 @@ use kg_protocol::{
 
 use super::*;
 use crate::local_socket::Stream;
-use crate::socket::host_listener::{bind_loopback, serve_loopback_with_auth};
+use crate::socket::host_listener::{bind_loopback, serve_loopback_with_auth, serve_with_auth};
 use crate::socket::pairing::{PairedDevice, redeem_payload};
-use crate::socket::v1;
-use crate::socket::v1::transport::Conn;
 
 fn test_name(label: &str) -> (tempfile::TempDir, OsString) {
     let dir = tempfile::Builder::new()
@@ -76,24 +74,12 @@ fn read_frame(reader: &mut impl BufRead) -> HostFrame {
 
 fn spawn_server(name: &OsStr, host: Arc<dyn Host>, auth: Option<Arc<HostAuth>>) {
     let listener = crate::socket::bind(name).unwrap().unwrap();
-    thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(stream) = stream else {
-                continue;
-            };
-            let host = Arc::clone(&host);
-            let auth = auth.clone();
-            thread::spawn(move || {
-                let conn = Conn::local(stream);
-                let _ = v1::accept(conn, &host, auth.as_ref());
-            });
-        }
-    });
+    crate::socket::serve_host_with_auth(listener, host, auth);
 }
 
 struct TestClient {
-    reader: BufReader<Conn>,
-    writer: Conn,
+    reader: BufReader<Stream>,
+    writer: Stream,
 }
 
 impl TestClient {
@@ -107,10 +93,11 @@ impl TestClient {
         token: Option<String>,
         capabilities: Capabilities,
     ) -> (Self, ServerHello) {
-        let conn = Conn::local(Stream::connect(name).unwrap());
+        let writer = Stream::connect(name).unwrap();
+        let reader = writer.try_clone().unwrap();
         let mut client = Self {
-            reader: BufReader::new(conn.clone()),
-            writer: conn,
+            reader: BufReader::new(reader),
+            writer,
         };
         write_frame(
             &mut client.writer,
@@ -585,9 +572,8 @@ fn screen_dirty_main_and_extra_terminal_are_both_delivered() {
 }
 
 fn assert_ui_refused(name: &OsStr, token: Option<String>) {
-    let conn = Conn::local(Stream::connect(name).unwrap());
-    let mut writer = conn.clone();
-    let mut reader = BufReader::new(conn);
+    let mut writer = Stream::connect(name).unwrap();
+    let mut reader = BufReader::new(writer.try_clone().unwrap());
     write_frame(
         &mut writer,
         &ClientHello {
@@ -1056,7 +1042,7 @@ fn pair_revoke_disconnects_a_live_paired_session() {
     });
     let reply = parse_text_reply(ui.frame());
     assert_eq!(reply["revoked"], true);
-    assert!(matches!(paired.read_frame_line(), Ok(None) | Err(_)));
+    assert_eq!(paired.read_frame_line().unwrap(), None);
     assert!(
         auth.paired_device_for_token(&kg_domain::hex::encode(key.seed()))
             .is_none()
@@ -1282,6 +1268,39 @@ fn send_and_reply(
     result.into()
 }
 
+fn standalone_answer(
+    id: u64,
+    interaction_id: &str,
+    option_id: &str,
+    receipt: Option<ApprovalReceipt>,
+) -> ClientFrame {
+    ClientFrame::PersonAnswer {
+        id,
+        target: AnswerTarget::Standalone {
+            interaction_id: PendingInteractionId(interaction_id.into()),
+        },
+        option_id: option_id.into(),
+        fields: BTreeMap::new(),
+        receipt,
+    }
+}
+
+fn setup_approval(
+    id: u64,
+    project_id: &str,
+    hash: &str,
+    run: bool,
+    receipt: Option<ApprovalReceipt>,
+) -> ClientFrame {
+    ClientFrame::ApproveSetup {
+        id,
+        project_id: ProjectId(project_id.into()),
+        hash: hash.into(),
+        run,
+        receipt,
+    }
+}
+
 #[test]
 fn approval_receipts_cannot_be_replayed_or_omitted_for_person_answers() {
     let (dir, auth) = auth_dir();
@@ -1294,15 +1313,7 @@ fn approval_receipts_cannot_be_replayed_or_omitted_for_person_answers() {
     for (id, interaction, option) in [(1, "appr_2", "decline"), (2, "appr_1", "approve")] {
         let result = send_and_reply(
             &mut paired,
-            &ClientFrame::PersonAnswer {
-                id,
-                target: AnswerTarget::Standalone {
-                    interaction_id: PendingInteractionId(interaction.into()),
-                },
-                option_id: option.into(),
-                fields: BTreeMap::new(),
-                receipt: Some(declined.clone()),
-            },
+            &standalone_answer(id, interaction, option, Some(declined.clone())),
         );
         assert!(
             matches!(&result, Err(OpError::Invalid(message)) if message.contains("approval receipt")),
@@ -1311,29 +1322,13 @@ fn approval_receipts_cannot_be_replayed_or_omitted_for_person_answers() {
     }
     let result = send_and_reply(
         &mut paired,
-        &ClientFrame::PersonAnswer {
-            id: 3,
-            target: AnswerTarget::Standalone {
-                interaction_id: PendingInteractionId("appr_1".into()),
-            },
-            option_id: "decline".into(),
-            fields: BTreeMap::new(),
-            receipt: Some(declined),
-        },
+        &standalone_answer(3, "appr_1", "decline", Some(declined)),
     );
     assert_eq!(result, Ok(Box::new(OpResult::Done)));
 
     let result = send_and_reply(
         &mut paired,
-        &ClientFrame::PersonAnswer {
-            id: 4,
-            target: AnswerTarget::Standalone {
-                interaction_id: PendingInteractionId("appr_1".into()),
-            },
-            option_id: "approve".into(),
-            fields: BTreeMap::new(),
-            receipt: None,
-        },
+        &standalone_answer(4, "appr_1", "approve", None),
     );
     assert!(
         matches!(&result, Err(OpError::Invalid(message)) if message.contains("requires an approval receipt")),
@@ -1362,29 +1357,14 @@ fn approval_receipts_cannot_be_replayed_or_omitted_for_setup_approvals() {
     ] {
         let result = send_and_reply(
             &mut paired,
-            &ClientFrame::ApproveSetup {
-                id,
-                project_id: ProjectId(project.into()),
-                hash: setup_hash.into(),
-                run,
-                receipt: Some(setup.clone()),
-            },
+            &setup_approval(id, project, setup_hash, run, Some(setup.clone())),
         );
         assert!(
             matches!(&result, Err(OpError::Invalid(message)) if message.contains("approval receipt")),
             "{result:?}"
         );
     }
-    let result = send_and_reply(
-        &mut paired,
-        &ClientFrame::ApproveSetup {
-            id: 8,
-            project_id: ProjectId("p1".into()),
-            hash: "abc".into(),
-            run: true,
-            receipt: None,
-        },
-    );
+    let result = send_and_reply(&mut paired, &setup_approval(8, "p1", "abc", true, None));
     assert!(
         matches!(&result, Err(OpError::Invalid(message)) if message.contains("requires an approval receipt")),
         "{result:?}"
@@ -1445,4 +1425,79 @@ fn ping_pong_and_capability_events_are_pushed() {
         kg_process::lock(&host.terminal).last().copied(),
         Some(Some(2))
     );
+}
+
+fn remote_server(host: Arc<dyn Host>, auth: Arc<HostAuth>) -> SocketAddr {
+    let listener = std::net::TcpListener::bind("0.0.0.0:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    serve_with_auth(listener, host, auth);
+    SocketAddr::from(([127, 0, 0, 1], addr.port()))
+}
+
+#[test]
+fn non_loopback_listener_requires_noise_ik_with_a_paired_device() {
+    let (dir, auth) = auth_dir();
+    let host = AuthHost::new();
+    let addr = remote_server(Arc::clone(&host) as Arc<dyn Host>, Arc::clone(&auth));
+    let token = host_token(&dir);
+    let key = SigningKeypair::from_seed([51; 32]);
+    let host_key = auth.identity().verifying_key();
+
+    let xx_stream = TcpStream::connect(addr).unwrap();
+    xx_stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    assert!(
+        NoiseStream::connect_xx(xx_stream, &key).is_err(),
+        "a non-loopback listener accepted noise xx"
+    );
+
+    let mut token_only = noise_ik(addr, &key, &host_key);
+    token_only
+        .write_frame_line(&ClientHello {
+            protocol: PROTOCOL_VERSION,
+            role: ClientRole::Cli,
+            token: Some(token),
+            client: "kg-test".into(),
+            capabilities: Capabilities::default(),
+        })
+        .unwrap();
+    let line = token_only.read_frame_line().unwrap().unwrap();
+    let error: OpError = decode_line(&line).unwrap();
+    assert!(matches!(error, OpError::Invalid(_)), "{error:?}");
+    assert!(token_only.read_frame_line().unwrap().is_none());
+
+    let (paired_key, _, _) = pair_for_test(&auth, "remote");
+    let mut paired = noise_ik(addr, &paired_key, &host_key);
+    paired
+        .write_frame_line(&ClientHello {
+            protocol: PROTOCOL_VERSION,
+            role: ClientRole::Cli,
+            token: None,
+            client: "kg-test".into(),
+            capabilities: Capabilities::default(),
+        })
+        .unwrap();
+    let line = paired.read_frame_line().unwrap().unwrap();
+    let hello: ServerHello = decode_line(&line).unwrap();
+    assert_eq!(hello.protocol, PROTOCOL_VERSION);
+    paired
+        .write_frame_line(&ClientFrame::Ping { seq: 9 })
+        .unwrap();
+    let line = paired.read_frame_line().unwrap().unwrap();
+    assert_eq!(
+        decode_line::<HostFrame>(&line).unwrap(),
+        HostFrame::Pong { seq: 9 }
+    );
+
+    let mut plaintext = TcpStream::connect(addr).unwrap();
+    plaintext
+        .set_read_timeout(Some(Duration::from_secs(7)))
+        .unwrap();
+    plaintext.write_all(b"{\"type\":\"hello\"}\n").unwrap();
+    plaintext.shutdown(std::net::Shutdown::Write).unwrap();
+    let mut byte = [0u8; 1];
+    let read = plaintext.read(&mut byte);
+    assert!(matches!(read, Ok(0) | Err(_)), "{read:?}");
+    drop(dir);
 }

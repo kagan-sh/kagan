@@ -1,11 +1,6 @@
 use std::{collections::HashMap, sync::Arc};
 
 use async_channel::Receiver;
-use futures::{
-    executor::block_on,
-    future::{Either, select},
-    pin_mut,
-};
 use kg_core::{
     CoreEvent, CoreEventItem, CoreEventSubscription, PreferenceItem, PreferenceSubscription,
     WorkspaceSnapshot,
@@ -36,20 +31,17 @@ pub(super) fn spawn_events(
     if let Some(preferences) = preferences {
         let preference_session = Arc::clone(&session);
         let preference_stop = stop.clone();
-        std::thread::spawn(move || {
-            preference_events(&preference_session, preferences, &preference_stop);
+        super::transport::spawn_task(async move {
+            preference_events(&preference_session, preferences, &preference_stop).await;
         });
     }
-    std::thread::spawn(move || {
+    super::transport::spawn_task(async move {
         let mut state = EventState::default();
         loop {
-            let event = events.recv();
-            let stopped = stop.recv();
-            pin_mut!(event, stopped);
-            let next = block_on(select(event, stopped));
-            let item = match next {
-                Either::Left((item, _)) => item,
-                Either::Right(_) => return,
+            let item = tokio::select! {
+                biased;
+                _ = stop.recv() => return,
+                item = events.recv() => item,
             };
             if session.is_closed() {
                 return;
@@ -236,18 +228,16 @@ fn removed<T, K: Clone + PartialEq>(
         .collect()
 }
 
-fn preference_events(
+async fn preference_events(
     session: &Session,
     mut preferences: PreferenceSubscription,
     stop: &Receiver<()>,
 ) {
     loop {
-        let event = preferences.recv();
-        let stopped = stop.recv();
-        pin_mut!(event, stopped);
-        let item = match block_on(select(event, stopped)) {
-            Either::Left((item, _)) => item,
-            Either::Right(_) => return,
+        let item = tokio::select! {
+            biased;
+            _ = stop.recv() => return,
+            item = preferences.recv() => item,
         };
         if session.is_closed() {
             return;

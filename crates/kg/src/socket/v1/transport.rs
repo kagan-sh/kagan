@@ -1,22 +1,22 @@
-use std::{
-    collections::VecDeque,
-    io::{self, Read, Write},
-    net::TcpStream,
-    sync::{Arc, Mutex},
-    time::Duration,
+use std::{io, pin::Pin};
+
+use kg_protocol::{
+    FrameReader, MAX_FRAME_BYTES, NoiseReader, NoiseSession, NoiseWriter, encode_line,
+};
+use serde::Serialize;
+use tokio::io::{
+    AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader,
 };
 
-use kg_protocol::{MAX_FRAME_BYTES, NoiseStream};
-
-use crate::local_socket::Stream;
-
-pub(crate) trait Transport: Send + Sync {
-    fn read(&self, buf: &mut [u8]) -> io::Result<usize>;
-    fn write(&self, buf: &[u8]) -> io::Result<usize>;
-    fn flush(&self) -> io::Result<()>;
-    fn shutdown(&self);
-    fn set_read_timeout(&self, _timeout: Option<Duration>) {}
+pub(crate) fn spawn_task<F>(future: F)
+where
+    F: Future<Output = ()> + Send + 'static,
+{
+    kg_core::tokio_runtime().spawn(future).detach();
 }
+
+pub(crate) type BoxRead = Pin<Box<dyn AsyncRead + Send>>;
+pub(crate) type BoxWrite = Pin<Box<dyn AsyncWrite + Send>>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct NoiseInfo {
@@ -25,197 +25,231 @@ pub(crate) struct NoiseInfo {
     pub(crate) ik: bool,
 }
 
-#[derive(Clone)]
-pub(crate) struct Conn {
-    inner: Arc<dyn Transport>,
-    noise: Option<NoiseInfo>,
+pub(crate) struct Transport {
+    pub(crate) incoming: Incoming,
+    pub(crate) outgoing: Outgoing,
+    pub(crate) noise: Option<NoiseInfo>,
 }
 
-impl Conn {
-    pub(crate) fn new<T: Transport + 'static>(transport: T) -> Self {
+impl Transport {
+    pub(crate) fn plain<S>(stream: S) -> Self
+    where
+        S: AsyncRead + AsyncWrite + Send + Unpin + 'static,
+    {
+        let (read, write) = tokio::io::split(stream);
         Self {
-            inner: Arc::new(transport),
+            incoming: Incoming::Plain(BufReader::new(box_read(read))),
+            outgoing: Outgoing::Plain(box_write(write)),
             noise: None,
         }
     }
 
-    pub(crate) fn local(stream: Stream) -> Self {
-        Self::new(stream)
-    }
-
-    pub(crate) fn noise(stream: NoiseStream<TcpStream>, control: TcpStream, ik: bool) -> Self {
+    pub(crate) fn noise<S>(stream: S, session: NoiseSession, ik: bool) -> Self
+    where
+        S: AsyncRead + AsyncWrite + Send + Unpin + 'static,
+    {
         let info = NoiseInfo {
-            handshake_hash: stream.handshake_hash(),
-            remote_static: stream.remote_static(),
+            handshake_hash: session.handshake_hash(),
+            remote_static: session.remote_static(),
             ik,
         };
-        let transport = NoiseTransport {
-            stream: Mutex::new(stream),
-            control,
-            incoming: Mutex::new(VecDeque::new()),
-        };
+        let (reader, writer) = session.split();
+        let (read, write) = tokio::io::split(stream);
         Self {
-            inner: Arc::new(transport),
+            incoming: Incoming::Noise(NoiseIncoming {
+                inner: box_read(read),
+                reader,
+                pending: Vec::new(),
+                offset: 0,
+            }),
+            outgoing: Outgoing::Noise {
+                inner: box_write(write),
+                writer,
+            },
             noise: Some(info),
         }
     }
-
-    pub(crate) fn noise_info(&self) -> Option<NoiseInfo> {
-        self.noise
-    }
-
-    pub(crate) fn set_read_timeout(&self, timeout: Option<Duration>) {
-        self.inner.set_read_timeout(timeout);
-    }
-
-    pub(crate) fn shutdown(&self) {
-        self.inner.shutdown();
-    }
 }
 
-impl Read for Conn {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        self.inner.read(buf)
-    }
+fn box_read<R: AsyncRead + Send + 'static>(reader: R) -> BoxRead {
+    Box::pin(reader)
 }
 
-impl Write for Conn {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.inner.write(buf)
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        self.inner.flush()
-    }
+fn box_write<W: AsyncWrite + Send + 'static>(writer: W) -> BoxWrite {
+    Box::pin(writer)
 }
 
-struct NoiseTransport {
-    stream: Mutex<NoiseStream<TcpStream>>,
-    control: TcpStream,
-    incoming: Mutex<VecDeque<u8>>,
+pub(crate) enum Incoming {
+    Plain(BufReader<BoxRead>),
+    Noise(NoiseIncoming),
 }
 
-impl NoiseTransport {
-    fn wait_for_data(&self) -> io::Result<()> {
-        let mut byte = [0_u8; 1];
-        loop {
-            match self.control.peek(&mut byte) {
-                Ok(0) => {
-                    return Err(io::Error::new(
-                        io::ErrorKind::UnexpectedEof,
-                        "the peer closed the noise connection",
-                    ));
-                }
-                Ok(_) => return Ok(()),
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                Err(error) => return Err(error),
-            }
+impl Incoming {
+    pub(crate) async fn read_line(
+        &mut self,
+        frames: &mut FrameReader,
+    ) -> io::Result<Option<String>> {
+        match self {
+            Self::Plain(reader) => read_buffered_line(reader, frames).await,
+            Self::Noise(noise) => noise.read_line(frames).await,
         }
     }
 }
 
-impl Transport for NoiseTransport {
-    fn read(&self, buf: &mut [u8]) -> io::Result<usize> {
-        loop {
-            {
-                let mut incoming = kg_process::lock(&self.incoming);
-                if !incoming.is_empty() {
-                    let count = buf.len().min(incoming.len());
-                    for slot in buf.iter_mut().take(count) {
-                        *slot = incoming.pop_front().unwrap_or(0);
-                    }
-                    return Ok(count);
+async fn read_buffered_line<R: AsyncBufRead + Unpin>(
+    reader: &mut R,
+    frames: &mut FrameReader,
+) -> io::Result<Option<String>> {
+    loop {
+        let (take, line) = {
+            let buf = loop {
+                match reader.fill_buf().await {
+                    Ok(buf) => break buf,
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                    Err(error) => return Err(error),
                 }
-            }
-            self.wait_for_data()?;
-            let message = {
-                let mut stream = kg_process::lock(&self.stream);
-                stream.read_message(MAX_FRAME_BYTES.saturating_add(2))?
             };
-            let Some(message) = message else {
-                return Ok(0);
-            };
-            if message.is_empty() {
+            frames.take_line(buf)?
+        };
+        reader.consume(take);
+        if let Some(line) = line {
+            return Ok(Some(line));
+        }
+        if take == 0 {
+            return Ok(None);
+        }
+    }
+}
+
+pub(crate) struct NoiseIncoming {
+    inner: BoxRead,
+    reader: NoiseReader,
+    pending: Vec<u8>,
+    offset: usize,
+}
+
+impl NoiseIncoming {
+    async fn read_line(&mut self, frames: &mut FrameReader) -> io::Result<Option<String>> {
+        loop {
+            if self.offset < self.pending.len() {
+                let (take, line) = frames.take_line(&self.pending[self.offset..])?;
+                self.offset += take;
+                if self.offset >= self.pending.len() {
+                    self.pending.clear();
+                    self.offset = 0;
+                }
+                if let Some(line) = line {
+                    return Ok(Some(line));
+                }
                 continue;
             }
-            let mut incoming = kg_process::lock(&self.incoming);
-            incoming.extend(message.iter().copied());
-            if message.last() != Some(&b'\n') {
-                incoming.push_back(b'\n');
+            if let Some(message) = self.read_message().await? {
+                if message.is_empty() {
+                    continue;
+                }
+                let missing_newline = message.last() != Some(&b'\n');
+                self.pending = message;
+                self.offset = 0;
+                if missing_newline {
+                    self.pending.push(b'\n');
+                }
+            } else {
+                let (_, line) = frames.take_line(&[])?;
+                return Ok(line);
             }
         }
     }
 
-    fn write(&self, buf: &[u8]) -> io::Result<usize> {
-        let mut stream = kg_process::lock(&self.stream);
-        stream.write_message(buf)?;
-        Ok(buf.len())
-    }
-
-    fn flush(&self) -> io::Result<()> {
-        Ok(())
-    }
-
-    fn shutdown(&self) {
-        let _ = self.control.shutdown(std::net::Shutdown::Both);
-    }
-
-    fn set_read_timeout(&self, timeout: Option<Duration>) {
-        let _ = self.control.set_read_timeout(timeout);
-    }
-}
-
-macro_rules! stream_transport {
-    ($ty:ty, |$stream:ident| $shutdown:block) => {
-        impl Transport for $ty {
-            fn read(&self, buf: &mut [u8]) -> io::Result<usize> {
-                let mut $stream = self;
-                Read::read(&mut $stream, buf)
-            }
-
-            fn write(&self, buf: &[u8]) -> io::Result<usize> {
-                let mut $stream = self;
-                Write::write(&mut $stream, buf)
-            }
-
-            fn flush(&self) -> io::Result<()> {
-                let mut $stream = self;
-                Write::flush(&mut $stream)
-            }
-
-            fn shutdown(&self) {
-                let $stream = self;
-                $shutdown
+    async fn read_message(&mut self) -> io::Result<Option<Vec<u8>>> {
+        loop {
+            let Some(frame) = read_frame_async(&mut self.inner).await? else {
+                return self.reader.eof();
+            };
+            if let Some(message) = self
+                .reader
+                .accept_frame(&frame, MAX_FRAME_BYTES.saturating_add(2))?
+            {
+                return Ok(Some(message));
             }
         }
-    };
+    }
 }
 
-stream_transport!(Stream, |stream| {
-    Stream::shutdown(stream);
-});
+pub(crate) async fn write_frame_async<W: AsyncWrite + Unpin>(
+    writer: &mut W,
+    frame: &[u8],
+) -> io::Result<()> {
+    let len = u16::try_from(frame.len())
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "noise frame is too large"))?;
+    writer.write_all(&len.to_be_bytes()).await?;
+    writer.write_all(frame).await?;
+    writer.flush().await
+}
 
-impl Transport for TcpStream {
-    fn read(&self, buf: &mut [u8]) -> io::Result<usize> {
-        let mut stream = self;
-        Read::read(&mut stream, buf)
+pub(crate) async fn read_frame_async<R: AsyncRead + Unpin>(
+    reader: &mut R,
+) -> io::Result<Option<Vec<u8>>> {
+    let mut prefix = [0u8; 2];
+    if !read_exact_or_eof(reader, &mut prefix).await? {
+        return Ok(None);
+    }
+    let mut frame = vec![0u8; usize::from(u16::from_be_bytes(prefix))];
+    reader.read_exact(&mut frame).await?;
+    Ok(Some(frame))
+}
+
+async fn read_exact_or_eof<R: AsyncRead + Unpin>(
+    reader: &mut R,
+    buf: &mut [u8],
+) -> io::Result<bool> {
+    let mut rest = buf;
+    let mut started = false;
+    while !rest.is_empty() {
+        let read = match reader.read(rest).await {
+            Ok(0) if started => {
+                return Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "the peer closed the connection inside a frame",
+                ));
+            }
+            Ok(0) => return Ok(false),
+            Ok(read) => read,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        };
+        started = true;
+        rest = &mut rest[read..];
+    }
+    Ok(true)
+}
+
+pub(crate) enum Outgoing {
+    Plain(BoxWrite),
+    Noise {
+        inner: BoxWrite,
+        writer: NoiseWriter,
+    },
+}
+
+impl Outgoing {
+    pub(crate) async fn write_line(&mut self, line: &str) -> io::Result<()> {
+        match self {
+            Self::Plain(inner) => {
+                inner.write_all(line.as_bytes()).await?;
+                inner.flush().await
+            }
+            Self::Noise { inner, writer } => {
+                let wire = writer.encrypt_message(line.as_bytes())?;
+                inner.write_all(&wire).await?;
+                inner.flush().await
+            }
+        }
     }
 
-    fn write(&self, buf: &[u8]) -> io::Result<usize> {
-        let mut stream = self;
-        Write::write(&mut stream, buf)
-    }
-
-    fn flush(&self) -> io::Result<()> {
-        let mut stream = self;
-        Write::flush(&mut stream)
-    }
-
-    fn shutdown(&self) {
-        let _ = TcpStream::shutdown(self, std::net::Shutdown::Both);
-    }
-
-    fn set_read_timeout(&self, timeout: Option<Duration>) {
-        let _ = TcpStream::set_read_timeout(self, timeout);
+    pub(crate) async fn write_frame(&mut self, frame: &impl Serialize) -> io::Result<()> {
+        let mut line = encode_line(frame)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?;
+        line.push('\n');
+        self.write_line(&line).await
     }
 }

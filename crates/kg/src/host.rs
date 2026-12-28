@@ -13,7 +13,10 @@ use clap::Subcommand;
 use kg_domain::OpError;
 use serde::Serialize;
 
-use crate::{app, out, socket::host_token::HostToken};
+use crate::{
+    app, out,
+    socket::{host_listener::Listen, host_token::HostToken},
+};
 
 const MACOS_LABEL: &str = "sh.kagan.host";
 const LINUX_UNIT: &str = "kagan-host.service";
@@ -25,19 +28,19 @@ pub(crate) enum HostCommand {
     Run {
         #[arg(
             long,
-            value_name = "PORT",
-            help = "Listen on 127.0.0.1:<port> (0 picks a free port)"
+            value_name = "ADDR",
+            help = "Listen on 127.0.0.1:<port> or <ip>:<port> (0 picks a free port)"
         )]
-        listen: Option<u16>,
+        listen: Option<Listen>,
     },
     #[command(about = "Install the user-level host service")]
     Install {
         #[arg(
             long,
-            value_name = "PORT",
-            help = "Pass --listen <port> to the installed host"
+            value_name = "ADDR",
+            help = "Pass --listen <port|ip:port> to the installed host"
         )]
-        listen: Option<u16>,
+        listen: Option<Listen>,
     },
     #[command(about = "Stop and remove the user-level host service")]
     Uninstall,
@@ -173,7 +176,7 @@ fn revoke(device_id: &str, json: bool, safe_mode: bool) -> Result<(), OpError> {
     Ok(())
 }
 
-fn run_host(listen: Option<u16>, safe_mode: bool) -> Result<(), OpError> {
+fn run_host(listen: Option<Listen>, safe_mode: bool) -> Result<(), OpError> {
     app::run_headless(safe_mode, listen).map_err(|error| OpError::Failed(format!("{error:#}")))
 }
 
@@ -320,11 +323,11 @@ fn platform_service_installed() -> bool {
     }
 }
 
-fn service_args(listen: Option<u16>) -> Vec<String> {
+fn service_args(listen: Option<Listen>) -> Vec<String> {
     let mut args = vec!["host".into(), "run".into()];
-    if let Some(port) = listen {
+    if let Some(listen) = listen {
         args.push("--listen".into());
-        args.push(port.to_string());
+        args.push(listen.to_string());
     }
     args
 }
@@ -458,7 +461,7 @@ fn run_service(program: &str, args: &[String]) -> Result<(), OpError> {
     Err(OpError::Failed(format!("{program} failed: {detail}")))
 }
 
-fn install(listen: Option<u16>) -> Result<(), OpError> {
+fn install(listen: Option<Listen>) -> Result<(), OpError> {
     let program = std::env::current_exe()
         .map_err(|error| OpError::Failed(format!("cannot find the kg program: {error}")))?;
     let args = service_args(listen);

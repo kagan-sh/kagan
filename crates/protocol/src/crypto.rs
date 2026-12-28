@@ -5,6 +5,7 @@ use ed25519_dalek::{Signature, Signer as _, SigningKey, VerifyingKey};
 use rand_core::{OsRng, RngCore as _};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use sha2::{Digest as _, Sha256};
+use zeroize::Zeroize as _;
 
 const BASE32_ALPHABET: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
 
@@ -284,11 +285,7 @@ impl fmt::Debug for SigningKeypair {
 
 impl Drop for SigningKeypair {
     fn drop(&mut self) {
-        for byte in &mut self.seed {
-            // SAFETY: write_volatile zeroizes the secret seed and cannot be elided.
-            unsafe { std::ptr::write_volatile(byte, 0) };
-        }
-        std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+        self.seed.zeroize();
     }
 }
 

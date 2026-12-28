@@ -1,14 +1,10 @@
-use std::{
-    io::{self, BufReader},
-    sync::Arc,
-    time::Instant,
-};
+use std::{io, sync::Arc};
 
 use kg_domain::{Op, OpError, OpResult};
 use kg_protocol::{
     AnswerTarget, ApprovalReceipt, ClientFrame, ClientHello, ClientRole, DeviceScope, FrameReader,
     FrameResult, HostFrame, MAX_FRAME_BYTES, MAX_PREAUTH_FRAME_BYTES, PROTOCOL_VERSION,
-    decode_line, write_frame_line,
+    decode_line,
 };
 
 mod auth;
@@ -23,9 +19,17 @@ use events::spawn_events;
 pub(crate) use host::{EventSnapshot, Host, HostSnapshot};
 use replies::{WINDOW_ONLY, allow_person, error_reply};
 use session::{Session, SessionOptions, SessionPeer, spawn_job};
-pub(crate) use transport::Conn;
+pub(crate) use transport::Transport;
+use transport::{Incoming, NoiseInfo, Outgoing};
 
 const MAX_TOPICS: usize = 1024;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Exposure {
+    Local,
+    Loopback,
+    Remote,
+}
 
 struct Access {
     can_answer: bool,
@@ -34,49 +38,54 @@ struct Access {
     peer: SessionPeer,
 }
 
-pub(crate) fn serve(
-    conn: Conn,
-    reader: BufReader<Conn>,
-    hello: &ClientHello,
+pub(crate) async fn accept(
+    mut transport: Transport,
     host: &Arc<dyn Host>,
     auth: Option<&Arc<HostAuth>>,
+    exposure: Exposure,
 ) -> io::Result<()> {
-    serve_with_reader(conn, reader, hello, host, auth)
-}
-
-pub(crate) fn accept(
-    conn: Conn,
-    host: &Arc<dyn Host>,
-    auth: Option<&Arc<HostAuth>>,
-) -> io::Result<()> {
-    let mut reader = BufReader::new(conn.clone());
     let mut frames = FrameReader::new(MAX_PREAUTH_FRAME_BYTES);
-    let deadline = Instant::now() + super::HANDSHAKE_TIMEOUT;
-    let (done, waiting) = std::sync::mpsc::channel::<()>();
-    let watchdog_conn = conn.clone();
-    std::thread::spawn(move || {
-        if matches!(
-            waiting.recv_timeout(super::HANDSHAKE_TIMEOUT),
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout)
-        ) {
-            watchdog_conn.shutdown();
-        }
-    });
+    let deadline = tokio::time::Instant::now() + super::HANDSHAKE_TIMEOUT;
     loop {
-        let Some(line) = read_preauth(&conn, &mut reader, &mut frames, deadline)? else {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "the client hello deadline expired",
+            ));
+        }
+        let line = match tokio::time::timeout(remaining, transport.incoming.read_line(&mut frames))
+            .await
+        {
+            Err(_) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "the client hello deadline expired",
+                ));
+            }
+            Ok(Ok(line)) => line,
+            Ok(Err(error)) if error.kind() == io::ErrorKind::InvalidData => {
+                let _ = refuse(&mut transport.outgoing, error.to_string()).await;
+                return Ok(());
+            }
+            Ok(Err(error)) => return Err(error),
+        };
+        let Some(line) = line else {
             return Ok(());
         };
         if let Ok(hello) = decode_line::<ClientHello>(&line) {
-            let _ = done.send(());
-            return serve(conn, reader, &hello, host, auth);
+            return serve(transport, &hello, host, auth, exposure).await;
         }
         let frame = match decode_line::<ClientFrame>(&line) {
             Ok(frame) => frame,
-            Err(error) => return refuse(&conn, error.to_string()),
+            Err(error) => return refuse(&mut transport.outgoing, error.to_string()).await,
         };
         match frame {
             ClientFrame::Ping { seq } => {
-                write_frame_line(&mut conn.clone(), &HostFrame::Pong { seq })?;
+                transport
+                    .outgoing
+                    .write_frame(&HostFrame::Pong { seq })
+                    .await?;
             }
             ClientFrame::PairRedeem {
                 id,
@@ -85,41 +94,60 @@ pub(crate) fn accept(
                 label,
                 signature,
             } => {
-                handle_pair_redeem(&conn, auth, id, &ticket, &device_id, &label, &signature)?;
+                handle_pair_redeem(
+                    &mut transport.outgoing,
+                    transport.noise.as_ref(),
+                    auth,
+                    PairRedeem {
+                        id,
+                        ticket: &ticket,
+                        device_id: &device_id,
+                        label: &label,
+                        signature: &signature,
+                    },
+                )
+                .await?;
             }
-            _ => return refuse(&conn, "expected a client hello".into()),
+            _ => {
+                return refuse(&mut transport.outgoing, "expected a client hello".into()).await;
+            }
         }
     }
 }
 
-fn serve_with_reader(
-    conn: Conn,
-    mut reader: BufReader<Conn>,
+async fn serve(
+    transport: Transport,
     hello: &ClientHello,
     host: &Arc<dyn Host>,
     auth: Option<&Arc<HostAuth>>,
+    exposure: Exposure,
 ) -> io::Result<()> {
+    let Transport {
+        incoming,
+        mut outgoing,
+        noise,
+    } = transport;
     if hello.protocol != PROTOCOL_VERSION {
         return refuse(
-            &conn,
+            &mut outgoing,
             format!(
                 "unsupported protocol {}; this host speaks {PROTOCOL_VERSION}",
                 hello.protocol
             ),
-        );
+        )
+        .await;
     }
-    let Some(access) = authorize(&conn, hello, auth)? else {
+    let Some(access) = authorize(&mut outgoing, noise, hello, auth, exposure).await? else {
         return Ok(());
     };
     let events = host
         .subscribe()
         .map_err(|error| io::Error::other(error.to_string()))?;
     let preferences = host.subscribe_preferences();
-    write_frame_line(&mut conn.clone(), &host.hello())?;
-    conn.set_read_timeout(None);
+    outgoing.write_frame(&host.hello()).await?;
     let mut frames = FrameReader::new(MAX_FRAME_BYTES);
     let (session, event_stopped) = Session::open(
-        conn,
+        outgoing,
         SessionOptions {
             can_answer: access.can_answer,
             can_pair: access.can_pair,
@@ -136,56 +164,53 @@ fn serve_with_reader(
         preferences,
         event_stopped,
     );
-    let result = read_frames(&session, &mut reader, &mut frames, host, auth);
+    let result = read_frames(
+        &session,
+        incoming,
+        &mut frames,
+        host,
+        auth,
+        session.subscribe_cancel(),
+    )
+    .await;
     session.disconnect();
     result
 }
 
-fn read_preauth(
-    conn: &Conn,
-    reader: &mut BufReader<Conn>,
-    frames: &mut FrameReader,
-    deadline: Instant,
-) -> io::Result<Option<String>> {
-    let remaining = deadline.saturating_duration_since(Instant::now());
-    if remaining.is_zero() {
-        return Err(io::Error::new(
-            io::ErrorKind::TimedOut,
-            "the client hello deadline expired",
-        ));
-    }
-    conn.set_read_timeout(Some(remaining));
-    match frames.read_line(reader) {
-        Ok(line) => Ok(line),
-        Err(error) if error.kind() == io::ErrorKind::InvalidData => {
-            let _ = refuse(conn, error.to_string());
-            Ok(None)
-        }
-        Err(error) => Err(error),
-    }
+struct PairRedeem<'a> {
+    id: u64,
+    ticket: &'a str,
+    device_id: &'a str,
+    label: &'a str,
+    signature: &'a str,
 }
 
-fn handle_pair_redeem(
-    conn: &Conn,
+async fn handle_pair_redeem(
+    outgoing: &mut Outgoing,
+    noise: Option<&NoiseInfo>,
     auth: Option<&Arc<HostAuth>>,
-    id: u64,
-    ticket: &str,
-    device_id: &str,
-    label: &str,
-    signature: &str,
+    redeem: PairRedeem<'_>,
 ) -> io::Result<()> {
-    let frame = match redeem_result(conn, auth, id, ticket, device_id, label, signature) {
+    let frame = match redeem_result(
+        noise,
+        auth,
+        redeem.id,
+        redeem.ticket,
+        redeem.device_id,
+        redeem.label,
+        redeem.signature,
+    ) {
         Ok(frame) => frame,
         Err(message) => HostFrame::Reply {
-            id,
+            id: redeem.id,
             result: FrameResult::Err(OpError::Invalid(message)),
         },
     };
-    write_frame_line(&mut conn.clone(), &frame)
+    outgoing.write_frame(&frame).await
 }
 
 fn redeem_result(
-    conn: &Conn,
+    noise: Option<&NoiseInfo>,
     auth: Option<&Arc<HostAuth>>,
     id: u64,
     ticket: &str,
@@ -196,7 +221,7 @@ fn redeem_result(
     let Some(auth) = auth else {
         return Err("pairing is not available on this host".into());
     };
-    let Some(noise) = conn.noise_info() else {
+    let Some(noise) = noise else {
         return Err("pairing tickets are redeemed only over an encrypted connection".into());
     };
     let device = auth
@@ -210,26 +235,45 @@ fn redeem_result(
     })
 }
 
-fn authorize(
-    conn: &Conn,
+async fn authorize(
+    outgoing: &mut Outgoing,
+    noise: Option<NoiseInfo>,
     hello: &ClientHello,
     auth: Option<&Arc<HostAuth>>,
+    exposure: Exposure,
 ) -> io::Result<Option<Access>> {
     let Some(auth) = auth else {
-        return authorize_without_auth(conn, hello);
+        return authorize_without_auth(outgoing, hello, exposure).await;
     };
-    let info = conn.noise_info();
-    let by_noise = info
+    let by_noise = noise
         .filter(|info| info.ik)
         .and_then(|info| info.remote_static)
         .and_then(|key| auth.paired_device_for_x25519(&key));
-    let handshake_hash = info.map(|info| info.handshake_hash);
+    let handshake_hash = noise.map(|info| info.handshake_hash);
+    if exposure == Exposure::Remote && (noise.is_none_or(|info| !info.ik) || by_noise.is_none()) {
+        refuse(
+            outgoing,
+            "non-loopback sessions require noise ik with a paired device".into(),
+        )
+        .await?;
+        return Ok(None);
+    }
     match hello.role {
         ClientRole::Cli => {
-            let local = info.is_none();
+            if exposure == Exposure::Remote {
+                return Ok(Some(Access {
+                    can_answer: false,
+                    can_pair: by_noise
+                        .as_ref()
+                        .is_some_and(|device| device.scope != DeviceScope::Viewer),
+                    can_confirm_pair: false,
+                    peer: peer_from(by_noise.as_ref(), handshake_hash),
+                }));
+            }
+            let local = noise.is_none();
             let token_ok = auth.host_token()?.matches(hello.token.as_deref());
             if !local && by_noise.is_none() && !token_ok {
-                refuse(conn, "invalid host token".into())?;
+                refuse(outgoing, "invalid host token".into()).await?;
                 return Ok(None);
             }
             let can_pair = token_ok
@@ -243,19 +287,40 @@ fn authorize(
                 peer: peer_from(by_noise.as_ref(), handshake_hash),
             }))
         }
-        ClientRole::Ui => authorize_ui(conn, auth, hello, by_noise.as_ref(), handshake_hash),
+        ClientRole::Ui => {
+            authorize_ui(
+                outgoing,
+                auth,
+                hello,
+                noise,
+                by_noise.as_ref(),
+                handshake_hash,
+                exposure,
+            )
+            .await
+        }
     }
 }
 
-fn authorize_ui(
-    conn: &Conn,
+async fn authorize_ui(
+    outgoing: &mut Outgoing,
     auth: &HostAuth,
     hello: &ClientHello,
+    noise: Option<NoiseInfo>,
     by_noise: Option<&super::pairing::PairedDevice>,
     handshake_hash: Option<[u8; 32]>,
+    exposure: Exposure,
 ) -> io::Result<Option<Access>> {
+    if exposure == Exposure::Remote && noise.is_none_or(|info| !info.ik) {
+        refuse(
+            outgoing,
+            "non-loopback sessions require noise ik with a paired device".into(),
+        )
+        .await?;
+        return Ok(None);
+    }
     let token = hello.token.as_deref().unwrap_or_default();
-    let local = conn.noise_info().is_none();
+    let local = noise.is_none();
     let paired = if local {
         auth.paired_device_for_token(token)
     } else {
@@ -263,9 +328,10 @@ fn authorize_ui(
     };
     if paired.is_none() {
         refuse(
-            conn,
+            outgoing,
             format!("the ui role requires a local ui nonce or a paired device key; {WINDOW_ONLY}"),
-        )?;
+        )
+        .await?;
         return Ok(None);
     }
     let allowed = paired
@@ -279,16 +345,32 @@ fn authorize_ui(
     }))
 }
 
-fn authorize_without_auth(conn: &Conn, hello: &ClientHello) -> io::Result<Option<Access>> {
+async fn authorize_without_auth(
+    outgoing: &mut Outgoing,
+    hello: &ClientHello,
+    exposure: Exposure,
+) -> io::Result<Option<Access>> {
     match hello.role {
-        ClientRole::Cli => Ok(Some(Access {
+        ClientRole::Cli if exposure != Exposure::Remote => Ok(Some(Access {
             can_answer: false,
             can_pair: false,
             can_confirm_pair: false,
             peer: SessionPeer::default(),
         })),
+        ClientRole::Cli => {
+            refuse(
+                outgoing,
+                "non-loopback sessions require noise ik with a paired device".into(),
+            )
+            .await?;
+            Ok(None)
+        }
         ClientRole::Ui => {
-            refuse(conn, format!("the ui role requires auth; {WINDOW_ONLY}"))?;
+            refuse(
+                outgoing,
+                format!("the ui role requires auth; {WINDOW_ONLY}"),
+            )
+            .await?;
             Ok(None)
         }
     }
@@ -312,18 +394,29 @@ fn peer_from(
     }
 }
 
-fn read_frames(
+async fn read_frames(
     session: &Arc<Session>,
-    reader: &mut BufReader<Conn>,
+    mut incoming: Incoming,
     frames: &mut FrameReader,
     host: &Arc<dyn Host>,
     auth: Option<&Arc<HostAuth>>,
+    mut cancel: tokio::sync::watch::Receiver<bool>,
 ) -> io::Result<()> {
     loop {
         if session.is_closed() {
             return Ok(());
         }
-        let Some(line) = frames.read_line(reader)? else {
+        let line = tokio::select! {
+            biased;
+            changed = cancel.changed() => {
+                if changed.is_err() || *cancel.borrow() {
+                    return Ok(());
+                }
+                continue;
+            }
+            line = incoming.read_line(frames) => line?,
+        };
+        let Some(line) = line else {
             return Ok(());
         };
         let frame = decode_line::<ClientFrame>(&line)
@@ -563,8 +656,8 @@ fn spawn_reply(
     }
 }
 
-fn refuse(conn: &Conn, message: String) -> io::Result<()> {
-    write_frame_line(&mut conn.clone(), &OpError::Invalid(message))
+async fn refuse(outgoing: &mut Outgoing, message: String) -> io::Result<()> {
+    outgoing.write_frame(&OpError::Invalid(message)).await
 }
 
 #[cfg(test)]

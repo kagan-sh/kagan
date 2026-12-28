@@ -13,7 +13,7 @@ use std::{
 use std::{
     os::windows::{
         ffi::OsStrExt,
-        io::{AsRawHandle, FromRawHandle, OwnedHandle},
+        io::{AsRawHandle, FromRawHandle, IntoRawHandle, OwnedHandle},
     },
     ptr,
     sync::atomic::{AtomicBool, Ordering},
@@ -25,9 +25,8 @@ use crate::pipe::SecurityDescriptor;
 #[cfg(windows)]
 use windows_sys::Win32::{
     Foundation::{
-        ERROR_BROKEN_PIPE, ERROR_IO_PENDING, ERROR_NO_DATA, ERROR_OPERATION_ABORTED,
-        ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, ERROR_PIPE_NOT_CONNECTED, FALSE, GENERIC_READ,
-        GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE, TRUE,
+        ERROR_BROKEN_PIPE, ERROR_IO_PENDING, ERROR_OPERATION_ABORTED, ERROR_PIPE_BUSY, FALSE,
+        GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE, TRUE,
     },
     Security::SECURITY_ATTRIBUTES,
     Storage::FileSystem::{
@@ -36,11 +35,10 @@ use windows_sys::Win32::{
         PIPE_ACCESS_DUPLEX, ReadFile, SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT, WriteFile,
     },
     System::{
-        IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED},
+        IO::{GetOverlappedResult, OVERLAPPED},
         Pipes::{
-            ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, NMPWAIT_WAIT_FOREVER,
-            PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE,
-            PIPE_UNLIMITED_INSTANCES, PIPE_WAIT, WaitNamedPipeW,
+            CreateNamedPipeW, NMPWAIT_WAIT_FOREVER, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS,
+            PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT, WaitNamedPipeW,
         },
         Threading::CreateEventW,
     },
@@ -51,7 +49,12 @@ pub(crate) fn bind(name: &OsStr) -> io::Result<Option<Listener>> {
     if Stream::connect(name).is_ok() {
         return Ok(None);
     }
-    UnixListener::bind(Path::new(name)).map(|listener| Some(Listener(listener)))
+    UnixListener::bind(Path::new(name)).map(|listener| {
+        Some(Listener {
+            inner: Some(listener),
+            tokio: None,
+        })
+    })
 }
 
 #[cfg(windows)]
@@ -77,13 +80,35 @@ pub(crate) fn bind(name: &OsStr) -> io::Result<Option<Listener>> {
 
 #[cfg(unix)]
 #[derive(Debug)]
-pub(crate) struct Listener(UnixListener);
+pub(crate) struct Listener {
+    inner: Option<UnixListener>,
+    tokio: Option<tokio::net::UnixListener>,
+}
 
 #[cfg(unix)]
 impl Listener {
-    pub(crate) fn incoming(self) -> impl Iterator<Item = io::Result<Stream>> {
-        let listener = self.0;
-        std::iter::from_fn(move || Some(listener.accept().map(|(stream, _)| Stream(stream))))
+    #[cfg(test)]
+    pub(crate) fn into_std(self) -> io::Result<UnixListener> {
+        match (self.inner, self.tokio) {
+            (Some(listener), None) => Ok(listener),
+            _ => Err(io::Error::other("the socket listener has already started")),
+        }
+    }
+
+    pub(crate) async fn accept(&mut self) -> io::Result<tokio::net::UnixStream> {
+        if self.tokio.is_none() {
+            let inner = self
+                .inner
+                .take()
+                .ok_or_else(|| io::Error::other("the socket listener has closed"))?;
+            inner.set_nonblocking(true)?;
+            self.tokio = Some(tokio::net::UnixListener::from_std(inner)?);
+        }
+        let listener = self
+            .tokio
+            .as_ref()
+            .ok_or_else(|| io::Error::other("the socket listener has closed"))?;
+        listener.accept().await.map(|(stream, _)| stream)
     }
 }
 
@@ -97,18 +122,17 @@ pub(crate) struct Listener {
 
 #[cfg(windows)]
 impl Listener {
-    pub(crate) fn incoming(mut self) -> impl Iterator<Item = io::Result<Stream>> {
-        std::iter::from_fn(move || Some(self.accept()))
-    }
-
-    fn accept(&mut self) -> io::Result<Stream> {
-        connect_named_pipe(&self.pending)?;
+    pub(crate) async fn accept(
+        &mut self,
+    ) -> io::Result<tokio::net::windows::named_pipe::NamedPipeServer> {
         let next = create_instance(&self.path, &self.security, OVERLAPPED_DUPLEX)?;
-        let connected = std::mem::replace(&mut self.pending, next);
-        Ok(Stream {
-            handle: connected,
-            closed: AtomicBool::new(false),
-        })
+        let pending = std::mem::replace(&mut self.pending, next);
+        let raw = pending.into_raw_handle();
+        // SAFETY: `pending` is an open named pipe handle owned here and consumed by the server wrapper.
+        let server =
+            unsafe { tokio::net::windows::named_pipe::NamedPipeServer::from_raw_handle(raw)? };
+        server.connect().await?;
+        Ok(server)
     }
 }
 
@@ -121,14 +145,16 @@ impl Stream {
         UnixStream::connect(Path::new(name)).map(Self)
     }
 
+    #[cfg(test)]
+    pub(crate) fn try_clone(&self) -> io::Result<Self> {
+        self.0.try_clone().map(Self)
+    }
+
+    #[cfg(test)]
     pub(crate) fn peer_creds(&self) -> io::Result<PeerCreds> {
         use std::os::unix::io::AsRawFd;
 
         peer_uid(self.0.as_raw_fd()).map(|euid| PeerCreds(Some(euid)))
-    }
-
-    pub(crate) fn shutdown(&self) {
-        let _ = self.0.shutdown(std::net::Shutdown::Both);
     }
 }
 
@@ -183,11 +209,12 @@ impl Stream {
 }
 
 impl Stream {
-    #[cfg(windows)]
-    pub(crate) fn shutdown(&self) {
-        self.closed.store(true, Ordering::Release);
-        // SAFETY: `self.handle` is an open pipe handle owned by this stream.
-        unsafe { CancelIoEx(self.handle.as_raw_handle(), std::ptr::null()) };
+    #[cfg(all(windows, test))]
+    pub(crate) fn try_clone(&self) -> io::Result<Self> {
+        self.handle.try_clone().map(|handle| Self {
+            handle,
+            closed: AtomicBool::new(self.closed.load(Ordering::Acquire)),
+        })
     }
 
     #[cfg(unix)]
@@ -239,17 +266,17 @@ macro_rules! stream_io {
 stream_io!(Stream);
 stream_io!(&Stream);
 
-#[cfg(unix)]
+#[cfg(all(unix, test))]
 pub(crate) struct PeerCreds(Option<u32>);
 
-#[cfg(unix)]
+#[cfg(all(unix, test))]
 impl PeerCreds {
     pub(crate) fn euid(&self) -> Option<u32> {
         self.0
     }
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, test))]
 fn peer_uid(fd: std::os::fd::RawFd) -> io::Result<libc::uid_t> {
     #[cfg(any(target_os = "linux", target_os = "android"))]
     {
@@ -505,44 +532,6 @@ fn write_pipe(handle: &OwnedHandle, buf: &[u8]) -> io::Result<usize> {
         return transfer_count(wait_operation(raw, &raw const overlapped)?);
     }
     Err(error)
-}
-
-#[cfg(windows)]
-fn connect_named_pipe(handle: &OwnedHandle) -> io::Result<()> {
-    let raw = handle.as_raw_handle();
-    loop {
-        let (mut overlapped, _event) = overlapped()?;
-        // SAFETY: `raw` is an open pipe instance and `overlapped` outlives the call.
-        let result = unsafe { ConnectNamedPipe(raw, &raw mut overlapped) };
-        if result != 0 {
-            return Ok(());
-        }
-        let error = io::Error::last_os_error();
-        if is_error(&error, ERROR_PIPE_CONNECTED) {
-            return Ok(());
-        }
-        if is_error(&error, ERROR_IO_PENDING) {
-            if let Err(error) = wait_operation(raw, &raw const overlapped) {
-                if is_error(&error, ERROR_PIPE_CONNECTED) {
-                    return Ok(());
-                }
-                if !is_error(&error, ERROR_NO_DATA) {
-                    return Err(error);
-                }
-            } else {
-                return Ok(());
-            }
-        } else if !is_error(&error, ERROR_NO_DATA) {
-            return Err(error);
-        }
-        // SAFETY: `raw` is an open pipe instance owned by this listener.
-        if unsafe { DisconnectNamedPipe(raw) } == 0 {
-            let reset = io::Error::last_os_error();
-            if !is_error(&reset, ERROR_PIPE_NOT_CONNECTED) {
-                return Err(reset);
-            }
-        }
-    }
 }
 
 #[cfg(windows)]
