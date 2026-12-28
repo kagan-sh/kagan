@@ -13,7 +13,7 @@ use super::{AppHost, Request, refuse_requests, serve_requests};
 use crate::socket::v1::Host as _;
 
 struct TestWorkspace {
-    dir: tempfile::TempDir,
+    _dir: tempfile::TempDir,
     handle: WorkspaceHandle,
     runtime: Runtime,
 }
@@ -29,7 +29,7 @@ fn workspace() -> TestWorkspace {
     ))
     .unwrap_or_else(|error| panic!("{error}"));
     TestWorkspace {
-        dir,
+        _dir: dir,
         handle,
         runtime,
     }
@@ -279,7 +279,7 @@ fn real_host() -> RealHost {
         requests,
         host_id: "test-host".into(),
     });
-    let name = real_socket_name(&workspace.dir);
+    let name = real_socket_name(&workspace._dir);
     let listener = crate::socket::bind(&name)
         .unwrap_or_else(|error| panic!("{error}"))
         .unwrap_or_else(|| panic!("socket already exists"));
@@ -357,7 +357,7 @@ fn call_workspace(handle: &WorkspaceHandle, op: Op) -> OpResult {
 
 #[cfg(unix)]
 fn real_project(workspace: &TestWorkspace, label: &str) -> kg_domain::ProjectId {
-    let folder = workspace.dir.path().join(label);
+    let folder = workspace._dir.path().join(label);
     std::fs::create_dir_all(&folder).unwrap_or_else(|error| panic!("{error}"));
     let result = call_workspace(
         &workspace.handle,
@@ -372,7 +372,7 @@ fn real_project(workspace: &TestWorkspace, label: &str) -> kg_domain::ProjectId 
 #[cfg(unix)]
 fn real_script(workspace: &TestWorkspace, name: &str, body: &str) -> String {
     use std::os::unix::fs::PermissionsExt as _;
-    let path = workspace.dir.path().join(name);
+    let path = workspace._dir.path().join(name);
     std::fs::write(&path, body).unwrap_or_else(|error| panic!("{error}"));
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
         .unwrap_or_else(|error| panic!("{error}"));
