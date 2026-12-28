@@ -533,6 +533,9 @@ fn choose_mode(
     window: &mut Window,
     cx: &mut App,
 ) {
+    if switch.risky && crate::synthetic::refuse_for_person() {
+        return;
+    }
     let open = weak.read_with(cx, ChatView::turn_open).unwrap_or(false);
     if open {
         _ = weak.update(cx, |this, cx| this.request_mode_switch(switch, cx));

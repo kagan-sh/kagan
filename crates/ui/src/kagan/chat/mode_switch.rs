@@ -36,12 +36,15 @@ impl ChatView {
         cx.notify();
     }
 
-    pub(super) fn apply_pending_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let risky = self
-            .pending_mode_switch
+    fn refuses_pending_risky(&self) -> bool {
+        self.pending_mode_switch
             .as_ref()
-            .is_some_and(|switch| switch.risky);
-        if risky && crate::synthetic::refuse_for_person() {
+            .is_some_and(|switch| switch.risky)
+            && crate::synthetic::refuse_for_person()
+    }
+
+    pub(super) fn apply_pending_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.refuses_pending_risky() {
             return;
         }
         let Some(switch) = self.pending_mode_switch.take() else {
@@ -55,6 +58,9 @@ impl ChatView {
     }
 
     pub(super) fn queue_pending_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.refuses_pending_risky() {
+            return;
+        }
         let Some(switch) = self.pending_mode_switch.take() else {
             return;
         };

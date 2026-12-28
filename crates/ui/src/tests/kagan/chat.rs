@@ -4389,26 +4389,11 @@ fn kg_ui_cannot_turn_on_a_risky_mode(cx: &mut TestAppContext) {
     );
     let (_kagan, window, _data) = show_running_chat(cx, vec![options]);
     wait_until(cx, |cx| shows(cx, window, "chat-option-mode"));
-    super::ui(
-        cx,
-        UiOp::Click {
-            element_id: "chat-option-mode".into(),
-            within: None,
-            window: 0,
-        },
-    )
-    .unwrap();
+    ui_click(cx, "chat-option-mode").unwrap();
     wait_until(cx, |cx| {
         shows(cx, window, "chat-option-mode-bypassPermissions")
     });
-    let clicked = super::ui(
-        cx,
-        UiOp::Click {
-            element_id: "chat-option-mode-bypassPermissions".into(),
-            within: None,
-            window: 0,
-        },
-    );
+    let clicked = ui_click(cx, "chat-option-mode-bypassPermissions");
     assert!(
         matches!(clicked, Err(OpError::Invalid(ref message)) if message == UI_PERSON_ONLY),
         "{clicked:?}"
@@ -4419,6 +4404,45 @@ fn kg_ui_cannot_turn_on_a_risky_mode(cx: &mut TestAppContext) {
         Some("Manual")
     );
     assert!(!dialog(cx, window));
+}
+
+#[gpui::test]
+fn kg_ui_cannot_queue_a_risky_mode_while_the_agent_works(cx: &mut TestAppContext) {
+    let (window, _data) = show_busy_mode_chat(cx);
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode"));
+    ui_click(cx, "chat-option-mode").unwrap();
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode-approve_all"));
+    let clicked = ui_click(cx, "chat-option-mode-approve_all");
+    assert!(
+        matches!(clicked, Err(OpError::Invalid(ref message)) if message == UI_PERSON_ONLY),
+        "{clicked:?}"
+    );
+    cx.run_until_parked();
+    assert!(!shows(cx, window, "chat-mode-switch"));
+    assert_eq!(
+        value_of(cx, window, "chat-option-mode").as_deref(),
+        Some("Manual")
+    );
+
+    pick_mode_while_working(cx, window, "chat-option-mode-approve_all");
+    let queued = ui_click(cx, "chat-mode-switch-next");
+    assert!(
+        matches!(queued, Err(OpError::Invalid(ref message)) if message == UI_PERSON_ONLY),
+        "{queued:?}"
+    );
+    cx.run_until_parked();
+    assert!(shows(cx, window, "chat-mode-switch"));
+    assert_eq!(
+        value_of(cx, window, "chat-option-mode").as_deref(),
+        Some("Manual")
+    );
+    let id = ThreadId("thr_chat".into());
+    cx.update(|cx| {
+        Workspace::global(cx).update(cx, |workspace, cx| workspace.pretend_idle_chat(&id, cx));
+    });
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-option-mode").as_deref() == Some("Manual")
+    });
 }
 
 fn pending_approval_focused(
@@ -4689,11 +4713,12 @@ fn a_busy_mode_banner_applies_now_or_cancels_and_risky_uses_no_dialog(cx: &mut T
 }
 
 #[gpui::test]
-fn a_queued_mode_applies_before_the_next_message(cx: &mut TestAppContext) {
+fn a_queued_mode_waits_for_the_open_turn_and_applies_when_it_closes(cx: &mut TestAppContext) {
     let (kagan, window, _data) = show_busy_chat(
         cx,
         vec![mode("default", &[("default", "Manual"), ("plan", "Plan")])],
     );
+    let id = ThreadId("thr_chat".into());
     pick_mode_while_working(cx, window, "chat-option-mode-plan");
     click(cx, window, "chat-mode-switch-next");
     wait_until(cx, |cx| {
@@ -4706,6 +4731,15 @@ fn a_queued_mode_applies_before_the_next_message(cx: &mut TestAppContext) {
     .unwrap();
     wait_until(cx, |cx| disabled(cx, window, "chat-send") == Some(false));
     click(cx, window, "chat-send");
+    wait_until(cx, |cx| !waiting(&id, cx).is_empty());
+    assert_eq!(
+        value_of(cx, window, "chat-option-mode").as_deref(),
+        Some("Manual → Plan (next)"),
+        "sending during an open turn queues the message without flushing the mode early"
+    );
+    cx.update(|cx| {
+        Workspace::global(cx).update(cx, |workspace, cx| workspace.pretend_idle_chat(&id, cx));
+    });
     wait_until(cx, |cx| {
         value_of(cx, window, "chat-option-mode").as_deref() == Some("Manual")
     });
@@ -7132,6 +7166,17 @@ fn a_rows_body_starts_on_the_label_own_spine(cx: &mut TestAppContext) {
 // A `kg ui` step, through the same dispatch the driver sends.
 fn ui(cx: &mut TestAppContext, op: UiOp) {
     super::ui(cx, op).unwrap();
+}
+
+fn ui_click(cx: &mut TestAppContext, element_id: &str) -> Result<kg_domain::OpResult, OpError> {
+    super::ui(
+        cx,
+        UiOp::Click {
+            element_id: element_id.into(),
+            within: None,
+            window: 0,
+        },
+    )
 }
 
 fn type_text(cx: &mut TestAppContext, text: &str) {

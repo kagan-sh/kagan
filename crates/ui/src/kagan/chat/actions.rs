@@ -168,7 +168,9 @@ impl ChatView {
         let Some((text, attachments)) = self.take_submission(window, cx) else {
             return;
         };
-        self.flush_queued_mode(cx);
+        if !self.turn_open(cx) {
+            self.flush_queued_mode(cx);
+        }
         let op = Op::Thread(ThreadOp::Input {
             id: self.thread.clone(),
             terminal: None,

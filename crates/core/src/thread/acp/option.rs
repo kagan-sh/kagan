@@ -41,6 +41,10 @@ impl Options {
         }
     }
 
+    pub(super) fn is_native_empty(&self) -> bool {
+        self.native_mode_id.is_none() && self.config.is_empty()
+    }
+
     // True when this option's value changed, so the snapshot is written again.
     fn chosen(&mut self, id: &str, value: &str) -> bool {
         let Some(option) = self.list.iter_mut().find(|option| option.id == id) else {
@@ -111,7 +115,13 @@ fn best_bypass_mode(option: &ThreadOption) -> Option<&str> {
             "bypass-permissions",
         ],
         &["danger-full-access", "danger_full_access"],
-        &["full-access", "full_access", "yolo"],
+        &[
+            "full-access",
+            "full_access",
+            "agent-full-access",
+            "agent_full_access",
+            "yolo",
+        ],
         &["dontAsk", "dont_ask", "dont-ask"],
         &["auto"],
         &["acceptEdits", "accept_edits", "accept-edits"],
@@ -221,21 +231,26 @@ pub(super) async fn choose(
         }
         return;
     }
-    if known.is_mode() {
+    let mode = known.is_mode();
+    if mode && options.native_mode_id.as_deref() != Some(known.id.as_str()) {
         asking.set_approve_all(false);
         options.approve_all = false;
-    }
-    let native = !known.is_mode() || options.native_mode_id.as_deref() == Some(known.id.as_str());
-    if native {
-        match change(session, &options.config, &known, &value).await {
-            Ok(()) if options.chosen(&known.id, &value) => publish(events, options).await,
-            Ok(()) => {}
-            Err(error) => warn(events, &known.id, error).await,
+        if options.chosen(&known.id, &value) {
+            publish(events, options).await;
         }
         return;
     }
-    if options.chosen(&known.id, &value) {
-        publish(events, options).await;
+    match change(session, &options.config, &known, &value).await {
+        Ok(()) => {
+            if mode {
+                asking.set_approve_all(false);
+                options.approve_all = false;
+            }
+            if options.chosen(&known.id, &value) {
+                publish(events, options).await;
+            }
+        }
+        Err(error) => warn(events, &known.id, error).await,
     }
 }
 
@@ -349,10 +364,17 @@ pub(super) async fn agent_options(
 
 #[cfg(test)]
 mod tests {
+    use futures::StreamExt as _;
+    use futures::channel::mpsc;
     use kg_domain::{APPROVE_ALL_MODE, MODE_CATEGORY, ThreadOption, ThreadOptionValue};
 
-    use super::super::wire::{SessionMode, SessionModeState};
-    use super::{Options, best_bypass_mode, carried, default_mode, settled};
+    use super::super::active::Active;
+    use super::super::permission::Asking;
+    use super::super::proto::{self, RpcError};
+    use super::super::wire::{
+        SessionConfigOption, SessionConfigSelectOption, SessionMode, SessionModeState,
+    };
+    use super::{Options, best_bypass_mode, carried, choose, default_mode, settled};
 
     fn mode_with(current: &str, values: &[(&str, &str)]) -> ThreadOption {
         let mut list = vec![ThreadOption {
@@ -479,6 +501,67 @@ mod tests {
         let pi = Options::new(None, None);
         assert_eq!(best_bypass_mode(&pi.list[0]), None);
         assert!(pi.list[0].offers(APPROVE_ALL_MODE));
+        let codex = [
+            ("read-only", "Read-only"),
+            ("workspace-write", "Workspace-write"),
+            ("agent", "Agent"),
+            ("agent-full-access", "Full access"),
+        ];
+        assert_eq!(
+            best_bypass_mode(&mode_with("agent", &codex)),
+            Some("agent-full-access")
+        );
+        let underscore = mode_with("agent", &[("agent_full_access", "Full access")]);
+        assert_eq!(best_bypass_mode(&underscore), Some("agent_full_access"));
+    }
+
+    #[test]
+    fn an_empty_native_option_list_reports_empty() {
+        assert!(Options::new(None, None).is_native_empty());
+        let native = SessionModeState::new("plan", vec![SessionMode::new("plan", "Plan")]);
+        assert!(!Options::new(Some(native), None).is_native_empty());
+        let value = SessionConfigSelectOption::new("sonnet", "Sonnet");
+        let select = SessionConfigOption::select("model", "Model", "sonnet", vec![value]);
+        assert!(!Options::new(None, Some(vec![select])).is_native_empty());
+    }
+
+    #[test]
+    fn a_failed_change_keeps_approve_all_selected() {
+        futures::executor::block_on(async {
+            let (mut inbound, inbound_rx) = mpsc::channel(8);
+            let (outbound, mut outbound_rx) = mpsc::unbounded();
+            let (connection, mut updates, driver) = proto::link(inbound_rx, outbound);
+            let (events, _received) = async_channel::unbounded();
+            let modes = vec![SessionMode::new("default", "Default")];
+            let native = SessionModeState::new(APPROVE_ALL_MODE, modes);
+            let mut options = Options::new(Some(native), None);
+            options.approve_all = true;
+            let mut asking = Asking::default();
+            let mut session = Active::new("ses_1".into(), &connection, &mut updates);
+            let server = async move {
+                let proto::Message::Request { id, method, .. } = outbound_rx.next().await.unwrap()
+                else {
+                    panic!("a request");
+                };
+                assert_eq!(method, "session/set_mode");
+                let reply = proto::Message::Response {
+                    id,
+                    result: Err(RpcError::internal("refused")),
+                };
+                inbound.try_send(reply).unwrap();
+            };
+            let client = choose(
+                &mut session,
+                &events,
+                &mut options,
+                &mut asking,
+                MODE_CATEGORY.into(),
+                "default".into(),
+            );
+            let ((), (), ()) = futures::join!(driver, server, client);
+            assert!(options.approve_all);
+            assert_eq!(options.list[0].value, APPROVE_ALL_MODE);
+        });
     }
 
     #[test]
