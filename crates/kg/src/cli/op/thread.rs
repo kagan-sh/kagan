@@ -574,252 +574,222 @@ impl From<Metadata> for kg_domain::Metadata {
 }
 
 impl From<ThreadOp> for kg_domain::ThreadOp {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one arm per ThreadOp variant; the conversion is an exhaustive flat table"
+    )]
     fn from(value: ThreadOp) -> Self {
-        match thread_threadop_part_1(value) {
-            Ok(value) => value,
-            Err(value) => match thread_threadop_part_2(value) {
-                Ok(value) => value,
-                Err(value) => match thread_threadop_part_3(value) {
-                    Ok(value) => value,
-                    Err(_) => unreachable!("all ThreadOp variants are converted"),
-                },
+        match value {
+            ThreadOp::Get { id } => Self::Get { id },
+            ThreadOp::List {
+                project_id,
+                archived,
+                limit,
+                before,
+            } => Self::List {
+                project_id,
+                archived,
+                limit,
+                before,
+            },
+            ThreadOp::Run(v) => Self::Run(Box::new((*v).into())),
+            ThreadOp::Stop { id } => Self::Stop { id },
+            ThreadOp::Cancel { id } => Self::Cancel { id },
+            ThreadOp::Input {
+                id,
+                terminal,
+                text,
+                attachments,
+            } => Self::Input {
+                id,
+                terminal,
+                text,
+                attachments,
+            },
+            ThreadOp::Resize {
+                id,
+                terminal,
+                cols,
+                rows,
+            } => Self::Resize {
+                id,
+                terminal,
+                cols,
+                rows,
+            },
+            ThreadOp::Screen {
+                id,
+                terminal,
+                scrollback,
+                lines,
+            } => Self::Screen {
+                id,
+                terminal,
+                scrollback,
+                lines,
+            },
+            ThreadOp::Scroll {
+                id,
+                terminal,
+                lines,
+            } => Self::Scroll {
+                id,
+                terminal,
+                lines,
+            },
+            ThreadOp::Select {
+                id,
+                terminal,
+                mode,
+                column,
+                row,
+                right,
+            } => Self::Select {
+                id,
+                terminal,
+                mode: mode.into(),
+                column,
+                row,
+                right,
+            },
+            ThreadOp::Copy { id, terminal } => Self::Copy { id, terminal },
+            ThreadOp::Report {
+                id,
+                terminal,
+                bytes,
+            } => Self::Report {
+                id,
+                terminal,
+                bytes,
+            },
+            ThreadOp::Paste {
+                id,
+                terminal,
+                text,
+                file,
+            } => Self::Paste {
+                id,
+                terminal,
+                text,
+                file,
+            },
+            ThreadOp::Send { id, text, file } => Self::Send { id, text, file },
+            ThreadOp::Queue { id } => Self::Queue { id },
+            ThreadOp::Unqueue { id, message } => Self::Unqueue { id, message },
+            ThreadOp::EditQueued { id, message, text } => Self::EditQueued { id, message, text },
+            ThreadOp::Steer {
+                id,
+                text,
+                message,
+                attachments,
+            } => Self::Steer {
+                id,
+                text,
+                message,
+                attachments,
+            },
+            ThreadOp::EditSent { id, seq, text } => Self::EditSent { id, seq, text },
+            ThreadOp::Continue { id, after, title } => Self::Continue { id, after, title },
+            ThreadOp::Terminal(v) => Self::Terminal(v.into()),
+            ThreadOp::Turn(v) => Self::Turn(v.into()),
+            ThreadOp::Details { id } => Self::Details { id },
+            ThreadOp::Links { id } => Self::Links { id },
+            ThreadOp::Option { id, option, value } => Self::Option { id, option, value },
+            ThreadOp::Archive { id } => Self::Archive { id },
+            ThreadOp::Unarchive { id } => Self::Unarchive { id },
+            ThreadOp::Delete {
+                id,
+                approval_thread_id,
+            } => Self::Delete {
+                id,
+                approval_thread_id,
+            },
+            ThreadOp::DeleteArchived => Self::DeleteArchived,
+            ThreadOp::DeleteArchivedMany { ids } => Self::DeleteArchivedMany { ids },
+            ThreadOp::SetPinned { id, pinned } => Self::SetPinned { id, pinned },
+            ThreadOp::Notify { id, level } => Self::Notify {
+                id,
+                level: level.into(),
+            },
+            ThreadOp::Rename { id, title } => Self::Rename { id, title },
+            ThreadOp::Move { id, project_id } => Self::Move { id, project_id },
+            ThreadOp::SetParent {
+                id,
+                parent_thread_id,
+            } => Self::SetParent {
+                id,
+                parent_thread_id,
+            },
+            ThreadOp::MarkRead { id } => Self::MarkRead { id },
+            ThreadOp::Metadata { id, plugin_id } => Self::Metadata { id, plugin_id },
+            ThreadOp::SetMetadata {
+                id,
+                plugin_id,
+                value,
+            } => Self::SetMetadata {
+                id,
+                plugin_id,
+                value,
+            },
+            ThreadOp::Events {
+                id,
+                after_seq,
+                before_seq,
+                limit,
+                order,
+                kind,
+                all,
+            } => Self::Events {
+                id,
+                after_seq,
+                before_seq,
+                limit,
+                order: order.map(Into::into),
+                kind,
+                all,
+            },
+            ThreadOp::WaitEvent {
+                id,
+                kind,
+                after_seq,
+                timeout_ms,
+            } => Self::WaitEvent {
+                id,
+                kind,
+                after_seq,
+                timeout_ms,
+            },
+            ThreadOp::Wait { id, timeout_ms } => Self::Wait { id, timeout_ms },
+            ThreadOp::Ask {
+                id,
+                title,
+                options,
+                describe,
+                other,
+                fields,
+            } => Self::Ask {
+                id,
+                title,
+                options,
+                describe,
+                other,
+                fields,
+            },
+            ThreadOp::StartAgain { id } => Self::StartAgain { id },
+            ThreadOp::Wake { thread_id } => Self::Wake { thread_id },
+            ThreadOp::Tools { id } => Self::Tools { id },
+            ThreadOp::Files { id } => Self::Files { id },
+            ThreadOp::CallTool { id, name, input } => Self::CallTool { id, name, input },
+            ThreadOp::Interactions { id } => Self::Interactions { id },
+            ThreadOp::Search {
+                text,
+                limit,
+                archived,
+            } => Self::Search {
+                text,
+                limit,
+                archived,
             },
         }
-    }
-}
-
-fn thread_threadop_part_1(value: ThreadOp) -> Result<kg_domain::ThreadOp, ThreadOp> {
-    match value {
-        ThreadOp::Get { id } => Ok(kg_domain::ThreadOp::Get { id }),
-        ThreadOp::List {
-            project_id,
-            archived,
-            limit,
-            before,
-        } => Ok(kg_domain::ThreadOp::List {
-            project_id,
-            archived,
-            limit,
-            before,
-        }),
-        ThreadOp::Run(v) => Ok(kg_domain::ThreadOp::Run(Box::new((*v).into()))),
-        ThreadOp::Stop { id } => Ok(kg_domain::ThreadOp::Stop { id }),
-        ThreadOp::Cancel { id } => Ok(kg_domain::ThreadOp::Cancel { id }),
-        ThreadOp::Input {
-            id,
-            terminal,
-            text,
-            attachments,
-        } => Ok(kg_domain::ThreadOp::Input {
-            id,
-            terminal,
-            text,
-            attachments,
-        }),
-        ThreadOp::Resize {
-            id,
-            terminal,
-            cols,
-            rows,
-        } => Ok(kg_domain::ThreadOp::Resize {
-            id,
-            terminal,
-            cols,
-            rows,
-        }),
-        ThreadOp::Screen {
-            id,
-            terminal,
-            scrollback,
-            lines,
-        } => Ok(kg_domain::ThreadOp::Screen {
-            id,
-            terminal,
-            scrollback,
-            lines,
-        }),
-        ThreadOp::Scroll {
-            id,
-            terminal,
-            lines,
-        } => Ok(kg_domain::ThreadOp::Scroll {
-            id,
-            terminal,
-            lines,
-        }),
-        ThreadOp::Select {
-            id,
-            terminal,
-            mode,
-            column,
-            row,
-            right,
-        } => Ok(kg_domain::ThreadOp::Select {
-            id,
-            terminal,
-            mode: mode.into(),
-            column,
-            row,
-            right,
-        }),
-        ThreadOp::Copy { id, terminal } => Ok(kg_domain::ThreadOp::Copy { id, terminal }),
-        ThreadOp::Report {
-            id,
-            terminal,
-            bytes,
-        } => Ok(kg_domain::ThreadOp::Report {
-            id,
-            terminal,
-            bytes,
-        }),
-        ThreadOp::Paste {
-            id,
-            terminal,
-            text,
-            file,
-        } => Ok(kg_domain::ThreadOp::Paste {
-            id,
-            terminal,
-            text,
-            file,
-        }),
-        ThreadOp::Send { id, text, file } => Ok(kg_domain::ThreadOp::Send { id, text, file }),
-        ThreadOp::Queue { id } => Ok(kg_domain::ThreadOp::Queue { id }),
-        ThreadOp::Unqueue { id, message } => Ok(kg_domain::ThreadOp::Unqueue { id, message }),
-        other => Err(other),
-    }
-}
-
-fn thread_threadop_part_2(value: ThreadOp) -> Result<kg_domain::ThreadOp, ThreadOp> {
-    match value {
-        ThreadOp::EditQueued { id, message, text } => {
-            Ok(kg_domain::ThreadOp::EditQueued { id, message, text })
-        }
-        ThreadOp::Steer {
-            id,
-            text,
-            message,
-            attachments,
-        } => Ok(kg_domain::ThreadOp::Steer {
-            id,
-            text,
-            message,
-            attachments,
-        }),
-        ThreadOp::EditSent { id, seq, text } => Ok(kg_domain::ThreadOp::EditSent { id, seq, text }),
-        ThreadOp::Continue { id, after, title } => {
-            Ok(kg_domain::ThreadOp::Continue { id, after, title })
-        }
-        ThreadOp::Terminal(v) => Ok(kg_domain::ThreadOp::Terminal(v.into())),
-        ThreadOp::Turn(v) => Ok(kg_domain::ThreadOp::Turn(v.into())),
-        ThreadOp::Details { id } => Ok(kg_domain::ThreadOp::Details { id }),
-        ThreadOp::Links { id } => Ok(kg_domain::ThreadOp::Links { id }),
-        ThreadOp::Option { id, option, value } => {
-            Ok(kg_domain::ThreadOp::Option { id, option, value })
-        }
-        ThreadOp::Archive { id } => Ok(kg_domain::ThreadOp::Archive { id }),
-        ThreadOp::Unarchive { id } => Ok(kg_domain::ThreadOp::Unarchive { id }),
-        ThreadOp::Delete {
-            id,
-            approval_thread_id,
-        } => Ok(kg_domain::ThreadOp::Delete {
-            id,
-            approval_thread_id,
-        }),
-        ThreadOp::DeleteArchived => Ok(kg_domain::ThreadOp::DeleteArchived),
-        ThreadOp::DeleteArchivedMany { ids } => Ok(kg_domain::ThreadOp::DeleteArchivedMany { ids }),
-        ThreadOp::SetPinned { id, pinned } => Ok(kg_domain::ThreadOp::SetPinned { id, pinned }),
-        ThreadOp::Notify { id, level } => Ok(kg_domain::ThreadOp::Notify {
-            id,
-            level: level.into(),
-        }),
-        ThreadOp::Rename { id, title } => Ok(kg_domain::ThreadOp::Rename { id, title }),
-        ThreadOp::Move { id, project_id } => Ok(kg_domain::ThreadOp::Move { id, project_id }),
-        other => Err(other),
-    }
-}
-
-fn thread_threadop_part_3(value: ThreadOp) -> Result<kg_domain::ThreadOp, ThreadOp> {
-    match value {
-        ThreadOp::SetParent {
-            id,
-            parent_thread_id,
-        } => Ok(kg_domain::ThreadOp::SetParent {
-            id,
-            parent_thread_id,
-        }),
-        ThreadOp::MarkRead { id } => Ok(kg_domain::ThreadOp::MarkRead { id }),
-        ThreadOp::Metadata { id, plugin_id } => Ok(kg_domain::ThreadOp::Metadata { id, plugin_id }),
-        ThreadOp::SetMetadata {
-            id,
-            plugin_id,
-            value,
-        } => Ok(kg_domain::ThreadOp::SetMetadata {
-            id,
-            plugin_id,
-            value,
-        }),
-        ThreadOp::Events {
-            id,
-            after_seq,
-            before_seq,
-            limit,
-            order,
-            kind,
-            all,
-        } => Ok(kg_domain::ThreadOp::Events {
-            id,
-            after_seq,
-            before_seq,
-            limit,
-            order: order.map(Into::into),
-            kind,
-            all,
-        }),
-        ThreadOp::WaitEvent {
-            id,
-            kind,
-            after_seq,
-            timeout_ms,
-        } => Ok(kg_domain::ThreadOp::WaitEvent {
-            id,
-            kind,
-            after_seq,
-            timeout_ms,
-        }),
-        ThreadOp::Wait { id, timeout_ms } => Ok(kg_domain::ThreadOp::Wait { id, timeout_ms }),
-        ThreadOp::Ask {
-            id,
-            title,
-            options,
-            describe,
-            other,
-            fields,
-        } => Ok(kg_domain::ThreadOp::Ask {
-            id,
-            title,
-            options,
-            describe,
-            other,
-            fields,
-        }),
-        ThreadOp::StartAgain { id } => Ok(kg_domain::ThreadOp::StartAgain { id }),
-        ThreadOp::Wake { thread_id } => Ok(kg_domain::ThreadOp::Wake { thread_id }),
-        ThreadOp::Tools { id } => Ok(kg_domain::ThreadOp::Tools { id }),
-        ThreadOp::Files { id } => Ok(kg_domain::ThreadOp::Files { id }),
-        ThreadOp::CallTool { id, name, input } => {
-            Ok(kg_domain::ThreadOp::CallTool { id, name, input })
-        }
-        ThreadOp::Interactions { id } => Ok(kg_domain::ThreadOp::Interactions { id }),
-        ThreadOp::Search {
-            text,
-            limit,
-            archived,
-        } => Ok(kg_domain::ThreadOp::Search {
-            text,
-            limit,
-            archived,
-        }),
-        other => Err(other),
     }
 }

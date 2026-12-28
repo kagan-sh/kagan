@@ -212,158 +212,133 @@ pub enum BrowserOp {
 }
 
 impl From<BrowserOp> for kg_domain::BrowserOp {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one arm per BrowserOp variant; the conversion is an exhaustive flat table"
+    )]
     fn from(value: BrowserOp) -> Self {
-        match browser_browserop_part_1(value) {
-            Ok(value) => value,
-            Err(value) => match browser_browserop_part_2(value) {
-                Ok(value) => value,
-                Err(_) => unreachable!("all BrowserOp variants are converted"),
+        match value {
+            BrowserOp::Open {
+                url,
+                tab,
+                thread_id,
+            } => Self::Open {
+                url,
+                tab,
+                thread_id,
             },
+            BrowserOp::Status { tab, thread_id } => Self::Status { tab, thread_id },
+            BrowserOp::Snapshot { tab, thread_id } => Self::Snapshot { tab, thread_id },
+            BrowserOp::Goto {
+                url,
+                tab,
+                thread_id,
+            } => Self::Goto {
+                url,
+                tab,
+                thread_id,
+            },
+            BrowserOp::Back { tab, thread_id } => Self::Back { tab, thread_id },
+            BrowserOp::Forward { tab, thread_id } => Self::Forward { tab, thread_id },
+            BrowserOp::Reload { tab, thread_id } => Self::Reload { tab, thread_id },
+            BrowserOp::Click {
+                ref_id,
+                tab,
+                thread_id,
+            } => Self::Click {
+                ref_id,
+                tab,
+                thread_id,
+            },
+            BrowserOp::Hover {
+                ref_id,
+                tab,
+                thread_id,
+            } => Self::Hover {
+                ref_id,
+                tab,
+                thread_id,
+            },
+            BrowserOp::Fill {
+                ref_id,
+                text,
+                file,
+                tab,
+                thread_id,
+            } => Self::Fill {
+                ref_id,
+                text,
+                file,
+                tab,
+                thread_id,
+            },
+            BrowserOp::Type {
+                text,
+                tab,
+                thread_id,
+            } => Self::Type {
+                text,
+                tab,
+                thread_id,
+            },
+            BrowserOp::Press {
+                key,
+                tab,
+                thread_id,
+            } => Self::Press {
+                key,
+                tab,
+                thread_id,
+            },
+            BrowserOp::Select {
+                ref_id,
+                option,
+                tab,
+                thread_id,
+            } => Self::Select {
+                ref_id,
+                option,
+                tab,
+                thread_id,
+            },
+            BrowserOp::Scroll { dy, tab, thread_id } => Self::Scroll { dy, tab, thread_id },
+            BrowserOp::Wait {
+                text,
+                selector,
+                timeout_ms,
+                tab,
+                thread_id,
+            } => Self::Wait {
+                text,
+                selector,
+                timeout_ms,
+                tab,
+                thread_id,
+            },
+            BrowserOp::Console {
+                clear,
+                tab,
+                thread_id,
+            } => Self::Console {
+                clear,
+                tab,
+                thread_id,
+            },
+            BrowserOp::Eval { js, tab, thread_id } => Self::Eval { js, tab, thread_id },
+            BrowserOp::Screenshot {
+                path,
+                tab,
+                thread_id,
+            } => Self::Screenshot {
+                path,
+                tab,
+                thread_id,
+            },
+            BrowserOp::Close { thread_id } => Self::Close { thread_id },
+            BrowserOp::Tabs { thread_id } => Self::Tabs { thread_id },
+            BrowserOp::TabNew { url, thread_id } => Self::TabNew { url, thread_id },
+            BrowserOp::TabSelect { tab, thread_id } => Self::TabSelect { tab, thread_id },
+            BrowserOp::TabClose { tab, thread_id } => Self::TabClose { tab, thread_id },
         }
-    }
-}
-
-fn browser_browserop_part_1(value: BrowserOp) -> Result<kg_domain::BrowserOp, BrowserOp> {
-    match value {
-        BrowserOp::Open {
-            url,
-            tab,
-            thread_id,
-        } => Ok(kg_domain::BrowserOp::Open {
-            url,
-            tab,
-            thread_id,
-        }),
-        BrowserOp::Status { tab, thread_id } => Ok(kg_domain::BrowserOp::Status { tab, thread_id }),
-        BrowserOp::Snapshot { tab, thread_id } => {
-            Ok(kg_domain::BrowserOp::Snapshot { tab, thread_id })
-        }
-        BrowserOp::Goto {
-            url,
-            tab,
-            thread_id,
-        } => Ok(kg_domain::BrowserOp::Goto {
-            url,
-            tab,
-            thread_id,
-        }),
-        BrowserOp::Back { tab, thread_id } => Ok(kg_domain::BrowserOp::Back { tab, thread_id }),
-        BrowserOp::Forward { tab, thread_id } => {
-            Ok(kg_domain::BrowserOp::Forward { tab, thread_id })
-        }
-        BrowserOp::Reload { tab, thread_id } => Ok(kg_domain::BrowserOp::Reload { tab, thread_id }),
-        BrowserOp::Click {
-            ref_id,
-            tab,
-            thread_id,
-        } => Ok(kg_domain::BrowserOp::Click {
-            ref_id,
-            tab,
-            thread_id,
-        }),
-        BrowserOp::Hover {
-            ref_id,
-            tab,
-            thread_id,
-        } => Ok(kg_domain::BrowserOp::Hover {
-            ref_id,
-            tab,
-            thread_id,
-        }),
-        BrowserOp::Fill {
-            ref_id,
-            text,
-            file,
-            tab,
-            thread_id,
-        } => Ok(kg_domain::BrowserOp::Fill {
-            ref_id,
-            text,
-            file,
-            tab,
-            thread_id,
-        }),
-        BrowserOp::Type {
-            text,
-            tab,
-            thread_id,
-        } => Ok(kg_domain::BrowserOp::Type {
-            text,
-            tab,
-            thread_id,
-        }),
-        BrowserOp::Press {
-            key,
-            tab,
-            thread_id,
-        } => Ok(kg_domain::BrowserOp::Press {
-            key,
-            tab,
-            thread_id,
-        }),
-        BrowserOp::Select {
-            ref_id,
-            option,
-            tab,
-            thread_id,
-        } => Ok(kg_domain::BrowserOp::Select {
-            ref_id,
-            option,
-            tab,
-            thread_id,
-        }),
-        BrowserOp::Scroll { dy, tab, thread_id } => {
-            Ok(kg_domain::BrowserOp::Scroll { dy, tab, thread_id })
-        }
-        other => Err(other),
-    }
-}
-
-fn browser_browserop_part_2(value: BrowserOp) -> Result<kg_domain::BrowserOp, BrowserOp> {
-    match value {
-        BrowserOp::Wait {
-            text,
-            selector,
-            timeout_ms,
-            tab,
-            thread_id,
-        } => Ok(kg_domain::BrowserOp::Wait {
-            text,
-            selector,
-            timeout_ms,
-            tab,
-            thread_id,
-        }),
-        BrowserOp::Console {
-            clear,
-            tab,
-            thread_id,
-        } => Ok(kg_domain::BrowserOp::Console {
-            clear,
-            tab,
-            thread_id,
-        }),
-        BrowserOp::Eval { js, tab, thread_id } => {
-            Ok(kg_domain::BrowserOp::Eval { js, tab, thread_id })
-        }
-        BrowserOp::Screenshot {
-            path,
-            tab,
-            thread_id,
-        } => Ok(kg_domain::BrowserOp::Screenshot {
-            path,
-            tab,
-            thread_id,
-        }),
-        BrowserOp::Close { thread_id } => Ok(kg_domain::BrowserOp::Close { thread_id }),
-        BrowserOp::Tabs { thread_id } => Ok(kg_domain::BrowserOp::Tabs { thread_id }),
-        BrowserOp::TabNew { url, thread_id } => Ok(kg_domain::BrowserOp::TabNew { url, thread_id }),
-        BrowserOp::TabSelect { tab, thread_id } => {
-            Ok(kg_domain::BrowserOp::TabSelect { tab, thread_id })
-        }
-        BrowserOp::TabClose { tab, thread_id } => {
-            Ok(kg_domain::BrowserOp::TabClose { tab, thread_id })
-        }
-        other => Err(other),
     }
 }

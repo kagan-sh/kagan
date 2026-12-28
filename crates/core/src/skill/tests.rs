@@ -313,11 +313,34 @@ fn a_loaded_skill_without_a_path_has_no_files() {
     assert!(loaded.paths().is_empty());
 }
 
-/// Every `kg …` written in a bundled skill is a command the CLI has, so a rename cannot leave a
-/// skill telling agents to run something that no longer exists.
-/// The `--json` the `kg` binary adds to every command; the `Op` tree alone does not carry it.
-/// True when `word` is one of the fixed values the command's own arguments accept, such as a
-/// `kg guide` chapter.
+const SKILL: &str = "\
+---
+name: demo
+description: Does one thing
+argument-hint: <path>
+---
+
+Body
+";
+
+#[test]
+fn a_skill_reads_its_frontmatter_and_body() {
+    let (skill, body) =
+        super::parse_skill("demo", SKILL, SkillSource::User, None).expect("a skill");
+    assert_eq!(skill.name, "demo");
+    assert_eq!(skill.description, "Does one thing");
+    assert_eq!(skill.hint.as_deref(), Some("<path>"));
+    assert_eq!(body, "Body");
+}
+
+#[test]
+fn a_skill_refuses_a_mismatched_name_or_missing_frontmatter() {
+    assert!(super::parse_skill("other", SKILL, SkillSource::User, None).is_err());
+    assert!(super::parse_skill("demo", "Body", SkillSource::User, None).is_err());
+    let bad_hint = SKILL.replace("<path>", "\"two\\nlines\"");
+    assert!(super::parse_skill("demo", &bad_hint, SkillSource::User, None).is_err());
+}
+
 #[test]
 fn skill_load_tool_lists_bundled_skills_in_name_enum() {
     let empty = Catalog::default();

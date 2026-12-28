@@ -6,7 +6,7 @@ use kg_domain::{EnvironmentId, PluginId, ProjectId, SavedPromptId, SectionId, Th
 use serde_json::Value;
 use std::path::PathBuf;
 
-#[derive(Clone, Debug, PartialEq, Subcommand)]
+#[derive(Clone, PartialEq, Subcommand)]
 pub enum ConfigOp {
     /// Read a setting
     Get { key: String },
@@ -19,6 +19,22 @@ pub enum ConfigOp {
     },
     /// Forget a secret, or clear a project setting
     Clear { key: String },
+}
+
+impl std::fmt::Debug for self::ConfigOp {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (name, key, value) = match self {
+            Self::Get { key } => ("Get", key, None),
+            Self::Set { key, value } => ("Set", key, Some(value)),
+            Self::Clear { key } => ("Clear", key, None),
+        };
+        let mut out = f.debug_struct(name);
+        out.field("key", key);
+        if let Some(value) = value {
+            out.field("value", &value.as_ref().map(|_| "<hidden>"));
+        }
+        out.finish()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Subcommand)]
