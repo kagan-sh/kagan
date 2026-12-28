@@ -13,7 +13,7 @@ use super::ThreadKey;
 use super::right::Tab;
 use super::throttle::Throttle;
 
-pub(crate) const POLL: Duration = Duration::from_secs(2);
+const REFRESH: Duration = Duration::from_millis(250);
 
 pub(crate) fn bindings() -> Vec<KeyBinding> {
     vec![
@@ -78,7 +78,7 @@ impl Changes {
             loading: LoadState::Idle,
             load: Task::ready(()),
             badge_thread: None,
-            badge: Throttle::new(POLL),
+            badge: Throttle::new(REFRESH),
         }
     }
 
@@ -183,38 +183,28 @@ impl Changes {
     }
 }
 
-pub(super) fn poll_open_changes(cx: &mut Context<Kagan>) -> Task<()> {
-    cx.spawn(async move |this, cx| {
-        loop {
-            cx.background_executor().timer(POLL).await;
-            let open = this.update(cx, |this, cx| {
-                if !this.thread_visible(cx) {
-                    return;
-                }
-                if this.screen.review().is_some() {
-                    this.load_changes(cx);
-                    if this.right_mounted() && tab::selected_tab(this, cx) == Some(Tab::Details) {
-                        this.load_details(cx);
-                    }
-                    return;
-                }
-                if !this.right_mounted() {
-                    return;
-                }
-                match tab::selected_tab(this, cx) {
-                    Some(Tab::Changes) => this.load_changes(cx),
-                    Some(Tab::Details) => this.load_details(cx),
-                    _ => {}
-                }
-            });
-            if open.is_err() {
-                break;
-            }
-        }
-    })
-}
-
 impl Kagan {
+    pub(super) fn refresh_open_views(&mut self, cx: &mut Context<Self>) {
+        if !self.thread_visible(cx) {
+            return;
+        }
+        if self.screen.review().is_some() {
+            self.load_changes(cx);
+            if self.right_mounted() && tab::selected_tab(self, cx) == Some(Tab::Details) {
+                self.load_details(cx);
+            }
+            return;
+        }
+        if !self.right_mounted() {
+            return;
+        }
+        match tab::selected_tab(self, cx) {
+            Some(Tab::Changes) => self.load_changes(cx),
+            Some(Tab::Details) => self.load_details(cx),
+            _ => {}
+        }
+    }
+
     pub(super) fn refresh_closed_changes(&mut self, cx: &mut Context<Self>) {
         if !self.thread_visible(cx) || self.screen.review().is_some() || self.right_mounted() {
             return;

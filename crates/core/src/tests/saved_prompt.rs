@@ -1,4 +1,5 @@
-use gpui::TestAppContext;
+use crate::tests::test_support::TestAppContext;
+use crate::tests::test_support::kg_test;
 use kg_domain::*;
 
 use super::{Fixture, approve_pending, op, stop, wait_for_status};
@@ -20,7 +21,7 @@ async fn added(title: &str, body: &str, cx: &mut TestAppContext) -> SavedPrompt 
     prompt
 }
 
-#[gpui::test]
+#[kg_test]
 async fn add_search_star_and_delete_round_trip(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let notes = added("  Notes  ", "remember this", cx).await;
@@ -86,7 +87,7 @@ async fn add_search_star_and_delete_round_trip(cx: &mut TestAppContext) {
     assert!(matches!(empty, OpError::Invalid(_)));
 }
 
-#[gpui::test]
+#[kg_test]
 async fn saved_prompt_changes_advance_the_snapshot_generation(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let generation = |cx: &mut TestAppContext| {
@@ -135,7 +136,7 @@ async fn saved_prompt_changes_advance_the_snapshot_generation(cx: &mut TestAppCo
     assert!(generation(cx) > after_edit, "delete announces a change");
 }
 
-#[gpui::test]
+#[kg_test]
 async fn add_refuses_a_body_with_no_text_and_keeps_line_breaks(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     for body in ["  \n", "\u{1}\u{2}"] {
@@ -146,7 +147,7 @@ async fn add_refuses_a_body_with_no_text_and_keeps_line_breaks(cx: &mut TestAppC
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn send_uses_the_same_path_as_thread_send(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let program = super::script(
@@ -170,7 +171,7 @@ async fn send_uses_the_same_path_as_thread_send(cx: &mut TestAppContext) {
     assert_eq!(sent_text(&events(&id, cx).await), ["hello"]);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn send_reaches_a_chat_threads_agent(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = super::acp::Agent::new(
@@ -213,7 +214,7 @@ async fn send_reaches_a_chat_threads_agent(cx: &mut TestAppContext) {
 }
 
 // The person sees why a chat thread takes no prompt, not that an existing thread is missing.
-#[gpui::test]
+#[kg_test]
 async fn send_says_why_when_a_chat_threads_agent_is_not_running(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = super::acp::Agent::new(
@@ -258,7 +259,7 @@ async fn send_says_why_when_a_chat_threads_agent_is_not_running(cx: &mut TestApp
     );
 }
 
-#[gpui::test]
+#[kg_test]
 async fn send_to_a_missing_thread_names_the_thread(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let prompt = added("Greet", "hello", cx).await;
@@ -278,7 +279,7 @@ async fn send_to_a_missing_thread_names_the_thread(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui::test]
+#[kg_test]
 async fn edit_changes_the_title_and_text_and_keeps_the_star(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let notes = added("Notes", "old text", cx).await;
@@ -343,7 +344,7 @@ async fn edit_changes_the_title_and_text_and_keeps_the_star(cx: &mut TestAppCont
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn deleting_a_saved_prompt_waits_for_the_person(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let notes = added("Notes", "text", cx).await;
@@ -381,7 +382,7 @@ async fn prompt_listed(id: &SavedPromptId, cx: &mut TestAppContext) -> bool {
     all.iter().any(|prompt| &prompt.id == id)
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_saved_prompt_title_is_refused_when_another_has_it(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     added("Review", "first", cx).await;

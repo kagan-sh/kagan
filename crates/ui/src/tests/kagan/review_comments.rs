@@ -12,8 +12,6 @@ use kg_core::Workspace;
 use kg_domain::ThreadStatus;
 use kg_domain::{EnvironmentSpec, Op, OpResult, ProjectId, Run, ThreadOp, Visibility};
 
-use crate::kagan::changes::POLL;
-
 #[cfg(unix)]
 use super::notice_of;
 use kg_kit::component::ActiveTheme as _;
@@ -74,7 +72,7 @@ fn review_tree_filter_fold_and_viewed(cx: &mut TestAppContext) {
     two_changes(cx, window, &repo);
     std::fs::create_dir_all(repo.join("src")).unwrap();
     std::fs::write(repo.join("src/other.txt"), "other\n").unwrap();
-    cx.executor().advance_clock(POLL);
+    crate::tests::kagan::refresh_open(cx);
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "change-src/other.txt"));
     click(cx, window, "change-notes.txt");
@@ -92,7 +90,7 @@ fn review_tree_filter_fold_and_viewed(cx: &mut TestAppContext) {
     click(cx, window, "review-viewed");
     assert_eq!(selected_of(cx, window, "review-viewed"), Some(true));
     std::fs::write(repo.join("notes.txt"), "changed again\n").unwrap();
-    cx.executor().advance_clock(POLL);
+    crate::tests::kagan::refresh_open(cx);
     cx.run_until_parked();
     wait_until(cx, |cx| {
         selected_of(cx, window, "review-viewed") == Some(false)
@@ -117,7 +115,7 @@ fn review_tree_keyboard_follows_visible_rows(cx: &mut TestAppContext) {
     let (_thread, repo) = repo_thread(cx, window, data.path());
     std::fs::create_dir_all(repo.join("src")).unwrap();
     std::fs::write(repo.join("src/other.txt"), "other\n").unwrap();
-    cx.executor().advance_clock(POLL);
+    crate::tests::kagan::refresh_open(cx);
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "change-src/other.txt"));
     click(cx, window, "change-notes.txt");
@@ -155,7 +153,7 @@ fn open_review_takes_the_keyboard_so_j_moves_at_once(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (_thread, repo) = repo_thread(cx, window, data.path());
     std::fs::write(repo.join("other.txt"), "other\n").unwrap();
-    cx.executor().advance_clock(POLL);
+    crate::tests::kagan::refresh_open(cx);
     cx.run_until_parked();
     cx.simulate_window_resize(window, size(px(480.), px(720.)));
     cx.run_until_parked();
@@ -207,10 +205,10 @@ fn review_comments_are_pasted_without_submitting(cx: &mut TestAppContext) {
             "ctrl-enter"
         },
     );
-    cx.executor().advance_clock(POLL);
+    crate::tests::kagan::refresh_open(cx);
     cx.run_until_parked();
     assert!(!shows(cx, window, "review"));
-    cx.executor().advance_clock(POLL);
+    crate::tests::kagan::refresh_open(cx);
     cx.run_until_parked();
     // The terminal wraps the pasted line at its width.
     let screen = grid_text(cx, &kagan).replace('\n', "");
@@ -329,7 +327,7 @@ fn review_draft_keeps_its_file_and_survives_closing(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_thread, repo) = repo_thread(cx, window, data.path());
     std::fs::write(repo.join("other.txt"), "other\n").unwrap();
-    cx.executor().advance_clock(POLL);
+    crate::tests::kagan::refresh_open(cx);
     cx.run_until_parked();
     wait_until(cx, |cx| {
         shows(cx, window, "change-notes.txt") && shows(cx, window, "change-other.txt")
@@ -375,7 +373,7 @@ fn a_chats_review_sends_into_its_box(cx: &mut TestAppContext) {
     drop(store);
     // The chat was written straight to the store, so one op reads the workspace again.
     refresh_thread(cx, &id);
-    cx.executor().advance_clock(POLL);
+    crate::tests::kagan::refresh_open(cx);
     cx.run_until_parked();
     click(cx, window, &format!("thread-{}", id.0));
     wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
@@ -560,7 +558,7 @@ fn review_closes_the_overlay_and_restores_navigation(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (_thread, repo) = repo_thread(cx, window, data.path());
     std::fs::write(repo.join("other.txt"), "other\n").unwrap();
-    cx.executor().advance_clock(POLL);
+    crate::tests::kagan::refresh_open(cx);
     cx.run_until_parked();
     cx.simulate_window_resize(window, size(px(528.), px(720.)));
     cx.run_until_parked();
@@ -746,7 +744,7 @@ fn a_keyboard_range_never_straddles_the_two_numbering_schemes(cx: &mut TestAppCo
     git(&repo, &["add", "notes.txt"]);
     git(&repo, &["commit", "-qm", "three lines"]);
     std::fs::write(repo.join("notes.txt"), "one\nthree\n").unwrap();
-    cx.executor().advance_clock(POLL);
+    crate::tests::kagan::refresh_open(cx);
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "change-notes.txt"));
     click(cx, window, "change-notes.txt");
@@ -778,7 +776,7 @@ fn the_reviews_keys_are_a_real_area_and_the_cursor_follows_them(cx: &mut TestApp
         let _ = writeln!(tall, "line {n}");
     }
     std::fs::write(repo.join("tall.txt"), tall).unwrap();
-    cx.executor().advance_clock(POLL);
+    crate::tests::kagan::refresh_open(cx);
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "change-tall.txt"));
     click(cx, window, "change-tall.txt");

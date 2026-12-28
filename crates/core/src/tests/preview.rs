@@ -1,6 +1,7 @@
 use super::{Fixture, expect_thread, op, program};
 use crate::preview::preview_supports;
-use gpui::TestAppContext;
+use crate::tests::test_support::TestAppContext;
+use crate::tests::test_support::kg_test;
 use kg_domain::{
     ATTACHMENT_MAX_BYTES, Op, OpError, OpResult, PreviewFile, PreviewImageFormat, PreviewKind,
     PreviewOp, ThreadId,
@@ -49,7 +50,7 @@ async fn image(
     }
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_socket_preview_asks_the_window_for_its_tab_and_a_plugin_preview_does_not(
     cx: &mut TestAppContext,
 ) {
@@ -90,7 +91,7 @@ async fn a_socket_preview_asks_the_window_for_its_tab_and_a_plugin_preview_does_
     assert_eq!(jobs.lock().unwrap().len(), 1, "a plugin read shows no tab");
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_relative_path_inside_the_environment_reads_as_text(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     std::fs::write(fixture.dir.path().join("notes.txt"), "one\ntwo\n").unwrap();
@@ -105,7 +106,7 @@ async fn a_relative_path_inside_the_environment_reads_as_text(cx: &mut TestAppCo
     assert!(cut.is_none());
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_path_outside_the_thread_folder_is_refused(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let outside = tempfile::tempdir().unwrap();
@@ -124,7 +125,7 @@ async fn a_path_outside_the_thread_folder_is_refused(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_symlink_out_of_the_folder_is_refused(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let outside = tempfile::tempdir().unwrap();
@@ -139,7 +140,7 @@ async fn a_symlink_out_of_the_folder_is_refused(cx: &mut TestAppContext) {
     assert!(error.to_string().contains("outside this thread's folder"));
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_relative_path_without_a_thread_is_refused(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     std::fs::write(fixture.dir.path().join("notes.txt"), "one\n").unwrap();
@@ -155,7 +156,7 @@ async fn a_relative_path_without_a_thread_is_refused(cx: &mut TestAppContext) {
     assert!(matches!(file.kind, PreviewKind::Text { .. }));
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_folder_a_missing_file_and_an_empty_file_say_why(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     std::fs::create_dir(fixture.dir.path().join("folder")).unwrap();
@@ -184,7 +185,7 @@ async fn a_folder_a_missing_file_and_an_empty_file_say_why(cx: &mut TestAppConte
     );
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_file_over_one_megabyte_shows_no_text(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     std::fs::write(
@@ -202,7 +203,7 @@ async fn a_file_over_one_megabyte_shows_no_text(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui::test]
+#[kg_test]
 async fn long_text_keeps_two_thousand_lines_and_cuts_a_long_line(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let text: String = (0..2_001)
@@ -227,7 +228,7 @@ async fn long_text_keeps_two_thousand_lines_and_cuts_a_long_line(cx: &mut TestAp
     assert_eq!(text.len(), 4_000);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_nul_byte_and_invalid_utf8_are_refused(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     std::fs::write(fixture.dir.path().join("binary.txt"), b"a\0b").unwrap();
@@ -244,7 +245,7 @@ async fn a_nul_byte_and_invalid_utf8_are_refused(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_bom_is_dropped_and_crlf_becomes_lf(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     std::fs::write(fixture.dir.path().join("bom.txt"), "\u{feff}one\r\ntwo\r\n").unwrap();
@@ -256,7 +257,7 @@ async fn a_bom_is_dropped_and_crlf_becomes_lf(cx: &mut TestAppContext) {
     assert_eq!(text, "one\ntwo");
 }
 
-#[gpui::test]
+#[kg_test]
 async fn markdown_is_chosen_by_extension(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     std::fs::write(fixture.dir.path().join("readme.md"), "# Title\n").unwrap();
@@ -265,7 +266,7 @@ async fn markdown_is_chosen_by_extension(cx: &mut TestAppContext) {
     assert!(matches!(file.kind, PreviewKind::Markdown { .. }));
 }
 
-#[gpui::test]
+#[kg_test]
 async fn csv_quotes_embedded_commas_newlines_and_ragged_rows(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let csv = "name,note\n\"a,b\",\"say \"\"hi\"\"\"\n\"line\nbreak\",x,extra\n";
@@ -294,7 +295,7 @@ async fn csv_quotes_embedded_commas_newlines_and_ragged_rows(cx: &mut TestAppCon
     assert_eq!(rows[1], vec!["1", "2"]);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn csv_stops_at_one_hundred_rows_and_twenty_columns(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let mut csv = String::from("header\n");
@@ -332,7 +333,7 @@ async fn csv_stops_at_one_hundred_rows_and_twenty_columns(cx: &mut TestAppContex
     assert!(truncated);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn text_exactly_at_each_cap_is_accepted(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     std::fs::write(
@@ -379,7 +380,7 @@ async fn text_exactly_at_each_cap_is_accepted(cx: &mut TestAppContext) {
     assert!(cut.is_none());
 }
 
-#[gpui::test]
+#[kg_test]
 async fn csv_and_image_exactly_at_the_caps_are_accepted(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let mut csv = String::new();
@@ -427,7 +428,7 @@ async fn csv_and_image_exactly_at_the_caps_are_accepted(cx: &mut TestAppContext)
     assert!(matches!(file.kind, PreviewKind::Image { .. }));
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_window_image_stays_in_its_root_and_under_the_caps(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let thread = started(&fixture, cx).await;
@@ -517,7 +518,7 @@ fn jpeg(width: u32, height: u32) -> Vec<u8> {
     bytes
 }
 
-#[gpui::test]
+#[kg_test]
 async fn png_and_jpeg_are_found_by_their_bytes(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     std::fs::write(fixture.dir.path().join("pixel.png"), png(1440, 900)).unwrap();
@@ -547,7 +548,7 @@ async fn png_and_jpeg_are_found_by_their_bytes(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui::test]
+#[kg_test]
 async fn an_image_past_the_caps_says_why(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     std::fs::write(fixture.dir.path().join("huge.png"), png(10_000, 9_000)).unwrap();
@@ -574,7 +575,7 @@ async fn an_image_past_the_caps_says_why(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_pdf_says_it_waits(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     std::fs::write(fixture.dir.path().join("paper.pdf"), "%PDF-1.7\n").unwrap();

@@ -135,6 +135,11 @@ impl Kagan {
         if self.right.tab.as_ref() == Some(&tab) {
             return;
         }
+        match &tab {
+            Tab::Changes => self.load_changes(cx),
+            Tab::Details => self.load_details(cx),
+            _ => {}
+        }
         self.right.tab = Some(tab);
         self.hide_browser(cx);
         self.supersede_surface();

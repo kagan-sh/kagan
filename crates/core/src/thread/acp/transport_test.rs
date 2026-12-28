@@ -2,6 +2,10 @@
 
 use super::{LINE_MAX, Lines, Output, pump};
 
+use crate::tests::test_support::TestAppContext;
+use crate::tests::test_support::gpui;
+use crate::tests::test_support::kg_test;
+
 struct Bytes(std::io::Cursor<Vec<u8>>);
 
 impl Output for Bytes {
@@ -30,8 +34,8 @@ fn a_line_longer_than_kagan_keeps_is_cut_and_the_next_one_still_arrives() {
     );
 }
 
-#[gpui::test]
-async fn a_stop_after_the_agent_spoke_still_reads_what_it_said(cx: &mut gpui::TestAppContext) {
+#[kg_test]
+async fn a_stop_after_the_agent_spoke_still_reads_what_it_said(cx: &mut TestAppContext) {
     let seen = pumped_frames(&[spoke("one"), spoke("two")], 2, cx).await;
     assert_eq!(
         seen, 2,
@@ -42,8 +46,8 @@ async fn a_stop_after_the_agent_spoke_still_reads_what_it_said(cx: &mut gpui::Te
 // The fake agent is a test binary, so libtest prints its own summary on the same stdout the
 // protocol uses, and under load those lines are read while the process is ending. An answer to
 // one is a write to a closed pipe, and the failed write came back as the agent's failure.
-#[gpui::test]
-async fn a_line_the_agent_prints_for_itself_is_not_a_frame(cx: &mut gpui::TestAppContext) {
+#[kg_test]
+async fn a_line_the_agent_prints_for_itself_is_not_a_frame(cx: &mut TestAppContext) {
     let seen = pumped_frames(
         &[
             spoke("hi"),
@@ -57,7 +61,7 @@ async fn a_line_the_agent_prints_for_itself_is_not_a_frame(cx: &mut gpui::TestAp
     assert_eq!(seen, 1, "only the agent's messages are frames");
 }
 
-async fn pumped_frames(lines: &[String], capacity: usize, cx: &mut gpui::TestAppContext) -> usize {
+async fn pumped_frames(lines: &[String], capacity: usize, cx: &mut TestAppContext) -> usize {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -86,8 +90,8 @@ async fn pumped_frames(lines: &[String], capacity: usize, cx: &mut gpui::TestApp
     seen.load(Ordering::Relaxed)
 }
 
-#[gpui::test]
-fn an_idle_pump_wakes_nothing(cx: &mut gpui::TestAppContext) {
+#[kg_test]
+fn an_idle_pump_wakes_nothing(cx: &mut TestAppContext) {
     use std::future::Future as _;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -135,8 +139,8 @@ fn an_idle_pump_wakes_nothing(cx: &mut gpui::TestAppContext) {
     drop(lines);
 }
 
-#[gpui::test]
-fn a_full_frame_queue_stops_reading_the_agent_lines(cx: &mut gpui::TestAppContext) {
+#[kg_test]
+fn a_full_frame_queue_stops_reading_the_agent_lines(cx: &mut TestAppContext) {
     let runtime = crate::test_runtime!(
         gpui,
         cx.background_executor.clone(),

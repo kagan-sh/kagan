@@ -38,7 +38,7 @@ impl Kagan {
                 held += 1;
             } else {
                 cards.push(
-                    question::card(question::Question::standalone(approval), &weak, window, cx)
+                    question::card(question::standalone(approval), &weak, window, cx)
                         .into_any_element(),
                 );
             }
@@ -166,7 +166,7 @@ impl Kagan {
             .gap(px(space(SpaceStep::Xs, cx)))
             .child(caption)
             .child(question::card(
-                question::Question::thread(asked),
+                question::Question::from_thread(asked),
                 kagan,
                 window,
                 cx,

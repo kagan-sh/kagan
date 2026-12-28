@@ -4124,12 +4124,12 @@ dependencies = [
  "async-channel",
  "dunce",
  "futures",
- "gpui-fast",
  "jiff 1.1.1",
  "kg-domain",
  "kg-process",
  "kg-store",
  "kg-terminal",
+ "kg-test-macro",
  "proptest",
  "rustix",
  "serde",
@@ -4276,6 +4276,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "kg-test-macro"
+version = "0.27.0"
+
+[[package]]
 name = "kg-ui"
 version = "0.27.0"
 dependencies = [
@@ -4290,6 +4294,7 @@ dependencies = [
  "kg-kit",
  "kg-plugins",
  "kg-store",
+ "kg-ui-shared",
  "kg-webview",
  "markdown",
  "objc2 0.6.5",
@@ -4303,6 +4308,18 @@ dependencies = [
  "thiserror 2.0.24",
  "url",
  "windows 0.62.2",
+]
+
+[[package]]
+name = "kg-ui-shared"
+version = "0.27.0"
+dependencies = [
+ "gpui-fast",
+ "jiff 1.1.1",
+ "kg-domain",
+ "kg-kit",
+ "markdown",
+ "serde_json",
 ]
 
 [[package]]

@@ -1,4 +1,5 @@
-use gpui::TestAppContext;
+use crate::tests::test_support::TestAppContext;
+use crate::tests::test_support::kg_test;
 use kg_domain::*;
 
 use super::{Fixture, answer_approve, op, pending_delete, remove_project};
@@ -20,7 +21,7 @@ fn data_dir(fixture: &Fixture, cx: &TestAppContext) -> std::path::PathBuf {
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_program_gets_the_global_variable_and_the_projects_value_over_it(
     cx: &mut TestAppContext,
 ) {
@@ -46,7 +47,7 @@ async fn a_program_gets_the_global_variable_and_the_projects_value_over_it(
     assert_eq!(env["KG_PROJECT_ID"], fixture.project.0);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn listing_names_variables_and_never_returns_a_value(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     op(set("TEST_TOKEN", None, "secret-value-123"), cx)
@@ -74,7 +75,7 @@ async fn listing_names_variables_and_never_returns_a_value(cx: &mut TestAppConte
     }
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_kagan_name_an_unknown_project_or_an_unset_removal_is_refused(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let kagan = op(set("KG_THREAD_ID", None, "thr_x"), cx)
@@ -101,7 +102,7 @@ async fn a_kagan_name_an_unknown_project_or_an_unset_removal_is_refused(cx: &mut
     assert!(matches!(absent, OpError::NotFound(_)), "{absent}");
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_removed_project_takes_its_variables_with_it(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     op(
@@ -120,7 +121,7 @@ async fn a_removed_project_takes_its_variables_with_it(cx: &mut TestAppContext) 
     assert!(merged.is_empty(), "{merged:?}");
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_project_page_opens_only_for_a_live_project(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let missing = op(
@@ -143,7 +144,7 @@ async fn a_project_page_opens_only_for_a_live_project(cx: &mut TestAppContext) {
     assert_eq!(shown, OpResult::Done);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_project_default_program_is_saved_and_must_parse(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let saved = op(
@@ -172,7 +173,7 @@ async fn a_project_default_program_is_saved_and_must_parse(cx: &mut TestAppConte
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn the_variables_file_is_owner_only_from_its_first_write(cx: &mut TestAppContext) {
     use std::os::unix::fs::PermissionsExt as _;
     let fixture = Fixture::new(cx).await;
@@ -201,7 +202,7 @@ async fn the_variables_file_is_owner_only_from_its_first_write(cx: &mut TestAppC
     assert_eq!(mode(&file), 0o600);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_value_never_reaches_a_reply_or_an_error(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let secret = "sk-secret-value-9";
@@ -217,7 +218,7 @@ async fn a_value_never_reaches_a_reply_or_an_error(cx: &mut TestAppContext) {
     assert!(!format!("{broken:?}").contains(secret), "{broken:?}");
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_thread_cannot_change_a_variable_through_the_op(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let thread = Some(ThreadId("thr_program".into()));
@@ -248,7 +249,7 @@ async fn a_thread_cannot_change_a_variable_through_the_op(cx: &mut TestAppContex
     );
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_corrupt_file_does_not_stop_a_project_removal(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     std::fs::write(
@@ -279,7 +280,7 @@ async fn a_corrupt_file_does_not_stop_a_project_removal(cx: &mut TestAppContext)
     }));
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_corrupt_file_names_its_path_and_a_set_moves_it_aside(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let dir = data_dir(&fixture, cx);
@@ -312,7 +313,7 @@ async fn a_corrupt_file_names_its_path_and_a_set_moves_it_aside(cx: &mut TestApp
     assert!(crate::host::variables::for_project(&dir, &fixture.project).is_ok());
 }
 
-#[gpui::test]
+#[kg_test]
 async fn removing_a_projects_last_variable_drops_its_entry(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     op(
@@ -340,7 +341,7 @@ async fn removing_a_projects_last_variable_drops_its_entry(cx: &mut TestAppConte
     );
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_loader_or_startup_variable_is_refused(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     for name in [
@@ -358,7 +359,7 @@ async fn a_loader_or_startup_variable_is_refused(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_stored_loader_variable_is_not_given_to_a_program(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let dir = fixture.dir.path().join("stored");
@@ -386,7 +387,7 @@ async fn a_stored_loader_variable_is_not_given_to_a_program(cx: &mut TestAppCont
     );
 }
 
-#[gpui::test]
+#[kg_test]
 async fn socket_env_set_requires_person_approval(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let (_present, gone) = async_channel::bounded::<()>(1);

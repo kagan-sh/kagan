@@ -1,7 +1,8 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use gpui::TestAppContext;
+use crate::tests::test_support::TestAppContext;
+use crate::tests::test_support::kg_test;
 use kg_domain::*;
 
 use crate::Workspace;
@@ -141,7 +142,7 @@ async fn stuck_send_with(
     result
 }
 
-#[gpui::test]
+#[kg_test]
 async fn opening_rests_threads_without_queued_work(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (first, _first_reap) = started(&fixture, program(), cx).await;
@@ -165,7 +166,7 @@ async fn opening_rests_threads_without_queued_work(cx: &mut TestAppContext) {
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn opening_starts_a_chat_with_queued_messages(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_queued"], &[holding(), turn(&["done"], "end_turn")]);
@@ -182,7 +183,7 @@ async fn opening_starts_a_chat_with_queued_messages(cx: &mut TestAppContext) {
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_shown_resting_thread_starts(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
@@ -197,7 +198,7 @@ async fn a_shown_resting_thread_starts(cx: &mut TestAppContext) {
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_shown_resting_chat_starts(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_shown"], &[holding()]);
@@ -212,7 +213,7 @@ async fn a_shown_resting_chat_starts(cx: &mut TestAppContext) {
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn mark_read_leaves_a_resting_thread_resting(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
@@ -234,7 +235,7 @@ async fn mark_read_leaves_a_resting_thread_resting(cx: &mut TestAppContext) {
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn text_wakes_a_resting_terminal_once_in_order(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let out = fixture.dir.path().join("lines");
@@ -320,13 +321,13 @@ async fn wake_send_wrapped(cx: &mut TestAppContext, pause: &str) -> Vec<String> 
     .await
 }
 
-#[gpui::test]
+#[kg_test]
 async fn sending_waits_for_a_resting_terminal_to_enable_bracketed_paste(cx: &mut TestAppContext) {
     let sent = wake_send_wrapped(cx, "sleep 0.5").await;
     assert_eq!(sent, ["first\nsecond"]);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn pasting_waits_for_a_resting_terminal_to_enable_bracketed_paste(cx: &mut TestAppContext) {
     let sent = wake_wrapped(
         cx,
@@ -343,7 +344,7 @@ async fn pasting_waits_for_a_resting_terminal_to_enable_bracketed_paste(cx: &mut
     assert!(sent.is_empty());
 }
 
-#[gpui::test]
+#[kg_test]
 async fn sending_waits_for_a_slow_resting_terminal_to_enable_bracketed_paste(
     cx: &mut TestAppContext,
 ) {
@@ -351,7 +352,7 @@ async fn sending_waits_for_a_slow_resting_terminal_to_enable_bracketed_paste(
     assert_eq!(sent, ["first\nsecond"]);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn wake_shown_then_send_waits_for_bracketed_paste(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let got = fixture.dir.path().join("got");
@@ -379,7 +380,7 @@ async fn wake_shown_then_send_waits_for_bracketed_paste(cx: &mut TestAppContext)
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn stopping_during_the_ready_wait_fails_the_send(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let ready = fixture.dir.path().join("ready");
@@ -411,7 +412,7 @@ async fn stopping_during_the_ready_wait_fails_the_send(cx: &mut TestAppContext) 
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn input_and_paste_wake_a_resting_terminal(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (input, _input_reap) = started(&fixture, program(), cx).await;
@@ -439,7 +440,7 @@ async fn input_and_paste_wake_a_resting_terminal(cx: &mut TestAppContext) {
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_resting_chat_wakes_on_send_and_delivers_in_order(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(
@@ -462,7 +463,7 @@ async fn a_resting_chat_wakes_on_send_and_delivers_in_order(cx: &mut TestAppCont
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn steer_wakes_a_resting_chat(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_steer_wake"], &[turn(&["reply"], "end_turn")]);
@@ -477,7 +478,7 @@ async fn steer_wakes_a_resting_chat(cx: &mut TestAppContext) {
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn two_wakes_start_one_program(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let out = fixture.dir.path().join("lines");
@@ -541,7 +542,7 @@ async fn finish_child(child: &ThreadId, gate: &std::path::Path, cx: &mut TestApp
     wait_for_status(child, ThreadStatus::Idle, cx).await;
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_resting_chat_parent_receives_a_child_notice(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_parent"], &[turn(&["noted"], "end_turn")]);
@@ -567,7 +568,7 @@ async fn a_resting_chat_parent_receives_a_child_notice(cx: &mut TestAppContext) 
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_resting_terminal_parent_receives_a_child_notice(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let out = fixture.dir.path().join("parent-lines");
@@ -587,7 +588,7 @@ async fn a_resting_terminal_parent_receives_a_child_notice(cx: &mut TestAppConte
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_send_wakes_a_resting_terminal_after_its_startup_output_settles(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let out = fixture.dir.path().join("lines");
@@ -625,7 +626,7 @@ async fn a_send_wakes_a_resting_terminal_after_its_startup_output_settles(cx: &m
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn stop_archive_and_delete_remove_a_resting_thread(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (stopped, _s_reap) = started(&fixture, program(), cx).await;
@@ -660,7 +661,7 @@ async fn stop_archive_and_delete_remove_a_resting_thread(cx: &mut TestAppContext
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_failed_start_keeps_the_error_and_removes_the_resume_mark(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
@@ -683,7 +684,7 @@ async fn a_failed_start_keeps_the_error_and_removes_the_resume_mark(cx: &mut Tes
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn quit_keeps_resting_threads_resting(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
@@ -715,7 +716,7 @@ async fn refuse_send(id: &ThreadId, cx: &mut TestAppContext) {
     assert!(refused.is_err(), "{id} accepted a send");
 }
 
-#[gpui::test]
+#[kg_test]
 async fn stopping_a_resting_thread_after_an_abandoned_quit_clears_its_resume_mark(
     cx: &mut TestAppContext,
 ) {
@@ -733,7 +734,7 @@ async fn stopping_a_resting_thread_after_an_abandoned_quit_clears_its_resume_mar
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn stopped_and_exited_threads_are_not_resting(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (stopped, _stop_reap) = started(&fixture, program(), cx).await;
@@ -754,7 +755,7 @@ async fn stopped_and_exited_threads_are_not_resting(cx: &mut TestAppContext) {
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn resting_threads_have_an_idle_mark_and_no_ended_line(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_rest_mark"], &[turn(&["reply"], "end_turn")]);
@@ -788,7 +789,7 @@ async fn resting_threads_have_an_idle_mark_and_no_ended_line(cx: &mut TestAppCon
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn editing_a_resting_chat_then_sending_a_follow_up_wakes_it_once(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = super::acp::fork_agent(
@@ -832,7 +833,7 @@ async fn editing_a_resting_chat_then_sending_a_follow_up_wakes_it_once(cx: &mut 
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_failed_edit_of_a_resting_chat_leaves_it_resting(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = super::acp::fork_agent(
@@ -869,7 +870,7 @@ async fn a_failed_edit_of_a_resting_chat_leaves_it_resting(cx: &mut TestAppConte
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn quitting_during_a_wake_keeps_the_thread_resting_on_next_open(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
@@ -931,17 +932,17 @@ async fn stop_while_waking(which: crate::workspace::Hold, cx: &mut TestAppContex
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn stopping_during_a_terminal_wake_leaves_it_idle_with_no_process(cx: &mut TestAppContext) {
     stop_while_waking(crate::workspace::Hold::Start, cx).await;
 }
 
-#[gpui::test]
+#[kg_test]
 async fn stopping_after_a_restart_check_leaves_it_idle_with_no_process(cx: &mut TestAppContext) {
     stop_while_waking(crate::workspace::Hold::Restart, cx).await;
 }
 
-#[gpui::test]
+#[kg_test]
 async fn start_again_beside_a_wake_starts_one_program_and_keeps_the_text(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let out = fixture.dir.path().join("lines");
@@ -968,7 +969,7 @@ async fn start_again_beside_a_wake_starts_one_program_and_keeps_the_text(cx: &mu
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_stuck_send_does_not_freeze_mark_read_or_stop(cx: &mut TestAppContext) {
     let result = stuck_send_with(cx, "never-reads", |id| ThreadOp::MarkRead {
         id: id.clone(),
@@ -977,7 +978,7 @@ async fn a_stuck_send_does_not_freeze_mark_read_or_stop(cx: &mut TestAppContext)
     result.unwrap();
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_stuck_send_that_woke_a_resting_thread_does_not_freeze_mark_read_or_stop(
     cx: &mut TestAppContext,
 ) {
@@ -1008,7 +1009,7 @@ async fn a_stuck_send_that_woke_a_resting_thread_does_not_freeze_mark_read_or_st
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_stuck_send_does_not_freeze_start_again_or_stop(cx: &mut TestAppContext) {
     let result = stuck_send_with(cx, "never-reads-again", |id| ThreadOp::StartAgain {
         id: id.clone(),
@@ -1017,7 +1018,7 @@ async fn a_stuck_send_does_not_freeze_start_again_or_stop(cx: &mut TestAppContex
     assert!(matches!(result, Err(OpError::Invalid(_))), "{result:?}");
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_wake_op_starts_a_resting_thread_and_clears_its_runtime_state(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
@@ -1066,7 +1067,7 @@ async fn a_wake_op_starts_a_resting_thread_and_clears_its_runtime_state(cx: &mut
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn edit_waiting_on_the_agent_releases_the_wake_lock(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = super::acp::fork_agent(

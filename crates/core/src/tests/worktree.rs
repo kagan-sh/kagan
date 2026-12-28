@@ -5,7 +5,8 @@
         reason = "temporary W0-B allowlist: std::process::Command call sites are cleaned up in W1 and W2"
     )
 )]
-use gpui::TestAppContext;
+use crate::tests::test_support::TestAppContext;
+use crate::tests::test_support::kg_test;
 use kg_domain::*;
 #[cfg(unix)]
 use serde_json::json;
@@ -151,7 +152,7 @@ async fn assert_worktree_removed(
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn an_unapproved_setup_does_not_run(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -178,7 +179,7 @@ async fn an_unapproved_setup_does_not_run(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_skipped_setup_starts_without_running_it(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -199,7 +200,7 @@ async fn a_skipped_setup_starts_without_running_it(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui::test]
+#[kg_test]
 fn a_missing_shell_names_the_setup_script(_cx: &mut TestAppContext) {
     let error = crate::environment::shell_from(
         Some(std::ffi::OsStr::new("/kg-no-such-path")),
@@ -212,7 +213,7 @@ fn a_missing_shell_names_the_setup_script(_cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 fn a_setup_script_that_runs_too_long_fails(_cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let script = dir.path().join("slow.sh");
@@ -234,7 +235,7 @@ fn a_setup_script_that_runs_too_long_fails(_cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_worktree_from_origin_main_does_not_track(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -277,7 +278,7 @@ async fn a_worktree_from_origin_main_does_not_track(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_worktree_branch_avoids_a_name_a_pseudo_ref_holds(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -291,7 +292,7 @@ async fn a_worktree_branch_avoids_a_name_a_pseudo_ref_holds(cx: &mut TestAppCont
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_local_base_worktree_does_not_track_and_needs_no_setup(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -313,7 +314,7 @@ async fn a_local_base_worktree_does_not_track_and_needs_no_setup(cx: &mut TestAp
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn the_start_screen_reads_the_setup_script_at_a_revision(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -333,7 +334,7 @@ async fn the_start_screen_reads_the_setup_script_at_a_revision(cx: &mut TestAppC
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn the_start_screen_reads_a_setup_link_as_a_link(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -365,7 +366,7 @@ async fn the_start_screen_reads_a_setup_link_as_a_link(cx: &mut TestAppContext) 
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_setup_script_that_exits_zero_starts_the_program(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -381,7 +382,7 @@ async fn a_setup_script_that_exits_zero_starts_the_program(cx: &mut TestAppConte
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_failed_setup_keeps_the_worktree_and_retry_starts_it(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -417,7 +418,7 @@ async fn a_failed_setup_keeps_the_worktree_and_retry_starts_it(cx: &mut TestAppC
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_failing_teardown_is_followed_by_worktree_remove_without_force(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -461,7 +462,7 @@ async fn a_failing_teardown_is_followed_by_worktree_remove_without_force(cx: &mu
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn an_ignored_setup_file_is_removed_with_the_worktree(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -478,7 +479,7 @@ async fn an_ignored_setup_file_is_removed_with_the_worktree(cx: &mut TestAppCont
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn an_untracked_file_names_a_capped_list_and_remove_again_clears_it(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -538,7 +539,7 @@ async fn an_untracked_file_names_a_capped_list_and_remove_again_clears_it(cx: &m
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn restoring_a_blocked_worktree_clears_the_reason_and_remove_is_refused(
     cx: &mut TestAppContext,
 ) {
@@ -566,7 +567,7 @@ async fn restoring_a_blocked_worktree_clears_the_reason_and_remove_is_refused(
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn deleting_the_thread_is_refused_until_the_worktree_is_removed(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let started = started_setup(&fixture, "touch kept-marker\n", cx).await;
@@ -601,7 +602,7 @@ async fn deleting_the_thread_is_refused_until_the_worktree_is_removed(cx: &mut T
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_slow_worktree_removal_outlasts_the_git_limit(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (_thread, environment_id) = refused_worktree(&fixture, cx).await;
@@ -633,7 +634,7 @@ async fn a_slow_worktree_removal_outlasts_the_git_limit(cx: &mut TestAppContext)
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_slow_worktree_removal_does_not_hold_other_requests(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (_thread, environment_id) = refused_worktree(&fixture, cx).await;
@@ -670,7 +671,7 @@ async fn a_slow_worktree_removal_does_not_hold_other_requests(cx: &mut TestAppCo
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_half_deleted_worktree_can_be_removed_again(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (repo, environment_id, folder) = half_deleted_worktree(&fixture, cx).await;
@@ -680,7 +681,7 @@ async fn a_half_deleted_worktree_can_be_removed_again(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_half_deleted_worktree_with_a_changed_file_is_still_refused(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (repo, environment_id, folder) = half_deleted_worktree(&fixture, cx).await;
@@ -716,7 +717,7 @@ async fn a_half_deleted_worktree_with_a_changed_file_is_still_refused(cx: &mut T
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_refused_removal_keeps_deleted_files_deleted(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -747,7 +748,7 @@ async fn a_refused_removal_keeps_deleted_files_deleted(cx: &mut TestAppContext) 
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_refused_removal_keeps_a_file_written_during_checkout_index(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (repo, environment_id, folder) = half_deleted_worktree(&fixture, cx).await;
@@ -789,7 +790,7 @@ async fn a_refused_removal_keeps_a_file_written_during_checkout_index(cx: &mut T
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_half_deleted_worktree_without_a_git_file_can_be_removed_again(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (repo, environment_id, folder) = half_deleted_worktree(&fixture, cx).await;
@@ -800,7 +801,7 @@ async fn a_half_deleted_worktree_without_a_git_file_can_be_removed_again(cx: &mu
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_half_deleted_worktree_without_gitignore_removes_ignored_files(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -823,7 +824,7 @@ async fn a_half_deleted_worktree_without_gitignore_removes_ignored_files(cx: &mu
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_slow_refusal_status_does_not_hold_other_requests(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (_thread, environment_id) = refused_worktree(&fixture, cx).await;
@@ -855,7 +856,7 @@ async fn a_slow_refusal_status_does_not_hold_other_requests(cx: &mut TestAppCont
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn two_quick_remove_retries_run_one_removal(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (_thread, environment_id) = refused_worktree(&fixture, cx).await;
@@ -901,7 +902,7 @@ fn forget_worktree(fixture: &Fixture) {
 // A worktree git lists but cannot remove heals instead of sticking in error: pruning drops the
 // stale record, and a folder that still holds work is kept with a notice naming it.
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_stale_worktree_record_heals_instead_of_sticking_in_error(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (thread, environment_id) = refused_worktree(&fixture, cx).await;
@@ -946,7 +947,7 @@ async fn a_stale_worktree_record_heals_instead_of_sticking_in_error(cx: &mut Tes
 
 // A dirty worktree that cannot be removed tells the thread which files git would keep.
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_dirty_removal_names_its_files_on_the_thread(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (thread, _environment) = refused_worktree(&fixture, cx).await;
@@ -963,7 +964,7 @@ async fn a_dirty_removal_names_its_files_on_the_thread(cx: &mut TestAppContext) 
 // A folder git no longer lists, holding only a tool's dot-directory, is removed, and the removal
 // finishes instead of failing on every retry.
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_forgotten_folder_with_only_tool_leftovers_is_removed(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (_thread, environment_id) = refused_worktree(&fixture, cx).await;
@@ -990,7 +991,7 @@ async fn a_forgotten_folder_with_only_tool_leftovers_is_removed(cx: &mut TestApp
 // A forgotten folder that holds a real file is kept with its file, the removal finishes, and the
 // thread says which folder it kept.
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_forgotten_folder_with_a_file_is_kept_and_named(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (thread, environment_id) = refused_worktree(&fixture, cx).await;
@@ -1023,7 +1024,7 @@ async fn a_forgotten_folder_with_a_file_is_kept_and_named(cx: &mut TestAppContex
 // A `.git` directory is a repository of its own, not git's pointer file, so a forgotten folder
 // that holds one is kept with it.
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_forgotten_folder_with_a_git_directory_is_kept(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (_thread, environment_id) = refused_worktree(&fixture, cx).await;
@@ -1051,7 +1052,7 @@ fn delete_archived() -> Op {
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn the_archived_delete_is_refused_until_the_refused_worktree_is_removed(
     cx: &mut TestAppContext,
 ) {
@@ -1079,7 +1080,7 @@ async fn the_archived_delete_is_refused_until_the_refused_worktree_is_removed(
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn the_age_limit_keeps_a_thread_whose_worktree_removal_was_refused(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, environment_id) = refused_worktree(&fixture, cx).await;
@@ -1121,7 +1122,7 @@ async fn the_age_limit_keeps_a_thread_whose_worktree_removal_was_refused(cx: &mu
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_removal_refusal_is_not_reused_for_the_next_worktree(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let started = started_setup(&fixture, "touch kept-marker\n", cx).await;
@@ -1171,7 +1172,7 @@ fn become_ready_clears_a_removal_reason() {
     assert!(done.environment.error.is_none());
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_project_folder_does_not_run_setup(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -1184,7 +1185,7 @@ async fn a_project_folder_does_not_run_setup(cx: &mut TestAppContext) {
     assert_eq!(folder.provider, EnvironmentProvider::Project);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_personal_folder_does_not_run_teardown(cx: &mut TestAppContext) {
     let fixture = Fixture::personal(cx).await;
     let (thread, environment_id) = started_personal(&fixture, cx).await;
@@ -1203,7 +1204,7 @@ async fn a_personal_folder_does_not_run_teardown(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_setup_symlink_is_not_run_and_is_a_notice(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -1236,7 +1237,7 @@ async fn a_setup_symlink_is_not_run_and_is_a_notice(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_deleted_setup_in_the_working_tree_still_runs(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -1251,7 +1252,7 @@ async fn a_deleted_setup_in_the_working_tree_still_runs(cx: &mut TestAppContext)
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn an_uncommitted_setup_symlink_does_not_replace_the_committed_script(
     cx: &mut TestAppContext,
 ) {
@@ -1272,7 +1273,7 @@ async fn an_uncommitted_setup_symlink_does_not_replace_the_committed_script(
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn an_uncommitted_setup_is_not_run(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -1289,7 +1290,7 @@ async fn an_uncommitted_setup_is_not_run(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_setup_blob_that_does_not_match_is_not_run(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -1353,7 +1354,7 @@ async fn a_setup_blob_that_does_not_match_is_not_run(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_failing_setup_that_mentions_removal_keeps_its_worktree(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -1385,7 +1386,7 @@ async fn a_failing_setup_that_mentions_removal_keeps_its_worktree(cx: &mut TestA
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn checking_out_a_branch_moves_the_project_folder(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = clean_repo(&fixture);
@@ -1422,7 +1423,7 @@ async fn checking_out_a_branch_moves_the_project_folder(cx: &mut TestAppContext)
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_dirty_checkout_refuses_a_new_branch_and_stays_for_the_current_one(
     cx: &mut TestAppContext,
 ) {
@@ -1467,7 +1468,7 @@ async fn a_dirty_checkout_refuses_a_new_branch_and_stays_for_the_current_one(
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_new_project_branch_takes_the_title_and_a_live_thread_blocks_the_next(
     cx: &mut TestAppContext,
 ) {
@@ -1530,7 +1531,7 @@ async fn a_new_project_branch_takes_the_title_and_a_live_thread_blocks_the_next(
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_new_project_branch_refuses_a_base_that_is_not_local(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = clean_repo(&fixture);
@@ -1561,7 +1562,7 @@ async fn a_new_project_branch_refuses_a_base_that_is_not_local(cx: &mut TestAppC
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn checking_out_the_unborn_branch_does_not_move_head(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -1582,7 +1583,7 @@ async fn checking_out_the_unborn_branch_does_not_move_head(cx: &mut TestAppConte
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_branch_named_head_is_refused(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = clean_repo(&fixture);
@@ -1610,7 +1611,7 @@ async fn a_branch_named_head_is_refused(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_new_project_branch_refuses_a_name_that_exists(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = clean_repo(&fixture);
@@ -1707,7 +1708,7 @@ fn branch_name(repo: &std::path::Path) -> String {
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_retry_after_the_setup_file_changes_drops_the_worktree(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -1743,7 +1744,7 @@ async fn a_retry_after_the_setup_file_changes_drops_the_worktree(cx: &mut TestAp
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn set_base_stores_a_branch_of_the_repository_and_refuses_another(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -1778,7 +1779,7 @@ async fn set_base_stores_a_branch_of_the_repository_and_refuses_another(cx: &mut
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_teardown_symlink_is_not_run_and_is_a_notice_on_the_thread(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -1815,7 +1816,7 @@ async fn a_teardown_symlink_is_not_run_and_is_a_notice_on_the_thread(cx: &mut Te
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn an_unapproved_teardown_does_not_run_and_is_a_notice(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -1837,7 +1838,7 @@ async fn an_unapproved_teardown_does_not_run_and_is_a_notice(cx: &mut TestAppCon
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_teardown_changed_after_checkout_does_not_run(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let started = started_with_teardown(&fixture, cx).await;
@@ -1858,7 +1859,7 @@ async fn a_teardown_changed_after_checkout_does_not_run(cx: &mut TestAppContext)
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_teardown_committed_in_the_worktree_does_not_run(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let started = started_with_teardown(&fixture, cx).await;
@@ -1918,7 +1919,7 @@ async fn set_variable(
 const SHOWN: &str = "printf '%s|%s|%s' \"$TEST_GLOBAL\" \"$TEST_SAME\" \"$TEST_PROJECT\"";
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_setup_script_gets_the_global_then_the_project_variables(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -1938,7 +1939,7 @@ async fn a_setup_script_gets_the_global_then_the_project_variables(cx: &mut Test
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_teardown_script_gets_the_global_then_the_project_variables(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -1974,7 +1975,7 @@ async fn a_teardown_script_gets_the_global_then_the_project_variables(cx: &mut T
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_kagan_named_branch_takes_the_saved_prefix(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);
@@ -1995,7 +1996,7 @@ async fn a_kagan_named_branch_takes_the_saved_prefix(cx: &mut TestAppContext) {
     assert!(branch.starts_with("feat/"), "{branch}");
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_worktree_in_a_personal_project_points_to_the_personal_environment(
     cx: &mut TestAppContext,
 ) {
@@ -2014,7 +2015,7 @@ async fn a_worktree_in_a_personal_project_points_to_the_personal_environment(
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn hidden_caller_owned_stopped_clean_thread_deletes_without_approval(
     cx: &mut TestAppContext,
 ) {
@@ -2050,7 +2051,7 @@ async fn hidden_caller_owned_stopped_clean_thread_deletes_without_approval(
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn hidden_caller_owned_thread_with_dependent_requires_approval(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let repo = repo_dir(&fixture);

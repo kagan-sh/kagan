@@ -379,8 +379,7 @@ pub(super) fn main(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) 
     let cards: Vec<AnyElement> = approvals
         .iter()
         .map(|approval| {
-            question::card(question::Question::standalone(approval), &weak, window, cx)
-                .into_any_element()
+            question::card(question::standalone(approval), &weak, window, cx).into_any_element()
         })
         .collect();
     // Questions is the first child only while a question waits; a new approval scrolls to the top.

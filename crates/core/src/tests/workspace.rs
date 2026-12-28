@@ -1,4 +1,5 @@
-use gpui::TestAppContext;
+use crate::tests::test_support::TestAppContext;
+use crate::tests::test_support::kg_test;
 use kg_domain::*;
 
 use super::{Fixture, hold_refresh, idle_thread, program, release_refresh, run_in, started};
@@ -83,7 +84,7 @@ fn store_ended_screen(
         .unwrap();
 }
 
-#[gpui::test]
+#[kg_test]
 async fn the_workspace_lists_the_thread_records_it_loaded(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
@@ -93,7 +94,7 @@ async fn the_workspace_lists_the_thread_records_it_loaded(cx: &mut TestAppContex
     assert!(records.iter().any(|record| record.id == id));
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_refresh_does_not_overwrite_a_thread_changed_while_it_loaded(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
@@ -130,7 +131,7 @@ async fn a_refresh_does_not_overwrite_a_thread_changed_while_it_loaded(cx: &mut 
     );
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_skipped_refresh_follows_up_with_the_new_title(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
@@ -173,7 +174,7 @@ async fn a_skipped_refresh_follows_up_with_the_new_title(cx: &mut TestAppContext
     assert_eq!(title, "Renamed");
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_thread_created_and_deleted_during_a_load_is_not_resurrected(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let ghost = ThreadId("thr_ghost".into());
@@ -213,7 +214,7 @@ async fn a_thread_created_and_deleted_during_a_load_is_not_resurrected(cx: &mut 
     );
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_local_only_run_change_leaves_the_refresh_snapshot_valid(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
@@ -243,7 +244,7 @@ async fn a_local_only_run_change_leaves_the_refresh_snapshot_valid(cx: &mut Test
     );
 }
 
-#[gpui::test]
+#[kg_test]
 async fn applying_a_refresh_leaves_the_generation_alone(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let id = ThreadId("thr_ended".into());
@@ -289,7 +290,7 @@ async fn applying_a_refresh_leaves_the_generation_alone(cx: &mut TestAppContext)
     assert!(ending.is_some(), "the loaded ending was applied");
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_refresh_waits_while_stale_and_converges_when_it_stops(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
@@ -341,7 +342,7 @@ async fn a_refresh_waits_while_stale_and_converges_when_it_stops(cx: &mut TestAp
     assert_eq!(title, "Fresh", "the fresh load applied on convergence");
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_refresh_waiter_never_answers_a_discarded_load(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
@@ -394,7 +395,7 @@ async fn a_refresh_waiter_never_answers_a_discarded_load(cx: &mut TestAppContext
     );
 }
 
-#[gpui::test]
+#[kg_test]
 async fn streaming_events_do_not_bump_refresh_generation(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let id = kg_domain::ThreadId("thr_stream".into());
@@ -460,7 +461,7 @@ async fn streaming_events_do_not_bump_refresh_generation(cx: &mut TestAppContext
     assert!(after_end > before);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn needs_count_matches_thread_indicator(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let db = fixture.workspace.read_with(cx, |w, _| w.database.clone());
@@ -494,7 +495,7 @@ async fn needs_count_matches_thread_indicator(cx: &mut TestAppContext) {
     assert_eq!(fast, slow);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_snapshot_is_shared_until_the_generation_moves(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let first = fixture
@@ -521,7 +522,7 @@ async fn a_snapshot_is_shared_until_the_generation_moves(cx: &mut TestAppContext
     assert_eq!(third.generation, generation + 1);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn an_applied_refresh_invalidates_the_cached_snapshot(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let before = fixture
@@ -546,7 +547,7 @@ async fn an_applied_refresh_invalidates_the_cached_snapshot(cx: &mut TestAppCont
     assert_eq!(after.threads[0].id, id);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn workspace_events_mirror_to_bus_subscribers(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     assert!(
@@ -619,7 +620,7 @@ async fn workspace_events_mirror_to_bus_subscribers(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_non_structural_thread_event_advances_the_snapshot_generation(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let id = ThreadId("thr_clock".into());
@@ -699,7 +700,7 @@ async fn a_non_structural_thread_event_advances_the_snapshot_generation(cx: &mut
     );
 }
 
-#[gpui::test]
+#[kg_test]
 async fn standalone_approvals_are_readable_until_answered(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let before_ask = fixture
@@ -746,7 +747,7 @@ async fn standalone_approvals_are_readable_until_answered(cx: &mut TestAppContex
     );
 }
 
-#[gpui::test]
+#[kg_test]
 async fn restoring_a_saved_screen_advances_the_snapshot_generation(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let id = ThreadId("thr_restore".into());

@@ -195,7 +195,6 @@ pub(crate) struct Kagan {
     agent_scan: Option<Task<()>>,
     toasts: Toasts,
     activity: Strip,
-    _poll: Task<()>,
     commands: Option<CommandList>,
     // The first frame focuses this named row, once the sidebar or rail has drawn it.
     focus_row_on_paint: Option<String>,

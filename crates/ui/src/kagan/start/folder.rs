@@ -33,26 +33,7 @@ pub(super) fn shown_path(path: &Path) -> String {
 
 // A long path cut at a separator, keeping its last three segments. Home keeps its `~`, so the
 // person can still see that the folder is theirs, and the full path is in the tooltip.
-pub(crate) fn short_path(shown: &str) -> String {
-    let sep = std::path::MAIN_SEPARATOR;
-    let parts: Vec<&str> = shown
-        .split(['/', '\\'])
-        .filter(|part| !part.is_empty())
-        .collect();
-    let joiner = sep.to_string();
-    if parts.first() == Some(&"~") {
-        if parts.len() <= 4 {
-            return shown.to_owned();
-        }
-        let keep = &parts[parts.len() - 3..];
-        return format!("~{sep}…{sep}{}", keep.join(&joiner));
-    }
-    if parts.len() <= 3 {
-        return shown.to_owned();
-    }
-    let keep = &parts[parts.len() - 3..];
-    format!("…{sep}{}", keep.join(&joiner))
-}
+pub(crate) use kg_ui_shared::approval::short_path;
 
 impl Kagan {
     // What the one sentence cannot say: a folder being read, the reason it could not be, or why

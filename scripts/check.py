@@ -75,7 +75,7 @@ def is_user_facing_ui(path):
         return False
     if path == "crates/ui/src/host_client.rs" or path.startswith("crates/ui/src/host_client/"):
         return False
-    if path.startswith(("crates/ui/", "vendor/kit/", "crates/webview/")):
+    if path.startswith(("crates/ui/", "crates/ui-shared/", "vendor/kit/", "crates/webview/")):
         parts = path.split("/")
         name = parts[-1]
         if name == "tests.rs" or name.endswith("_test.rs") or "tests" in parts[:-1]:
@@ -1564,7 +1564,8 @@ def cmd_crate_boundaries(root, out, err):
     expected = {
         "kg": {"kg-core", "kg-domain", "kg-plugins", "kg-process", "kg-protocol", "kg-ui", "kg-kit"},
         "kg-client": {"kg-domain", "kg-protocol"},
-        "kg-ui": {"kg-core", "kg-domain", "kg-plugins", "kg-webview", "kg-kit"},
+        "kg-ui": {"kg-core", "kg-domain", "kg-kit", "kg-plugins", "kg-ui-shared", "kg-webview"},
+        "kg-ui-shared": {"kg-domain", "kg-kit"},
         "kg-plugins": {
             "kg-core",
             "kg-domain",
@@ -1580,21 +1581,24 @@ def cmd_crate_boundaries(root, out, err):
         "kg-terminal": {"kg-domain", "kg-process"},
         "kg-webview": {"kg-kit"},
         "kg-kit": set(),
+        "kg-test-macro": set(),
     }
     expected_dev = {
         "kg": {"kg-client", "kg-core"},
         "kg-client": set(),
         "kg-ui": {"kg-core", "kg-plugins", "kg-store", "kg-kit"},
+        "kg-ui-shared": set(),
         "kg-plugins": {"kg-core", "kg-store"},
         "kg-script": set(),
         "kg-protocol": set(),
-        "kg-core": {"kg-store", "kg-terminal"},
+        "kg-core": {"kg-store", "kg-terminal", "kg-test-macro"},
         "kg-store": set(),
         "kg-domain": set(),
         "kg-process": set(),
         "kg-terminal": set(),
         "kg-webview": set(),
         "kg-kit": set(),
+        "kg-test-macro": set(),
     }
     workspace = set(expected)
     try:
@@ -1671,15 +1675,11 @@ def cmd_crate_boundaries(root, out, err):
         return sorted(set(hit))
 
     errors = []
-    gpui_core = gpui_reachable(
-        "kg-core",
-        (None, "normal", "dev"),
-        frozenset({("kg-core", "gpui-fast")}),
-    )
+    gpui_core = gpui_reachable("kg-core", (None, "normal", "dev"))
     if gpui_core:
         errors.append(
-            "kg-core must not depend on GPUI crates, including dev-dependencies; "
-            "the temporary allowlist is only gpui-fast in kg-core: " + ", ".join(gpui_core)
+            "kg-core must not depend on GPUI crates, including dev-dependencies; reachable: "
+            + ", ".join(gpui_core)
         )
     if "kg-domain" not in by_name:
         errors.append("missing kg-domain package in cargo metadata")
@@ -1791,7 +1791,15 @@ def cmd_crate_boundaries(root, out, err):
             if missing:
                 parts.append(f"missing edges: {', '.join(missing)}")
             errors.append("; ".join(parts))
-    for crate in ("kg-domain", "kg-store", "kg-core", "kg-protocol", "kg-client"):
+    for crate in (
+        "kg-domain",
+        "kg-store",
+        "kg-core",
+        "kg-protocol",
+        "kg-client",
+        "kg-ui-shared",
+        "kg-test-macro",
+    ):
         path = root / "crates" / crate.removeprefix("kg-") / "src" / "lib.rs"
         text = path.read_text(encoding="utf-8") if path.is_file() else ""
         if not re.search(r"(?m)^#!\[forbid\(unsafe_code\)\]", text):
@@ -1805,6 +1813,8 @@ def cmd_crate_boundaries(root, out, err):
         for dep in ("kg-plugins", "kg-webview"):
             if f"dep:{dep}" not in desktop:
                 errors.append(f"kg-ui desktop feature must enable dep:{dep}")
+        if "kg-ui-shared/desktop" not in desktop:
+            errors.append("kg-ui desktop feature must enable kg-ui-shared/desktop")
         for dep in ui.get("dependencies", []):
             if dep.get("kind") not in (None, "normal"):
                 continue

@@ -13,7 +13,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, AnyElement, App, AppContext as _, ClipboardEntry, Context, ElementId, ExternalPaths,
     FocusHandle, Focusable as _, Image, ImageFormat, ImageSource, InteractiveElement as _,
-    IntoElement, KeyDownEvent, ParentElement as _, PathPromptOptions, Role, SharedString,
+    IntoElement, KeyDownEvent, ParentElement as _, PathPromptOptions, Role,
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, WeakEntity, Window, div, img,
     px, relative,
 };
@@ -35,87 +35,6 @@ use crate::kagan::controls::reported;
 use crate::theme::{TypeScale as _, row_height};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
-
-impl std::fmt::Debug for Staged {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Staged")
-            .field("attachment", &self.attachment)
-            .field("has_image", &self.image.is_some())
-            .field("size", &self.size)
-            .finish()
-    }
-}
-
-impl Staged {
-    pub(super) fn new(attachment: Attachment) -> Self {
-        let (image, size) = match &attachment {
-            Attachment::Image {
-                data, uri, size, ..
-            } if data.is_empty() => {
-                let image = uri
-                    .as_deref()
-                    .filter(|path| !path.trim().is_empty())
-                    .map(|path| {
-                        ImageSource::Resource(gpui::Resource::Path(Arc::from(PathBuf::from(path))))
-                    });
-                (image, *size)
-            }
-            Attachment::Image { data, size, .. } => {
-                let bytes = kg_domain::base64::decode(data).ok();
-                let size = bytes.as_ref().map_or_else(
-                    || {
-                        if *size > 0 {
-                            *size
-                        } else {
-                            data.len() as u64 * 3 / 4
-                        }
-                    },
-                    |bytes| bytes.len() as u64,
-                );
-                let image = match (image_format(&attachment), bytes) {
-                    (Some(format), Some(bytes)) => Some(ImageSource::Image(Arc::new(
-                        Image::from_bytes(format, bytes),
-                    ))),
-                    _ => None,
-                };
-                (image, size)
-            }
-            Attachment::File { size, .. } => (None, *size),
-            Attachment::Mention { .. } => (None, 0),
-        };
-        Self {
-            attachment,
-            image,
-            size,
-        }
-    }
-
-    pub(super) fn with_image(attachment: Attachment, image: Arc<Image>) -> Self {
-        let size = image.bytes.len() as u64;
-        Self {
-            attachment,
-            image: Some(ImageSource::Image(image)),
-            size,
-        }
-    }
-
-    fn name(&self) -> SharedString {
-        self.attachment.name().to_owned().into()
-    }
-
-    fn path(&self) -> Option<&str> {
-        match &self.attachment {
-            Attachment::Image { uri, .. } => uri.as_deref(),
-            Attachment::File { uri, .. } => Some(uri),
-            Attachment::Mention { .. } => None,
-        }
-    }
-
-    fn video(&self) -> bool {
-        matches!(&self.attachment, Attachment::File { mime_type: Some(mime), .. }
-            if mime.starts_with("video/"))
-    }
-}
 
 pub(super) fn plus(
     view: &mut ChatView,
@@ -844,30 +763,6 @@ fn image_kind(path: &Path) -> Option<ImageFormat> {
         "tif" | "tiff" => ImageFormat::Tiff,
         "ico" => ImageFormat::Ico,
         "pnm" => ImageFormat::Pnm,
-        _ => return None,
-    })
-}
-
-fn image_format(attachment: &Attachment) -> Option<ImageFormat> {
-    match attachment {
-        Attachment::Image {
-            name, mime_type, ..
-        } => format_of_mime(mime_type).or_else(|| image_kind(Path::new(name))),
-        Attachment::File { .. } | Attachment::Mention { .. } => None,
-    }
-}
-
-fn format_of_mime(mime: &str) -> Option<ImageFormat> {
-    Some(match mime {
-        "image/png" => ImageFormat::Png,
-        "image/jpeg" => ImageFormat::Jpeg,
-        "image/gif" => ImageFormat::Gif,
-        "image/webp" => ImageFormat::Webp,
-        "image/bmp" => ImageFormat::Bmp,
-        "image/svg+xml" => ImageFormat::Svg,
-        "image/tiff" => ImageFormat::Tiff,
-        "image/x-icon" | "image/vnd.microsoft.icon" => ImageFormat::Ico,
-        "image/x-portable-anymap" => ImageFormat::Pnm,
         _ => return None,
     })
 }

@@ -37,5 +37,5 @@ workspace = true
 kg-store = { workspace = true, features = ["test"] }
 kg-terminal = { workspace = true, features = ["test"] }
 proptest.workspace = true
-gpui-fast = { workspace = true, features = ["test-support"] }
+kg-test-macro.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

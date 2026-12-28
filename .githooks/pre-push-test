@@ -59,17 +59,19 @@ if [ "$1" = metadata ]; then
 {"packages":[
 {"id":"kg","name":"kg","dependencies":[{"name":"kg-core","kind":null},{"name":"kg-domain","kind":null},{"name":"kg-plugins","kind":null},{"name":"kg-process","kind":null},{"name":"kg-protocol","kind":null},{"name":"kg-ui","kind":null},{"name":"kg-kit","kind":null},{"name":"kg-core","kind":"dev"},{"name":"kg-client","kind":"dev"}]},
 {"id":"kg-client","name":"kg-client","dependencies":[{"name":"kg-domain","kind":null},{"name":"kg-protocol","kind":null}]},
-{"id":"kg-ui","name":"kg-ui","features":{"default":["desktop"],"desktop":["dep:kg-plugins","dep:kg-webview"]},"dependencies":[{"name":"kg-core","kind":null},{"name":"kg-domain","kind":null},{"name":"kg-plugins","kind":null,"optional":true},{"name":"kg-webview","kind":null,"optional":true},{"name":"kg-kit","kind":null},{"name":"kg-core","kind":"dev"},{"name":"kg-plugins","kind":"dev"},{"name":"kg-store","kind":"dev"},{"name":"kg-kit","kind":"dev"}]},
+{"id":"kg-ui","name":"kg-ui","features":{"default":["desktop"],"desktop":["dep:kg-plugins","dep:kg-webview","kg-ui-shared/desktop"]},"dependencies":[{"name":"kg-core","kind":null},{"name":"kg-domain","kind":null},{"name":"kg-plugins","kind":null,"optional":true},{"name":"kg-webview","kind":null,"optional":true},{"name":"kg-ui-shared","kind":null},{"name":"kg-kit","kind":null},{"name":"kg-core","kind":"dev"},{"name":"kg-plugins","kind":"dev"},{"name":"kg-store","kind":"dev"},{"name":"kg-kit","kind":"dev"}]},
+{"id":"kg-ui-shared","name":"kg-ui-shared","dependencies":[{"name":"kg-domain","kind":null},{"name":"kg-kit","kind":null}]},
 {"id":"kg-plugins","name":"kg-plugins","dependencies":[{"name":"kg-core","kind":null},{"name":"kg-domain","kind":null},{"name":"kg-process","kind":null},{"name":"kg-script","kind":null},{"name":"kg-core","kind":"dev"},{"name":"kg-store","kind":"dev"}]},
 {"id":"kg-script","name":"kg-script","dependencies":[]},
-{"id":"kg-core","name":"kg-core","dependencies":[{"name":"kg-domain","kind":null},{"name":"kg-process","kind":null},{"name":"kg-store","kind":null},{"name":"kg-terminal","kind":null},{"name":"kg-store","kind":"dev"},{"name":"kg-terminal","kind":"dev"}]},
+{"id":"kg-core","name":"kg-core","dependencies":[{"name":"kg-domain","kind":null},{"name":"kg-process","kind":null},{"name":"kg-store","kind":null},{"name":"kg-terminal","kind":null},{"name":"kg-store","kind":"dev"},{"name":"kg-terminal","kind":"dev"},{"name":"kg-test-macro","kind":"dev"}]},
 {"id":"kg-store","name":"kg-store","dependencies":[{"name":"kg-domain","kind":null}]},
 {"id":"kg-domain","name":"kg-domain","dependencies":[]},
 {"id":"kg-process","name":"kg-process","dependencies":[]},
 {"id":"kg-terminal","name":"kg-terminal","dependencies":[{"name":"kg-domain","kind":null},{"name":"kg-process","kind":null}]},
 {"id":"kg-webview","name":"kg-webview","dependencies":[{"name":"kg-kit","kind":null}]},
 {"id":"kg-kit","name":"kg-kit","dependencies":[]},
-{"id":"kg-protocol","name":"kg-protocol","dependencies":[{"name":"kg-domain","kind":null}]}
+{"id":"kg-protocol","name":"kg-protocol","dependencies":[{"name":"kg-domain","kind":null}]},
+{"id":"kg-test-macro","name":"kg-test-macro","dependencies":[]}
 ],"resolve":{"nodes":[]}}
 JSON
   exit 0
@@ -161,7 +163,7 @@ new_repo() {
   repo=$tmp/repo
   rm -rf "$repo"
   mkdir -p "$repo/.githooks" "$repo/scripts" \
-    "$repo/crates/ui/src" "$repo/crates/domain/src" "$repo/crates/client/src" \
+    "$repo/crates/ui/src" "$repo/crates/ui-shared/src" "$repo/crates/domain/src" "$repo/crates/client/src" "$repo/crates/test-macro/src" \
     "$repo/.config" "$repo/assets" "$repo/docs" \
     "$repo/.github/workflows" "$repo/book" "$repo/.agents/skills" \
     "$repo/crates/core/skills"
@@ -195,12 +197,14 @@ EOF
   printf '%s\n' '# book' > "$repo/book/index.md"
   printf '%s\n' '# skills' > "$repo/.agents/skills/note.md"
   printf '%s\n' '# skills' > "$repo/crates/core/skills/note.md"
-  printf '%s\n' 'allow_expect 100' 'vendor_ceiling 0' 'crate ui 100' 'crate domain 100' 'crate store 2' 'crate core 2' 'crate protocol 2' 'crate client 2' > "$repo/.config/size-budget.txt"
+  printf '%s\n' 'allow_expect 100' 'vendor_ceiling 0' 'crate ui 100' 'crate ui-shared 2' 'crate domain 100' 'crate store 2' 'crate core 2' 'crate protocol 2' 'crate client 2' 'crate test-macro 2' > "$repo/.config/size-budget.txt"
   printf '%s\n' 'clones 0' 'duplicated_lines 0' > "$repo/.config/jscpd-baseline.txt"
   printf '%s\n' 'lock fixture' > "$repo/Cargo.lock"
   lock_hash=$("$REAL_PYTHON3" -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$repo/Cargo.lock")
   printf 'notices\ncargo-lock %s\n' "$lock_hash" > "$repo/assets/THIRD-PARTY-NOTICES.txt"
   printf '%s\n' '#![forbid(unsafe_code)]' 'fn main() {}' > "$repo/crates/ui/src/lib.rs"
+  printf '%s\n' '#![forbid(unsafe_code)]' 'fn main() {}' > "$repo/crates/ui-shared/src/lib.rs"
+  printf '%s\n' '#![forbid(unsafe_code)]' 'fn main() {}' > "$repo/crates/test-macro/src/lib.rs"
   mkdir -p "$repo/crates/store/src"
   printf '%s\n' 'fn main() {}' > "$repo/crates/domain/src/lib.rs"
   printf '%s\n' '#![forbid(unsafe_code)]' 'fn main() {}' > "$repo/crates/domain/src/lib.rs"
@@ -215,7 +219,8 @@ EOF
 ```text
 kg ──► kg-core, kg-domain, kg-kit, kg-plugins, kg-process, kg-protocol, kg-ui
 kg-client ──► kg-domain, kg-protocol
-kg-ui ──► kg-core, kg-domain, kg-kit, kg-plugins, kg-webview
+kg-ui ──► kg-core, kg-domain, kg-kit, kg-plugins, kg-ui-shared, kg-webview
+kg-ui-shared ──► kg-domain, kg-kit
 kg-plugins ──► kg-core, kg-domain, kg-process, kg-script
 kg-script ──►
 kg-protocol ──► kg-domain
@@ -226,9 +231,10 @@ kg-process ──►
 kg-terminal ──► kg-domain, kg-process
 kg-webview ──► kg-kit
 kg-kit ──►
+kg-test-macro ──►
 ```
 ARCH
-  printf '%s\n' '[package]' 'name = "kg-ui"' 'version = "0.0.0"' 'edition = "2024"' '' '[features]' 'default = ["desktop"]' 'desktop = ["dep:kg-plugins", "dep:kg-webview"]' > "$repo/crates/ui/Cargo.toml"
+  printf '%s\n' '[package]' 'name = "kg-ui"' 'version = "0.0.0"' 'edition = "2024"' '' '[features]' 'default = ["desktop"]' 'desktop = ["dep:kg-plugins", "dep:kg-webview", "kg-ui-shared/desktop"]' > "$repo/crates/ui/Cargo.toml"
   printf '%s\n' '[package]' 'name = "kg-domain"' 'version = "0.0.0"' 'edition = "2024"' > "$repo/crates/domain/Cargo.toml"
   printf '%s\n' '# base' > "$repo/README.md"
   git -C "$repo" init -q -b main
@@ -474,7 +480,7 @@ not_logged 'jscpd' "ready --no-jscpd"
 
 body=$tmp/body.md
 printf '%s\n' '## What' 'Changed a thing.' '' '## Why' 'Because.' > "$body"
-cost_line="Cost: product Rust went from main's 12 to 13 (+1)."
+cost_line="Cost: product Rust went from main's 16 to 17 (+1)."
 run_ready "$body"
 expect 1 "a missing Cost line"
 grep -F -q "the body needs the line: $cost_line" "$LOG.err" ||

@@ -75,7 +75,7 @@ fn sections_render_with_counts_fold_and_pick_a_worktree(cx: &mut TestAppContext)
     std::fs::write(root.join("api").join("api.txt"), "one\ntwo\n").unwrap();
     std::fs::write(root.join("web").join("web.txt"), "two\n").unwrap();
     std::fs::write(wt.join("wt.txt"), "worktree\n").unwrap();
-    cx.executor().advance_clock(crate::kagan::changes::POLL);
+    crate::tests::kagan::refresh_open(cx);
     cx.run_until_parked();
     wait_until(cx, |cx| {
         shows(cx, window, "change-api/api.txt") && shows(cx, window, "change-web/web.txt")
@@ -121,7 +121,7 @@ fn the_fold_chevron_is_a_tab_stop_and_enter_and_space_fold_a_section(cx: &mut Te
     let (_project, _id) = thread_in(cx, window, &root);
     std::fs::write(root.join("api").join("api.txt"), "one\ntwo\n").unwrap();
     std::fs::write(root.join("web").join("web.txt"), "two\n").unwrap();
-    cx.executor().advance_clock(crate::kagan::changes::POLL);
+    crate::tests::kagan::refresh_open(cx);
     cx.run_until_parked();
     wait_until(cx, |cx| {
         shows(cx, window, "change-api/api.txt") && shows(cx, window, "change-web/web.txt")
@@ -204,7 +204,7 @@ fn clean_repositories_fold_into_one_line(cx: &mut TestAppContext) {
     init_repo(&root.join("docs"), &[("docs.txt", "one\n")]);
     let (_project, _id) = thread_in(cx, window, &root);
     std::fs::write(root.join("api").join("api.txt"), "one\ntwo\n").unwrap();
-    cx.executor().advance_clock(crate::kagan::changes::POLL);
+    crate::tests::kagan::refresh_open(cx);
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "change-api/api.txt"));
     assert_eq!(
@@ -226,7 +226,7 @@ fn a_chosen_worktree_belongs_to_its_thread(cx: &mut TestAppContext) {
     std::fs::write(root.join("api").join("api.txt"), "one\ntwo\n").unwrap();
     std::fs::write(root.join("web").join("web.txt"), "two\n").unwrap();
     std::fs::write(wt.join("wt.txt"), "worktree\n").unwrap();
-    cx.executor().advance_clock(crate::kagan::changes::POLL);
+    crate::tests::kagan::refresh_open(cx);
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "change-api/api.txt"));
     click(cx, window, "changes-worktree-api");

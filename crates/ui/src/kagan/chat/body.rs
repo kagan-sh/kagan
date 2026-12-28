@@ -24,7 +24,7 @@ use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 use kg_domain::WorkKind;
 
-pub(super) const OUTPUT_LINES: usize = 40;
+pub(super) use kg_ui_shared::chat::part::OUTPUT_LINES;
 const ARG_LINES: usize = 3;
 
 #[derive(Clone, Copy, PartialEq, Eq)]

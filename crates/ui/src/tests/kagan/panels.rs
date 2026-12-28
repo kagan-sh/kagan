@@ -5,7 +5,6 @@ use kg_domain::{ApprovalDetail, InteractionOption, Op, PluginId, PluginOp, Proje
 
 use kg_plugins::HostUi;
 
-use crate::kagan::changes::POLL;
 use kg_core::TYPING_QUIET;
 
 use super::{
@@ -306,7 +305,7 @@ fn an_open_diff_follows_the_disk_without_a_click(cx: &mut TestAppContext) {
     });
 
     std::fs::write(repo.join("notes.txt"), "one\ntwo\nthree\n").unwrap();
-    cx.executor().advance_clock(POLL);
+    crate::tests::kagan::refresh_open(cx);
     cx.run_until_parked();
     wait_until(cx, |cx| {
         open_lines(cx, &kagan)

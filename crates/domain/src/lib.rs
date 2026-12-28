@@ -22,6 +22,7 @@ mod snapshot;
 #[cfg(test)]
 mod tests;
 mod text;
+mod theme;
 mod thread_refs;
 mod update;
 
@@ -86,5 +87,6 @@ pub use record::{
 };
 pub use snapshot::HostProjection;
 pub use text::{TITLE_MAX, unsafe_char};
+pub use theme::{Color, Look, Palette, Radius, Space, TerminalColors, TypeSizes};
 pub use thread_refs::bare_ids;
 pub use update::{InstallKind, InstallWhen, UpdateOp, UpdateState, UpdateStatus, WhatsNew};

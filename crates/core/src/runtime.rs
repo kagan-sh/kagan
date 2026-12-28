@@ -11,25 +11,25 @@ type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 type LocalFuture = Pin<Box<dyn Future<Output = ()> + 'static>>;
 
 #[cfg(any(test, feature = "test"))]
-pub trait RuntimeExecutor: fmt::Debug + Send + Sync {
-    fn spawn(&self, future: BoxFuture<()>) -> Box<dyn RuntimeHandle>;
-    fn spawn_ordered(&self, future: BoxFuture<()>) -> Box<dyn RuntimeHandle>;
-    fn spawn_local(&self, future: LocalFuture) -> Box<dyn RuntimeHandle>;
-    fn spawn_blocking(&self, work: Box<dyn FnOnce() + Send + 'static>) -> Box<dyn RuntimeHandle>;
+pub trait TestExecutor: fmt::Debug + Send + Sync {
+    fn spawn(&self, future: BoxFuture<()>) -> Box<dyn TestHandle>;
+    fn spawn_ordered(&self, future: BoxFuture<()>) -> Box<dyn TestHandle>;
+    fn spawn_local(&self, future: LocalFuture) -> Box<dyn TestHandle>;
+    fn spawn_blocking(&self, work: Box<dyn FnOnce() + Send + 'static>) -> Box<dyn TestHandle>;
     fn timer(&self, duration: Duration) -> BoxFuture<()>;
     fn now(&self) -> Instant;
 }
 
 #[cfg(any(test, feature = "test"))]
 #[derive(Debug)]
-pub enum RuntimeOutcome {
+pub enum TestOutcome {
     Done,
     Panic(Box<dyn std::any::Any + Send>),
 }
 
 #[cfg(any(test, feature = "test"))]
-pub trait RuntimeHandle: Send {
-    fn poll(&mut self, cx: &mut Context<'_>) -> Poll<RuntimeOutcome>;
+pub trait TestHandle: Send {
+    fn poll(&mut self, cx: &mut Context<'_>) -> Poll<TestOutcome>;
     fn detach(self: Box<Self>);
 }
 
@@ -38,7 +38,7 @@ fn custom_task<F, D>(future: F, dispatch: D) -> RuntimeTask<F::Output>
 where
     F: Future + Send + 'static,
     F::Output: Send + 'static,
-    D: FnOnce(BoxFuture<()>) -> Box<dyn RuntimeHandle>,
+    D: FnOnce(BoxFuture<()>) -> Box<dyn TestHandle>,
 {
     let (send, receive) = tokio::sync::oneshot::channel();
     let ready = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -47,7 +47,7 @@ where
         let _ = send.send(future.await);
         done.store(true, std::sync::atomic::Ordering::Release);
     }));
-    RuntimeTask(Some(TaskInner::Custom {
+    RuntimeTask(Some(TaskInner::Test {
         receive,
         handle,
         ready,
@@ -58,7 +58,7 @@ where
 pub enum Runtime {
     Tokio(tokio::runtime::Handle),
     #[cfg(any(test, feature = "test"))]
-    Custom(std::sync::Arc<dyn RuntimeExecutor>),
+    Test(std::sync::Arc<dyn TestExecutor>),
 }
 
 impl fmt::Debug for Runtime {
@@ -66,7 +66,7 @@ impl fmt::Debug for Runtime {
         match self {
             Self::Tokio(_) => f.write_str("Runtime::Tokio"),
             #[cfg(any(test, feature = "test"))]
-            Self::Custom(executor) => write!(f, "Runtime::Custom({executor:?})"),
+            Self::Test(executor) => write!(f, "Runtime::Test({executor:?})"),
         }
     }
 }
@@ -91,8 +91,8 @@ impl Runtime {
 
     #[cfg(any(test, feature = "test"))]
     #[must_use]
-    pub fn custom(executor: std::sync::Arc<dyn RuntimeExecutor>) -> Self {
-        Self::Custom(executor)
+    pub fn test(executor: std::sync::Arc<dyn TestExecutor>) -> Self {
+        Self::Test(executor)
     }
 
     #[cfg(any(test, feature = "test"))]
@@ -100,7 +100,7 @@ impl Runtime {
     where
         F: Future<Output = ()> + 'static,
     {
-        if let Self::Custom(executor) = self {
+        if let Self::Test(executor) = self {
             executor.spawn_local(Box::pin(future)).detach();
         }
     }
@@ -113,7 +113,7 @@ impl Runtime {
         match self {
             Self::Tokio(handle) => RuntimeTask(Some(TaskInner::Tokio(handle.spawn(future)))),
             #[cfg(any(test, feature = "test"))]
-            Self::Custom(executor) => custom_task(future, |future| executor.spawn(future)),
+            Self::Test(executor) => custom_task(future, |future| executor.spawn(future)),
         }
     }
 
@@ -125,7 +125,7 @@ impl Runtime {
         match self {
             Self::Tokio(handle) => RuntimeTask(Some(TaskInner::Tokio(handle.spawn(future)))),
             #[cfg(any(test, feature = "test"))]
-            Self::Custom(executor) => custom_task(future, |future| executor.spawn_ordered(future)),
+            Self::Test(executor) => custom_task(future, |future| executor.spawn_ordered(future)),
         }
     }
 
@@ -137,7 +137,7 @@ impl Runtime {
         match self {
             Self::Tokio(handle) => RuntimeTask(Some(TaskInner::Tokio(handle.spawn_blocking(work)))),
             #[cfg(any(test, feature = "test"))]
-            Self::Custom(executor) => {
+            Self::Test(executor) => {
                 let (send, receive) = tokio::sync::oneshot::channel();
                 let ready = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
                 let done = ready.clone();
@@ -145,7 +145,7 @@ impl Runtime {
                     let _ = send.send(work());
                     done.store(true, std::sync::atomic::Ordering::Release);
                 }));
-                RuntimeTask(Some(TaskInner::Custom {
+                RuntimeTask(Some(TaskInner::Test {
                     receive,
                     handle,
                     ready,
@@ -162,7 +162,7 @@ impl Runtime {
                 RuntimeTimer(TimerInner::Tokio(Box::pin(tokio::time::sleep(duration))))
             }
             #[cfg(any(test, feature = "test"))]
-            Self::Custom(executor) => RuntimeTimer(TimerInner::Custom(executor.timer(duration))),
+            Self::Test(executor) => RuntimeTimer(TimerInner::Test(executor.timer(duration))),
         }
     }
 
@@ -174,7 +174,7 @@ impl Runtime {
                 tokio::time::Instant::now().into_std()
             }
             #[cfg(any(test, feature = "test"))]
-            Self::Custom(executor) => executor.now(),
+            Self::Test(executor) => executor.now(),
         }
     }
 }
@@ -182,9 +182,9 @@ impl Runtime {
 enum TaskInner<T> {
     Tokio(tokio::task::JoinHandle<T>),
     #[cfg(any(test, feature = "test"))]
-    Custom {
+    Test {
         receive: tokio::sync::oneshot::Receiver<T>,
-        handle: Box<dyn RuntimeHandle>,
+        handle: Box<dyn TestHandle>,
         ready: std::sync::Arc<std::sync::atomic::AtomicBool>,
     },
     Ready(Option<T>),
@@ -263,8 +263,8 @@ impl OrderedRuntime {
                 })
             }
             #[cfg(any(test, feature = "test"))]
-            Runtime::Custom(executor) => Ok(Self {
-                runtime: Runtime::Custom(executor.clone()),
+            Runtime::Test(executor) => Ok(Self {
+                runtime: Runtime::Test(executor.clone()),
                 _owner: None,
             }),
         }
@@ -287,7 +287,7 @@ impl<T> fmt::Debug for RuntimeTask<T> {
         match &self.0 {
             Some(TaskInner::Tokio(_)) => f.write_str("RuntimeTask::Tokio"),
             #[cfg(any(test, feature = "test"))]
-            Some(TaskInner::Custom { .. }) => f.write_str("RuntimeTask::Custom"),
+            Some(TaskInner::Test { .. }) => f.write_str("RuntimeTask::Test"),
             Some(TaskInner::Ready(_)) => f.write_str("RuntimeTask::Ready"),
             #[cfg(any(test, feature = "test"))]
             Some(TaskInner::Pumped { .. }) => f.write_str("RuntimeTask::Pumped"),
@@ -314,9 +314,7 @@ impl<T> RuntimeTask<T> {
         match &self.0 {
             Some(TaskInner::Tokio(handle)) => handle.is_finished(),
             #[cfg(any(test, feature = "test"))]
-            Some(TaskInner::Custom { ready, .. }) => {
-                ready.load(std::sync::atomic::Ordering::Acquire)
-            }
+            Some(TaskInner::Test { ready, .. }) => ready.load(std::sync::atomic::Ordering::Acquire),
             Some(TaskInner::Ready(_)) => true,
             #[cfg(any(test, feature = "test"))]
             Some(TaskInner::Pumped { inner, .. }) => inner.is_ready(),
@@ -328,7 +326,7 @@ impl<T> RuntimeTask<T> {
         match self.0.take() {
             Some(TaskInner::Tokio(handle)) => drop(handle),
             #[cfg(any(test, feature = "test"))]
-            Some(TaskInner::Custom { handle, .. }) => handle.detach(),
+            Some(TaskInner::Test { handle, .. }) => handle.detach(),
             #[cfg(any(test, feature = "test"))]
             Some(TaskInner::Pumped { inner, .. }) => inner.detach(),
             Some(TaskInner::Ready(_)) | None => {}
@@ -367,13 +365,13 @@ impl<T: Unpin + 'static> Future for RuntimeTask<T> {
                 }
             },
             #[cfg(any(test, feature = "test"))]
-            TaskInner::Custom {
+            TaskInner::Test {
                 receive, handle, ..
             } => {
                 if let Poll::Ready(outcome) = handle.poll(cx) {
                     match outcome {
-                        RuntimeOutcome::Done => {}
-                        RuntimeOutcome::Panic(payload) => {
+                        TestOutcome::Done => {}
+                        TestOutcome::Panic(payload) => {
                             self.0 = None;
                             std::panic::resume_unwind(payload);
                         }
@@ -421,7 +419,7 @@ impl<T: Unpin + 'static> Future for RuntimeTask<T> {
 enum TimerInner {
     Tokio(Pin<Box<tokio::time::Sleep>>),
     #[cfg(any(test, feature = "test"))]
-    Custom(Pin<Box<dyn Future<Output = ()> + Send + 'static>>),
+    Test(Pin<Box<dyn Future<Output = ()> + Send + 'static>>),
 }
 
 pub struct RuntimeTimer(TimerInner);
@@ -431,7 +429,7 @@ impl fmt::Debug for RuntimeTimer {
         match &self.0 {
             TimerInner::Tokio(_) => f.write_str("RuntimeTimer::Tokio"),
             #[cfg(any(test, feature = "test"))]
-            TimerInner::Custom(_) => f.write_str("RuntimeTimer::Custom"),
+            TimerInner::Test(_) => f.write_str("RuntimeTimer::Test"),
         }
     }
 }
@@ -443,7 +441,7 @@ impl Future for RuntimeTimer {
         match &mut self.0 {
             TimerInner::Tokio(sleep) => sleep.as_mut().poll(cx),
             #[cfg(any(test, feature = "test"))]
-            TimerInner::Custom(task) => task.as_mut().poll(cx),
+            TimerInner::Test(task) => task.as_mut().poll(cx),
         }
     }
 }
@@ -481,13 +479,13 @@ macro_rules! test_runtime {
         use std::future::Future;
         use std::pin::Pin;
         use std::task::{Context as TaskContext, Poll};
-        use $crate::{RuntimeHandle, RuntimeOutcome};
+        use $crate::{TestHandle, TestOutcome};
         struct Handle($ui::Task<()>);
-        impl RuntimeHandle for Handle {
-            fn poll(&mut self, cx: &mut TaskContext<'_>) -> Poll<RuntimeOutcome> {
+        impl TestHandle for Handle {
+            fn poll(&mut self, cx: &mut TaskContext<'_>) -> Poll<TestOutcome> {
                 Pin::new(&mut self.0)
                     .poll(cx)
-                    .map(|()| RuntimeOutcome::Done)
+                    .map(|()| TestOutcome::Done)
             }
             fn detach(self: Box<Self>) {
                 self.0.detach();
@@ -502,23 +500,23 @@ macro_rules! test_runtime {
                 f.write_str("TestGpuiExecutor")
             }
         }
-        impl $crate::RuntimeExecutor for Executor {
+        impl $crate::TestExecutor for Executor {
             fn spawn(
                 &self,
                 future: Pin<Box<dyn Future<Output = ()> + Send + 'static>>,
-            ) -> Box<dyn RuntimeHandle> {
+            ) -> Box<dyn TestHandle> {
                 Box::new(Handle(self.background.spawn(future)))
             }
             fn spawn_ordered(
                 &self,
                 future: Pin<Box<dyn Future<Output = ()> + Send + 'static>>,
-            ) -> Box<dyn RuntimeHandle> {
+            ) -> Box<dyn TestHandle> {
                 Box::new(Handle(self.ordered.spawn(future)))
             }
             fn spawn_local(
                 &self,
                 future: Pin<Box<dyn Future<Output = ()> + 'static>>,
-            ) -> Box<dyn RuntimeHandle> {
+            ) -> Box<dyn TestHandle> {
                 use std::cell::RefCell;
                 use std::collections::HashMap;
                 use std::sync::atomic::{AtomicU64, Ordering};
@@ -553,7 +551,7 @@ macro_rules! test_runtime {
             fn spawn_blocking(
                 &self,
                 work: Box<dyn FnOnce() + Send + 'static>,
-            ) -> Box<dyn RuntimeHandle> {
+            ) -> Box<dyn TestHandle> {
                 Box::new(Handle(self.background.spawn(async move { work() })))
             }
             fn timer(
@@ -566,7 +564,7 @@ macro_rules! test_runtime {
                 self.background.now()
             }
         }
-        $crate::Runtime::custom(std::sync::Arc::new(Executor {
+        $crate::Runtime::test(std::sync::Arc::new(Executor {
             background: $executor,
             ordered: $ordered,
         }))

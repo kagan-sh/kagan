@@ -1,8 +1,9 @@
 use super::{Fixture, commit, diff_paths, expect_thread, git_in, op, program};
-use gpui::TestAppContext;
+use crate::tests::test_support::TestAppContext;
+use crate::tests::test_support::kg_test;
 use kg_domain::*;
 
-#[gpui::test]
+#[kg_test]
 async fn a_diff_lists_the_uncommitted_file_and_the_branch_commit(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let root = fixture.dir.path();
@@ -25,7 +26,7 @@ async fn a_diff_lists_the_uncommitted_file_and_the_branch_commit(cx: &mut TestAp
     assert!(branch.iter().any(|path| path == "a.txt"), "{branch:?}");
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_staged_deletion_stays_in_the_changes(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let root = fixture.dir.path();
@@ -68,7 +69,7 @@ async fn a_staged_deletion_stays_in_the_changes(cx: &mut TestAppContext) {
     assert_eq!(kept.status, DiffStatus::Modified);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn diff_revision_changes_for_binary_large_and_truncated_files(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let root = fixture.dir.path();
@@ -111,7 +112,7 @@ async fn diff_revision_changes_for_binary_large_and_truncated_files(cx: &mut Tes
     }
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_text_file_view_counts_its_lines_and_carries_its_hunks_and_text(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let root = fixture.dir.path();
@@ -140,7 +141,7 @@ async fn a_text_file_view_counts_its_lines_and_carries_its_hunks_and_text(cx: &m
     assert_eq!(view.file.as_deref(), Some("one\nTWO\nthree\nfour\n"));
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_committed_file_that_is_binary_or_too_large_says_so(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let root = fixture.dir.path();

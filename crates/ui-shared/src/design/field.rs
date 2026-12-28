@@ -1,0 +1,276 @@
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, ElementId, Entity, Focusable as _, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    px,
+};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use kg_kit::component::{FocusableExt as _, Icon, Sizable as _, Size, h_flex, v_flex};
+
+use super::{SpaceStep, TypeScale as _, fixed, space};
+use crate::ui_observe::UiObserveExt as _;
+use crate::ui_registry::Facts;
+
+pub const FORM_LABEL: f32 = 80.;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FieldNote {
+    Help(SharedString),
+    Error(SharedString),
+}
+
+impl FieldNote {
+    fn text(&self) -> &str {
+        match self {
+            Self::Help(text) | Self::Error(text) => text,
+        }
+    }
+
+    fn is_error(&self) -> bool {
+        matches!(self, Self::Error(_))
+    }
+}
+
+pub struct Field {
+    id: SharedString,
+    label: Option<SharedString>,
+    note: Option<FieldNote>,
+    focused: bool,
+    invalid: bool,
+    quiet: bool,
+    facts: Option<Facts>,
+}
+
+impl Field {
+    pub fn new(id: impl Into<SharedString>) -> Self {
+        Self {
+            id: id.into(),
+            label: None,
+            note: None,
+            focused: false,
+            invalid: false,
+            quiet: false,
+            facts: None,
+        }
+    }
+
+    #[must_use]
+    pub fn quiet(mut self) -> Self {
+        self.quiet = true;
+        self
+    }
+
+    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    #[must_use]
+    pub fn note(mut self, note: FieldNote) -> Self {
+        self.note = Some(note);
+        self
+    }
+
+    #[must_use]
+    pub fn focused(mut self, focused: bool) -> Self {
+        self.focused = focused;
+        self
+    }
+
+    #[must_use]
+    pub fn invalid(mut self, invalid: bool) -> Self {
+        self.invalid = invalid;
+        self
+    }
+
+    #[must_use]
+    pub fn facts(mut self, facts: Facts) -> Self {
+        self.facts = Some(facts);
+        self
+    }
+
+    pub fn render(self, body: impl IntoElement, cx: &App) -> AnyElement {
+        let label = self.label.map(|label| {
+            div()
+                .id(ElementId::Name(format!("{}-label", self.id).into()))
+                .ui_observe_as(Facts::label(label.clone(), label.clone()))
+                .type_body(cx)
+                .text_color(cx.theme().foreground)
+                .child(label)
+        });
+        let note = self.note.map(|note| {
+            let color = if note.is_error() {
+                cx.theme().danger
+            } else {
+                cx.theme().muted_foreground
+            };
+            let text = SharedString::from(note.text());
+            div()
+                .id(ElementId::Name(format!("{}-note", self.id).into()))
+                .ui_observe_as(Facts::label(text.clone(), text.clone()))
+                .type_caption(cx)
+                .text_color(color)
+                .child(text)
+        });
+        let focused_edge = if self.quiet {
+            cx.theme().muted_foreground
+        } else {
+            cx.theme().ring
+        };
+        let radius = cx.theme().radius;
+        let frame = div()
+            .id(ElementId::Name(self.id.clone()))
+            .relative()
+            .w_full()
+            .rounded(radius)
+            .child(body)
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .bottom_0()
+                    .rounded(radius)
+                    .when(self.focused, gpui::Styled::border_2)
+                    .when(!self.focused, gpui::Styled::border_1)
+                    .border_color(if self.invalid {
+                        cx.theme().danger
+                    } else if self.focused {
+                        focused_edge
+                    } else {
+                        cx.theme().border
+                    }),
+            );
+        let frame = match self.facts {
+            Some(facts) => frame.ui_observe_as(facts).into_any_element(),
+            None => frame.into_any_element(),
+        };
+        v_flex()
+            .w_full()
+            .gap(px(space(SpaceStep::Sm, cx)))
+            .children(label)
+            .child(frame)
+            .children(note)
+            .into_any_element()
+    }
+}
+
+#[must_use]
+pub fn flush_input(state: &Entity<InputState>) -> Input {
+    Input::new(state).bordered(false).focus_ring(false).px_0()
+}
+
+pub fn flush_body(state: &Entity<TextareaState>, cx: &App) -> gpui::Div {
+    let size = Size::Small;
+    let inset = size.input_px();
+    div().ml(-inset).mr(-inset).child(
+        Textarea::new(state)
+            .with_size(size)
+            .bordered(false)
+            .appearance(false)
+            .px_0()
+            .text_size(px(crate::theme::type_body(cx))),
+    )
+}
+
+pub fn search_field(
+    id: &str,
+    name: impl Into<SharedString>,
+    state: &Entity<InputState>,
+    window: &Window,
+    cx: &App,
+) -> AnyElement {
+    let focused = state.focus_handle(cx).is_focused(window);
+    let muted = cx.theme().muted_foreground;
+    let clear = (!state.read(cx).value().is_empty()).then(|| clear_control(id, state, muted, cx));
+    let mut input = Input::new(state)
+        .id(ElementId::Name(format!("{id}-input").into()))
+        .appearance(false)
+        .bordered(false)
+        .focus_ring(false)
+        .text_size(px(crate::theme::type_body(cx)))
+        .min_h(px(fixed::FORM_CONTROL_HEIGHT))
+        .prefix(
+            Icon::new(kg_kit::icons::IconName::Search)
+                .with_size(px(16.))
+                .text_color(muted),
+        );
+    if let Some(clear) = clear {
+        input = input.suffix(clear);
+    }
+    Field::new(id)
+        .quiet()
+        .facts(Facts::input(name, state, cx))
+        .focused(focused)
+        .render(input, cx)
+}
+
+fn clear_control(id: &str, state: &Entity<InputState>, muted: gpui::Hsla, cx: &App) -> AnyElement {
+    let focus = state.focus_handle(cx);
+    let state = state.clone();
+    h_flex()
+        .id(ElementId::Name(format!("{id}-clear").into()))
+        .ui_observe_as(Facts::button("Clear search"))
+        .h(px(fixed::FORM_CONTROL_HEIGHT))
+        .w(px(24.))
+        .flex_shrink_0()
+        .items_center()
+        .justify_center()
+        .rounded(cx.theme().radius)
+        .cursor_pointer()
+        .hover(|clear| clear.bg(cx.theme().muted))
+        .child(
+            Icon::new(kg_kit::icons::IconName::X)
+                .with_size(px(16.))
+                .text_color(muted),
+        )
+        .on_click(move |_, window, cx| {
+            state.update(cx, |state, cx| {
+                state.set_value("", window, cx);
+                cx.emit(InputEvent::Change);
+            });
+            window.focus(&focus, cx);
+        })
+        .into_any_element()
+}
+
+pub fn inline_form(
+    id: &str,
+    rows: Vec<(&'static str, AnyElement)>,
+    actions: Vec<AnyElement>,
+    cx: &App,
+) -> AnyElement {
+    let label_width = FORM_LABEL;
+    let rows = rows.into_iter().map(|(label, field)| {
+        h_flex()
+            .w_full()
+            .items_start()
+            .gap(px(space(SpaceStep::Lg, cx)))
+            .child(
+                div()
+                    .w(px(label_width))
+                    .flex_shrink_0()
+                    .pt(px(space(SpaceStep::Xs, cx)))
+                    .type_body(cx)
+                    .text_color(cx.theme().foreground)
+                    .child(label),
+            )
+            .child(div().flex_1().min_w_0().child(field))
+    });
+    v_flex()
+        .id(ElementId::Name(id.into()))
+        .ui_container()
+        .w_full()
+        .gap(px(space(SpaceStep::Md, cx)))
+        .children(rows)
+        .child(
+            h_flex()
+                .w_full()
+                .justify_end()
+                .gap(px(space(SpaceStep::Sm, cx)))
+                .children(actions),
+        )
+        .into_any_element()
+}

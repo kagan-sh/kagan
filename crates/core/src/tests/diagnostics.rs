@@ -1,4 +1,5 @@
-use gpui::TestAppContext;
+use crate::tests::test_support::TestAppContext;
+use crate::tests::test_support::kg_test;
 use kg_domain::*;
 
 #[cfg(unix)]
@@ -8,7 +9,7 @@ use super::{
     plant_secret_plugins, wait_for_status, wait_saved,
 };
 
-#[gpui::test]
+#[kg_test]
 async fn diagnostics_writes_a_new_file_without_the_screen(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     #[cfg(windows)]
@@ -57,7 +58,7 @@ async fn diagnostics_writes_a_new_file_without_the_screen(cx: &mut TestAppContex
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn diagnostics_omits_secrets_and_names_bad_geometry(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let project = fixture.project.clone();

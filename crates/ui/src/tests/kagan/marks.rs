@@ -196,6 +196,31 @@ fn a_shown_thread_that_goes_idle_is_never_needs_you(cx: &mut TestAppContext) {
     );
 }
 
+#[cfg(unix)]
+#[gpui::test]
+fn an_idle_thread_stops_the_spinner_clock(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let (thread, _agent) = working_agent(cx);
+    let mark = format!("thread-mark-{}", thread.0);
+    wait_for_mark(cx, window, &mark, "busy");
+    let _ = run_op(
+        cx,
+        Op::Thread(kg_domain::ThreadOp::Stop { id: thread.clone() }),
+    );
+    wait_for_mark(cx, window, &mark, "ended");
+    cx.run_until_parked();
+    let before = crate::theme::turning_marks();
+    for _ in 0..10 {
+        cx.executor().advance_clock(Duration::from_millis(50));
+        cx.run_until_parked();
+    }
+    assert_eq!(
+        crate::theme::turning_marks(),
+        before,
+        "a stopped spinner kept the animation clock running"
+    );
+}
+
 // A thread can compile for an hour, so its seal turns in bounded steps and never on every frame.
 #[cfg(unix)]
 #[gpui::test]

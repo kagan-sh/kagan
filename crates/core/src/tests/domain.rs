@@ -614,8 +614,8 @@ fn a_partial_look_keeps_every_other_default() {
     assert_eq!(look.row, 24);
     assert_eq!(look.control, crate::Look::default().control);
     assert_eq!(look.space, crate::Space::default());
-    assert_eq!(look.radius, crate::Radius::default());
-    assert_eq!(look.type_sizes, crate::TypeSizes::default());
+    assert_eq!(look.radius, kg_domain::Radius::default());
+    assert_eq!(look.type_sizes, kg_domain::TypeSizes::default());
     assert_eq!(serde_json::to_value(&file).unwrap()["look"]["row"], 24);
 }
 

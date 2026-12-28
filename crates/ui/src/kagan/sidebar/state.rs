@@ -5,14 +5,11 @@ use crate::kagan::{
 };
 use gpui::WeakEntity;
 use gpui::{Entity, FocusHandle, ScrollHandle, SharedString, Subscription, actions};
-use kg_domain::{PluginId, ProjectId, ProjectKind, ThreadId, ThreadIndicator};
+use kg_domain::{PluginId, ProjectId, ThreadId};
 use kg_kit::component::Icon;
 use kg_kit::component::menu::PopupMenu;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    path::PathBuf,
-};
 
 pub(in crate::kagan) const PLUGINS_DOOR: &str = "plugins-door";
 
@@ -119,38 +116,7 @@ pub(in crate::kagan) struct Sidebar {
     pub(super) drag_keys: Option<Subscription>,
 }
 
-#[derive(Clone)]
-pub(super) enum Kind {
-    Project {
-        id: ProjectId,
-        name: SharedString,
-        path: PathBuf,
-        open: bool,
-        kind: ProjectKind,
-    },
-    Thread {
-        id: ThreadId,
-        indicator: ThreadIndicator,
-        pinned: bool,
-        muted: bool,
-        depth: u16,
-        children: bool,
-        expanded: bool,
-        agent: Option<(&'static str, &'static str)>,
-        link: kg_domain::Link,
-        provider: String,
-        custom_icon: Option<std::sync::Arc<[u8]>>,
-    },
-}
-
-#[derive(Clone)]
-pub(super) struct Row {
-    pub(super) kind: Kind,
-    pub(super) label: SharedString,
-    pub(super) detail: Option<SharedString>,
-    pub(super) selected: bool,
-    pub(super) open: bool,
-}
+pub(super) use kg_ui_shared::thread_list::{Kind, Row};
 
 #[derive(PartialEq, Eq)]
 pub(super) struct ShowsKey {

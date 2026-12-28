@@ -10,7 +10,7 @@ use gpui::{
     AnyElement, App, ClipboardItem, FocusHandle, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, Styled as _, WeakEntity, Window, div, px, relative,
 };
-use kg_domain::{Attachment, Role, ThreadId, Timestamp};
+use kg_domain::{Attachment, Role, ThreadId};
 use kg_kit::base::SelectableText;
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::menu::ContextMenuExt as _;
@@ -406,17 +406,4 @@ pub(super) fn notice_view(id: u64, text: &str, cx: &mut App) -> AnyElement {
             .document_order(ids::order(id, 0, 0)),
         )
         .into_any_element()
-}
-
-pub(super) fn clock(at: Timestamp) -> SharedString {
-    jiff::Timestamp::from_millisecond(at.0).map_or_else(
-        |_| SharedString::default(),
-        |time| {
-            SharedString::from(
-                time.to_zoned_datetime(jiff::tz::TimeZone::system())
-                    .strftime("%H:%M")
-                    .to_string(),
-            )
-        },
-    )
 }

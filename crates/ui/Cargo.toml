@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 kg-core.workspace = true
 kg-domain.workspace = true
+kg-ui-shared.workspace = true
 kg-plugins = { workspace = true, optional = true }
 # GPUI Fast draws menus and dialogs over the native page on every desktop.
 gpui-fast = { workspace = true, features = ["offscreen"] }
@@ -24,7 +25,7 @@ markdown = "=1.0.0"
 
 [features]
 default = ["desktop"]
-desktop = ["dep:kg-plugins", "dep:kg-webview"]
+desktop = ["dep:kg-plugins", "dep:kg-webview", "kg-ui-shared/desktop"]
 
 [target.'cfg(target_os = "linux")'.dependencies]
 image = { version = "=0.25.10", default-features = false, features = ["png"] }

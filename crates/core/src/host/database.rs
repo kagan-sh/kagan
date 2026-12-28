@@ -35,7 +35,7 @@ impl Database {
                 }
             }),
             #[cfg(any(test, feature = "test"))]
-            Runtime::Custom(_) => runtime.spawn(async move {
+            Runtime::Test(_) => runtime.spawn(async move {
                 while let Ok(job) = receive.recv().await {
                     job(&mut store);
                 }

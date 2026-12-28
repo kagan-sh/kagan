@@ -18,9 +18,11 @@ kg-plugins = { version = "=0.27.0", path = "crates/plugins" }
 kg-store = { version = "=0.27.0", path = "crates/store" }
 kg-terminal = { version = "=0.27.0", path = "crates/terminal" }
 kg-ui = { version = "=0.27.0", path = "crates/ui" }
+kg-ui-shared = { version = "=0.27.0", path = "crates/ui-shared" }
 kg-webview = { version = "=0.27.0", path = "crates/webview" }
 kg-protocol = { version = "=0.27.0", path = "crates/protocol" }
 kg-kit = { version = "=0.27.0", path = "vendor/kit" }
+kg-test-macro = { version = "=0.27.0", path = "crates/test-macro" }
 
 anyhow = "=1.0.105"
 proptest = "=1.12.0"

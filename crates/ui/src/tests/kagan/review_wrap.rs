@@ -9,8 +9,6 @@ use gpui::{InputEvent as _, Modifiers, point};
 use kg_core::Workspace;
 use kg_domain::Op;
 
-use crate::kagan::changes::POLL;
-
 #[cfg(unix)]
 use super::send;
 use super::{click, open, reopen, repo_thread, row_top, show_panels, shows, wait_until};
@@ -21,7 +19,7 @@ fn wrap_lines_fits_the_review_and_survives_reopening(cx: &mut TestAppContext) {
     let (thread, repo) = repo_thread(cx, window, data.path());
     let long = "x".repeat(800);
     std::fs::write(repo.join("notes.txt"), format!("one\n{long}\nlast\n")).unwrap();
-    cx.executor().advance_clock(POLL);
+    crate::tests::kagan::refresh_open(cx);
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "change-notes.txt"));
     click(cx, window, "change-notes.txt");
@@ -77,7 +75,7 @@ fn comments_on_long_lines_stay_in_the_review(cx: &mut TestAppContext) {
         format!("one\n{}\n", "x".repeat(200)),
     )
     .unwrap();
-    cx.executor().advance_clock(POLL);
+    crate::tests::kagan::refresh_open(cx);
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "change-notes.txt"));
     click(cx, window, "change-notes.txt");

@@ -8,7 +8,6 @@ use kg_domain::{
 };
 use serde_json::{Value, json};
 
-use crate::kagan::changes::POLL;
 use crate::tests::app::picker::start_in_plain_folder;
 use crate::tests::kagan::{
     add_project, ask_yes_no, bounds_of, chord, click, drag_to, filled_with, focused_name,
@@ -18,6 +17,22 @@ use crate::tests::kagan::{
     value_of, visible_of, wait_until,
 };
 use crate::tests::plugin::{insert_plugin, plugin};
+
+fn hidden_changed_repo(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    root: &std::path::Path,
+) -> (kg_domain::ThreadId, std::path::PathBuf) {
+    let (id, repo) = repo_thread(cx, window, root);
+    if shows(cx, window, "right-sidebar") {
+        click(cx, window, "right-sidebar-toggle");
+    }
+    wait_until(cx, |cx| {
+        value_of(cx, window, "right-sidebar-toggle").as_deref() == Some("hidden, 1 changed")
+    });
+    crate::tests::kagan::refresh_open(cx);
+    (id, repo)
+}
 
 fn saved(cx: &mut TestAppContext, key: &str) -> Value {
     let get = cx.update(|cx| {
@@ -475,7 +490,7 @@ fn hidden_panels_say_the_shown_thread_has_changes(cx: &mut TestAppContext) {
     let (_thread, _repo) = repo_thread(cx, window, data.path());
     cx.simulate_window_resize(window, size(px(480.), px(720.)));
     cx.run_until_parked();
-    cx.executor().advance_clock(POLL);
+    crate::tests::kagan::refresh_open(cx);
     cx.run_until_parked();
     wait_until(cx, |cx| {
         value_of(cx, window, "right-sidebar-toggle").as_deref() == Some("hidden, 1 changed")
@@ -501,14 +516,7 @@ fn hidden_panels_say_the_shown_thread_has_changes(cx: &mut TestAppContext) {
 #[gpui::test]
 fn hidden_panels_refresh_the_changed_count_from_a_screen_event(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
-    let (id, repo) = repo_thread(cx, window, data.path());
-    if shows(cx, window, "right-sidebar") {
-        click(cx, window, "right-sidebar-toggle");
-    }
-    wait_until(cx, |cx| {
-        value_of(cx, window, "right-sidebar-toggle").as_deref() == Some("hidden, 1 changed")
-    });
-    cx.executor().advance_clock(POLL);
+    let (id, repo) = hidden_changed_repo(cx, window, data.path());
     cx.run_until_parked();
     std::fs::write(repo.join("notes.txt"), "one\ntwo\nthree\n").unwrap();
     std::fs::write(repo.join("added.txt"), "new\n").unwrap();
@@ -526,14 +534,7 @@ fn hidden_panels_refresh_the_changed_count_from_a_screen_event(cx: &mut TestAppC
 #[gpui::test]
 fn a_throttled_screen_event_still_refreshes_the_changed_count(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
-    let (id, repo) = repo_thread(cx, window, data.path());
-    if shows(cx, window, "right-sidebar") {
-        click(cx, window, "right-sidebar-toggle");
-    }
-    wait_until(cx, |cx| {
-        value_of(cx, window, "right-sidebar-toggle").as_deref() == Some("hidden, 1 changed")
-    });
-    cx.executor().advance_clock(POLL);
+    let (id, repo) = hidden_changed_repo(cx, window, data.path());
     cx.run_until_parked();
     let emit = |cx: &mut TestAppContext| {
         cx.update(|cx| {
@@ -549,7 +550,7 @@ fn a_throttled_screen_event_still_refreshes_the_changed_count(cx: &mut TestAppCo
     });
     std::fs::write(repo.join("added.txt"), "new\n").unwrap();
     emit(cx);
-    cx.executor().advance_clock(POLL);
+    crate::tests::kagan::refresh_open(cx);
     cx.run_until_parked();
     wait_until(cx, |cx| {
         value_of(cx, window, "right-sidebar-toggle").as_deref() == Some("hidden, 2 changed")
@@ -591,7 +592,7 @@ fn the_panels_door_count_clears_the_page_header(cx: &mut TestAppContext) {
     if shows(cx, window, "right-sidebar") {
         click(cx, window, "right-sidebar-toggle");
     }
-    cx.executor().advance_clock(POLL);
+    crate::tests::kagan::refresh_open(cx);
     cx.run_until_parked();
     wait_until(cx, |cx| {
         value_of(cx, window, "right-sidebar-toggle").as_deref() == Some("hidden, 4 changed")
@@ -2741,7 +2742,7 @@ fn a_theme_row_height_and_body_size_reach_the_sidebar(cx: &mut TestAppContext) {
         crate::theme::set_look_for_test(
             kg_core::Look {
                 row: 22,
-                type_sizes: kg_core::TypeSizes {
+                type_sizes: kg_domain::TypeSizes {
                     body: 12,
                     ..Default::default()
                 },
@@ -3136,7 +3137,7 @@ fn a_thread_with_nothing_to_show_opens_on_details(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let id = run_shell(cx);
     click(cx, window, &format!("thread-{}", id.0));
-    cx.executor().advance_clock(POLL);
+    crate::tests::kagan::refresh_open(cx);
     cx.run_until_parked();
     show_panels(cx, window);
     wait_until(cx, |cx| shows(cx, window, "details-header"));

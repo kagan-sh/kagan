@@ -1,6 +1,5 @@
 use gpui::{AppContext as _, TestAppContext};
 
-use crate::kagan::changes::POLL;
 use crate::tests::kagan::{
     bounds_of, click, open, present, repo_thread, run_shell, show_panels, shows, value_of,
     wait_until,
@@ -14,6 +13,15 @@ fn head(repo: &std::path::Path) -> String {
         .output()
         .unwrap();
     String::from_utf8_lossy(&out.stdout).trim().to_owned()
+}
+
+fn checkout_topic(repo: &std::path::Path) {
+    std::process::Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args(["checkout", "-qb", "topic"])
+        .status()
+        .unwrap();
 }
 
 #[gpui::test]
@@ -44,14 +52,9 @@ fn details_shows_the_folder_program_and_branch_of_the_thread(cx: &mut TestAppCon
     let copied = cx.read_from_clipboard().and_then(|item| item.text());
     assert_eq!(copied, value_of(cx, window, "details-folder"));
 
-    std::process::Command::new("git")
-        .arg("-C")
-        .arg(&repo)
-        .args(["checkout", "-qb", "topic"])
-        .status()
-        .unwrap();
+    checkout_topic(&repo);
     wait_until(cx, |cx| {
-        cx.executor().advance_clock(POLL);
+        crate::tests::kagan::refresh_open(cx);
         value_of(cx, window, "details-branch").as_deref() == Some("topic")
     });
 }
@@ -106,14 +109,9 @@ fn a_review_page_still_refreshes_the_open_details_tab(cx: &mut TestAppContext) {
     .unwrap();
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "review"));
-    std::process::Command::new("git")
-        .arg("-C")
-        .arg(&repo)
-        .args(["checkout", "-qb", "topic"])
-        .status()
-        .unwrap();
+    checkout_topic(&repo);
     wait_until(cx, |cx| {
-        cx.executor().advance_clock(POLL);
+        crate::tests::kagan::refresh_open(cx);
         cx.update(|cx| kagan.read(cx).details_branch_for_test(cx))
             .as_deref()
             == Some("topic")

@@ -1,6 +1,7 @@
 use std::time::{Duration, Instant};
 
-use gpui::TestAppContext;
+use crate::tests::test_support::TestAppContext;
+use crate::tests::test_support::kg_test;
 use kg_domain::*;
 
 use super::{Fixture, approve_pending, events, expect_thread, op, program, thread_list};
@@ -85,7 +86,7 @@ fn nightly_add(fixture: &Fixture) -> Op {
     })
 }
 
-#[gpui::test]
+#[kg_test]
 async fn socket_automation_add_with_a_risky_mode_asks_the_person(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let adding = nightly_add(&fixture);
@@ -110,7 +111,7 @@ async fn socket_automation_add_with_a_risky_mode_asks_the_person(cx: &mut TestAp
     assert_eq!(saved.name, "Nightly");
 }
 
-#[gpui::test]
+#[kg_test]
 async fn socket_automation_update_with_a_risky_mode_asks_the_person(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let OpResult::Automation(saved) = op(add(&fixture.project, None, Some(60)), cx).await.unwrap()
@@ -144,7 +145,7 @@ async fn socket_automation_update_with_a_risky_mode_asks_the_person(cx: &mut Tes
     assert!(saved.options.iter().any(|choice| choice.value == "yolo"));
 }
 
-#[gpui::test]
+#[kg_test]
 async fn socket_automation_text_change_on_a_risky_automation_asks_the_person(
     cx: &mut TestAppContext,
 ) {
@@ -216,7 +217,7 @@ async fn drive_until_sent(cx: &mut TestAppContext) -> ThreadId {
     }
 }
 
-#[gpui::test]
+#[kg_test]
 async fn add_refuses_a_missing_time_and_a_missing_project(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let neither = op(add(&fixture.project, None, None), cx).await.unwrap_err();
@@ -238,7 +239,7 @@ async fn add_refuses_a_missing_time_and_a_missing_project(cx: &mut TestAppContex
     assert!(matches!(missing, OpError::NotFound(_)), "{missing}");
 }
 
-#[gpui::test]
+#[kg_test]
 async fn an_automation_edit_does_not_reload_the_workspace(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let OpResult::Automation(saved) = op(add(&fixture.project, Some(1), None), cx).await.unwrap()
@@ -268,7 +269,7 @@ async fn an_automation_edit_does_not_reload_the_workspace(cx: &mut TestAppContex
     );
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_paused_automation_does_not_start_a_thread(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let OpResult::Automation(saved) = op(add(&fixture.project, Some(1), None), cx).await.unwrap()
@@ -297,7 +298,7 @@ async fn a_paused_automation_does_not_start_a_thread(cx: &mut TestAppContext) {
     assert_eq!(thread_ids(&automations(cx).await[0]), vec![started]);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_due_automation_starts_a_thread_and_sends_its_text(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     op(add(&fixture.project, Some(1), None), cx).await.unwrap();
@@ -315,7 +316,7 @@ async fn a_due_automation_starts_a_thread_and_sends_its_text(cx: &mut TestAppCon
     assert_eq!(thread_ids(&automations(cx).await[0]), vec![id]);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_running_thread_is_left_alone_when_the_automation_is_due_again(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     op(add(&fixture.project, Some(1), None), cx).await.unwrap();
@@ -329,7 +330,7 @@ async fn a_running_thread_is_left_alone_when_the_automation_is_due_again(cx: &mu
     assert_eq!(super::thread(&id, cx).await.status, ThreadStatus::Active);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn one_time_runs_once(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     op(add(&fixture.project, None, Some(1)), cx).await.unwrap();
@@ -342,7 +343,7 @@ async fn one_time_runs_once(cx: &mut TestAppContext) {
     assert_eq!(thread_count(cx).await, 1);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn deleting_an_automation_leaves_a_running_thread_and_starts_no_other(
     cx: &mut TestAppContext,
 ) {
@@ -363,7 +364,7 @@ async fn deleting_an_automation_leaves_a_running_thread_and_starts_no_other(
     assert_eq!(super::thread(&id, cx).await.status, ThreadStatus::Active);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_one_time_automation_that_cannot_start_waits_before_it_retries(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     op(
@@ -403,7 +404,7 @@ async fn a_one_time_automation_that_cannot_start_waits_before_it_retries(cx: &mu
     );
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_start_that_fails_before_its_thread_is_saved_is_not_a_run(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let raw = kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3")).unwrap();
@@ -449,7 +450,7 @@ async fn a_start_that_fails_before_its_thread_is_saved_is_not_a_run(cx: &mut Tes
     assert_eq!(thread_ids(&automations(cx).await[0]), vec![id]);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_store_read_error_does_not_stop_the_automation_loop(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     op(add(&fixture.project, Some(1), None), cx).await.unwrap();
@@ -464,7 +465,7 @@ async fn a_store_read_error_does_not_stop_the_automation_loop(cx: &mut TestAppCo
     assert_eq!(thread_ids(&automations(cx).await[0]), vec![id]);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn deleting_an_automation_waits_for_the_person(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let OpResult::Automation(saved) = op(add(&fixture.project, Some(1), None), cx).await.unwrap()
@@ -537,7 +538,7 @@ async fn runs_with_status(
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn three_failed_runs_in_a_row_pause_the_automation(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let OpResult::Automation(automation) = op(
@@ -620,7 +621,7 @@ async fn three_failed_runs_in_a_row_pause_the_automation(cx: &mut TestAppContext
     assert!(!automations(cx).await.remove(0).failing);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_person_question_is_reported_to_the_requester_by_title(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let OpResult::Automation(saved) = op(add(&fixture.project, Some(1), None), cx).await.unwrap()
@@ -650,7 +651,7 @@ async fn a_person_question_is_reported_to_the_requester_by_title(cx: &mut TestAp
     drop(gone_sender);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn confirmed_delete_without_requester_skips_the_question(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let OpResult::Automation(saved) = op(add(&fixture.project, Some(1), None), cx).await.unwrap()
@@ -669,7 +670,7 @@ async fn confirmed_delete_without_requester_skips_the_question(cx: &mut TestAppC
     assert!(automations(cx).await.is_empty());
 }
 
-#[gpui::test]
+#[kg_test]
 async fn confirmed_delete_with_requester_still_asks_the_person(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let OpResult::Automation(saved) = op(add(&fixture.project, Some(1), None), cx).await.unwrap()
@@ -714,7 +715,7 @@ fn a_failure_reason_is_one_short_line() {
 
 // A chosen environment is reused: the run lands in the same folder as a thread that already made
 // it, rather than in a new one of the automation's own.
-#[gpui::test]
+#[kg_test]
 async fn a_run_starts_in_the_chosen_environment_and_records_its_thread(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let made = expect_thread(fixture.run(program()), cx).await;
@@ -745,7 +746,7 @@ async fn a_run_starts_in_the_chosen_environment_and_records_its_thread(cx: &mut 
     assert!(!row.runs[0].manual);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn run_now_starts_a_manual_run_and_leaves_the_next_run_where_it_was(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let OpResult::Automation(saved) = op(add(&fixture.project, Some(60), None), cx).await.unwrap()
@@ -786,7 +787,7 @@ async fn run_now_starts_a_manual_run_and_leaves_the_next_run_where_it_was(cx: &m
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_chat_automation_sets_the_agents_options_before_it_sends_its_text(
     cx: &mut TestAppContext,
 ) {
@@ -832,7 +833,7 @@ async fn a_chat_automation_sets_the_agents_options_before_it_sends_its_text(
     assert_eq!(super::thread(&id, cx).await.link, Link::Acp);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn opening_a_page_for_a_missing_project_is_refused(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let result = op(
@@ -848,7 +849,7 @@ async fn opening_a_page_for_a_missing_project_is_refused(cx: &mut TestAppContext
     );
 }
 
-#[gpui::test]
+#[kg_test]
 async fn manual_run_is_refused_at_max_concurrent_automations(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let mut ids = Vec::new();

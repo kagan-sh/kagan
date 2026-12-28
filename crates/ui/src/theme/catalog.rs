@@ -646,6 +646,10 @@ pub(crate) fn copy_id(cx: &App) -> String {
 
 pub(crate) fn init_in(dir: PathBuf, cx: &mut App) {
     let state = cx.new(|cx| ThemeState::new(dir, cx));
+    kg_ui_shared::theme::install(
+        cx,
+        std::rc::Rc::new(crate::theme::state::UiThemeSource(state.downgrade())),
+    );
     cx.set_global(ThemeOwner(state));
 }
 

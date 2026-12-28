@@ -1,6 +1,7 @@
 use std::time::Duration;
 
-use gpui::TestAppContext;
+use crate::tests::test_support::TestAppContext;
+use crate::tests::test_support::kg_test;
 use kg_domain::*;
 
 use crate::Workspace;
@@ -104,7 +105,7 @@ async fn archived_days_ago(
         .await
 }
 
-#[gpui::test]
+#[kg_test]
 async fn deleting_the_archived_threads_asks_once_with_the_count_the_history_and_the_folder(
     cx: &mut TestAppContext,
 ) {
@@ -142,7 +143,7 @@ async fn deleting_the_archived_threads_asks_once_with_the_count_the_history_and_
 
 // A restore made while the delete question waits leaves that thread out, and the question is asked
 // again with the set it now names, so the words on screen are never the ones for the old set.
-#[gpui::test]
+#[kg_test]
 async fn a_restore_while_the_delete_waits_asks_again_with_the_new_set(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let kept = archived_title(&fixture, "Kept", cx).await;
@@ -186,7 +187,7 @@ async fn a_restore_while_the_delete_waits_asks_again_with_the_new_set(cx: &mut T
 
 // The named-threads delete asks once with the set it names and removes only it: the thread the
 // question does not name stays archived.
-#[gpui::test]
+#[kg_test]
 async fn delete_archived_many_removes_only_the_named_threads(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let kept = archived_title(&fixture, "Kept", cx).await;
@@ -219,7 +220,7 @@ async fn delete_archived_many_removes_only_the_named_threads(cx: &mut TestAppCon
 
 // Naming an owner deletes its archived dependents with it, and the question names them: the delete
 // never takes a thread apart from the tree its question names.
-#[gpui::test]
+#[kg_test]
 async fn delete_archived_many_takes_the_named_owners_archived_dependents(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let owner = expect_thread(titled(&fixture, "Owner"), cx).await;
@@ -258,7 +259,7 @@ async fn delete_archived_many_takes_the_named_owners_archived_dependents(cx: &mu
 }
 
 // Ids that name nothing archived end the delete with no question: a stale selection deletes nothing.
-#[gpui::test]
+#[kg_test]
 async fn delete_archived_many_with_nothing_archived_asks_nothing(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let live = expect_thread(titled(&fixture, "Live"), cx).await;
@@ -281,7 +282,7 @@ async fn delete_archived_many_with_nothing_archived_asks_nothing(cx: &mut TestAp
 
 // Naming a live owner must not delete its archived child: only archived threads the question names
 // go, and an unarchived id is ignored before its dependents expand.
-#[gpui::test]
+#[kg_test]
 async fn delete_archived_many_naming_a_live_owner_keeps_its_archived_child(
     cx: &mut TestAppContext,
 ) {
@@ -317,7 +318,7 @@ async fn delete_archived_many_naming_a_live_owner_keeps_its_archived_child(
 
 // A personal folder shared with a live thread is not doomed while the question waits: archiving
 // the live thread makes it doomed, so the delete asks again with the folder it now names.
-#[gpui::test]
+#[kg_test]
 async fn a_shared_folder_doomed_while_the_delete_waits_asks_again_with_the_folder(
     cx: &mut TestAppContext,
 ) {
@@ -351,7 +352,7 @@ async fn a_shared_folder_doomed_while_the_delete_waits_asks_again_with_the_folde
 // A refused worktree removal no longer refuses the whole delete: the clean threads go, the refused
 // tree stays archived and the question names it, and only an all-refused set still errors.
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn delete_archived_keeps_the_refused_trees_and_deletes_the_rest(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (kept, _) = refused_worktree(&fixture, cx).await;
@@ -404,7 +405,7 @@ async fn delete_archived_keeps_the_refused_trees_and_deletes_the_rest(cx: &mut T
 // Unarchiving the refused tree while the delete question waits drops the kept count, so the
 // delete asks again with the set it now names instead of deleting under the old words.
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn unarchiving_the_refused_tree_while_the_delete_waits_asks_again(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (kept, _) = refused_worktree(&fixture, cx).await;
@@ -441,7 +442,7 @@ async fn unarchiving_the_refused_tree_while_the_delete_waits_asks_again(cx: &mut
 // The named-threads delete partitions around a refused worktree too: the clean thread goes, the
 // refused tree stays archived, and naming only the refused tree refuses before asking.
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn delete_archived_many_partitions_around_a_refused_worktree(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (kept, _) = refused_worktree(&fixture, cx).await;
@@ -489,7 +490,7 @@ async fn delete_archived_many_partitions_around_a_refused_worktree(cx: &mut Test
 
 // An archive made while the delete question waits adds a thread the words do not name, so the
 // question is asked again: the delete never removes a thread its question did not name.
-#[gpui::test]
+#[kg_test]
 async fn an_archive_while_the_delete_waits_asks_again_with_the_new_set(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let first = expect_thread(titled(&fixture, "First"), cx).await;
@@ -518,7 +519,7 @@ async fn an_archive_while_the_delete_waits_asks_again_with_the_new_set(cx: &mut 
 
 // A restore and an archive of the same thread, made while the delete question waits, leave the set
 // as it was. The question was withdrawn, not declined: the delete asks again and deletes on approval.
-#[gpui::test]
+#[kg_test]
 async fn a_restore_and_an_archive_back_to_the_same_set_asks_again_instead_of_declining(
     cx: &mut TestAppContext,
 ) {
@@ -542,7 +543,7 @@ async fn a_restore_and_an_archive_back_to_the_same_set_asks_again_instead_of_dec
 }
 
 // A restore that leaves nothing archived ends the delete: no question waits, and the op says so.
-#[gpui::test]
+#[kg_test]
 async fn a_restore_that_leaves_nothing_archived_ends_the_delete(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let only = expect_thread(fixture.run(program()), cx).await;
@@ -575,7 +576,7 @@ async fn a_restore_that_leaves_nothing_archived_ends_the_delete(cx: &mut TestApp
     assert!(thread(&only.id, cx).await.archived_at.is_none());
 }
 
-#[gpui::test]
+#[kg_test]
 async fn deleting_the_archived_threads_removes_them_and_says_what_it_freed(
     cx: &mut TestAppContext,
 ) {
@@ -613,7 +614,7 @@ async fn deleting_the_archived_threads_removes_them_and_says_what_it_freed(
 
 // Two archived threads that share one personal folder: the folder is named in the question and
 // removed once, and neither delete finds a folder the question did not name.
-#[gpui::test]
+#[kg_test]
 async fn deleting_two_threads_in_one_personal_folder_takes_both_and_names_the_folder(
     cx: &mut TestAppContext,
 ) {
@@ -643,7 +644,7 @@ async fn deleting_two_threads_in_one_personal_folder_takes_both_and_names_the_fo
     wait_until_gone(&folder, cx);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn the_age_limit_keeps_the_threads_that_share_a_personal_folder(cx: &mut TestAppContext) {
     let fixture = Fixture::personal(cx).await;
     let (first, environment_id) = started_personal(&fixture, cx).await;
@@ -677,7 +678,7 @@ async fn the_age_limit_keeps_the_threads_that_share_a_personal_folder(cx: &mut T
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn deleting_archived_threads_with_none_left_says_so(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let OpResult::Text(result) = op(delete_archived(), cx).await.unwrap() else {
@@ -691,7 +692,7 @@ async fn deleting_archived_threads_with_none_left_says_so(cx: &mut TestAppContex
     );
 }
 
-#[gpui::test]
+#[kg_test]
 async fn the_age_limit_is_off_until_the_person_turns_it_on(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let started = expect_thread(fixture.run(program()), cx).await;
@@ -705,7 +706,7 @@ async fn the_age_limit_is_off_until_the_person_turns_it_on(cx: &mut TestAppConte
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn the_age_limit_deletes_what_is_older_than_it_and_keeps_the_rest(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let old = expect_thread(fixture.run(program()), cx).await;
@@ -732,7 +733,7 @@ async fn the_age_limit_deletes_what_is_older_than_it_and_keeps_the_rest(cx: &mut
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn the_age_limit_never_destroys_a_personal_folder(cx: &mut TestAppContext) {
     let fixture = Fixture::personal(cx).await;
     let (started, environment_id) = started_personal(&fixture, cx).await;
@@ -757,7 +758,7 @@ async fn the_age_limit_never_destroys_a_personal_folder(cx: &mut TestAppContext)
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn the_archived_delete_takes_a_chat_thread_too(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = super::acp::Agent::new(&["ses_chat"], &[]);
