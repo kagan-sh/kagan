@@ -127,8 +127,7 @@ impl Kagan {
             return Self::missing_thread();
         }
         let strip = self.render_strip(cx);
-        let body = self.replaced_body(kg_domain::Slot::Chat, window, cx);
-        let chat = view.update(cx, |view, cx| view.render_with(body, window, cx));
+        let chat = view.update(cx, |view, cx| view.render_with(None, window, cx));
         v_flex()
             .size_full()
             .children(strip)

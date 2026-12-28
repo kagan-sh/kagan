@@ -1,19 +1,3 @@
-declare module "path" {
-  export function join(...parts: string[]): string;
-  export function resolve(...parts: string[]): string;
-  export function normalize(path: string): string;
-  export function isAbsolute(path: string): boolean;
-  export function dirname(path: string): string;
-  export function basename(path: string, suffix?: string): string;
-  export function extname(path: string): string;
-  export function relative(from: string, to: string): string;
-  export function parse(path: string): { root: string; dir: string; base: string; ext: string; name: string };
-  export function format(path: { root?: string; dir?: string; base?: string; ext?: string; name?: string }): string;
-  export const sep: string;
-  export const delimiter: string;
-  const path: { join: typeof join; resolve: typeof resolve; normalize: typeof normalize; isAbsolute: typeof isAbsolute; dirname: typeof dirname; basename: typeof basename; extname: typeof extname; relative: typeof relative; parse: typeof parse; format: typeof format; sep: string; delimiter: string };
-  export default path;
-}
 declare module "os" {
   export function platform(): string;
   export function arch(): string;
@@ -59,41 +43,7 @@ declare class TextDecoder {
   readonly encoding: string;
   readonly fatal: boolean;
   readonly ignoreBOM: boolean;
-  decode(input?: ArrayBuffer | ArrayBufferView, options?: { stream?: boolean }): string;
-}
-declare class URLSearchParams {
-  constructor(init?: string | URLSearchParams | Record<string, string> | [string, string][]);
-  readonly size: number;
-  append(name: string, value: string): void;
-  delete(name: string): void;
-  get(name: string): string | null;
-  getAll(name: string): string[];
-  has(name: string): boolean;
-  set(name: string, value: string): void;
-  sort(): void;
-  toString(): string;
-  entries(): IterableIterator<[string, string]>;
-  keys(): IterableIterator<string>;
-  values(): IterableIterator<string>;
-  forEach(callback: (value: string, key: string, parent: URLSearchParams) => void, thisArg?: unknown): void;
-  [Symbol.iterator](): IterableIterator<[string, string]>;
-}
-declare class URL {
-  constructor(input: string, base?: string);
-  href: string;
-  readonly origin: string;
-  protocol: string;
-  username: string;
-  password: string;
-  host: string;
-  hostname: string;
-  port: string;
-  pathname: string;
-  search: string;
-  readonly searchParams: URLSearchParams;
-  hash: string;
-  toString(): string;
-  toJSON(): string;
+  decode(input?: ArrayBuffer | ArrayBufferView): string;
 }
 declare interface Response {
   readonly status: number;
@@ -105,7 +55,7 @@ declare interface Response {
   arrayBuffer(): Promise<ArrayBuffer>;
   bytes(): Promise<Uint8Array>;
 }
-declare function fetch(input: string | URL, init?: { method?: string; headers?: Record<string, string>; body?: string | Uint8Array }): Promise<Response>;
+declare function fetch(input: string, init?: { method?: string; headers?: Record<string, string>; body?: string | Uint8Array }): Promise<Response>;
 declare const localStorage: {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;

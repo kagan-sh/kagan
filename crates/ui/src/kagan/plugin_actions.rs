@@ -1,8 +1,8 @@
 pub(super) mod state;
 use crate::kagan::plugin_actions::state::{
-    AddIndex, CheckPluginUpdates, InstallPlugin, Plugins, ReloadPlugin, RemovePlugin,
-    SearchIndexes, ShowPluginLogs, ToggleInstallForm, TogglePluginDetails, TogglePluginEnabled,
-    UpdateAllPlugins, UpdatePlugin, Updates,
+    CheckPluginUpdates, InstallPlugin, Plugins, ReloadPlugin, RemovePlugin, ShowPluginLogs,
+    ToggleInstallForm, TogglePluginDetails, TogglePluginEnabled, UpdateAllPlugins, UpdatePlugin,
+    Updates,
 };
 use std::path::Path;
 
@@ -27,21 +27,11 @@ pub(crate) fn bindings() -> Vec<KeyBinding> {
         KeyBinding::new("l", ShowPluginLogs, Some("PluginRow")),
         KeyBinding::new("x", RemovePlugin, Some("PluginRow")),
         KeyBinding::new("enter", InstallPlugin, Some("PluginInstall")),
-        KeyBinding::new("enter", AddIndex, Some("PluginIndex")),
-        KeyBinding::new("enter", SearchIndexes, Some("PluginSearch")),
     ]
 }
 
 impl Plugins {
     pub(super) fn new(window: &mut Window, cx: &mut Context<Kagan>) -> Self {
-        let index =
-            cx.new(|cx| InputState::new(window, cx).placeholder("git:<url>@<ref> or a folder"));
-        let index_watch = cx.subscribe(&index, |this, _, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change) {
-                this.plugins.index_error = None;
-                cx.notify();
-            }
-        });
         let source =
             cx.new(|cx| InputState::new(window, cx).placeholder("Folder path or git:<url>@<ref>"));
         let source_watch = cx.subscribe(&source, |_, _, event: &InputEvent, cx| {
@@ -58,13 +48,8 @@ impl Plugins {
             expanded: None,
             logs: None,
             focus: None,
-            index,
-            index_error: None,
-            query: cx.new(|cx| InputState::new(window, cx).placeholder("Plugin name or words")),
-            found: None,
             load: Task::ready(()),
             ops: Vec::new(),
-            _index_watch: index_watch,
             _source_watch: source_watch,
         }
     }
@@ -152,16 +137,6 @@ impl Kagan {
             },
             cx,
         );
-    }
-
-    pub(super) fn run_plugin_op(
-        &mut self,
-        op: PluginOp,
-        finish: impl FnOnce(&mut Self, Result<OpResult, OpError>, &mut Context<Self>) + 'static,
-        cx: &mut Context<Self>,
-    ) {
-        let task = crate::kagan::dispatch::send(Op::Plugin(op), cx);
-        self.after_plugin_op(task, finish, cx);
     }
 
     pub(super) fn run_plugin_op_person_only(

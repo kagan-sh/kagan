@@ -4192,7 +4192,6 @@ dependencies = [
  "kg-process",
  "kg-script",
  "kg-store",
- "objc2-foundation 0.3.2",
  "rusqlite",
  "serde",
  "serde_json",
@@ -4200,10 +4199,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.24",
  "tokio",
- "tree-sitter",
- "tree-sitter-javascript",
  "url",
- "uuid",
  "windows-native-keyring-store",
  "windows-sys 0.101.0",
  "zbus-secret-service-keyring-store",
@@ -4246,7 +4242,6 @@ dependencies = [
  "sha2 0.11.3",
  "tempfile",
  "thiserror 2.0.24",
- "url",
  "windows-sys 0.101.0",
 ]
 
@@ -7027,12 +7022,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d08889ec5408683408db66ad89e0e1f93dff55c73a4ccc71c427d5b277ee47e6"
 
 [[package]]
-name = "streaming-iterator"
-version = "0.1.9"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2b2231b7c3057d5e4ad0156fb3dc807d900806020c5ffa3ee6ff2c8c76fb8520"
-
-[[package]]
 name = "strict-num"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7529,34 +7518,6 @@ checksum = "db97caf9d906fbde555dd62fa95ddba9eecfd14cb388e4f491a66d74cd5fb79a"
 dependencies = [
  "once_cell",
 ]
-
-[[package]]
-name = "tree-sitter"
-version = "0.27.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8221f172d73e6d0f86fda99359d832340b3d96fa9e7a16893dd3dba485621efc"
-dependencies = [
- "cc",
- "regex",
- "streaming-iterator",
- "tree-sitter-language",
-]
-
-[[package]]
-name = "tree-sitter-javascript"
-version = "0.25.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "68204f2abc0627a90bdf06e605f5c470aa26fdcb2081ea553a04bdad756693f5"
-dependencies = [
- "cc",
- "tree-sitter-language",
-]
-
-[[package]]
-name = "tree-sitter-language"
-version = "0.1.9"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d0af592be68c579aa78a16846bd19422978c3c52e438523d45ff5d1bff1f9d4a"
 
 [[package]]
 name = "ttf-parser"

@@ -221,7 +221,7 @@ async fn a_claude_thread_gets_kagan_flags_env_and_skills(cx: &mut TestAppContext
     assert!(plugin.join("skills/kg-plugin-authoring/SKILL.md").exists());
     assert!(
         plugin
-            .join("skills/kg-plugin-authoring/references/chat.md")
+            .join("skills/kg-plugin-authoring/references/ui-controls.md")
             .exists()
     );
     assert!(plugin.join("skills/demo/notes.md").exists());

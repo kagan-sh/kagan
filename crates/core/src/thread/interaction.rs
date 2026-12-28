@@ -107,9 +107,6 @@ pub(crate) async fn ask(
     ask: Ask,
     requester: Option<Requester>,
 ) -> Result<OpResult> {
-    if handle.read(|workspace, _| workspace.blocks_approvals())? {
-        return Err(OpError::Invalid(crate::NO_ONE_HERE.into()));
-    }
     let Prepared {
         id,
         title,

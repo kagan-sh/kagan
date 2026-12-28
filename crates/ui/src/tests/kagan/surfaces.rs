@@ -1,6 +1,6 @@
 use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
 use kg_core::Workspace;
-use kg_domain::{Op, OpError, OpResult, PluginId, PluginOp};
+use kg_domain::{Op, OpError, OpResult, PluginId};
 
 use kg_plugins::PluginHost;
 
@@ -27,17 +27,7 @@ fn reloading_a_plugin_mounts_its_panel_again(cx: &mut TestAppContext) {
         .update(|cx| PluginHost::global(cx).read(cx).generation(&id))
         .expect("the page plugin has loaded");
 
-    let reload = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Plugin(PluginOp::Reload {
-                id: id.clone(),
-                thread_id: None,
-            }),
-            cx,
-        )
-    });
-    cx.foreground_executor().block_test(reload).unwrap();
-    cx.run_until_parked();
+    super::plugins::reload_plugin(cx, &id);
 
     let after = cx
         .update(|cx| PluginHost::global(cx).read(cx).generation(&id))

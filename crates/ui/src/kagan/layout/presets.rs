@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use gpui::{App, AppContext as _, Entity, Global};
-use kg_domain::{LayoutPreset, Op, PluginId, PreferenceOp, Slot, SlotChoice, prefs};
+use kg_domain::{LayoutPreset, Op, PreferenceOp, prefs};
 use serde_json::json;
 
 use crate::HostClient;
@@ -201,13 +201,6 @@ fn write(key: impl Into<String>, value: serde_json::Value, action: &PersonAction
     }
 }
 
-fn slot_offered(cx: &App, slot: Slot, plugin: &PluginId) -> bool {
-    kg_plugins::contributions(cx).is_ok_and(|list| {
-        list.iter()
-            .any(|(id, ui)| id == plugin && ui.replacement(slot).is_some())
-    })
-}
-
 pub(crate) fn apply(preset: &LayoutPreset, action: &PersonAction, cx: &mut App) {
     write(
         super::key(prefs::LEFT_SIDEBAR),
@@ -257,16 +250,4 @@ pub(crate) fn apply(preset: &LayoutPreset, action: &PersonAction, cx: &mut App) 
         action,
         cx,
     );
-    let slots: Vec<(Slot, SlotChoice)> = Slot::ALL
-        .into_iter()
-        .map(|slot| {
-            (
-                slot,
-                preset.slot_choice(slot, |id| slot_offered(cx, slot, id)),
-            )
-        })
-        .collect();
-    for (slot, choice) in slots {
-        write(slot.preference(), json!(choice.to_string()), action, cx);
-    }
 }

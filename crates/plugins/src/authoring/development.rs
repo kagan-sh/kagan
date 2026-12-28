@@ -1,12 +1,9 @@
-use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::io::{Read as _, Seek as _};
 use std::path::{Path, PathBuf};
 
 use kg_domain::{OpError, OpResult};
-use tree_sitter::Node;
 
-use super::script::javascript_parser;
 use crate::{Result, discover};
 
 fn folder_error(path: &Path, error: std::io::Error) -> OpError {
@@ -108,21 +105,9 @@ pub(crate) fn types(root: &Path) -> Result<Vec<PathBuf>> {
     Ok(files)
 }
 
-/// Checks a plugin's declarations and returns the problems that do not stop it from loading.
+/// Checks a plugin's manifest and pages and returns the problems that do not stop it from loading.
 pub(crate) fn check(root: &Path, data_dir: &Path) -> Result<Vec<String>> {
     let discovered = discover(root, data_dir)?;
-    let outdated = discovered.manifest.outdated_reasons();
-    if !outdated.is_empty() {
-        return Err(OpError::Invalid(outdated.join("\n")));
-    }
-    let source = std::fs::read_to_string(root.join(&discovered.manifest.entry))?;
-    exports(&source).map_err(|error| match error {
-        OpError::Invalid(message) => {
-            OpError::Invalid(format!("{}: {message}", discovered.manifest.entry))
-        }
-        other => other,
-    })?;
-    super::script::check(root, &discovered.manifest.powers)?;
     let mut warnings = Vec::new();
     for panel in &discovered.manifest.ui.panels {
         let Some(web) = panel.web.as_deref() else {
@@ -142,88 +127,6 @@ pub(crate) fn check(root: &Path, data_dir: &Path) -> Result<Vec<String>> {
         }
     }
     Ok(warnings)
-}
-
-fn walk(node: Node<'_>, mut visit: impl FnMut(Node<'_>) -> bool) -> bool {
-    let mut nodes = vec![node];
-    while let Some(node) = nodes.pop() {
-        if visit(node) {
-            return true;
-        }
-        let mut cursor = node.walk();
-        nodes.extend(node.children(&mut cursor));
-    }
-    false
-}
-
-fn exports(source: &str) -> Result<BTreeSet<String>> {
-    let mut parser = javascript_parser().map_err(|error| OpError::Failed(error.to_string()))?;
-    let tree = parser
-        .parse(source, None)
-        .ok_or_else(|| OpError::Invalid("cannot parse plugin entry".into()))?;
-    if tree.root_node().has_error() {
-        let mut line = None;
-        walk(tree.root_node(), |node| {
-            if node.is_error() || node.is_missing() {
-                line = Some(node.start_position().row + 1);
-                true
-            } else {
-                false
-            }
-        });
-        return Err(match line {
-            Some(line) => OpError::Invalid(format!("invalid JavaScript at line {line}")),
-            None => OpError::Invalid("invalid JavaScript".into()),
-        });
-    }
-    let mut exports = BTreeSet::new();
-    let mut cursor = tree.root_node().walk();
-    for node in tree
-        .root_node()
-        .named_children(&mut cursor)
-        .filter(|node| node.kind() == "export_statement")
-    {
-        let mut cursor = node.walk();
-        if node
-            .children(&mut cursor)
-            .any(|node| node.kind() == "default")
-        {
-            exports.insert("default".into());
-            continue;
-        }
-        if let Some(declaration) = node.child_by_field_name("declaration") {
-            exported(declaration, source, &mut exports);
-        }
-        let mut cursor = node.walk();
-        for clause in node
-            .named_children(&mut cursor)
-            .filter(|node| node.kind() == "export_clause")
-        {
-            let mut cursor = clause.walk();
-            for specifier in clause.named_children(&mut cursor) {
-                if let Some(name) = specifier
-                    .child_by_field_name("alias")
-                    .or_else(|| specifier.child_by_field_name("name"))
-                {
-                    exports.insert(source[name.byte_range()].trim_matches(['\'', '"']).into());
-                }
-            }
-        }
-    }
-    Ok(exports)
-}
-
-fn exported(node: Node<'_>, source: &str, exports: &mut BTreeSet<String>) {
-    if let Some(name) = node.child_by_field_name("name") {
-        if name.kind() == "identifier" {
-            exports.insert(source[name.byte_range()].into());
-        }
-    } else {
-        let mut cursor = node.walk();
-        for child in node.named_children(&mut cursor) {
-            exported(child, source, exports);
-        }
-    }
 }
 
 pub(crate) fn logs(path: &Path, after: u64) -> Result<OpResult> {

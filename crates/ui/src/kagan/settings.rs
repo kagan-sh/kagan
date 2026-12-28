@@ -10,7 +10,6 @@ mod appearance;
 mod command;
 mod fonts;
 mod general;
-mod indexes;
 mod installed;
 mod render;
 pub(in crate::kagan) use crate::kagan::plugin_actions::state::update_outcome;
@@ -24,7 +23,6 @@ mod pages;
 pub(super) mod plugins;
 pub(super) mod project;
 mod row;
-mod slots;
 pub(super) mod state;
 mod suggested;
 mod updates;
@@ -120,7 +118,6 @@ impl SettingsState {
             approvals: 0,
             drafts: Drafts::default(),
             keyboard: Recorder::default(),
-            advanced: false,
             section: Category::default(),
             covered: None,
             marked: None,
@@ -202,7 +199,6 @@ impl Kagan {
     pub(super) fn load_settings(&mut self, cx: &mut Context<Self>) {
         Self::load_layout(cx);
         self.load_prefs(cx);
-        self.load_slots(cx);
         self.load_terminal_size(cx);
     }
 

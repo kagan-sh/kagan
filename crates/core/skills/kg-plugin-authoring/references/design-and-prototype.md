@@ -8,9 +8,9 @@ Use by default for an open-ended new plugin request from a person: the goal is b
 
 Map every open product/UI decision as a design tree before building:
 
-- **Surface:** left panel, right panel, center page, header/menu toggle, or chat slot (see `references/manifest.md`, `references/ui-controls.md`, `references/chat.md`).
+- **Surface:** left panel, right panel, center page, or header/menu toggle (see `references/manifest.md`, `references/ui-controls.md`).
 - **Core workflow:** the main job-to-be-done, the first screen, the primary action, and the empty/loading/error/not-found states.
-- **Data and powers:** what data it reads and writes and where it lives, the smallest powers needed in `kagan.json`, and whether it needs commands, tools, CLI commands, events, schedules, status, or exports.
+- **Data and powers:** what data it reads and writes and where it lives, the smallest powers needed in `kagan.json`, and whether it needs commands, tools, CLI commands, events, schedules, or status.
 - **Key interactions:** inputs, keyboard, updates, sync, approvals, and behavior across threads and projects.
 
 Find facts yourself first: read the workspace files the plugin will touch, `kagan.d.ts` and `kagan-page.d.ts` (regenerate with `kg plugin types <path>`), existing plugins under `examples/plugins` in the kagan repo (may not exist in another project), and `references/`. Never ask the person for a fact you can check.
@@ -47,9 +47,7 @@ Back every variant with realistic in-memory stub data (fixed sample rows in `ui/
 
 Mount a small fixed bottom-centre floating variant switcher pill over the page: a `←` button, a `Variant A: <short name>` label, and a `→` button. Bind `←`/`→` keyboard shortcuts too, ignoring them while `<input>`, `<textarea>`, or `[contenteditable]` is focused. Style the pill so it is clearly temporary — visually distinct from the plugin's own UI and `.kagan-*` chrome (for example, a dashed outline and a "prototype" cue). Keep the switcher in separate CSS/JS files, since inline `<style>` and `<script>` are blocked.
 
-`kg plugin preview start <path>` runs a hidden (offscreen) kagan for your own checks, not one the person can see. Start it first, prefix `kg ui`/`kg ui screenshot` with its `KG_DATA_DIR`/`KG_SOCKET`, and verify every variant in light and dark mode at the 280 px panel width so nothing is clipped or broken; stop it with `kg plugin preview stop <id>`.
-
-Then run `kg plugin install <path>` (the person approves it once; stub data needs minimal or no powers) so they can open the panel/page and flip through the 2–3 variants live in their own kagan window with the floating switcher pill. That window has kagan's real chrome: `.kagan-*` classes, theme variables, light/dark mode, and the 280 px panel width.
+Run `kg plugin install <path>` (the person approves it once; stub data needs minimal or no powers) and `kg plugin dev <path>` on edits so they can open the panel/page and flip through the 2–3 variants live in their own kagan window with the floating switcher pill. That window has kagan's real chrome: `.kagan-*` classes, theme variables, light/dark mode, and the 280 px panel width. Verify layout with `kg ui snapshot` and `kg plugin logs <id>`; mutating page actions are refused, so the person flips variants.
 
 Ask the person's pick with `thread_ask` / `kg thread ask`, with `other: true` enabled so they can combine pieces (for example "header from B with list from A"). Offer each variant by name as an option, recommended first. If they ask for tweaks, update the prototype, reload it with `kg plugin reload <id>`, and ask again.
 
@@ -61,5 +59,5 @@ Implement the chosen design cleanly:
 
 - Real `main.js` script logic and persistence: job loop, page jobs, state, updates, and only the minimal powers the chosen design needs.
 - `.kagan-*` classes and theme variables, fitting 280 px in light and dark mode, with loading, empty, not-found, and error states.
-- Run `kg plugin check <path>`, re-preview with `kg plugin preview start <path>`, exercise the real interactions, add tests, and stop the preview with `kg plugin preview stop <id>`.
+- Run `kg plugin check <path>`, reload with `kg plugin reload <id>`, exercise the real interactions through the person or tests, and read `kg plugin logs <id>`.
 - Run `kg plugin reload <id>` so the person's installed plugin becomes the real one without the prototype switcher or stub data (they approve any new powers); if they drop the idea, remove it with `kg plugin remove <id>`.

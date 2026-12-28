@@ -188,31 +188,3 @@ fn a_finished_resume_from_an_earlier_toggle_does_not_unpause_a_later_resume(
     cx.run_until_parked();
     assert!(!cx.read(|cx| cx.global::<PluginHostGlobal>().0.read(cx).plugins_paused()));
 }
-
-#[gpui::test]
-fn safe_mode_flag_leaves_orphan_web_stores_untouched(cx: &mut TestAppContext) {
-    let data = tempfile::tempdir().unwrap();
-    let orphan = PluginId("gone.plugin".into());
-    let orphan_data = kg_core::plugin_data_dir(data.path(), &orphan);
-    crate::keep_store(&orphan_data, "board").unwrap();
-    let store = crate::web_store::store_dir(&orphan_data, "board").join("store.id");
-
-    let called = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let called_hook = std::sync::Arc::clone(&called);
-    cx.update(|cx| {
-        crate::set_store_remover(cx, move |_, done| {
-            called_hook.store(true, std::sync::atomic::Ordering::Relaxed);
-            done(crate::StoreRemoveResult::Removed);
-        });
-    });
-
-    let keep = tempfile::tempdir().unwrap();
-    let path = data.path().to_path_buf();
-    open_kept_mode(cx, &path, keep, &[], true);
-
-    assert!(
-        !called.load(std::sync::atomic::Ordering::Relaxed),
-        "safe mode tried to delete an orphan web store at boot"
-    );
-    assert!(store.is_file(), "safe mode deleted {}", store.display());
-}

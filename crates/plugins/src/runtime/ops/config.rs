@@ -5,7 +5,7 @@ use kg_domain::{ConfigOp, OpError, OpResult, PluginId, ProjectId, ThreadId};
 use serde_json::Value;
 
 use crate::host::{Hold, HostCx, hold, record};
-use crate::manifest::{self, AgentChoice, Setting, approved};
+use crate::manifest::{AgentChoice, Setting, approved};
 use crate::runtime::host::PluginHostHandle;
 use crate::{PluginHost, Result};
 
@@ -219,9 +219,6 @@ pub(in crate::runtime::ops) fn checked(
     value: Value,
 ) -> Result<Value> {
     let value = typed(key, setting, value)?;
-    if let Some(failure) = manifest::schema_failure(key, setting, &value) {
-        return Err(OpError::Invalid(failure));
-    }
     Ok(value)
 }
 

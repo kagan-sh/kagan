@@ -1,4 +1,5 @@
 use crate::kagan::web_panel::frame::frame;
+#[cfg(test)]
 use crate::kagan::web_panel::native::pages;
 use gpui::{AnyElement, App, IntoElement as _, Window, div};
 
@@ -21,6 +22,7 @@ pub(crate) use drive::{
 };
 pub(crate) use native::{clear, deliver, drop_plugin, forget, load, make_room, repaint, sync};
 
+#[cfg(test)]
 pub(crate) fn failed(slot: &str, cx: &App) -> Option<String> {
     pages::failure(slot, cx)
 }
@@ -34,7 +36,7 @@ pub(crate) use tests::inject;
 #[cfg(test)]
 pub(crate) use tests::{
     FakeControl, FakePage, TestPage, fake_page, page_failed, page_held, page_load_failed,
-    serve_page, testing_page, testing_page_retried, testing_pages, testing_set_seen,
+    testing_page, testing_page_retried, testing_pages, testing_set_seen,
 };
 #[cfg(all(test, target_os = "macos"))]
 pub(crate) use tests::{mark_stale, queue_page};

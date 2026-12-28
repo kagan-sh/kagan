@@ -10,12 +10,12 @@ use url::Url;
 
 use super::net;
 use crate::area::{from_host, to_host};
-use crate::files::{self, Root};
 use crate::manifest::Download;
 use crate::manifest::Grant;
 use crate::manifest::fetch::{HARD_MAX_DOWNLOAD_BYTES, LocalHost, local_host};
 use crate::module::{HostError, HostModule, HostValue};
 use crate::runtime::atomic::{AtomicStage, write_atomic};
+use crate::runtime::fs::roots::Root;
 
 pub(crate) const MAX_CONCURRENT_NETWORK: usize = 4;
 const MAX_REDIRECTS: usize = 10;
@@ -174,7 +174,7 @@ pub(crate) const DECLARATIONS: &str = "export function download(url: string, des
 pub(crate) fn module(
     network: &Arc<Network>,
     grant: &Grant,
-    data: &Result<Arc<files::Root>, String>,
+    data: &Result<Arc<Root>, String>,
 ) -> HostModule {
     let grants = grant.powers.downloads.clone();
     let Ok(root) = data else {

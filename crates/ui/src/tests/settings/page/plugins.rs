@@ -2,7 +2,7 @@ use std::path::Path;
 
 use gpui::TestAppContext;
 use kg_core::Workspace;
-use kg_domain::{ConfigOp, Op, OpResult, PluginId, PluginOp, PreferenceOp, Slot};
+use kg_domain::{ConfigOp, Op, OpResult, PluginId, PluginOp};
 use serde_json::json;
 
 use super::{
@@ -10,10 +10,8 @@ use super::{
     set_plugin_config, settings_text, write_plugin,
 };
 use crate::tests::kagan::{
-    click, focused_of, open_settings, open_with_plugins_then, plugin_log, present, shows, value_of,
-    wait_until,
+    click, focused_of, open_settings, open_with_plugins_then, present, shows, value_of, wait_until,
 };
-use crate::tests::plugin::{insert_plugin, plugin};
 
 const PREFS: &str = "dev.test.prefs";
 const OTHER: &str = "dev.test.other";
@@ -356,89 +354,4 @@ fn a_plugin_row_starts_with_its_controls_and_no_bullet(cx: &mut TestAppContext) 
         "the first control starts at the row's edge, with no bullet before it: {}",
         details_x - anchor_x
     );
-}
-
-#[gpui::test]
-fn an_outdated_plugin_row_says_its_sentence_and_offers_update_and_disable(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open_with_plugins_then(cx, install_outdated_git_plugin);
-    cx.run_until_parked();
-    // The saved slot names the outdated plugin; the host started before the window, so the
-    // fallback has to happen on load as well.
-    assert_eq!(
-        saved_slot(cx, Slot::Threads),
-        json!("kagan"),
-        "the saved choice becomes the built-in"
-    );
-    assert!(shows(cx, window, "sidebar-new-thread"));
-    let log = plugin_log(cx, OUTDATED);
-    assert!(
-        log.contains("The replaceable sidebar is back to built-in"),
-        "{log}"
-    );
-    assert!(
-        log.contains("the plugin is off, removed, or no longer offers it"),
-        "{log}"
-    );
-    open_settings(cx, window);
-    click(cx, window, "settings-section-installed");
-    let note = aria_label(cx, window, &format!("setting-row-{OUTDATED}-note"))
-        .expect("the outdated row has its sentence");
-    assert_eq!(note, kg_plugins::OLD_UI_SENTENCE);
-    assert!(present(cx, window, &format!("plugin-update-{OUTDATED}")));
-    assert!(present(cx, window, &format!("plugin-{OUTDATED}")));
-    let list = cx.update(|cx| Workspace::dispatch(Op::Plugin(PluginOp::List), cx));
-    let OpResult::Plugins(list) = cx.foreground_executor().block_test(list).unwrap() else {
-        panic!("list")
-    };
-    let row = list
-        .into_iter()
-        .find(|plugin| plugin.id == PluginId(OUTDATED.into()))
-        .expect("the outdated plugin");
-    assert_eq!(row.state.as_deref(), Some("outdated"));
-    assert_eq!(row.error.as_deref(), Some(kg_plugins::OLD_UI_SENTENCE));
-}
-
-fn saved_slot(cx: &mut TestAppContext, slot: Slot) -> serde_json::Value {
-    let get = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Preference(PreferenceOp::Get {
-                key: slot.preference().to_owned(),
-            }),
-            cx,
-        )
-    });
-    match cx.foreground_executor().block_test(get).unwrap() {
-        OpResult::Setting(value) => value,
-        other => panic!("{other:?}"),
-    }
-}
-
-const OUTDATED: &str = "dev.test.outdated";
-
-fn install_outdated_git_plugin(data: &Path) {
-    let root = data.join("outdated");
-    std::fs::create_dir_all(&root).unwrap();
-    let manifest = json!({
-        "id": OUTDATED,
-        "name": "Outdated",
-        "version": "1.0.0",
-        "kagan": ">=0.27.0",
-        "entry": "main.js",
-        "instructions": "An old native-view plugin.",
-        "powers": {},
-        "ui": {"panels": [{"id": "side", "title": "Side", "view": "Side", "placement": "left"}]}
-    });
-    std::fs::write(root.join("kagan.json"), manifest.to_string()).unwrap();
-    std::fs::write(root.join("main.js"), "export default class Plugin {}\n").unwrap();
-    let mut installed = plugin(
-        OUTDATED,
-        root,
-        json!({"powers": {}, "downloads": {}, "folders": {}}),
-    );
-    installed.source = "git:https://example.invalid/swap@main".into();
-    installed.commit = Some("0123456789abcdef0123456789abcdef01234567".into());
-    let store = insert_plugin(data, &installed);
-    store
-        .set_setting(Slot::Threads.preference(), &json!(OUTDATED))
-        .unwrap();
 }

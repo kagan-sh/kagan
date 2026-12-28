@@ -122,17 +122,6 @@ impl Workspace {
     pub fn plugins(&self) -> impl Future<Output = Result<Vec<Plugin>>> + use<> {
         self.call(|store| store.plugins())
     }
-    /// Whether this data folder is a preview's, which `seed_preview` made.
-    #[must_use]
-    pub fn is_preview(&self) -> bool {
-        self.preview != crate::workspace::PreviewMode::Off
-    }
-
-    #[must_use]
-    pub fn blocks_approvals(&self) -> bool {
-        self.preview == crate::workspace::PreviewMode::Headless
-    }
-
     /// # Errors
     /// When the database is closed, the id exists, or the query fails.
     pub fn insert_plugin(&self, plugin: Plugin) -> impl Future<Output = Result<()>> + use<> {
@@ -178,7 +167,6 @@ impl Workspace {
                 skills,
                 error: None,
                 note: None,
-                state: None,
             }))
         })
     }

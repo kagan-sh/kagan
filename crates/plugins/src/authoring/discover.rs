@@ -9,15 +9,10 @@ use crate::manifest::{self, Manifest};
 
 pub(crate) struct Discovered {
     pub(crate) manifest: Manifest,
-    pub(crate) schemas: Vec<Schema>,
+    pub(crate) schemas: Vec<Value>,
     pub(crate) icon: Vec<u8>,
     pub(crate) icons: BTreeMap<String, Vec<u8>>,
     pub(crate) themes: Vec<(String, ThemeFile)>,
-}
-
-pub(crate) struct Schema {
-    pub(crate) value: Value,
-    pub(crate) validator: crate::schema::Validator,
 }
 
 pub(crate) fn discover(root: &Path, data_dir: &Path) -> Result<Discovered> {
@@ -55,8 +50,7 @@ pub(crate) fn discover(root: &Path, data_dir: &Path) -> Result<Discovered> {
             if value["type"] != "object" {
                 return Err(invalid("the schema must have type object".into()));
             }
-            let validator = crate::schema::Validator::compile(&value).map_err(invalid)?;
-            Ok(Schema { value, validator })
+            Ok(value)
         })
         .collect::<Result<_>>()?;
     let themes = manifest.themes(root).map_err(|message| {

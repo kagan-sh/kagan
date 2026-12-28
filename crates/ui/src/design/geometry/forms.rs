@@ -13,7 +13,6 @@ pub(crate) const BRANCH_PREFIX_WIDTH: f32 = 220.;
 pub(crate) const THEME_CARD_HEIGHT: f32 = 72.;
 pub(crate) const THEME_SWATCH_SIZE: f32 = 14.;
 pub(crate) const THEME_SWATCH_RADIUS: f32 = 3.;
-pub(crate) const INDEX_ERROR_HEIGHT: f32 = 20.;
 pub(crate) const KEYMAP_MENU_WIDTH: f32 = 200.;
 pub(crate) const SETTINGS_SIDEBAR_WIDTH: f32 = 224.;
 pub(crate) const PLUGIN_FIELD_WIDTH: f32 = 220.;

@@ -1,5 +1,5 @@
 use crate::design::{self, Empty, SpaceStep, space};
-use crate::theme::{SpaceScale as _, Tone, TypeScale as _};
+use crate::theme::{SpaceScale as _, TypeScale as _};
 
 use gpui::{
     AnyElement, App, Context, ElementId, FocusHandle, Focusable as _, InteractiveElement,
@@ -8,7 +8,7 @@ use gpui::{
 use kg_domain::{PluginId, PluginOp, RailAction, is_git_source};
 use kg_kit::component::input::Input;
 use kg_kit::component::{ActiveTheme as _, Sizable as _, h_flex};
-use kg_plugins::{PluginHost, PluginState, PluginStatus};
+use kg_plugins::{PluginHost, PluginStatus};
 
 use super::Kagan;
 use super::row::{Group, Row, row, switch};
@@ -71,7 +71,6 @@ pub(super) fn group(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>)
             .map_or(id.0.as_str(), |status| status.name.as_str());
         rows.push(rail_row(id, name));
     }
-    rows.push(advanced_row(kagan, cx));
     super::row::group("installed", "", rows)
 }
 
@@ -84,9 +83,9 @@ fn safe_mode_row(on: bool, forced: bool, window: &mut Window, cx: &mut Context<K
     let note = if forced {
         "Started with --safe-mode. Restart kagan without it to turn plugins back on; grants and data are kept."
     } else if on {
-        "No plugin runs and built-in views fill the slots. Grants and data are kept."
+        "No plugin runs. Grants and data are kept."
     } else {
-        "Pause every plugin and fill its slots with built-in views. Grants and data are kept."
+        "Pause every plugin. Grants and data are kept."
     };
     let control = if forced {
         div().into_any_element()
@@ -128,22 +127,6 @@ fn empty_row(kagan: &Kagan, cx: &mut Context<Kagan>) -> Row {
         bare: true,
         ..row("none-empty", "", "", empty.into_any_element())
     }
-}
-
-fn advanced_row(kagan: &Kagan, cx: &mut Context<Kagan>) -> Row {
-    let open = kagan.settings.advanced;
-    let label = if open { "Hide" } else { "Show" };
-    row(
-        "advanced",
-        "Advanced",
-        "Plugin indexes: git sources kagan reads for plugins.",
-        design::Button::quiet("plugin-indexes-toggle", label)
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.settings.advanced = !this.settings.advanced;
-                cx.notify();
-            }))
-            .into_any_element(),
-    )
 }
 
 fn rail_row(id: &PluginId, name: &str) -> Row {
@@ -285,45 +268,30 @@ fn plugin_rows(
         .version
         .as_deref()
         .map_or(String::new(), |version| format!(" {version}"));
-    let outdated = match &status.state {
-        PluginState::Outdated { reason } => Some(reason.clone()),
-        PluginState::Ready => None,
-    };
     let mut parts = Vec::new();
-    if outdated.is_none() {
-        if status.error.as_deref().is_some() {
-            parts.push("Failed".to_owned());
-        } else if !status.enabled {
-            parts.push("Off".to_owned());
-        }
-        if let Some(note) = status.note.as_deref() {
-            parts.push(note.to_owned());
-        }
-        if let Some(kept) = status.kept.as_deref() {
-            parts.push(kept.to_owned());
-        }
-        let addition = addition_note(status, cx);
-        if !addition.is_empty() {
-            parts.push(addition);
-        }
+    if status.error.as_deref().is_some() {
+        parts.push("Failed".to_owned());
+    } else if !status.enabled {
+        parts.push("Off".to_owned());
     }
-    let note = outdated.clone().unwrap_or_else(|| parts.join(" · "));
-    let (head, focus) = plugin_head(kagan, status, outdated.as_deref(), window, cx);
-    let mut head = row(
+    if let Some(note) = status.note.as_deref() {
+        parts.push(note.to_owned());
+    }
+    if let Some(kept) = status.kept.as_deref() {
+        parts.push(kept.to_owned());
+    }
+    let addition = addition_note(status, cx);
+    if !addition.is_empty() {
+        parts.push(addition);
+    }
+    let note = parts.join(" · ");
+    let (head, focus) = plugin_head(kagan, status, window, cx);
+    let head = row(
         &id.0,
         &format!("{}{version}", status.name.as_str()),
         &note,
         head,
     );
-    if outdated.is_some() {
-        head.note_content = Some(
-            div()
-                .type_caption(cx)
-                .text_color(Tone::Needs.color(cx))
-                .child(note)
-                .into_any_element(),
-        );
-    }
     let mut rows = vec![head];
     if open {
         rows.push(details_row(status, &focus, cx));
@@ -339,7 +307,6 @@ fn plugin_rows(
 fn plugin_head(
     kagan: &Kagan,
     status: &PluginStatus,
-    outdated: Option<&str>,
     window: &mut Window,
     cx: &mut Context<Kagan>,
 ) -> (AnyElement, FocusHandle) {
@@ -382,7 +349,7 @@ fn plugin_head(
     };
     // The row's own controls are its anchor: a focus stop on the details and the switch, with no
     // decoration standing in for one.
-    let mut head = h_flex()
+    let head = h_flex()
         .id(ElementId::Name(format!("plugin-row-{}", id.0).into()))
         .ui_observe_as(Facts {
             role: Role::ListBoxOption,
@@ -399,14 +366,6 @@ fn plugin_head(
         .items_center()
         .type_caption(cx)
         .text_color(cx.theme().muted_foreground);
-    if outdated.is_some() && is_git_source(&status.source) {
-        head = head.child(act(
-            format!("plugin-update-{}", id.0),
-            "Update",
-            focus.clone(),
-            UpdatePlugin,
-        ));
-    }
     let head = head.child(details).child(toggle);
     let head = row_keys(head, &id, is_git_source(&status.source), cx);
     (head.into_any_element(), focus)
@@ -422,10 +381,7 @@ fn addition_note(status: &PluginStatus, cx: &mut Context<Kagan>) -> String {
         && let Some((_, ui)) = list.iter().find(|(plugin, _)| plugin == &id)
     {
         for panel in &ui.panels {
-            match (panel.replaces, panel.placement) {
-                (Some(slot), _) => parts.push(format!("offers a {}", slot.name())),
-                (None, _) => parts.push(panel.title.clone()),
-            }
+            parts.push(panel.title.clone());
         }
     }
     if let Some(host) = PluginHost::try_global(cx) {
@@ -516,9 +472,8 @@ fn details_row(status: &PluginStatus, focus: &gpui::FocusHandle, cx: &App) -> Ro
         note = format!("{note} · {extra}");
     }
     let git = is_git_source(&status.source);
-    let outdated = matches!(status.state, PluginState::Outdated { .. });
     let mut actions = h_flex().gap_sm(cx).flex_wrap();
-    if git && !outdated {
+    if git {
         actions = actions.child(act(
             format!("plugin-update-{}", id.0),
             "Update",

@@ -108,10 +108,7 @@ pub(crate) async fn action(
         {
             return Err(OpError::Invalid(REMOTE_PAGE.into()));
         }
-        if crate::HostClient::global(cx).is_preview(cx) != Some(true) {
-            return Err(OpError::Invalid(PREVIEW_ONLY.into()));
-        }
-        Ok(())
+        Err(OpError::Invalid(PREVIEW_ONLY.into()))
     })?;
     evaluate(plugin, panel, script, handle, cx).await
 }
@@ -146,12 +143,6 @@ async fn evaluate(
             crate::kagan::browser::evaluate::evaluate_view(&view, script, handle, WAIT, cx).await
         }
         #[cfg(test)]
-        Target::Fake => {
-            if let Some(hold) = super::tests::take_hold(plugin, panel) {
-                let _ = hold.entered.try_send(());
-                let _ = hold.release.recv().await;
-            }
-            Ok(super::tests::fake_reply(plugin, panel, script))
-        }
+        Target::Fake => Ok(super::tests::fake_reply(plugin, panel, script)),
     }
 }

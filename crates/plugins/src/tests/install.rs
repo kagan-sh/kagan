@@ -8,7 +8,6 @@
 use std::path::Path;
 #[cfg(unix)]
 use std::process::Command;
-use std::time::Duration;
 
 use gpui::TestAppContext;
 use kg_core::Workspace;
@@ -873,99 +872,6 @@ fn removing_a_plugin_waits_for_a_person(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn removing_a_plugin_defers_and_retries_store_delete_past_the_drop_turn(cx: &mut TestAppContext) {
-    let plugin = plugin_dir();
-    open(cx, &[installed(plugin.path())]);
-    let dropped = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let mark_drop = dropped.clone();
-    cx.update(|cx| {
-        let host = crate::PluginHost::global(cx);
-        host.update(cx, |host, _| {
-            host.set_drop_pages(std::sync::Arc::new(move |_, _| {
-                mark_drop.store(true, std::sync::atomic::Ordering::Relaxed);
-            }));
-        });
-    });
-    let attempts = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let count = attempts.clone();
-    cx.update(|cx| {
-        crate::set_store_remover(cx, move |_, done| {
-            let n = count.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-            done(if n < 3 {
-                crate::StoreRemoveResult::InUse
-            } else {
-                crate::StoreRemoveResult::Removed
-            });
-        });
-    });
-    let data = cx.update(|cx| {
-        crate::PluginHost::global(cx)
-            .read(cx)
-            .plugin_data(&PluginId(ID.into()))
-    });
-    crate::keep_store(&data, "board").expect("store");
-    let removing = plugin_op(cx, plugin_remove(ID, None));
-    answer_standalone(cx, "approve");
-    cx.run_until_parked();
-    assert!(
-        dropped.load(std::sync::atomic::Ordering::Relaxed),
-        "pages drop in the remove turn"
-    );
-    assert_eq!(
-        attempts.load(std::sync::atomic::Ordering::Relaxed),
-        0,
-        "remove_data_store waits for the native release after drop"
-    );
-    assert!(
-        crate::web_store::store_dir(&data, "board")
-            .join("store.id")
-            .is_file(),
-        "store.id stays until WebKit accepts the delete"
-    );
-    cx.executor().advance_clock(
-        crate::web_store::RELEASE_WAIT
-            .checked_sub(Duration::from_millis(1))
-            .expect("release wait"),
-    );
-    cx.run_until_parked();
-    assert_eq!(
-        attempts.load(std::sync::atomic::Ordering::Relaxed),
-        0,
-        "still inside the release wait"
-    );
-    cx.executor().advance_clock(Duration::from_millis(1));
-    cx.run_until_parked();
-    assert_eq!(
-        attempts.load(std::sync::atomic::Ordering::Relaxed),
-        1,
-        "first attempt after the release wait"
-    );
-    assert!(
-        crate::web_store::store_dir(&data, "board")
-            .join("store.id")
-            .is_file(),
-        "InUse keeps store.id for a retry"
-    );
-    cx.executor().advance_clock(Duration::from_secs(3));
-    cx.run_until_parked();
-    assert_eq!(
-        cx.foreground_executor().block_test(removing).unwrap(),
-        OpResult::Done
-    );
-    assert_eq!(
-        attempts.load(std::sync::atomic::Ordering::Relaxed),
-        3,
-        "retries InUse until Removed"
-    );
-    assert!(
-        !crate::web_store::store_dir(&data, "board")
-            .join("store.id")
-            .is_file(),
-        "store.id clears only after WebKit accepts the delete"
-    );
-}
-
-#[gpui::test]
 fn reload_stops_when_the_plugin_was_removed(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
@@ -1098,28 +1004,6 @@ fn a_second_install_is_refused_while_one_waits_for_approval(cx: &mut TestAppCont
         OpResult::Done
     );
     assert!(installing_now(cx).is_none(), "the slot is free again");
-}
-
-#[gpui::test]
-fn a_failed_store_delete_keeps_its_id_and_says_why(cx: &mut TestAppContext) {
-    cx.update(|cx| {
-        crate::set_store_remover(cx, |_, done| {
-            done(crate::StoreRemoveResult::Failed(
-                "the store is locked".into(),
-            ));
-        });
-    });
-    let removal = cx
-        .foreground_executor()
-        .block_test(crate::web_store::remove_web_stores(vec![[7; 16]]));
-    assert!(removal.removed.is_empty(), "a failed delete keeps store.id");
-    assert_eq!(
-        removal.warnings,
-        vec![
-            "the plugin is removed, but its page store was not deleted: the store is locked"
-                .to_owned()
-        ]
-    );
 }
 
 #[gpui::test]
@@ -1258,25 +1142,4 @@ fn update_all_reports_a_plugin_that_needs_approval_and_leaves_it(cx: &mut TestAp
         }
     );
     assert_eq!(records(cx)[0].commit.as_deref(), Some(first.as_str()));
-}
-
-#[gpui::test]
-fn an_uninstalled_plugins_held_store_is_deleted_by_the_retry(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let orphan = PluginId("gone.plugin".into());
-    let data = kg_core::plugin_data_dir(dir.path(), &orphan);
-    crate::keep_store(&data, "board").unwrap();
-    let store = crate::web_store::store_dir(&data, "board");
-    cx.update(|cx| {
-        crate::set_store_remover(cx, |_, done| done(crate::StoreRemoveResult::Removed));
-    });
-    let root = dir.path().to_path_buf();
-    cx.update(|cx| {
-        cx.spawn(async move |_| {
-            crate::web_store::retry_orphan_stores(&root, &std::collections::BTreeSet::new()).await;
-        })
-        .detach();
-    });
-    cx.run_until_parked();
-    assert!(!store.exists(), "{}", store.display());
 }

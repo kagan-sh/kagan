@@ -1,32 +1,10 @@
 use std::path::{Path, PathBuf};
 
-use kg_domain::{OpError, Plugin, prefs};
+use kg_domain::OpError;
 use kg_store::Store;
 
 use crate::common::closed;
 use crate::host::database::Result;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PreviewMode {
-    Off,
-    Headless,
-    Interactive,
-}
-
-pub(crate) fn preview_mode(setting: Option<&serde_json::Value>) -> PreviewMode {
-    match setting {
-        None => PreviewMode::Off,
-        Some(value)
-            if value
-                .get("interactiveApprovals")
-                .and_then(serde_json::Value::as_bool)
-                == Some(true) =>
-        {
-            PreviewMode::Interactive
-        }
-        Some(_) => PreviewMode::Headless,
-    }
-}
 
 fn ensure_personal(data_dir: &Path, store: &Store) -> Result<()> {
     let personal = data_dir.join("personal");
@@ -53,28 +31,6 @@ fn ensure_personal(data_dir: &Path, store: &Store) -> Result<()> {
     Ok(())
 }
 
-fn seed_preview_setting(data_dir: &Path, plugin: &Plugin, value: &serde_json::Value) -> Result<()> {
-    let (store, _) = open_data(data_dir)?;
-    store.insert_plugin(plugin).map_err(closed)?;
-    store.set_setting(prefs::PREVIEW, value).map_err(closed)
-}
-
-/// # Errors
-/// Fails when the folder or database cannot be opened or written.
-pub fn seed_preview(data_dir: &Path, plugin: &Plugin) -> Result<()> {
-    seed_preview_setting(data_dir, plugin, &serde_json::Value::Bool(true))
-}
-
-/// # Errors
-/// Fails when the folder or database cannot be opened or written.
-pub fn seed_preview_interactive(data_dir: &Path, plugin: &Plugin) -> Result<()> {
-    seed_preview_setting(
-        data_dir,
-        plugin,
-        &serde_json::json!({ "interactiveApprovals": true }),
-    )
-}
-
 pub(crate) fn open_data(data_dir: &Path) -> Result<(Store, PathBuf)> {
     std::fs::create_dir_all(data_dir)
         .map_err(|error| OpError::Failed(format!("{}: {error}", data_dir.display())))?;
@@ -86,7 +42,3 @@ pub(crate) fn open_data(data_dir: &Path) -> Result<(Store, PathBuf)> {
     ensure_personal(&data_dir, &store)?;
     Ok((store, data_dir))
 }
-
-#[cfg(test)]
-#[path = "data_test.rs"]
-mod tests;

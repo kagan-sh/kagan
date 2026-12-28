@@ -14,7 +14,7 @@ kg plugin dev ./hello
 ```
 
 1. `new` makes the `hello` folder with a manifest, job-loop entry module, starter web page, and type files.
-2. `check` reads the manifest and scripts without running the plugin. It refuses an outdated manifest, missing web page, syntax error, `gpui-*` import, or `kagan/*` import the host does not export, and warns on `<iframe>` or `<form>` in a page.
+2. `check` reads the manifest and web files without running the plugin. It refuses an unknown manifest key or bad manifest value, and warns on `<iframe>` or `<form>` in a page.
 3. `install` links the folder; click **Install** on the card.
 4. `dev` reloads after each save; use a second terminal for other commands. A **Hello** panel door appears in the **Plugins** shelf; open it to show its page below the threads.
 
@@ -39,7 +39,7 @@ kg plugin dev ./hello
 
 kagan refuses a manifest with an unknown key; `kg plugin check ./hello` reports errors. [docs/plugin-api.md](https://github.com/kagan-sh/kagan/blob/main/docs/plugin-api.md) lists every key, power, and JavaScript API.
 
-[`examples/plugins`](https://github.com/kagan-sh/kagan/tree/main/examples/plugins) has a panel, web panel, sidebar, review, chat, header command in the thread menu, `kg` command, theme, and a schedule that runs every minute.
+[`examples/plugins`](https://github.com/kagan-sh/kagan/tree/main/examples/plugins) has a panel, web panel, header command in the thread menu, `kg` command, theme, and a schedule that runs every minute.
 
 ## Status line
 
@@ -70,12 +70,6 @@ A click runs that command. It must have `when` set to `always` (default) so the 
 
 A plugin declaring `ui.status` starts with kagan, so the line shows without opening a panel. Without `command` it is text only. Turn **Plugin status** off in Settings → Installed, or turn the plugin off in Installed, to hide the line.
 
-## Call another plugin
-
-A plugin can ask another plugin to run a function and return JSON.
-
-The caller lists that plugin in `powers.calls`; the install screen says it asks that plugin to do work. The other plugin lists the function name in `exports`. The caller uses `call(plugin, name, input)` from `kagan/host`. A call is refused when not approved, the other plugin is disabled, or the function is not exported. A call times out after 30 seconds.
-
 ## Thread events
 
 A plugin can react when an agent turn or tool call starts and ends. List wanted events in `kagan.json`.
@@ -90,7 +84,7 @@ A plugin can react when an agent turn or tool call starts and ends. List wanted 
 1. Commit the plugin and push it.
 2. In the plugin folder, run `kg plugin share`.
 
-`share` checks the plugin and that the remote has the commit. It prints an entry for your team index, `.kagan/index.json`, and a command a teammate can run without an index: `kg plugin install git:<url>@<commit> --plugin <folder>`.
+`share` checks the plugin and that the remote has the commit. It prints an entry pinned to that commit and a command a teammate can run: `kg plugin install git:<url>@<commit> --plugin <folder>`.
 
 The entry has the exact commit. To let updates follow a branch, change that commit to the branch name.
 
@@ -99,7 +93,3 @@ Each teammate approves the plugin themselves; [Plugins](plugins.md#install) expl
 ## Get listed on kagan.sh
 
 Add the GitHub topic `kagan-plugin` to list a plugin on [kagan.sh/plugins](https://kagan.sh/plugins/). Listings are not reviewed; every install still shows the powers and asks first.
-
-## Old plugin UI
-
-A plugin made for kagan's old native plugin UI stays installed as **outdated**: it does not load or contribute, and Settings → Installed shows `Made for kagan's old plugin UI. Update it to a version for kagan 0.27.0 or later.` A manifest with a panel `view`, `ui.overlay`, string `ui.settings`, or a `kagan` floor before 0.27.0 is outdated. Update on a git install finds the newest tag that fits this kagan; folder installs and local updates refuse an outdated manifest.

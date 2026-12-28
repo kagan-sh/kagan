@@ -8,9 +8,8 @@ use serde_json::json;
 
 use crate::tests::kagan::{
     PAGE, PAGE_FRAME, approval_answer, approvals_waiting, ask_delete_plugin, assert_person_only,
-    click, install_navigator, install_page, open, open_manage_plugins,
-    open_preview_with_plugins_then, open_settings, open_with_plugins_then, present, press_key,
-    shows, ui, value_of, wait_until,
+    click, install_navigator, install_page, open, open_manage_plugins, open_settings,
+    open_with_plugins_then, present, press_key, shows, ui, value_of, wait_until,
 };
 use crate::tests::plugin::install_plugin;
 use crate::tests::plugin::surfaces::{manifest, web_panel_shown, write_plugin};
@@ -104,8 +103,8 @@ fn height_of(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> f3
 }
 
 #[gpui::test]
-fn a_plugin_panel_sits_below_the_threads_and_its_button_works(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open_preview_with_plugins_then(cx, install_frame);
+fn a_plugin_panel_sits_below_the_threads_and_shows_its_page(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_with_plugins_then(cx, install_frame);
     cx.run_until_parked();
     open_tool(cx, "dev.test.frame");
     wait_until(cx, |cx| {
@@ -121,31 +120,14 @@ fn a_plugin_panel_sits_below_the_threads_and_its_button_works(cx: &mut TestAppCo
     );
     let plugin = PluginId("dev.test.frame".into());
     let slot = "panel-dev.test.frame-hello";
-    let page = crate::kagan::web_panel::fake_page("dev.test.frame", "hello");
-    page.controls(vec![crate::kagan::web_panel::FakeControl::new(
-        "button", "Count 0",
-    )]);
     cx.update(|cx| crate::kagan::testing_page(&plugin, "hello", "ui/index.html", slot, true, cx));
     cx.update_window(window, |_, window, cx| {
         crate::ui_dispatch::render_frame(window, cx);
     })
     .unwrap();
-    let node = crate::kagan::web_panel::frame::node_id(slot);
-    assert_eq!(
-        run_op(
-            cx,
-            Op::Ui(UiOp::Click {
-                element_id: format!("{node}/1"),
-                within: None,
-                window: 0,
-            }),
-        ),
-        OpResult::Done
-    );
-    assert_eq!(page.clicked(), vec![1]);
     assert!(
         web_panel_shown(cx, window, "dev.test.frame", "hello"),
-        "the panel is still on screen after a click"
+        "the panel is still on screen"
     );
 }
 

@@ -91,11 +91,6 @@ pub(crate) fn post(host: &mut PluginHost, plugin: &PluginId, job: &Job<'_>, cx: 
 }
 
 enum OwnedJob {
-    Call {
-        name: String,
-        input: Value,
-        caller: PluginId,
-    },
     Schedule {
         name: String,
     },
@@ -135,15 +130,6 @@ enum OwnedJob {
 impl OwnedJob {
     fn of(job: &Job<'_>) -> Self {
         match job {
-            Job::Call {
-                name,
-                input,
-                caller,
-            } => Self::Call {
-                name: (*name).to_owned(),
-                input: (*input).clone(),
-                caller: (*caller).clone(),
-            },
             Job::Schedule { name } => Self::Schedule {
                 name: (*name).to_owned(),
             },
@@ -205,15 +191,6 @@ impl OwnedJob {
 
     fn as_job(&self) -> Job<'_> {
         match self {
-            Self::Call {
-                name,
-                input,
-                caller,
-            } => Job::Call {
-                name,
-                input,
-                caller,
-            },
             Self::Schedule { name } => Job::Schedule { name },
             Self::Tool {
                 name,

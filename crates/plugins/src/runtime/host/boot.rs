@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -10,10 +10,9 @@ use super::engine::Engine;
 use super::handle::{PluginHostHandle, Shared, WeakHost};
 use super::{PluginHost, SafeMode, activate, dispatch::dispatch, failed_earlier};
 use crate::PluginStrip;
-use crate::runtime::preview::Previews;
 use crate::runtime::ui_host::HostUi;
 use crate::source::clear_staging;
-use crate::{Result, index, manifest, secret, web_store};
+use crate::{Result, manifest, secret};
 
 /// Starts the plugin host without running installed plugins. Call after `Workspace::open`.
 ///
@@ -75,18 +74,15 @@ fn new_host(
         secrets: secret::Store::new(keyring_core::get_default_store(), data_dir.clone()),
         data_dir,
         installing: Arc::new(Mutex::new(None)),
-        indexes: Ok(Vec::new()),
         install_stop: Arc::new(Mutex::new(None)),
         identities: BTreeMap::new(),
         warnings: BTreeMap::new(),
-        outdated: BTreeMap::new(),
         records: BTreeMap::new(),
         running_commands: BTreeMap::new(),
         command_states: BTreeMap::new(),
         started: false,
         started_waiters: Vec::new(),
         active: BTreeMap::new(),
-        previews: Previews::new(),
         next_activation: 0,
         next_generation: 0,
         permits: BTreeMap::new(),
@@ -104,7 +100,6 @@ fn new_host(
         engine: Mutex::new(None),
         clipboard_png: Mutex::new(None),
         open_url: Mutex::new(None),
-        refresh: Mutex::new(None),
         changed: Mutex::new(None),
         setting_writer: tokio::sync::Mutex::new(()),
     });
@@ -187,15 +182,8 @@ async fn boot(
     data_dir: PathBuf,
 ) -> Result<()> {
     let dir = kg_core::plugins_dir(&data_dir);
-    let data = data_dir.clone();
     let runtime = host.runtime();
-    let indexes = runtime.spawn_blocking(move || index::load(&data));
     runtime.spawn_blocking(move || clear_staging(&dir)).await;
-    let indexes = indexes.await;
-    host.update(&mut (), |host, cx| {
-        host.indexes = indexes;
-        cx.notify();
-    });
     let workspace = host.read(&()).workspace.clone();
     let saved = workspace
         .dispatch(Op::Preference(PreferenceOp::Get {
@@ -207,11 +195,6 @@ async fn boot(
         host.set_safe_mode_preference(safe_mode, cx);
     });
     let records = records.await?;
-    let known: BTreeSet<_> = records.iter().map(|record| record.id.clone()).collect();
-    let safe_mode = host.read(&()).safe_mode();
-    if !safe_mode {
-        web_store::retry_orphan_stores(&data_dir, &known).await;
-    }
     let reads = records.iter().map(|record| {
         let root = record.root.clone();
         let data = data_dir.clone();
@@ -219,7 +202,7 @@ async fn boot(
     });
     let manifests = futures::future::join_all(reads).await;
     for (record, manifest) in records.into_iter().zip(manifests) {
-        load_record(host, record, manifest, &runtime).await;
+        load_record(host, record, manifest).await;
     }
     host.update(&mut (), PluginHost::mark_started);
     let with_status: Vec<PluginId> = host
@@ -239,16 +222,9 @@ async fn load_record(
     host: &PluginHostHandle,
     mut record: kg_domain::Plugin,
     manifest: std::result::Result<manifest::Manifest, kg_domain::OpError>,
-    runtime: &Runtime,
 ) {
-    let mut outdated = false;
     if let Ok(manifest) = manifest {
-        let reason = manifest.outdated();
-        let skills = if reason.is_some() {
-            Vec::new()
-        } else {
-            manifest.skills.clone()
-        };
+        let skills = manifest.skills.clone();
         let safe_mode = host.read(&()).safe_mode();
         if record.skills != skills && !safe_mode {
             let (id, skills) = (record.id.clone(), skills.clone());
@@ -275,21 +251,11 @@ async fn load_record(
             host.identities
                 .insert(manifest_id, (manifest_name, manifest_version));
         });
-        if let Some(reason) = manifest.outdated() {
-            let id = record.id.clone();
-            let message = reason.clone();
-            host.update(&mut (), |host, _| {
-                host.outdated.insert(id.clone(), reason);
-                host.secrets
-                    .note_later(&id, crate::Level::Warn, &message, runtime);
-            });
-            outdated = true;
-        }
     }
     host.update(&mut (), |host, _| {
         host.records.insert(record.id.clone(), record.clone());
     });
-    if record.enabled && !outdated {
+    if record.enabled {
         start_record(host, &record).await;
     }
 }
@@ -299,9 +265,7 @@ async fn listen(events: async_channel::Receiver<(Box<Event>, ProjectId)>, host: 
         let Some(host) = host.upgrade() else {
             break;
         };
-        let runtime = host.runtime();
         host.update(&mut (), |host, cx| {
-            host.previews.end_on(&event, &runtime);
             host.deliver_workspace_event(&event, &project_id, cx);
         });
     }
@@ -334,7 +298,7 @@ async fn resume_enabled(host: &PluginHostHandle) {
         state
             .records
             .values()
-            .filter(|record| record.enabled && !state.outdated.contains_key(&record.id))
+            .filter(|record| record.enabled)
             .cloned()
             .collect()
     };

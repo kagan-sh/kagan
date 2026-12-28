@@ -23,6 +23,7 @@ fn comment_row() -> gpui::Rems {
 }
 
 impl Drafts {
+    #[cfg(test)]
     pub(in crate::kagan) fn save(&mut self, thread: &ThreadId, note: DiffNote) {
         self.0.entry(thread.clone()).or_default().add_saved(note);
     }

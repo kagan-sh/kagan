@@ -97,7 +97,6 @@ impl Kagan {
             .iter_mut()
             .chain(self.screen.page_mut())
             .chain(self.right.slots.iter_mut())
-            .chain(self.slots.replaced.mounted.values_mut())
         {
             if slot.id == id && slot.generation == generation {
                 if let Some(error) = error {

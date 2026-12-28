@@ -2,18 +2,20 @@
 import { next, reply, fail } from "kagan/jobs";
 import { post } from "kagan/panel";
 import * as threads from "kagan/threads";
-import * as chat from "kagan/chat";
 import * as database from "kagan/database";
 import * as proc from "kagan/process";
-import * as files from "kagan/files";
 import * as host from "kagan/host";
 import * as programs from "kagan/programs";
 import { download } from "kagan/downloads";
-import path from "path";
 import os from "os";
 import process from "process";
 import { randomBytes, createHash } from "crypto";
 import * as fs from "fs/promises";
+
+const sep = process.platform === "win32" ? "\\" : "/";
+function joinPath(...parts) {
+  return parts.filter((part) => part !== "").join(sep);
+}
 
 let contextChanged = null;
 let legacy = false;
@@ -96,11 +98,11 @@ function setIntervalCompat(callback, cx, ms) {
 }
 
 function markerPath(name) {
-  return path.join(process.dataDir, "markers", `${name}.json`);
+  return joinPath(process.dataDir, "markers", `${name}.json`);
 }
 
 async function mark(name, value) {
-  await fs.mkdir(path.join(process.dataDir, "markers"), { recursive: true });
+  await fs.mkdir(joinPath(process.dataDir, "markers"), { recursive: true });
   await fs.writeFile(markerPath(name), JSON.stringify(value));
 }
 
@@ -125,8 +127,6 @@ async function handle(job, cx) {
       return { text: "contract instruct" };
     case "schedule":
       return await scheduled(job);
-    case "call":
-      return await called(job);
     default:
       throw new Error(`unknown job kind ${job.kind}`);
   }
@@ -165,16 +165,12 @@ async function tool(job, cx) {
   }
   if (probe === "threads") return { text: JSON.stringify(await threadsProbe(job)), isError: false };
   if (probe === "ask") return { text: JSON.stringify(await askProbe(job)), isError: false };
-  if (probe === "chat") return { text: JSON.stringify(await chatProbe(job)), isError: false };
   if (probe === "database") return { text: JSON.stringify(await databaseProbe()), isError: false };
   if (probe === "process") return { text: JSON.stringify(await processProbe(input)), isError: false };
-  if (probe === "files") return { text: JSON.stringify(await filesProbe(input)), isError: false };
   throw new Error(`unknown probe ${probe}`);
 }
 
 async function runtimeProbe(job, cx) {
-  const url = new URL("https://example.test/a?b=1");
-  const params = new URLSearchParams("c=2");
   const encoded = new TextEncoder().encode("hé");
   const fatalDecoder = new TextDecoder("utf-8", { fatal: true });
   const decoded = fatalDecoder.decode(encoded);
@@ -228,15 +224,6 @@ async function runtimeProbe(job, cx) {
     pluginId: host.pluginId(),
     legacy,
     settings: host.settings(),
-    path: {
-      join: path.join("a", "b"),
-      resolve: path.resolve("a"),
-      dirname: path.dirname("/a/b.txt"),
-      basename: path.basename("/a/b.txt"),
-      extname: path.extname("b.txt"),
-      relative: path.relative("/a/b", "/a/b/c"),
-      sep: path.sep,
-    },
     os: {
       platform: os.platform(),
       arch: typeof os.arch === "function" ? os.arch() : null,
@@ -264,12 +251,6 @@ async function runtimeProbe(job, cx) {
       text: decoded,
       fatalRejected,
     },
-    url: {
-      hostname: url.hostname,
-      pathname: url.pathname,
-      param: url.searchParams.get("b"),
-      params: params.get("c"),
-    },
     timer,
     cancelledFired,
     intervalTicks,
@@ -287,7 +268,6 @@ async function hostProbe(job) {
     "pluginId",
     "log",
     "settings",
-    "call",
     "context",
     "onContextChanged",
     "theme",
@@ -321,7 +301,6 @@ async function hostProbe(job) {
     writeClipboardPng: await attempt(() => host.writeClipboardPng("iVBORw0KGgo=")),
     setStatus: await attempt(() => host.setStatus("working", { tone: "busy", tooltip: "contract" })),
     setStatusHide: await attempt(() => host.setStatus(null)),
-    call: await attempt(() => host.call("dev.test.caller", "echo", { probe: "call" })),
   };
 }
 
@@ -336,8 +315,8 @@ async function fsProbe(input) {
   checkExports(fs, ["readFile", "writeFile", "mkdir", "readdir", "stat", "unlink", "rename", "exists"]);
   const data = process.dataDir;
   const results = {};
-  const notes = path.join(data, "notes.txt");
-  const moved = path.join(data, "moved.txt");
+  const notes = joinPath(data, "notes.txt");
+  const moved = joinPath(data, "moved.txt");
   results.existsBefore = await attempt(() => fs.exists(notes));
   results.writeFile = await attempt(() => fs.writeFile(notes, "written"));
   results.existsAfter = await attempt(() => fs.exists(notes));
@@ -352,20 +331,20 @@ async function fsProbe(input) {
     };
   });
   results.mkdir = await attempt(() =>
-    fs.mkdir(path.join(data, "nested", "deeper"), { recursive: true }),
+    fs.mkdir(joinPath(data, "nested", "deeper"), { recursive: true }),
   );
   results.readdir = await attempt(async () => (await fs.readdir(data)).sort());
   results.rename = await attempt(() => fs.rename(notes, moved));
   results.readRenamed = await attempt(() => fs.readFile(moved, "utf8"));
   results.unlink = await attempt(() => fs.unlink(moved));
   results.readRoot = await attempt(() =>
-    fs.readFile(path.join(input.readRoot, "read.txt"), "utf8"),
+    fs.readFile(joinPath(input.readRoot, "read.txt"), "utf8"),
   );
   results.readPlugin = await attempt(() =>
-    fs.readFile(path.join(input.pluginRoot, "ui", "index.html"), "utf8"),
+    fs.readFile(joinPath(input.pluginRoot, "ui", "index.html"), "utf8"),
   );
   results.writePlugin = await attempt(() =>
-    fs.writeFile(path.join(input.pluginRoot, "should-not-exist.txt"), "nope"),
+    fs.writeFile(joinPath(input.pluginRoot, "should-not-exist.txt"), "nope"),
   );
   results.dotdotRead = await attempt(() => fs.readFile(input.escapeReadPath, "utf8"));
   results.dotdotWrite = await attempt(() => fs.writeFile(input.escapeWritePath, "nope"));
@@ -375,9 +354,9 @@ async function fsProbe(input) {
 
 async function programsProbe() {
   checkExports(programs, ["list", "save", "remove"]);
-  const icons = path.join(process.dataDir, "icons");
+  const icons = joinPath(process.dataDir, "icons");
   await fs.mkdir(icons, { recursive: true });
-  await fs.writeFile(path.join(icons, "contract.svg"), "<svg></svg>");
+  await fs.writeFile(joinPath(icons, "contract.svg"), "<svg></svg>");
   const results = {};
   results.list = await attempt(() => programs.list());
   results.save = await attempt(() =>
@@ -467,7 +446,7 @@ async function storageWrite(value) {
   localStorage.setItem("contract.persist", value);
   if (typeof localStorage.flush === "function") await localStorage.flush();
   const storageFile = legacy ? "store.json" : ".local-storage.json";
-  const filePresent = await fs.exists(path.join(process.dataDir, storageFile));
+  const filePresent = await fs.exists(joinPath(process.dataDir, storageFile));
   if (!filePresent) throw new Error(`localStorage file ${storageFile} was not written`);
   let overValueRejected = false;
   try {
@@ -588,19 +567,6 @@ async function askProbe(job) {
   return { answer };
 }
 
-async function chatProbe(job) {
-  checkExports(chat, ["items", "waitItem", "approvals", "send", "cancel", "draft", "setDraft"]);
-  const id = job.threadId;
-  return {
-    items: await attempt(() => chat.items(id, { order: "asc" })),
-    waitItem: await attempt(() => chat.waitItem(id, { afterSeq: 0, timeoutMs: 1 })),
-    approvals: await attempt(() => chat.approvals(id)),
-    send: await attempt(() => chat.send(id, "hello")),
-    cancel: await attempt(() => chat.cancel(id)),
-    draft: await attempt(() => chat.draft(id)),
-    setDraft: await attempt(() => chat.setDraft(id, "draft")),
-  };
-}
 
 async function databaseProbe() {
   checkExports(database, ["migrate", "query", "run", "transaction"]);
@@ -629,15 +595,6 @@ async function processProbe(input) {
   };
 }
 
-async function filesProbe(input) {
-  checkExports(files, ["read", "list"]);
-  return {
-    read: await attempt(() =>
-      files.read(path.join(input.readRoot, "read.txt"), { offset: 0, maxBytes: 64 }),
-    ),
-    list: await attempt(() => files.list(input.readRoot)),
-  };
-}
 
 async function command(job, cx) {
   if (job.command === "ping") {
@@ -696,8 +653,4 @@ async function page(job) {
 async function scheduled(job) {
   await mark("schedule", { name: job.name });
   return null;
-}
-
-async function called(job) {
-  return { name: job.name, input: job.input, caller: job.caller };
 }

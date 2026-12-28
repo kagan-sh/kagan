@@ -26,50 +26,44 @@ fn settings_saves_terminal_size_and_notifications(cx: &mut TestAppContext) {
     wait_until(cx, |cx| saved(cx, "notify") == json!("off"));
 }
 
-#[gpui::test]
-fn clicking_a_setting_out_of_view_scrolls_to_it(cx: &mut TestAppContext) {
+fn bring_setting_into_view(cx: &mut TestAppContext, op: Op) {
     let (_kagan, window, _data) = open(cx);
     cx.simulate_window_resize(window, size(px(1100.), px(560.)));
     cx.run_until_parked();
     open_settings(cx, window);
-    click(cx, window, "settings-section-installed");
+    click(cx, window, "settings-section-keyboard");
     assert!(
-        !shows(cx, window, "slot-review"),
+        !shows(cx, window, "setting-row-NewSavedPrompt"),
         "the target starts below the window"
     );
-    run_op(
+    run_op(cx, op);
+    cx.run_until_parked();
+    assert!(shows(cx, window, "setting-row-NewSavedPrompt"));
+}
+
+#[gpui::test]
+fn clicking_a_setting_out_of_view_scrolls_to_it(cx: &mut TestAppContext) {
+    bring_setting_into_view(
         cx,
         Op::Ui(UiOp::Click {
-            element_id: "slot-review".into(),
+            element_id: "setting-row-NewSavedPrompt".into(),
             within: None,
             window: 0,
         }),
     );
-    cx.run_until_parked();
-    assert!(shows(cx, window, "slot-review"));
 }
 
 #[gpui::test]
 fn scrolling_an_element_out_of_view_first_brings_it_into_view(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    cx.simulate_window_resize(window, size(px(1100.), px(560.)));
-    cx.run_until_parked();
-    open_settings(cx, window);
-    click(cx, window, "settings-section-installed");
-    assert!(
-        !shows(cx, window, "slot-review"),
-        "the target starts below the window"
-    );
-    run_op(
+    bring_setting_into_view(
         cx,
         Op::Ui(UiOp::Scroll {
-            element_id: "slot-review".into(),
+            element_id: "setting-row-NewSavedPrompt".into(),
             within: None,
             dy: 0.,
             window: 0,
         }),
     );
-    assert!(shows(cx, window, "slot-review"));
 }
 
 #[gpui::test]

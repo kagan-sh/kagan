@@ -26,15 +26,9 @@ pub(crate) fn dispatch(
                         .keys()
                         .filter_map(|id| {
                             state
-                                .outdated
-                                .get(id)
-                                .map(|reason| format!("plugin {id}: outdated: {reason}"))
-                                .or_else(|| {
-                                    state
-                                        .failure(id)
-                                        .or_else(|| tool_notes.get(id).cloned())
-                                        .map(|error| format!("plugin {id}: {error}"))
-                                })
+                                .failure(id)
+                                .or_else(|| tool_notes.get(id).cloned())
+                                .map(|error| format!("plugin {id}: {error}"))
                         })
                         .collect()
                 };

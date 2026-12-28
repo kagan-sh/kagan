@@ -4,7 +4,6 @@ pub(crate) mod development;
 pub(crate) mod discover;
 pub(crate) mod icon;
 pub(crate) mod manifest;
-pub(crate) mod script;
 pub(crate) mod share;
 
 use std::path::Path;

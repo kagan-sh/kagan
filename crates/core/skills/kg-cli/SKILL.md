@@ -71,6 +71,6 @@ kg project get
 - `kg-automations` — recurring or delayed scheduled threads.
 - `kg-prototype` — inline HTML visuals/charts/mockups in chat replies.
 - `kg-ui` — driving, testing, and screenshotting the kagan window.
-- `kg-customize` — themes, keybindings, preferences, agent rules, slots.
+- `kg-customize` — themes, keybindings, preferences, agent rules, skills.
 - `kg-skill-creator` — creating, editing, or checking skills.
-- `kg-plugin-authoring` — building, checking, previewing, and installing kagan plugins.
+- `kg-plugin-authoring` — building, checking, and installing kagan plugins.

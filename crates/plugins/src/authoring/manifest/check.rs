@@ -44,11 +44,6 @@ fn check_setting_fields(value: &Value) -> Result<(), Error> {
                 format!("setting {key}: multiline works on a string setting only")
             }));
         }
-        if setting.get("schema").is_some() && !matches!(kind, Some("string" | "number")) {
-            return Err(Error::Invalid(format!(
-                "setting {key}: schema works on a string or number setting only"
-            )));
-        }
     }
     Ok(())
 }
@@ -79,8 +74,6 @@ impl Manifest {
         self.check_fetch()?;
         self.check_sidecar(&plugin_data)?;
         self.check_downloads()?;
-        self.check_exports()?;
-        self.check_calls()?;
         self.check_read(data_dir)?;
         self.themes(root)?;
         self.shown().try_for_each(plain_line)
@@ -99,9 +92,6 @@ impl Manifest {
     fn check_kagan(&self) -> Result<(), Error> {
         let requires = kg_domain::semver::VersionReq::parse(&self.kagan)
             .map_err(|error| Error::Invalid(format!("kagan {:?}: {error}", self.kagan)))?;
-        if self.old_floor() {
-            return Ok(());
-        }
         let running = kg_domain::semver::Version::parse(env!("CARGO_PKG_VERSION"))?;
         if !requires.matches(&running) {
             return Err(Error::Invalid(format!(
@@ -315,22 +305,6 @@ impl Manifest {
                     "setting {key} needs options, and its default must be one of them"
                 )));
             }
-            if let Some(schema) = setting.schema() {
-                if !schema.is_object() {
-                    return Err(Error::Invalid(format!(
-                        "setting {key} schema must be a JSON object"
-                    )));
-                }
-                crate::schema::Validator::compile(schema).map_err(|error| {
-                    Error::Invalid(format!("setting {key} schema does not compile: {error}"))
-                })?;
-                let default = setting.default_value();
-                if !default.is_null()
-                    && let Some(failure) = settings::schema_failure(key, setting, &default)
-                {
-                    return Err(Error::Invalid(failure));
-                }
-            }
             if matches!(setting, Setting::Secret { .. }) && key.len() > settings::MAX_KEY {
                 return Err(Error::Invalid(format!(
                     "secret setting {key} needs a key of at most {} bytes",
@@ -366,18 +340,6 @@ impl Manifest {
                 return Err(Error::Invalid(format!(
                     "schedule {} runs every 1 to {MAX_EVERY} minutes",
                     schedule.id
-                )));
-            }
-        }
-        Ok(())
-    }
-
-    fn check_exports(&self) -> Result<(), Error> {
-        let mut seen = BTreeSet::new();
-        for name in &self.exports {
-            if name.is_empty() || !seen.insert(name) {
-                return Err(Error::Invalid(format!(
-                    "exports must be unique, nonempty names: {name:?}"
                 )));
             }
         }

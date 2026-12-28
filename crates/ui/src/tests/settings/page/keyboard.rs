@@ -993,20 +993,6 @@ fn a_saved_fixed_key_prints_no_shadow_note(cx: &mut TestAppContext) {
 
 // A key two actions share in contexts that can both be open says which one gets it, in words a
 // person can read.
-#[gpui::test]
-fn a_shared_key_says_the_screen_in_front_gets_it(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    open_settings(cx, window);
-    click(cx, window, "settings-section-keyboard");
-    let note = aria_label(cx, window, "setting-row-UseBuiltInChat-note").unwrap_or_default();
-    assert!(note.contains("is also New saved prompt"), "{note}");
-    assert!(
-        note.contains("The screen in front gets the key"),
-        "the shared-key rule is jargon: {note}"
-    );
-    assert!(!note.contains("deeper surface"), "{note}");
-}
-
 // A Tab stop brings its whole row into the page, the note under it included: the page moves by
 // the row, not by the control alone.
 #[gpui::test]

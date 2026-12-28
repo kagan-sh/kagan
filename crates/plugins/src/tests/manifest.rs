@@ -160,40 +160,6 @@ fn a_read_entry_must_be_a_folder_under_home() {
 }
 
 #[test]
-fn page_store_is_an_install_line_and_needs_approval_again() {
-    let plugin = plugin_dir();
-    let html = plugin.path().join("ui");
-    std::fs::create_dir_all(&html).unwrap();
-    std::fs::write(html.join("index.html"), "<p>hi</p>").unwrap();
-    let base = Grant::of(&read_manifest(plugin.path()).unwrap());
-    assert!(
-        !base
-            .lines()
-            .iter()
-            .any(|line| line == "keeps page data on macOS 14 or later")
-    );
-    let mut value = sample_manifest();
-    value["ui"]["panels"] = json!([{
-        "id": "board",
-        "title": "Board",
-        "web": "ui/index.html",
-        "placement": "right",
-        "store": true
-    }]);
-    write_plugin(plugin.path(), &value);
-    let with = Grant::of(&read_manifest(plugin.path()).unwrap());
-    assert!(
-        with.lines()
-            .iter()
-            .any(|line| line == "keeps page data on macOS 14 or later"),
-        "{:?}",
-        with.lines()
-    );
-    assert!(base.within(&with));
-    assert!(!with.within(&base));
-}
-
-#[test]
 fn open_url_is_an_install_line_and_needs_approval_again() {
     let plugin = plugin_dir();
     let base = Grant::of(&read_manifest(plugin.path()).unwrap());
@@ -1251,24 +1217,6 @@ fn entry_and_tool_inputs_refuse_symlinks_outside_the_plugin() {
     .unwrap();
     let error = read_manifest(dir.path()).unwrap_err().to_string();
     assert!(error.contains("stay inside the plugin"), "{error}");
-}
-
-#[cfg(unix)]
-#[test]
-fn plugin_scripts_skip_symlinked_folders() {
-    use std::os::unix::fs::symlink;
-
-    let dir = plugin_dir();
-    let outside = tempfile::tempdir().unwrap();
-    std::fs::write(outside.path().join("evil.js"), "new Button()").unwrap();
-    symlink(outside.path(), dir.path().join("linked")).unwrap();
-    let scripts = crate::authoring::script::plugin_scripts(dir.path()).unwrap();
-    assert!(scripts.iter().any(|script| script.ends_with("main.js")));
-    let root = dunce::canonicalize(dir.path()).unwrap();
-    for script in &scripts {
-        let target = dunce::canonicalize(script).unwrap();
-        assert!(target.starts_with(&root), "{script:?} escapes the plugin");
-    }
 }
 
 #[test]

@@ -174,10 +174,6 @@ fn watch_ui(live: &RealHost) -> Arc<Mutex<Vec<String>>> {
                 let _ = reply.try_send(Ok(()));
                 "openNewThread"
             }
-            HostUiEvent::ChatDraft { reply, .. } => {
-                let _ = reply.try_send(Ok(String::new()));
-                "chatDraft"
-            }
             HostUiEvent::OpenPanel { reply, .. } => {
                 let _ = reply.try_send(Ok(()));
                 "openPanel"
@@ -326,18 +322,6 @@ fn an_old_copy_does_not_open_threads_or_pickers_on_the_reloaded_one() {
     );
     assert_no_event(&late, "openThread");
     assert_no_event(&late, "openNewThread");
-}
-
-#[test]
-fn an_old_copy_does_not_change_the_prompt_draft_of_the_reloaded_one() {
-    let late = late_call(
-        "dev.test.draft",
-        &json!({ "powers": { "areas": ["chat"] } }),
-        r#"import * as chat from "kagan/chat";"#,
-        r#"run(chat.setDraft("thr_1", "OLD"));"#,
-        true,
-    );
-    assert_no_event(&late, "chatDraft");
 }
 
 #[test]

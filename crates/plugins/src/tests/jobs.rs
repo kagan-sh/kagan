@@ -71,15 +71,10 @@ fn a_tool_name_two_plugins_share_is_a_note_naming_both(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
-fn calls_are_checked_before_the_plugin_loads_then_answered_by_its_jobs(cx: &mut TestAppContext) {
+fn calls_run_plugin_jobs_and_refuse_unscoped_tools(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
     open(cx, &[installed(plugin.path())]);
 
-    let error = call(cx, "echo", json!({ "text": 5 })).unwrap_err();
-    assert!(
-        matches!(&error, OpError::Invalid(message) if message.contains("does not match its schema")),
-        "{error}"
-    );
     assert!(!loaded(cx));
     assert!(matches!(
         call(cx, "secret", json!({})),

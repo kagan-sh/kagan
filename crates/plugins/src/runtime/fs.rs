@@ -4,10 +4,12 @@ use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
 use crate::area::bytes_from_items;
-use crate::files::{self, Held, Root};
+pub(crate) mod roots;
+
 use crate::module::{HostArguments, HostError, HostModule, HostValue};
 use crate::runtime::atomic::write_atomic;
 use crate::runtime::tasks::spawn;
+use roots::{self as files, Held, Root};
 
 const MAX_READ_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_WRITE_BYTES: usize = 8 * 1024 * 1024;

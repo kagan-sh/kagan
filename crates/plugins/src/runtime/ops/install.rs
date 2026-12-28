@@ -5,10 +5,10 @@ use kg_core::Requester;
 use kg_domain::{Op, OpError, OpResult, Plugin, ThreadId, ThreadOp, is_git_source};
 
 use crate::Result;
-use crate::manifest::{Grant, OLD_UI_SENTENCE};
+use crate::manifest::Grant;
 use crate::runtime::changes::notify_changed;
 use crate::runtime::host::PluginHostHandle;
-use crate::source::{Fetched, Source, fetch};
+use crate::source::{Fetched, Source, fetch, origin, shown};
 
 use super::approve::approve;
 use crate::host::{Hold, hold, start};
@@ -31,7 +31,7 @@ impl Claim {
                 "{running} is already installing; answer it in Questions first"
             )));
         }
-        *kg_process::lock(&slot) = Some(crate::index::shown(source));
+        *kg_process::lock(&slot) = Some(shown(source));
         notify_changed();
         Ok(Self { slot, stops })
     }
@@ -62,23 +62,14 @@ pub(in crate::runtime::ops) async fn install(
         )
         .await?;
     }
-    let (data_dir, indexes) = {
-        let state = host.read(&());
-        (state.data_dir.clone(), state.indexes.clone())
-    };
+    let data_dir = host.read(&()).data_dir.clone();
     let plugins = kg_core::plugins_dir(&data_dir);
     let (stop, stopped) = async_channel::bounded::<()>(1);
-    if crate::index::names_an_index(&source) || is_git_source(&source) {
+    if is_git_source(&source) {
         *kg_process::lock(&claim.stops) = Some(stop);
         notify_changed();
     }
     let runtime = host.runtime();
-    let (source, plugin, listed) = {
-        let (indexes, stopped) = (indexes.clone(), stopped.clone());
-        runtime
-            .spawn_blocking(move || crate::index::resolve(&indexes, source, plugin, &stopped))
-            .await?
-    };
     let parsed = Source::parse(&source)?;
     let fetched = {
         let plugins = plugins.clone();
@@ -99,9 +90,6 @@ pub(in crate::runtime::ops) async fn install(
     notify_changed();
     let (parsed, fetched) = fetched?;
     let manifest = &fetched.discovered.manifest;
-    if manifest.outdated().is_some() {
-        return Err(OpError::Invalid(OLD_UI_SENTENCE.to_owned()));
-    }
     let id = manifest.id.clone();
     if host.read(&()).records.contains_key(&id) {
         return Err(OpError::Invalid(format!(
@@ -114,13 +102,7 @@ pub(in crate::runtime::ops) async fn install(
         thread_id.as_ref(),
         requester,
         format!("Install {} {} ({id})?", manifest.name, manifest.version),
-        Some(crate::index::origin(
-            &source,
-            &fetched.root,
-            fetched.commit.as_deref(),
-            listed.as_ref(),
-            indexes.as_deref().unwrap_or_default(),
-        )),
+        Some(origin(&source, &fetched.root, fetched.commit.as_deref())),
         grant.lines(),
         "Install",
     )
@@ -152,11 +134,7 @@ pub(in crate::runtime::ops) async fn keep(
     let paused = host.update(&mut (), |host, _| host.pause_activation(&id));
     hold(host, Hold::Keep, host).await;
     let approved = serde_json::to_value(&grant)?;
-    let skills = if discovered.manifest.outdated().is_some() {
-        Vec::new()
-    } else {
-        discovered.manifest.skills.clone()
-    };
+    let skills = discovered.manifest.skills.clone();
     let workspace = host.workspace();
     let kept = workspace
         .read(|workspace, _| {
@@ -183,7 +161,6 @@ pub(in crate::runtime::ops) async fn keep(
             skills,
             error: None,
             note: None,
-            state: None,
         };
         workspace
             .read(|workspace, _| workspace.insert_plugin(record.clone()))?

@@ -1,12 +1,11 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use kg_domain::{OpError, PluginId};
+use kg_domain::PluginId;
 use serde_json::Value;
 
-use crate::index;
 use crate::manifest::{Area, Grant, Setting};
-use crate::{PluginState, PluginStatus, PluginTheme, SET};
+use crate::{PluginStatus, PluginTheme, SET};
 
 use super::{HostCx, PluginHost, PluginHostHandle};
 use crate::manifest::ViewGrant;
@@ -79,17 +78,6 @@ impl PluginHost {
         }
     }
 
-    /// Index locations without passwords.
-    ///
-    /// # Errors
-    /// When the saved list cannot be read; the text says why.
-    pub fn indexes(&self) -> std::result::Result<Vec<String>, OpError> {
-        self.indexes
-            .as_ref()
-            .map(|saved| saved.iter().map(|known| index::shown(known)).collect())
-            .map_err(|error| OpError::Failed(error.to_string()))
-    }
-
     #[must_use]
     pub fn allows_open_url(&self, id: &PluginId) -> bool {
         self.active
@@ -131,11 +119,6 @@ impl PluginHost {
                     kg_core::log::error(format_args!("{error}"));
                     Grant::default()
                 });
-                let state = self.outdated.get(id).map_or(PluginState::Ready, |reason| {
-                    PluginState::Outdated {
-                        reason: reason.clone(),
-                    }
-                });
                 PluginStatus {
                     id: id.clone(),
                     name: self
@@ -143,10 +126,9 @@ impl PluginHost {
                         .get(id)
                         .map_or_else(|| id.0.clone(), |(name, _)| name.clone()),
                     version: self.identities.get(id).map(|(_, version)| version.clone()),
-                    source: crate::index::shown(&record.source),
+                    source: crate::source::shown(&record.source),
                     powers: approved.lines(),
                     enabled: record.enabled,
-                    state,
                     error: self.failure(id),
                     note: tool_notes.get(id).cloned(),
                     kept: self.kept(id),

@@ -15,8 +15,6 @@ export function pluginId(): string;
 export function log(level: "debug" | "info" | "warn" | "error", message: string): void;
 /** Each declared setting by key. A `secret` setting is its text, or null until a person sets it. */
 export function settings(): Record<string, unknown>;
-/** Runs `name`, which another plugin lists in its `exports`, and resolves to its reply. */
-export function call(plugin: string, name: string, input?: unknown): Promise<unknown>;
 export function context(): { threadId?: string; projectId?: string; focused: boolean; theme: 'light' | 'dark'; props?: unknown };
 export function onContextChanged(): Promise<ReturnType<typeof context>>;
 /** The Workbench color roles as `#rrggbb` strings. */
@@ -81,10 +79,6 @@ export function stat(path: string): Promise<{ isFile(): boolean; isDirectory(): 
 export function unlink(path: string): Promise<void>;
 export function rename(from: string, to: string): Promise<void>;
 export function exists(path: string): Promise<boolean>;
-}
-declare module "kagan/files" {
-export function read(path: string, options: { offset: number; maxBytes: number }): Promise<{ text: string; next: number; size: number }>;
-export function list(dir: string): Promise<{ path: string; size: number; modifiedMs: number }[]>;
 }
 declare module "kagan/process" {
 export function run(program: string, args: string[], options?: { cwd?: string; stdin?: string; timeoutMs?: number; env?: Record<string, string> }): Promise<{ exitCode: number | null; stdout: string; stderr: string }>;
@@ -174,29 +168,6 @@ export function environment(id: string): Promise<Environment>;
 export function restoreEnvironment(threadId: string): Promise<Environment>;
 
 }
-declare module "kagan/chat" {
-// `kagan/chat`: a chat thread's events, its open approvals, and the prompt box of the one on screen.
-// The events are the log's own, the same ones `threads.events` returns.
-
-/** One event of the log, exactly as `threads.events` returns it. */
-export interface Event { threadId: string; seq: number; at: number; type: string; data?: unknown }
-
-/** The thread's events after `afterSeq`, exactly `threads.events`: ascending by default; 100 by default, 200 at most. A message or thought arrives in chunks that share `data.messageId`, and one tool call in several `tool` events that share `data.id`, so fold those; `tool.started` and `tool.ended` share that id but are not deltas of the row. */
-export function items(threadId: string, options?: { afterSeq?: number; limit?: number; order?: "asc" | "desc" }): Promise<Event[]>;
-/** The next event after `afterSeq`, or null when the wait ended. A null may also mean the open approvals changed: read `approvals()` again either way. At most 60 s. */
-export function waitItem(threadId: string, options: { afterSeq: number; timeoutMs: number }): Promise<Event | null>;
-/** The open approvals and questions of this chat, oldest first. Never paged. The host draws them and answers them; a plugin reads them and never answers one. */
-export function approvals(threadId: string): Promise<{ interactionId: string; title: string; options: { id: string; label: string; role: "primary" | "safe" | "destructive" | null }[] }[]>;
-/** Sends the prompt, exactly `kg thread input`. Refused while a turn is open or the agent is not running. At most 1 MiB. */
-export function send(threadId: string, text: string): Promise<void>;
-/** Ends the reply and keeps the agent, exactly `kg thread cancel`. */
-export function cancel(threadId: string): Promise<void>;
-/** The prompt box's text, for the chat on screen. */
-export function draft(threadId: string): Promise<string>;
-/** Replaces the prompt box's text. At most 1 MiB. */
-export function setDraft(threadId: string, text: string): Promise<void>;
-
-}
 declare module "kagan/database" {
 export type Parameter = null | boolean | number | string | number[];
 export interface Statement { sql: string; params?: Parameter[] }
@@ -271,22 +242,6 @@ export function save(input: SavedProgramInput): Promise<void>;
 export function remove(name: string): Promise<void>;
 
 }
-declare module "path" {
-  export function join(...parts: string[]): string;
-  export function resolve(...parts: string[]): string;
-  export function normalize(path: string): string;
-  export function isAbsolute(path: string): boolean;
-  export function dirname(path: string): string;
-  export function basename(path: string, suffix?: string): string;
-  export function extname(path: string): string;
-  export function relative(from: string, to: string): string;
-  export function parse(path: string): { root: string; dir: string; base: string; ext: string; name: string };
-  export function format(path: { root?: string; dir?: string; base?: string; ext?: string; name?: string }): string;
-  export const sep: string;
-  export const delimiter: string;
-  const path: { join: typeof join; resolve: typeof resolve; normalize: typeof normalize; isAbsolute: typeof isAbsolute; dirname: typeof dirname; basename: typeof basename; extname: typeof extname; relative: typeof relative; parse: typeof parse; format: typeof format; sep: string; delimiter: string };
-  export default path;
-}
 declare module "os" {
   export function platform(): string;
   export function arch(): string;
@@ -332,41 +287,7 @@ declare class TextDecoder {
   readonly encoding: string;
   readonly fatal: boolean;
   readonly ignoreBOM: boolean;
-  decode(input?: ArrayBuffer | ArrayBufferView, options?: { stream?: boolean }): string;
-}
-declare class URLSearchParams {
-  constructor(init?: string | URLSearchParams | Record<string, string> | [string, string][]);
-  readonly size: number;
-  append(name: string, value: string): void;
-  delete(name: string): void;
-  get(name: string): string | null;
-  getAll(name: string): string[];
-  has(name: string): boolean;
-  set(name: string, value: string): void;
-  sort(): void;
-  toString(): string;
-  entries(): IterableIterator<[string, string]>;
-  keys(): IterableIterator<string>;
-  values(): IterableIterator<string>;
-  forEach(callback: (value: string, key: string, parent: URLSearchParams) => void, thisArg?: unknown): void;
-  [Symbol.iterator](): IterableIterator<[string, string]>;
-}
-declare class URL {
-  constructor(input: string, base?: string);
-  href: string;
-  readonly origin: string;
-  protocol: string;
-  username: string;
-  password: string;
-  host: string;
-  hostname: string;
-  port: string;
-  pathname: string;
-  search: string;
-  readonly searchParams: URLSearchParams;
-  hash: string;
-  toString(): string;
-  toJSON(): string;
+  decode(input?: ArrayBuffer | ArrayBufferView): string;
 }
 declare interface Response {
   readonly status: number;
@@ -378,7 +299,7 @@ declare interface Response {
   arrayBuffer(): Promise<ArrayBuffer>;
   bytes(): Promise<Uint8Array>;
 }
-declare function fetch(input: string | URL, init?: { method?: string; headers?: Record<string, string>; body?: string | Uint8Array }): Promise<Response>;
+declare function fetch(input: string, init?: { method?: string; headers?: Record<string, string>; body?: string | Uint8Array }): Promise<Response>;
 declare const localStorage: {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;

@@ -11,8 +11,8 @@ use serde_json::json;
 use super::{close_surface, manifest, open_surface, run, tab_to, wide, write_plugin};
 use crate::tests::kagan::{
     add_project, approval_answer, approvals_waiting, ask_delete_plugin, bounds_of, chord, click,
-    draw_frame as draw_page, focused_of, label, open_preview_with_plugins_then,
-    open_with_plugins_then, plugin_log, press_key, pressed, shows, ui, wait_until,
+    draw_frame as draw_page, focused_of, label, open_with_plugins_then, plugin_log, press_key,
+    pressed, shows, ui, wait_until,
 };
 
 pub(in crate::tests) const WEB_PANEL: &str = "dev.test.web-panel";
@@ -431,7 +431,7 @@ fn open_board_and_stage(
     AnyWindowHandle,
     tempfile::TempDir,
 ) {
-    let (_kagan, window, data) = open_preview_with_plugins_then(cx, install_web_panel);
+    let (_kagan, window, data) = open_with_plugins_then(cx, install_web_panel);
     wide(cx, window);
     open_surface(cx, WEB_PANEL, "board").unwrap();
     wait_until(cx, |cx| {
@@ -473,23 +473,6 @@ fn panel_node_id(plugin: &str, panel: &str) -> String {
     frame::node_id(&format!("panel-{plugin}-{panel}"))
 }
 
-fn click_board_send(cx: &mut TestAppContext, page: &crate::kagan::web_panel::FakePage) -> String {
-    let node_id = panel_node_id(WEB_PANEL, "board");
-    assert_eq!(
-        ui(
-            cx,
-            UiOp::Click {
-                element_id: format!("{node_id}/1"),
-                within: None,
-                window: 0,
-            },
-        ),
-        Ok(OpResult::Done)
-    );
-    assert_eq!(page.clicked(), vec![1]);
-    node_id
-}
-
 fn open_board(
     cx: &mut TestAppContext,
     controls: Vec<crate::kagan::web_panel::FakeControl>,
@@ -498,7 +481,7 @@ fn open_board(
     AnyWindowHandle,
     tempfile::TempDir,
 ) {
-    let (kagan, window, data) = open_preview_with_plugins_then(cx, install_web_panel);
+    let (kagan, window, data) = open_with_plugins_then(cx, install_web_panel);
     let _ = kagan;
     wide(cx, window);
     open_surface(cx, WEB_PANEL, "board").unwrap();
@@ -582,112 +565,6 @@ fn a_kg_ui_snapshot_lists_a_web_panels_controls_with_refs(cx: &mut TestAppContex
     };
     assert_eq!(surface.controls.len(), 3);
     assert_eq!(surface.controls[1].name, "Send");
-}
-
-#[gpui::test]
-fn a_kg_ui_click_on_a_page_ref_reaches_the_page(cx: &mut TestAppContext) {
-    use crate::kagan::web_panel::FakeControl;
-
-    let (page, _window, _data) = open_board(cx, vec![FakeControl::new("button", "Send")]);
-    let node_id = click_board_send(cx, &page);
-    assert!(
-        page.scripts()
-            .iter()
-            .any(|script| script.contains("pointerdown"))
-    );
-    let dead = ui(
-        cx,
-        UiOp::Click {
-            element_id: format!("{node_id}/9"),
-            within: None,
-            window: 0,
-        },
-    );
-    assert!(
-        matches!(dead, Err(OpError::NotFound(ref message)) if message.contains("ref 9 is not on the page")),
-        "{dead:?}"
-    );
-    assert_eq!(
-        run(
-            cx,
-            Op::Surface(SurfaceOp::Click {
-                plugin: PluginId(WEB_PANEL.into()),
-                id: "board".into(),
-                ref_id: 1,
-            }),
-        ),
-        Ok(OpResult::Done)
-    );
-    assert_eq!(page.clicked(), vec![1, 1]);
-}
-
-#[gpui::test]
-fn a_kg_ui_drag_between_page_refs_reaches_the_page(cx: &mut TestAppContext) {
-    use crate::kagan::web_panel::FakeControl;
-
-    let (page, _window, _data) = open_board(
-        cx,
-        vec![
-            FakeControl::new("button", "Card"),
-            FakeControl::new("region", "In progress"),
-        ],
-    );
-    let node_id = panel_node_id(WEB_PANEL, "board");
-    let drag = |from: String, to: String, hold: bool| UiOp::Drag {
-        from,
-        to,
-        at: kg_domain::DropSide::Bottom,
-        within: None,
-        hold,
-        window: 0,
-    };
-    assert_eq!(
-        ui(
-            cx,
-            drag(format!("{node_id}/1"), format!("{node_id}/2"), false),
-        ),
-        Ok(OpResult::Done)
-    );
-    let scripts = page.scripts();
-    let script = scripts.last().expect("the drag script");
-    assert!(script.contains("const from = 1;"), "{script}");
-    assert!(script.contains("const to = 2;"), "{script}");
-    assert!(script.contains("0.875"), "{script}");
-    assert!(
-        script.contains("dragstart") && script.contains(r#"dragged("drop""#),
-        "{script}"
-    );
-    let held = ui(
-        cx,
-        drag(format!("{node_id}/1"), format!("{node_id}/2"), true),
-    );
-    assert!(
-        matches!(held, Err(OpError::Invalid(ref message)) if message.contains("--hold")),
-        "{held:?}"
-    );
-    let crossed = ui(
-        cx,
-        drag("thread-title".into(), format!("{node_id}/2"), false),
-    );
-    assert!(
-        matches!(crossed, Err(OpError::Invalid(ref message)) if message.contains("cannot cross")),
-        "{crossed:?}"
-    );
-    let within = ui(
-        cx,
-        UiOp::Drag {
-            from: format!("{node_id}/1"),
-            to: format!("{node_id}/2"),
-            at: kg_domain::DropSide::Bottom,
-            within: Some("thread-title".into()),
-            hold: false,
-            window: 0,
-        },
-    );
-    assert!(
-        matches!(within, Err(OpError::Invalid(ref message)) if message.contains("--within")),
-        "{within:?}"
-    );
 }
 
 #[gpui::test]
@@ -780,65 +657,6 @@ fn a_kg_ui_page_drag_is_refused_while_a_native_drag_is_held(cx: &mut TestAppCont
 }
 
 #[gpui::test]
-fn a_kg_ui_fill_and_select_on_page_refs_reach_the_page(cx: &mut TestAppContext) {
-    use crate::kagan::web_panel::FakeControl;
-
-    let (page, _window, _data) = open_board(
-        cx,
-        vec![
-            FakeControl::new("textbox", "Name"),
-            FakeControl::new("combobox", "Colour"),
-        ],
-    );
-    let node_id = panel_node_id(WEB_PANEL, "board");
-    assert_eq!(
-        ui(
-            cx,
-            UiOp::Fill {
-                element_id: format!("{node_id}/1"),
-                text: "hello".into(),
-                window: 0,
-            },
-        ),
-        Ok(OpResult::Done)
-    );
-    assert_eq!(
-        ui(
-            cx,
-            UiOp::Select {
-                element_id: format!("{node_id}/2"),
-                option: "Red".into(),
-                window: 0,
-            },
-        ),
-        Ok(OpResult::Done)
-    );
-    let scripts = page.scripts();
-    assert!(
-        scripts
-            .iter()
-            .any(|script| script.contains("put(element, \"hello\")")),
-        "{scripts:?}"
-    );
-    assert!(
-        scripts.iter().any(|script| script.contains("options.find")),
-        "{scripts:?}"
-    );
-    let native = ui(
-        cx,
-        UiOp::Fill {
-            element_id: "thread-title".into(),
-            text: "x".into(),
-            window: 0,
-        },
-    );
-    assert!(
-        matches!(native, Err(OpError::Invalid(ref message)) if message.contains("web page ref")),
-        "{native:?}"
-    );
-}
-
-#[gpui::test]
 fn a_normal_window_refuses_page_actions_but_reads_the_snapshot(cx: &mut TestAppContext) {
     use crate::kagan::web_panel::FakeControl;
 
@@ -912,32 +730,31 @@ fn a_normal_window_refuses_page_actions_but_reads_the_snapshot(cx: &mut TestAppC
     assert!(page.clicked().is_empty());
 }
 
-#[gpui::test]
-fn a_preview_window_allows_page_actions_and_snapshots(cx: &mut TestAppContext) {
-    use crate::kagan::web_panel::FakeControl;
-
-    let (page, _window, _data) = open_board(cx, vec![FakeControl::new("button", "Send")]);
-    let plugin = PluginId(WEB_PANEL.into());
-    let snapshot = run(
+fn assert_page_click_refused(cx: &mut TestAppContext, node_id: &str, reason: &str) {
+    let clicked = ui(
         cx,
-        Op::Surface(SurfaceOp::Snapshot {
-            plugin: plugin.clone(),
-            id: "board".into(),
-        }),
-    )
-    .unwrap();
-    assert!(matches!(snapshot, OpResult::SurfaceSnapshot(ref page) if page.controls.len() == 1));
-    click_board_send(cx, &page);
-    let clicked = run(
+        UiOp::Click {
+            element_id: format!("{node_id}/1"),
+            within: None,
+            window: 0,
+        },
+    );
+    assert!(
+        matches!(clicked, Err(OpError::Invalid(ref message)) if message.contains(reason)),
+        "{clicked:?}"
+    );
+    let surface = run(
         cx,
         Op::Surface(SurfaceOp::Click {
-            plugin,
+            plugin: PluginId(WEB_PANEL.into()),
             id: "board".into(),
             ref_id: 1,
         }),
     );
-    assert_eq!(clicked, Ok(OpResult::Done));
-    assert_eq!(page.clicked(), vec![1, 1]);
+    assert!(
+        matches!(surface, Err(OpError::Invalid(ref message)) if message.contains(reason)),
+        "{surface:?}"
+    );
 }
 
 #[gpui::test]
@@ -956,92 +773,17 @@ fn a_page_loaded_from_a_web_address_is_snapshot_only(cx: &mut TestAppContext) {
             .iter()
             .any(|element| element.id == format!("{node_id}/1"))
     );
-    let refused = ui(
-        cx,
-        UiOp::Click {
-            element_id: format!("{node_id}/1"),
-            within: None,
-            window: 0,
-        },
-    );
-    assert!(
-        matches!(refused, Err(OpError::Invalid(ref message)) if message.contains("snapshot-only")),
-        "{refused:?}"
-    );
-    let surface = run(
-        cx,
-        Op::Surface(SurfaceOp::Click {
-            plugin: PluginId(WEB_PANEL.into()),
-            id: "board".into(),
-            ref_id: 1,
-        }),
-    );
-    assert!(
-        matches!(surface, Err(OpError::Invalid(ref message)) if message.contains("snapshot-only")),
-        "{surface:?}"
-    );
+    assert_page_click_refused(cx, &node_id, "snapshot-only");
     assert!(page.clicked().is_empty());
 }
 
 #[gpui::test]
-fn a_page_served_through_the_webview2_origin_is_drivable(cx: &mut TestAppContext) {
+fn a_page_served_through_the_webview2_origin_is_snapshot_only(cx: &mut TestAppContext) {
     use crate::kagan::web_panel::FakeControl;
 
-    let (page, _window, _data) = open_board(cx, vec![FakeControl::new("button", "Send")]);
+    let (_page, _window, _data) = open_board(cx, vec![FakeControl::new("button", "Send")]);
     let node_id = panel_node_id(WEB_PANEL, "board");
-    page.set_url(&format!("http://kagan-plugin.{WEB_PANEL}/board.html"));
-    assert_eq!(
-        ui(
-            cx,
-            UiOp::Click {
-                element_id: format!("{node_id}/1"),
-                within: None,
-                window: 0,
-            },
-        ),
-        Ok(OpResult::Done)
-    );
-    assert_eq!(
-        run(
-            cx,
-            Op::Surface(SurfaceOp::Click {
-                plugin: PluginId(WEB_PANEL.into()),
-                id: "board".into(),
-                ref_id: 1,
-            }),
-        ),
-        Ok(OpResult::Done)
-    );
-    assert_eq!(page.clicked(), vec![1, 1]);
-
-    for url in ["https://files.example/draw", "http://127.0.0.1:9/"] {
-        page.set_url(url);
-        let clicked = ui(
-            cx,
-            UiOp::Click {
-                element_id: format!("{node_id}/1"),
-                within: None,
-                window: 0,
-            },
-        );
-        assert!(
-            matches!(clicked, Err(OpError::Invalid(ref message)) if message.contains("snapshot-only")),
-            "{url}: {clicked:?}"
-        );
-        let surface = run(
-            cx,
-            Op::Surface(SurfaceOp::Click {
-                plugin: PluginId(WEB_PANEL.into()),
-                id: "board".into(),
-                ref_id: 1,
-            }),
-        );
-        assert!(
-            matches!(surface, Err(OpError::Invalid(ref message)) if message.contains("snapshot-only")),
-            "{url}: {surface:?}"
-        );
-    }
-    assert_eq!(page.clicked(), vec![1, 1]);
+    assert_page_click_refused(cx, &node_id, "plugin preview window");
 }
 
 #[gpui::test]
@@ -1073,75 +815,10 @@ fn a_surface_cannot_reach_another_plugins_panel(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_person_answers_an_approval_while_a_page_action_is_pending(cx: &mut TestAppContext) {
-    use crate::kagan::web_panel::FakeControl;
-
-    let (page, window, _data) = open_board(cx, vec![FakeControl::new("button", "Send")]);
-    let asked = ask_delete_plugin(cx);
-    let (answered_tx, answered_rx) = async_channel::bounded(1);
-    cx.foreground_executor()
-        .spawn(async move {
-            let _ = answered_tx.send(asked.await).await;
-        })
-        .detach();
-    cx.run_until_parked();
-
-    let (entered, release) = page.hold();
-    let node_id = panel_node_id(WEB_PANEL, "board");
-    let task = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Ui(UiOp::Click {
-                element_id: format!("{node_id}/1"),
-                within: None,
-                window: 0,
-            }),
-            cx,
-        )
-    });
-    let (done_tx, done_rx) = async_channel::bounded(1);
-    cx.foreground_executor()
-        .spawn(async move {
-            let _ = done_tx.send(task.await).await;
-        })
-        .detach();
-    wait_until(cx, |_| entered.try_recv().is_ok());
-
-    let name = approval_answer(cx);
-    cx.update_window(window, |_, window, cx| {
-        crate::ui_dispatch::render_frame(window, cx);
-    })
-    .unwrap();
-    wait_until(cx, |cx| shows(cx, window, "needs-you-header"));
-    click(cx, window, "needs-you-header");
-    wait_until(cx, |cx| shows(cx, window, &name));
-
-    click(cx, window, &name);
-    assert_eq!(approvals_waiting(cx), 0, "the approval is still waiting");
-    let mut answered = None;
-    wait_until(cx, |_| {
-        answered = answered_rx.try_recv().ok();
-        answered.is_some()
-    });
-    assert_eq!(answered.unwrap().unwrap(), "yes");
-
-    release.try_send(()).unwrap();
-    let mut done = None;
-    wait_until(cx, |_| {
-        done = done_rx.try_recv().ok();
-        done.is_some()
-    });
-    assert_eq!(done.unwrap(), Ok(OpResult::Done));
-    assert_eq!(page.clicked(), vec![1]);
-}
-
-#[gpui::test]
 fn synthetic_input_cannot_answer_an_approval_beside_a_web_panel(cx: &mut TestAppContext) {
-    use crate::kagan::web_panel::FakeControl;
-
-    let (page, window, _data) = open_board(cx, vec![FakeControl::new("button", "Send")]);
+    let (_page, window, _data) = open_board(cx, vec![]);
     let asked = ask_delete_plugin(cx);
     cx.run_until_parked();
-    click_board_send(cx, &page);
     let name = approval_answer(cx);
     cx.update_window(window, |_, window, cx| {
         crate::ui_dispatch::render_frame(window, cx);

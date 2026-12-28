@@ -41,6 +41,7 @@ mod notify;
 mod person;
 #[cfg(all(test, unix))]
 pub(crate) use notify::notice_decisions;
+mod approval_strip;
 pub(crate) mod parent;
 pub(crate) mod picker;
 mod place;
@@ -49,7 +50,6 @@ pub(super) mod preview;
 mod project_picker;
 mod question;
 pub(crate) mod quit;
-mod replace;
 mod review;
 mod right;
 mod rules;

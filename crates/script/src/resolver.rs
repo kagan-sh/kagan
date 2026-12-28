@@ -20,16 +20,13 @@ use crate::{
 };
 
 pub(crate) const MAX_MODULE_BYTES: u64 = 8 * 1024 * 1024;
-const BUILTIN_MODULES: &[&str] = &["console", "crypto", "os", "path", "process"];
+const BUILTIN_MODULES: &[&str] = &["console", "crypto", "os", "process"];
 const REFUSED_MODULES: &[&str] = &["buffer", "zlib", "net", "url", "websocket"];
 const RESERVED_GLOBALS: &[&str] = &[
     "console",
     "crypto",
     "os",
-    "path",
     "process",
-    "URL",
-    "URLSearchParams",
     "TextEncoder",
     "TextDecoder",
     "setTimeout",
@@ -518,9 +515,6 @@ impl Loader for ScriptLoader {
         if let Some(builtin) = name.strip_prefix("builtin:") {
             if builtin == "os" {
                 return Module::declare_def::<builtins::OsModule, _>(ctx.clone(), name);
-            }
-            if builtin == "path" {
-                return Module::declare_def::<builtins::PathModule, _>(ctx.clone(), name);
             }
             let source = builtins::module_source(builtin)
                 .ok_or_else(|| self.fail(builtin, module_message(builtin)))?;

@@ -7,11 +7,6 @@ const kg_log = globalThis.__kg_log;
 const kg_utf8_encode = globalThis.__kg_utf8_encode;
 const kg_encode_into = globalThis.__kg_encode_into;
 const kg_utf8_decode = globalThis.__kg_utf8_decode;
-const kg_form_parse = globalThis.__kg_form_parse;
-const kg_form_stringify = globalThis.__kg_form_stringify;
-const kg_url_parse = globalThis.__kg_url_parse;
-const kg_url_set_part = globalThis.__kg_url_set_part;
-const kg_url_set_query = globalThis.__kg_url_set_query;
 const kg_random_bytes = globalThis.__kg_random_bytes;
 const kg_sha256 = globalThis.__kg_sha256;
 const kg_platform = globalThis.__kg_platform;
@@ -26,11 +21,6 @@ for (const name of [
   "__kg_utf8_encode",
   "__kg_encode_into",
   "__kg_utf8_decode",
-  "__kg_form_parse",
-  "__kg_form_stringify",
-  "__kg_url_parse",
-  "__kg_url_set_part",
-  "__kg_url_set_query",
   "__kg_random_bytes",
   "__kg_sha256",
   "__kg_platform",
@@ -159,8 +149,6 @@ class TextDecoder {
     const opts = options === undefined || options === null ? {} : options;
     this._fatal = Boolean(opts.fatal);
     this._ignoreBOM = Boolean(opts.ignoreBOM);
-    this._pending = new Uint8Array(0);
-    this._started = false;
   }
 
   get encoding() {
@@ -175,246 +163,14 @@ class TextDecoder {
     return this._ignoreBOM;
   }
 
-  decode(input, options) {
-    const stream = Boolean(options && options.stream);
-    const flags =
-      (this._fatal ? 1 : 0) |
-      (this._ignoreBOM ? 2 : 0) |
-      (this._started ? 4 : 0) |
-      (stream ? 8 : 0);
-    const result = kg_utf8_decode(flags, this._pending, input, kg_view_getters);
-    this._pending = result.pending;
-    this._started = result.started;
-    return result.text;
-  }
-}
-
-class URLSearchParams {
-  constructor(init = "") {
-    this._pairs = [];
-    this._onchange = null;
-    if (typeof init === "string") {
-      const query = init.startsWith("?") ? init.slice(1) : init;
-      this._pairs = query === "" ? [] : kg_form_parse(query);
-    } else if (init !== null && init !== undefined) {
-      if (typeof init[Symbol.iterator] === "function") {
-        for (const pair of init) {
-          const values = Array.from(pair);
-          if (values.length !== 2) {
-            throw new TypeError("URLSearchParams pairs must have two items");
-          }
-          this._pairs.push([String(values[0]), String(values[1])]);
-        }
-      } else if (typeof init === "object") {
-        for (const key of Object.keys(init)) {
-          this._pairs.push([String(key), String(init[key])]);
-        }
-      }
-    }
-  }
-
-  _notify() {
-    if (this._onchange) this._onchange(this._pairs);
-  }
-
-  _reset(search) {
-    const query =
-      typeof search === "string" && search.startsWith("?") ? search.slice(1) : search || "";
-    this._pairs = query === "" ? [] : kg_form_parse(query);
-  }
-
-  append(name, value) {
-    this._pairs.push([String(name), String(value)]);
-    this._notify();
-  }
-
-  delete(name) {
-    name = String(name);
-    this._pairs = this._pairs.filter(([key]) => key !== name);
-    this._notify();
-  }
-
-  get(name) {
-    name = String(name);
-    const found = this._pairs.find(([key]) => key === name);
-    return found ? found[1] : null;
-  }
-
-  getAll(name) {
-    name = String(name);
-    return this._pairs.filter(([key]) => key === name).map(([, value]) => value);
-  }
-
-  has(name) {
-    name = String(name);
-    return this._pairs.some(([key]) => key === name);
-  }
-
-  set(name, value) {
-    name = String(name);
-    value = String(value);
-    const index = this._pairs.findIndex(([key]) => key === name);
-    if (index === -1) {
-      this._pairs.push([name, value]);
-    } else {
-      this._pairs[index] = [name, value];
-      this._pairs = this._pairs.filter((pair, i) => i <= index || pair[0] !== name);
-    }
-    this._notify();
-  }
-
-  sort() {
-    this._pairs.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
-    this._notify();
-  }
-
-  toString() {
-    return kg_form_stringify(this._pairs);
-  }
-
-  get size() {
-    return this._pairs.length;
-  }
-
-  *entries() {
-    for (const pair of this._pairs.slice()) yield [pair[0], pair[1]];
-  }
-
-  *keys() {
-    for (const pair of this._pairs.slice()) yield pair[0];
-  }
-
-  *values() {
-    for (const pair of this._pairs.slice()) yield pair[1];
-  }
-
-  forEach(callback, thisArg) {
-    for (const pair of this._pairs.slice()) {
-      callback.call(thisArg, pair[1], pair[0], this);
-    }
-  }
-
-  [Symbol.iterator]() {
-    return this.entries();
-  }
-}
-
-class URL {
-  constructor(input, base) {
-    this._fields = kg_url_parse(String(input), base === undefined ? null : String(base));
-    this._params = new URLSearchParams(this._fields.search);
-    this._params._onchange = (pairs) => {
-      this._fields = kg_url_set_query(this._fields.href, kg_form_stringify(pairs));
-    };
-  }
-
-  _set(part, value) {
-    this._fields = kg_url_set_part(this._fields.href, part, value);
-    if (part === "search") this._params._reset(this._fields.search);
-  }
-
-  get href() {
-    return this._fields.href;
-  }
-
-  set href(value) {
-    this._fields = kg_url_parse(String(value), null);
-    this._params._reset(this._fields.search);
-  }
-
-  get origin() {
-    return this._fields.origin;
-  }
-
-  get protocol() {
-    return this._fields.protocol;
-  }
-
-  set protocol(value) {
-    this._set("protocol", String(value));
-  }
-
-  get username() {
-    return this._fields.username;
-  }
-
-  set username(value) {
-    this._set("username", String(value));
-  }
-
-  get password() {
-    return this._fields.password;
-  }
-
-  set password(value) {
-    this._set("password", String(value));
-  }
-
-  get host() {
-    return this._fields.host;
-  }
-
-  set host(value) {
-    this._set("host", String(value));
-  }
-
-  get hostname() {
-    return this._fields.hostname;
-  }
-
-  set hostname(value) {
-    this._set("hostname", String(value));
-  }
-
-  get port() {
-    return this._fields.port;
-  }
-
-  set port(value) {
-    this._set("port", String(value));
-  }
-
-  get pathname() {
-    return this._fields.pathname;
-  }
-
-  set pathname(value) {
-    this._set("pathname", String(value));
-  }
-
-  get search() {
-    return this._fields.search;
-  }
-
-  set search(value) {
-    this._set("search", String(value));
-  }
-
-  get searchParams() {
-    return this._params;
-  }
-
-  get hash() {
-    return this._fields.hash;
-  }
-
-  set hash(value) {
-    this._set("hash", String(value));
-  }
-
-  toString() {
-    return this.href;
-  }
-
-  toJSON() {
-    return this.href;
+  decode(input) {
+    const flags = (this._fatal ? 1 : 0) | (this._ignoreBOM ? 2 : 0);
+    return kg_utf8_decode(flags, input, kg_view_getters);
   }
 }
 
 globalThis.TextEncoder = TextEncoder;
 globalThis.TextDecoder = TextDecoder;
-globalThis.URL = URL;
-globalThis.URLSearchParams = URLSearchParams;
 
 const kg_crypto = {
   randomUUID() {

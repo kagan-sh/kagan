@@ -47,13 +47,10 @@ pub(super) fn install_state(minimum: &str, running: &str) -> Install {
     }
 }
 
-// Shown only while no plugin index is added, and only for plugins not installed yet.
+// Shown for shipped plugins not installed yet.
 pub(super) fn group(cx: &mut Context<Kagan>) -> Option<Group> {
     let host = PluginHost::try_global(cx)?;
     let host = host.read(cx);
-    if !host.indexes().ok()?.is_empty() {
-        return None;
-    }
     let installed: Vec<String> = host
         .status()
         .iter()
@@ -175,12 +172,11 @@ mod tests {
                 plugin.kagan
             );
             assert_eq!(
-                kg_plugins::kagan_at_least(kg_plugins::WEB_UI_SINCE, &plugin.kagan),
+                kg_plugins::kagan_at_least("0.27.0", &plugin.kagan),
                 Some(true),
-                "{} needs kagan {} or later, newer than {}",
+                "{} needs kagan {} or later, newer than 0.27.0",
                 plugin.id,
-                plugin.kagan,
-                kg_plugins::WEB_UI_SINCE
+                plugin.kagan
             );
         }
     }

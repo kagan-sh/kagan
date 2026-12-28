@@ -112,7 +112,7 @@ impl Fixture {
 
 #[cfg(unix)]
 fn download(case: &Case<'_>, cancel: &Arc<AtomicBool>) -> Result<HostValue, HostError> {
-    let root = files::hold(case.data).unwrap();
+    let root = crate::runtime::fs::roots::hold(case.data).unwrap();
     let url = Url::parse(case.url).unwrap();
     with_lookup(
         |_, _| Ok(vec![IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34))]),
@@ -359,7 +359,7 @@ fn a_download_host_that_resolves_private_is_refused_before_curl() {
     let fixture = Fixture::new("reply_body='payload'", &[("cdn.example.test", 1024)]);
     let expected = "239f59ed55e737c77147cf55ad0c1b030b6d7ee748a7426952f9b852d5a935e5";
     let cancel = Arc::new(AtomicBool::new(false));
-    let root = files::hold(fixture.data.path()).unwrap();
+    let root = crate::runtime::fs::roots::hold(fixture.data.path()).unwrap();
     let url = Url::parse("https://cdn.example.test/tool.tgz").unwrap();
     let error = with_lookup(
         |_, _| Ok(vec![IpAddr::V4(Ipv4Addr::new(169, 254, 169, 254))]),
@@ -393,7 +393,7 @@ fn a_redirect_to_a_granted_host_that_resolves_private_is_refused_without_contact
         &[("a.example.test", 1024), ("b.example.test", 1024)],
     );
     let cancel = Arc::new(AtomicBool::new(false));
-    let root = files::hold(fixture.data.path()).unwrap();
+    let root = crate::runtime::fs::roots::hold(fixture.data.path()).unwrap();
     let url = Url::parse("https://a.example.test/start").unwrap();
     let public = IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34));
     let metadata = IpAddr::V4(Ipv4Addr::new(169, 254, 169, 254));

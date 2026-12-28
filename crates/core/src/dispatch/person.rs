@@ -1,6 +1,6 @@
 use kg_domain::{
-    AutomationOp, EnvOp, MODE_CATEGORY, ModeRisk, Op, PluginOp, PluginPreviewOp, PreferenceOp,
-    ProgramOp, ProjectOp, SavedPromptOp, Slot, SlotChoice, ThreadOp, UpdateTarget,
+    AutomationOp, EnvOp, MODE_CATEGORY, ModeRisk, Op, PluginOp, PreferenceOp, ProgramOp, ProjectOp,
+    SavedPromptOp, ThreadOp, UpdateTarget,
 };
 
 #[must_use]
@@ -38,10 +38,7 @@ pub fn asks_person(op: &Op) -> bool {
         Op::Thread(op) => thread_asks_person(op),
         Op::Automation(op) => automation_asks_person(op),
         Op::Preference(op) => match op {
-            PreferenceOp::Set { key, .. } => Slot::ALL
-                .iter()
-                .any(|slot| slot.preference() == key.as_str()),
-            PreferenceOp::Get { .. } => false,
+            PreferenceOp::Set { .. } | PreferenceOp::Get { .. } => false,
         },
         Op::Plugin(op) => plugin_asks_person(op),
         Op::Status { .. }
@@ -139,15 +136,7 @@ fn automation_asks_person(op: &AutomationOp) -> bool {
 
 fn plugin_asks_person(op: &PluginOp) -> bool {
     match op {
-        PluginOp::Install { .. }
-        | PluginOp::Remove { .. }
-        | PluginOp::Preview {
-            op: PluginPreviewOp::Start { .. },
-        }
-        | PluginOp::Use {
-            id: SlotChoice::Plugin(_),
-            ..
-        } => true,
+        PluginOp::Install { .. } | PluginOp::Remove { .. } => true,
         PluginOp::CancelInstall
         | PluginOp::Start
         | PluginOp::Cli { .. }
@@ -157,9 +146,6 @@ fn plugin_asks_person(op: &PluginOp) -> bool {
         | PluginOp::Share { .. }
         | PluginOp::Reload { .. }
         | PluginOp::Dev { .. }
-        | PluginOp::Preview {
-            op: PluginPreviewOp::Stop { .. } | PluginPreviewOp::List,
-        }
         | PluginOp::Logs { .. }
         | PluginOp::Types { .. }
         | PluginOp::List
@@ -168,15 +154,9 @@ fn plugin_asks_person(op: &PluginOp) -> bool {
             ..
         }
         | PluginOp::Outdated
-        | PluginOp::Index { .. }
-        | PluginOp::Search { .. }
         | PluginOp::Enable { .. }
         | PluginOp::Disable { .. }
         | PluginOp::Rail { .. }
-        | PluginOp::Config { .. }
-        | PluginOp::Use {
-            id: SlotChoice::Kagan,
-            ..
-        } => false,
+        | PluginOp::Config { .. } => false,
     }
 }

@@ -18,32 +18,6 @@ record(refused);
 }
 
 #[test]
-fn path_helpers_cover_resolve_relative_sep_parse_and_format() {
-    let (probe, records) = Probe::new();
-    let source = r#"
-import { record } from "probe";
-import path from "path";
-const parsed = path.parse("x/y.txt");
-const resolved = path.resolve("a");
-record([
-  path.isAbsolute(resolved),
-  path.relative("/a/b", "/a/b/c"),
-  path.sep,
-  parsed.root,
-  parsed.dir,
-  parsed.base,
-  parsed.ext,
-  parsed.name,
-  path.format(parsed),
-].join("|"));
-"#;
-    let (_root, _script) = load(&[("main.js", source)], probe.modules(), limits()).expect("load");
-    let sep = std::path::MAIN_SEPARATOR;
-    let expected = format!("true|c|{sep}||x|y.txt|.txt|y|x{sep}y.txt");
-    assert_eq!(&*records.borrow(), &[expected]);
-}
-
-#[test]
 fn the_crypto_global_exposes_every_documented_function() {
     let (probe, records) = Probe::new();
     let source = super::support::crypto_probe(

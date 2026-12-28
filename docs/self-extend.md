@@ -51,7 +51,7 @@ Short, and each points at `kg guide` chapters and the generated `.d.ts` files in
 
 - `kg-cli`: thread context, threads, projects, environments, `--json`.
 - `kg-threads`: when a helper is another thread, and how to create, paste, wait, stop, ask, and read one. The note names it; the procedure stays in the skill.
-- `kg-plugin-authoring`: manifest, entry and job loop, standard modules, HostModule areas, web panels and page bridge, theme classes, outdated rules, the dev loop.
+- `kg-plugin-authoring`: manifest, entry and job loop, standard modules, HostModule areas, web panels and page bridge, theme classes, the dev loop.
 - `kg-skill-creator`: writing and testing a skill.
 - `kg-customize`: where a theme, key, preference, agent rule or skill folder lives. The facts are in `kg guide customize`.
 - `kg-ui`: drive the open window with `kg ui`; it cannot approve powers.
@@ -60,25 +60,24 @@ Short, and each points at `kg guide` chapters and the generated `.d.ts` files in
 ## Plugin dev loop
 
 - `kg plugin new <name> [--dir <path>]`: scaffolds `kagan.json`, `main.js` with the job loop, `jsconfig.json`, `ui/index.html`, `ui/app.js`, `README.md`, `kagan.d.ts`, and `kagan-page.d.ts`.
-- `kg plugin check [path]`: checks the manifest (unknown keys, schemas, web panel HTML paths, outdated native-view keys or an old `kagan` floor) and refuses a script with a syntax error, a `gpui-*` import, or a missing `kagan/*` host export, without loading it.
+- `kg plugin check [path]`: checks the manifest and web panel HTML files, refuses unknown keys or a bad manifest, and warns about a page `<iframe>` or `<form>`; it does not run or parse the plugin script.
 - `kg plugin install <path>`: a local path is linked, not copied, so edits take effect on reload.
 - `kg plugin reload <id>`: reloads an installed local plugin; a git-installed plugin updates instead. `kg plugin dev [path]` is a `kg` loop over `Reload` that watches a local folder and reloads on every change, so a `PluginOp::Dev` call alone reads the record once and does not watch. There is no build step.
-- `kg plugin preview start [path]`, `kg plugin preview stop <id>`, `kg plugin preview list`: run the plugin in a hidden kagan of its own, on its own data folder and socket. The person approves it once in their own window; their window does not change view. `start` prints the two variables `KG_DATA_DIR` and `KG_SOCKET` to put in front of each command that drives it, and a `stop` line.
 - `kg plugin logs <id> [--follow]`: `host.log` output and crashes.
 - `kg plugin types [path]`: rewrites `kagan.d.ts` (host modules and standard declarations) and `kagan-page.d.ts` for the running version.
 - `kg plugin list`, `kg plugin remove <id>`.
 
 **Approval.** Installing, or reloading a local plugin whose powers grew, raises a pending interaction on the thread that ran the command. The person approves the powers screen; the command waits and fails if they decline. A `downloads` key or `powers.spawn` is refused.
 
-**An agent building a plugin:** `kg plugin new` → edit → `kg plugin check` → `kg plugin preview start ./<name>` (the person approves once in their window) → put the two variables it printed in front of each command that drives it: `kg ui`, `kg thread run`, and the plugin's own commands → read `kg plugin logs` against the preview → when it works, `kg plugin install ./<name>` into the person's kagan (the person approves again). An agent never drives the person's window to test a plugin.
+**An agent building a plugin:** `kg plugin new` → edit → `kg plugin check` → `kg plugin install ./<name>` into the person's kagan (the person approves once) → `kg plugin dev ./<name>` or `kg plugin reload <id>` on edits → read `kg plugin logs <id>` and `kg surface snapshot` for diagnosis.
 
 ## Ops added
 
-`Status`, `Guide { chapter? }`, `Skill(SkillOp)` (`List`, `Show`, `Files`, `New`, `Add`, `Remove`), and on `PluginOp`: `New`, `Check`, `Reload`, `Logs`, `Types`, `List`, `Remove`. `kg plugin dev` is a client-side loop over `Reload`, and `kg plugin preview` is an Op that starts a hidden kagan.
+`Status`, `Guide { chapter? }`, `Skill(SkillOp)` (`List`, `Show`, `Files`, `New`, `Add`, `Remove`), and on `PluginOp`: `New`, `Check`, `Reload`, `Logs`, `Types`, `List`, `Remove`. `kg plugin dev` is a client-side loop over `Reload`.
 
 ## Not in v1
 
-A skill registry or search. There is no plugin marketplace.
+A skill registry or search. There is no plugin registry or search.
 
 ## Themes
 

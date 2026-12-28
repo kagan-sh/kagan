@@ -229,17 +229,12 @@ fn build(
         sender: protocol_sender,
         signals: signals.clone(),
     };
-    #[cfg(target_os = "macos")]
-    let (store, store_note) = store_for(slot, cx)?;
-    // Windows deletes its profile when the page closes, and Linux has no durable store.
-    #[cfg(not(target_os = "macos"))]
-    let (store, store_note) = (None, None);
     let view = crate::web_page::open_view(
         crate::web_page::WebSurfaceKind::PluginPanel,
         window,
         cx,
         move |builder| {
-            let builder = crate::web_page::with_store(builder, store)
+            let builder = builder
                 .with_url(&url)
                 .with_navigation_handler(move |target| {
                     web::panel_allows(&navigation, &navigation_grants, &target)
@@ -286,24 +281,6 @@ fn build(
         replies,
         signals,
         life,
-        note: store_note,
+        note: None,
     })
-}
-
-// Only macOS has a durable store (a `WKWebsiteDataStore`). Elsewhere "store": true stays private.
-#[cfg(target_os = "macos")]
-fn store_for(slot: &Slot, cx: &App) -> Result<(Option<[u8; 16]>, Option<String>), String> {
-    let wants_store = PluginHost::global(cx)
-        .read(cx)
-        .web_store(&slot.plugin, &slot.contribution);
-    if !wants_store {
-        return Ok((None, None));
-    }
-    if crate::web_page::macos_major() < 14 {
-        return Ok((None, Some(crate::web_page::STORE_NEEDS_MACOS.to_owned())));
-    }
-    let data = PluginHost::global(cx).read(cx).plugin_data(&slot.plugin);
-    let store =
-        kg_plugins::keep_store(&data, &slot.contribution).map_err(|error| error.to_string())?;
-    Ok((Some(store), None))
 }

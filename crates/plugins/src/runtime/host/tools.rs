@@ -75,7 +75,7 @@ pub(super) async fn tools(host: &PluginHostHandle, thread_id: &ThreadId) -> Resu
         tools.push(AgentTool {
             name: tool.name.clone(),
             description: tool.description.clone(),
-            input_schema: schema.value.clone(),
+            input_schema: schema.clone(),
         });
     }
     Ok(OpResult::Tools {
@@ -100,19 +100,6 @@ pub(super) async fn call_tool(
         .into_iter()
         .find(|(_, offered)| offered == name)
         .ok_or_else(not_offered)?;
-    let result = {
-        let state = host.read(&());
-        state
-            .active
-            .get(&plugin)
-            .and_then(|active| active.tool(name))
-            .map(|(_, schema)| schema.validator.validate(&input))
-    };
-    if let Err(error) = result.ok_or_else(not_offered)? {
-        return Err(OpError::Invalid(format!(
-            "input for {name} does not match its schema: {error}"
-        )));
-    }
     let job = Job::Tool {
         name,
         input: &input,

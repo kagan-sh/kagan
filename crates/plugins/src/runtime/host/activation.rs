@@ -34,17 +34,6 @@ pub(crate) async fn activate(
             record.id
         )));
     }
-    if let Some(reason) = discovered.manifest.outdated() {
-        let id = record.id.clone();
-        host.update(&mut (), |host, cx| {
-            host.unload(&id, cx);
-            host.active.remove(&id);
-            host.warnings.remove(&id);
-            host.outdated.insert(id, reason);
-            cx.notify();
-        });
-        return Ok(());
-    }
     let approved = crate::manifest::approved(record)?;
     let asked = Grant::of(&discovered.manifest);
     if !asked.within(&approved) {
@@ -75,7 +64,6 @@ pub(crate) async fn activate(
         let generation = host.active.get(&record.id).map_or(0, |a| a.generation);
         host.begin_activation(&record.id);
         host.warnings.remove(&record.id);
-        host.outdated.remove(&record.id);
         let manifest = &discovered.manifest;
         let identity = (manifest.name.clone(), manifest.version.clone());
         host.identities.insert(record.id.clone(), identity);

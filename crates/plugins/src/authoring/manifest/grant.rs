@@ -33,8 +33,6 @@ pub(crate) struct Grant {
     #[serde(default)]
     pub(crate) paths: BTreeMap<String, std::path::PathBuf>,
     #[serde(default)]
-    pub(crate) page_store: bool,
-    #[serde(default)]
     pub(crate) instruct: bool,
     #[serde(default)]
     pub(crate) skills: bool,
@@ -72,7 +70,6 @@ impl Grant {
                 })
                 .collect(),
             paths: BTreeMap::new(),
-            page_store: manifest.ui.panels.iter().any(|panel| panel.store),
             instruct: manifest.instruct,
             skills: !manifest.skills.is_empty(),
             schedules: manifest
@@ -172,7 +169,6 @@ impl Grant {
                     write: mine.clipboard.write && theirs.clipboard.write,
                 },
                 areas: mine.areas.intersection(&theirs.areas).copied().collect(),
-                calls: mine.calls.intersection(&theirs.calls).cloned().collect(),
                 read: theirs
                     .read
                     .iter()
@@ -189,7 +185,6 @@ impl Grant {
                 .map(|(key, path)| (key.clone(), path.clone()))
                 .collect(),
             folders,
-            page_store: self.page_store && other.page_store,
             instruct: self.instruct && other.instruct,
             skills: self.skills && other.skills,
             schedules: self
@@ -224,7 +219,6 @@ impl Grant {
                 .folders
                 .keys()
                 .all(|key| approved.folders.contains_key(key))
-            && (!self.page_store || approved.page_store)
             && (!self.instruct || approved.instruct)
             && (!self.skills || approved.skills)
             && self
@@ -307,14 +301,8 @@ impl Grant {
         for area in &powers.areas {
             lines.push(area.phrase().into());
         }
-        for plugin in &powers.calls {
-            lines.push(format!("asks the {} plugin to do work for it", plugin.0));
-        }
         for title in self.folders.values() {
             lines.push(format!("reads a folder you choose ({title})"));
-        }
-        if self.page_store {
-            lines.push("keeps page data on macOS 14 or later".into());
         }
         for tool in &self.tools {
             lines.push(tool_line(tool));
