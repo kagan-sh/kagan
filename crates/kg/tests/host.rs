@@ -3,22 +3,14 @@
     reason = "temporary W0-B allowlist: std::process::Command call sites are cleaned up in W1 and W2"
 )]
 use std::{
-    net::{SocketAddr, TcpListener},
+    net::SocketAddr,
     path::Path,
-    process::Command,
+    process::{Command, Stdio},
     thread,
+    time::{Duration, Instant},
 };
 
-#[cfg(unix)]
-use std::io::{BufRead as _, BufReader, Write as _};
-
-use kg_domain::{Op, OpError, OpResult};
-#[cfg(unix)]
-use kg_protocol::encode_line;
-use kg_protocol::{
-    ClientFrame, ClientHello, ClientRole, FrameResult, HostFrame, NoiseStream, PROTOCOL_VERSION,
-    ServerHello, SigningKeypair, decode_line,
-};
+use kg_protocol::SigningKeypair;
 use serde_json::Value;
 
 fn kg(args: &[&str], home: &Path, data: Option<&Path>) -> Command {
@@ -94,7 +86,6 @@ fn host_token_creates_and_rotates_a_private_token() {
 #[test]
 fn host_status_reports_stopped_and_running() {
     use std::os::unix::fs::PermissionsExt as _;
-    use std::os::unix::net::UnixListener;
 
     let dir = tempfile::tempdir().unwrap();
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -153,26 +144,7 @@ fn host_status_reports_stopped_and_running() {
         std::fs::remove_file(&unit).unwrap();
     }
 
-    let listener = UnixListener::bind(&socket).unwrap();
-    let server = thread::spawn(move || {
-        for _ in 0..2 {
-            let (stream, _) = listener.accept().unwrap();
-            let mut reader = BufReader::new(stream.try_clone().unwrap());
-            let mut line = String::new();
-            reader.read_line(&mut line).unwrap();
-            let hello = ServerHello {
-                protocol: PROTOCOL_VERSION,
-                host_id: "mock".into(),
-                version: "1".into(),
-                capabilities: Vec::new(),
-            };
-            let mut out = encode_line(&hello).unwrap();
-            out.push('\n');
-            let mut writer = stream;
-            writer.write_all(out.as_bytes()).unwrap();
-            writer.flush().unwrap();
-        }
-    });
+    let host = start_real_host(&home, &data, &socket, None);
     let running = run(&["host", "status", "--json"]);
     let value: Value = serde_json::from_slice(&running.stdout).unwrap();
     assert_eq!(value["running"], true);
@@ -182,7 +154,7 @@ fn host_status_reports_stopped_and_running() {
         "{}",
         String::from_utf8_lossy(&human.stdout)
     );
-    server.join().unwrap();
+    drop(host);
 }
 
 #[cfg(unix)]
@@ -384,94 +356,68 @@ fn must<T, E: std::fmt::Display>(result: Result<T, E>, what: &str) -> T {
     result.unwrap_or_else(|error| panic!("{what}: {error}"))
 }
 
-enum MockHandshake {
-    Xx,
-    Ik(Box<SigningKeypair>),
+struct RealHost {
+    child: std::process::Child,
+    addr: Option<SocketAddr>,
 }
 
-fn mock_host_with(
-    handshake: MockHandshake,
-    expected_token: String,
-    host_id: String,
-    reply: Result<OpResult, OpError>,
-) -> (SocketAddr, thread::JoinHandle<()>) {
-    let listener = must(TcpListener::bind("127.0.0.1:0"), "bind mock host");
-    let addr = must(listener.local_addr(), "mock host address");
-    let server = thread::spawn(move || {
-        let (stream, _) = must(listener.accept(), "accept client");
-        let mut noise = match handshake {
-            MockHandshake::Xx => {
-                let key = SigningKeypair::generate();
-                must(NoiseStream::accept_xx(stream, &key), "noise handshake")
+impl Drop for RealHost {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn start_real_host(home: &Path, data: &Path, socket: &Path, listen: Option<&str>) -> RealHost {
+    must(std::fs::create_dir_all(home), "create home");
+    must(std::fs::create_dir_all(data), "create data");
+    let log = data.with_file_name("host.log");
+    let log_file = must(std::fs::File::create(&log), "create host log");
+    let mut command = kg(&["host", "run"], home, Some(data));
+    command
+        .env("KG_SOCKET", socket)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::from(log_file));
+    if let Some(listen) = listen {
+        command.arg("--listen").arg(listen);
+    }
+    let child = must(command.spawn(), "spawn kg host run");
+    let mut host = RealHost { child, addr: None };
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut ready = false;
+    while Instant::now() < deadline {
+        assert!(
+            must(host.child.try_wait(), "poll kg host run").is_none(),
+            "kg host run exited early:\n{}",
+            std::fs::read_to_string(&log).unwrap_or_default()
+        );
+        if listen.is_some() && host.addr.is_none() {
+            let text = std::fs::read_to_string(&log).unwrap_or_default();
+            if let Some(addr) = text.lines().find_map(|line| {
+                line.strip_prefix("kg: host protocol listening on ")
+                    .and_then(|addr| addr.trim().parse::<SocketAddr>().ok())
+            }) {
+                host.addr = Some(addr);
             }
-            MockHandshake::Ik(key) => match NoiseStream::accept_ik(stream, key.as_ref()) {
-                Ok(noise) => noise,
-                Err(_) => return,
-            },
-        };
-        let Some(line) = must(noise.read_frame_line(), "read hello") else {
-            panic!("the client closed before hello");
-        };
-        let hello: ClientHello = must(decode_line(&line), "decode hello");
-        assert_eq!(hello.protocol, PROTOCOL_VERSION);
-        assert_eq!(hello.role, ClientRole::Cli);
-        assert_eq!(hello.client, format!("kg/{}", env!("CARGO_PKG_VERSION")));
-        if hello.token.as_deref() != Some(expected_token.as_str()) {
-            must(
-                noise.write_frame_line(&OpError::Invalid("invalid host token".into())),
-                "write refusal",
-            );
-            return;
         }
-        let hello_reply = ServerHello {
-            protocol: PROTOCOL_VERSION,
-            host_id,
-            version: "1".into(),
-            capabilities: Vec::new(),
-        };
-        must(noise.write_frame_line(&hello_reply), "write hello");
-        let Some(line) = must(noise.read_frame_line(), "read dispatch") else {
-            panic!("the client closed before dispatch");
-        };
-        let frame: ClientFrame = must(decode_line(&line), "decode dispatch");
-        let ClientFrame::Dispatch { id, op } = frame else {
-            panic!("expected a dispatch frame");
-        };
-        assert!(matches!(*op, Op::Sidebar));
-        let reply = match reply {
-            Ok(result) => HostFrame::Reply {
-                id,
-                result: FrameResult::Ok(Box::new(result)),
-            },
-            Err(error) => HostFrame::Reply {
-                id,
-                result: FrameResult::Err(error),
-            },
-        };
-        must(noise.write_frame_line(&reply), "write reply");
-    });
-    (addr, server)
-}
-
-fn mock_host(
-    expected_token: String,
-    reply: Result<OpResult, OpError>,
-) -> (SocketAddr, thread::JoinHandle<()>) {
-    mock_host_with(MockHandshake::Xx, expected_token, "mock".into(), reply)
-}
-
-fn mock_ik_host(
-    expected_token: String,
-    host_key: SigningKeypair,
-    reply: Result<OpResult, OpError>,
-) -> (SocketAddr, thread::JoinHandle<()>) {
-    let host_id = host_key.verifying_key().host_id().to_string();
-    mock_host_with(
-        MockHandshake::Ik(Box::new(host_key)),
-        expected_token,
-        host_id,
-        reply,
-    )
+        let answered = kg(&["thread", "list", "--json"], home, Some(data))
+            .env("KG_SOCKET", socket)
+            .env("KG_NO_START", "1")
+            .output()
+            .is_ok_and(|output| output.status.success());
+        if answered && (listen.is_none() || host.addr.is_some()) {
+            ready = true;
+            break;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    assert!(
+        ready,
+        "kg host run never became ready:\n{}",
+        std::fs::read_to_string(&log).unwrap_or_default()
+    );
+    host
 }
 
 fn save_host_alias(home: &Path, alias: &str, host_id: &str, addr: SocketAddr, token: &str) {
@@ -490,76 +436,124 @@ fn save_host_alias(home: &Path, alias: &str, host_id: &str, addr: SocketAddr, to
     );
 }
 
-#[test]
-fn host_alias_token_session_pins_the_host_key() {
-    let dir = tempfile::tempdir().unwrap();
-    let token = "a".repeat(64);
-    let good_key = SigningKeypair::from_seed([71; 32]);
-    let host_id = good_key.verifying_key().host_id().to_string();
-    for (key, succeeds) in [
-        (good_key, true),
-        (SigningKeypair::from_seed([72; 32]), false),
-    ] {
-        let (addr, server) =
-            mock_ik_host(token.clone(), key, Ok(OpResult::Text("from-host".into())));
-        save_host_alias(dir.path(), "lan", &host_id, addr, &token);
-        let output = kg(
-            &["--host", "lan", "sidebar"],
-            dir.path(),
-            Some(&dir.path().join("data")),
-        )
-        .output()
-        .unwrap();
-        server.join().unwrap();
-        assert_eq!(
-            output.status.success(),
-            succeeds,
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
+fn private_tempdir() -> tempfile::TempDir {
+    let dir = must(tempfile::tempdir(), "create temp dir");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        must(
+            std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)),
+            "make temp dir private",
         );
-        if succeeds {
-            assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "from-host");
-        }
     }
+    dir
 }
 
-#[test]
-fn connect_flag_dials_a_loopback_v1_host() {
-    let dir = tempfile::tempdir().unwrap();
-    let token = "a".repeat(64);
-    let (addr, server) = mock_host(token.clone(), Ok(OpResult::Text("from-host".into())));
-    let target = addr.to_string();
-    let output = kg(
-        &["--connect", &target, "sidebar"],
-        dir.path(),
-        Some(dir.path()),
+fn token_in(data: &Path) -> String {
+    must(
+        std::fs::read_to_string(data.join("host.token")),
+        "read host token",
     )
-    .env("KG_HOST_TOKEN", token)
-    .output()
-    .unwrap();
-    server.join().unwrap();
+    .trim()
+    .to_owned()
+}
+
+fn host_cli(args: &[&str], home: &Path, data: &Path, token: Option<&str>) -> std::process::Output {
+    let mut command = kg(args, home, Some(data));
+    if let Some(token) = token {
+        command.env("KG_HOST_TOKEN", token);
+    }
+    must(command.output(), "run kg")
+}
+
+fn successful_json(output: &std::process::Output) -> Value {
     assert!(
         output.status.success(),
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "from-host");
+    must(serde_json::from_slice(&output.stdout), "parse kg json")
+}
+
+#[test]
+fn host_alias_token_session_pins_the_host_key() {
+    let dir = private_tempdir();
+    let home = dir.path().join("home");
+    let data = home.join("data");
+    let socket = dir.path().join("kg.sock");
+    let host = start_real_host(&home, &data, &socket, Some("127.0.0.1:0"));
+    let token = token_in(&data);
+    let seed = std::fs::read_to_string(data.join("host.key")).unwrap();
+    let seed: [u8; 32] = kg_domain::hex::decode(seed.trim())
+        .unwrap()
+        .try_into()
+        .unwrap();
+    let host_id = SigningKeypair::from_seed(seed)
+        .verifying_key()
+        .host_id()
+        .to_string();
+    let addr = host.addr.unwrap();
+    save_host_alias(&home, "lan", &host_id, addr, &token);
+    let value = successful_json(&host_cli(
+        &["--host", "lan", "thread", "list", "--json"],
+        &home,
+        &data,
+        None,
+    ));
+    assert!(value["threads"].is_array(), "{value}");
+
+    let wrong = SigningKeypair::from_seed([72; 32])
+        .verifying_key()
+        .host_id()
+        .to_string();
+    save_host_alias(&home, "lan", &wrong, addr, &token);
+    let output = host_cli(
+        &["--host", "lan", "thread", "list", "--json"],
+        &home,
+        &data,
+        None,
+    );
+    assert!(
+        !output.status.success(),
+        "a pinned host key accepted another host"
+    );
+    drop(host);
+}
+
+#[test]
+fn connect_flag_dials_a_loopback_v1_host() {
+    let dir = private_tempdir();
+    let home = dir.path().join("home");
+    let data = home.join("data");
+    let socket = dir.path().join("kg.sock");
+    let host = start_real_host(&home, &data, &socket, Some("127.0.0.1:0"));
+    let token = token_in(&data);
+    let target = host.addr.unwrap().to_string();
+    let output = host_cli(
+        &["--connect", &target, "thread", "list", "--json"],
+        &home,
+        &data,
+        Some(&token),
+    );
+    let value = successful_json(&output);
+    assert!(value["threads"].is_array(), "{value}");
 }
 
 #[test]
 fn connect_flag_reports_an_invalid_token() {
-    let dir = tempfile::tempdir().unwrap();
-    let (addr, server) = mock_host("a".repeat(64), Ok(OpResult::Done));
-    let target = addr.to_string();
-    let output = kg(
+    let dir = private_tempdir();
+    let home = dir.path().join("home");
+    let data = home.join("data");
+    let socket = dir.path().join("kg.sock");
+    let host = start_real_host(&home, &data, &socket, Some("127.0.0.1:0"));
+    let target = host.addr.unwrap().to_string();
+    let wrong = "0".repeat(64);
+    let output = host_cli(
         &["--connect", &target, "sidebar", "--json"],
-        dir.path(),
-        Some(dir.path()),
-    )
-    .env("KG_HOST_TOKEN", "b".repeat(64))
-    .output()
-    .unwrap();
-    server.join().unwrap();
+        &home,
+        &data,
+        Some(&wrong),
+    );
     assert!(!output.status.success());
     let value: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(value["error"]["kind"], "invalid");

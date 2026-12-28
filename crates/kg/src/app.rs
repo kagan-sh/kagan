@@ -8,6 +8,7 @@ use gpui::QuitMode;
 
 use crate::data_folder::{data_dir_from_env, lock_data_dir, non_empty};
 use crate::socket;
+use crate::socket::host_listener::Listen;
 
 mod requests;
 
@@ -155,7 +156,7 @@ impl Drop for SocketCleanup {
     }
 }
 
-fn prepare(host_port: Option<u16>) -> Result<(HostSetup, SocketCleanup, std::fs::File)> {
+fn prepare(host_port: Option<Listen>) -> Result<(HostSetup, SocketCleanup, std::fs::File)> {
     let data_dir = data_dir_from_env()?;
     let data_folder = lock_data_dir(&data_dir)?;
     let (requests, incoming) = async_channel::unbounded::<Request>();
@@ -185,22 +186,22 @@ fn prepare(host_port: Option<u16>) -> Result<(HostSetup, SocketCleanup, std::fs:
         requests,
         host_id: auth.host_id().to_string(),
     });
-    let port = match host_port {
-        Some(port) => Some(port),
+    let listen = match host_port {
+        Some(listen) => Some(listen),
         None => match non_empty(std::env::var_os("KG_HOST_PORT")) {
-            Some(port) => Some(
+            Some(port) => Some(Listen::Port(
                 port.to_str()
                     .context("KG_HOST_PORT must be UTF-8")?
                     .parse()
                     .context("KG_HOST_PORT must be a port from 0 to 65535")?,
-            ),
+            )),
             None => None,
         },
     };
-    if let Some(port) = port {
+    if let Some(listen) = listen {
         let addr =
-            socket::host_listener::start_with_auth(port, Arc::clone(&host), Arc::clone(&auth))
-                .context("cannot start the loopback listener")?;
+            socket::host_listener::start_with_auth(listen, Arc::clone(&host), Arc::clone(&auth))
+                .context("cannot start the host listener")?;
         eprintln!("kg: host protocol listening on {addr}");
     }
     socket::serve_host_with_auth(listener, host, Some(auth));
@@ -229,7 +230,7 @@ pub(crate) fn run(
 pub(crate) fn run_with_host_port(
     presentation: kg_ui::Presentation,
     safe_mode: bool,
-    host_port: Option<u16>,
+    host_port: Option<Listen>,
     open_window: bool,
 ) -> Result<()> {
     #[cfg(target_os = "linux")]
@@ -273,7 +274,7 @@ pub(crate) fn run_with_host_port(
     Ok(())
 }
 
-pub(crate) fn run_headless(safe_mode: bool, host_port: Option<u16>) -> Result<()> {
+pub(crate) fn run_headless(safe_mode: bool, host_port: Option<Listen>) -> Result<()> {
     let (setup, _cleanup, _data_folder) = prepare(host_port)?;
     let HostSetup {
         data_dir,

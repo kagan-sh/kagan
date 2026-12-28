@@ -168,7 +168,14 @@ fn a_peer_from_this_user_passes_the_owner_check() {
         client.peer_creds().unwrap().euid(),
         Some(socket::effective_uid())
     );
-    assert!(socket::peer_is_owner(&client));
+    let path = std::path::PathBuf::from(&name);
+    let runtime = kg_core::tokio_runtime();
+    let peer = futures::executor::block_on(
+        runtime.spawn(async move { tokio::net::UnixStream::connect(path).await }),
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(peer.peer_cred().unwrap().uid(), socket::effective_uid());
+    assert!(socket::peer_is_owner(&peer));
 }
 
 // The data folder is kagan's own and its mode is the data folder's job, so the
@@ -962,11 +969,11 @@ fn a_question_is_announced_then_the_reply_says_how_it_ended() {
     );
 }
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader as TestReader, Write};
 use std::net::{IpAddr, Ipv4Addr, TcpStream};
 use std::sync::atomic::AtomicUsize;
-use std::sync::{Arc, Condvar, Mutex, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 use kg_core::{CoreEvent, CoreEventBus, CoreEventSubscription, WorkspaceSnapshot};
@@ -976,13 +983,27 @@ use kg_protocol::{
     HostEvent, HostFrame, NoiseStream, PROTOCOL_VERSION, ServerHello, SigningKeypair, Topic,
     encode_line,
 };
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+use kg_protocol::{FrameReader, MAX_FRAME_BYTES, NoiseHandshake};
 
-use crate::socket::v1::transport::Transport;
-use crate::socket::v1::{self, Conn, Host, HostSnapshot};
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+use crate::socket::v1::transport::{Transport, read_frame_async, write_frame_async};
+use crate::socket::v1::{Host, HostSnapshot};
 use crate::socket::{
     host_listener::{bind_loopback, serve_loopback},
     host_token::HostToken,
 };
+
+pub(crate) fn empty_snapshot(generation: u64) -> Arc<WorkspaceSnapshot> {
+    Arc::new(WorkspaceSnapshot {
+        generation,
+        projects: Vec::new(),
+        environments: Vec::new(),
+        threads: Vec::new(),
+        sections: Vec::new(),
+        saved_programs: Vec::new(),
+    })
+}
 
 struct TestHost {
     bus: CoreEventBus,
@@ -998,14 +1019,7 @@ impl TestHost {
     fn new(generation: u64) -> Self {
         Self {
             bus: CoreEventBus::new(16),
-            snapshot: Mutex::new(Arc::new(WorkspaceSnapshot {
-                generation,
-                projects: Vec::new(),
-                environments: Vec::new(),
-                threads: Vec::new(),
-                sections: Vec::new(),
-                saved_programs: Vec::new(),
-            })),
+            snapshot: Mutex::new(empty_snapshot(generation)),
             pending: Mutex::new(Vec::new()),
             calls: AtomicUsize::new(0),
             entered: Mutex::new(None),
@@ -1106,14 +1120,7 @@ impl Host for WaitingHost {
 
     fn snapshot(&self) -> Result<HostSnapshot, OpError> {
         Ok(HostSnapshot {
-            workspace: Arc::new(WorkspaceSnapshot {
-                generation: 0,
-                projects: Vec::new(),
-                environments: Vec::new(),
-                threads: Vec::new(),
-                sections: Vec::new(),
-                saved_programs: Vec::new(),
-            }),
+            workspace: empty_snapshot(0),
             pending: Vec::new(),
         })
     }
@@ -1176,16 +1183,17 @@ fn sample_thread_event() -> Event {
 }
 
 struct V1Client {
-    reader: TestReader<Conn>,
-    writer: Conn,
+    reader: TestReader<Stream>,
+    writer: Stream,
 }
 
 impl V1Client {
     fn open(name: &std::ffi::OsStr, role: ClientRole) -> (Self, ServerHello) {
-        let conn = Conn::local(Stream::connect(name).unwrap());
+        let writer = Stream::connect(name).unwrap();
+        let reader = writer.try_clone().unwrap();
         let mut client = Self {
-            reader: TestReader::new(conn.clone()),
-            writer: conn,
+            reader: TestReader::new(reader),
+            writer,
         };
         let hello = client.hello(role, None);
         (client, hello)
@@ -1557,114 +1565,6 @@ fn v1_grid_is_supported_for_cli() {
     assert_eq!(grid, Some(GridSnapshot::default()));
 }
 
-#[derive(Clone)]
-struct BlockedTransport {
-    input: Arc<Mutex<VecDeque<u8>>>,
-    input_ready: Arc<Condvar>,
-    writes: Arc<AtomicUsize>,
-    blocked: Arc<(Mutex<bool>, Condvar)>,
-    shut: Arc<std::sync::atomic::AtomicBool>,
-}
-
-impl BlockedTransport {
-    fn new(input: String) -> Self {
-        Self {
-            input: Arc::new(Mutex::new(input.into_bytes().into())),
-            input_ready: Arc::new(Condvar::new()),
-            writes: Arc::new(AtomicUsize::new(0)),
-            blocked: Arc::new((Mutex::new(false), Condvar::new())),
-            shut: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-        }
-    }
-
-    fn is_shut(&self) -> bool {
-        self.shut.load(std::sync::atomic::Ordering::Acquire)
-    }
-}
-
-impl Transport for BlockedTransport {
-    fn read(&self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let mut input = kg_process::lock(&self.input);
-        while input.is_empty() && !self.is_shut() {
-            input = self.input_ready.wait(input).expect("test lock poisoned");
-        }
-        if input.is_empty() {
-            return Ok(0);
-        }
-        let count = buf.len().min(input.len());
-        for byte in buf.iter_mut().take(count) {
-            *byte = input.pop_front().unwrap_or(0);
-        }
-        Ok(count)
-    }
-
-    fn write(&self, buf: &[u8]) -> std::io::Result<usize> {
-        let write = self
-            .writes
-            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
-        if write > 0 {
-            let (lock, ready) = &*self.blocked;
-            let mut blocked = kg_process::lock(lock);
-            *blocked = true;
-            ready.notify_all();
-            while !self.is_shut() {
-                blocked = ready.wait(blocked).expect("test lock poisoned");
-            }
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::BrokenPipe,
-                "closed",
-            ));
-        }
-        Ok(buf.len())
-    }
-
-    fn flush(&self) -> std::io::Result<()> {
-        Ok(())
-    }
-
-    fn shutdown(&self) {
-        self.shut.store(true, std::sync::atomic::Ordering::Release);
-        self.blocked.1.notify_all();
-        self.input_ready.notify_all();
-    }
-}
-
-#[test]
-fn v1_disconnects_a_stalled_outbound_queue() {
-    let mut input = String::new();
-    for id in 0..200 {
-        input.push_str(
-            &encode_line(&ClientFrame::Dispatch {
-                id,
-                op: Box::new(Op::Sidebar),
-            })
-            .unwrap(),
-        );
-        input.push('\n');
-    }
-    let transport = BlockedTransport::new(input);
-    let conn = Conn::new(transport.clone());
-    let host: Arc<dyn Host> = Arc::new(TestHost::new(7));
-    let hello = ClientHello {
-        protocol: PROTOCOL_VERSION,
-        role: ClientRole::Cli,
-        token: None,
-        client: "kg-slow".into(),
-        capabilities: Capabilities::default(),
-    };
-    let (done, finished) = mpsc::channel();
-    std::thread::spawn(move || {
-        let result = v1::serve(conn.clone(), TestReader::new(conn), &hello, &host, None);
-        let _ = done.send(result);
-    });
-    let result = finished
-        .recv_timeout(Duration::from_secs(10))
-        .expect("the stalled client was not disconnected");
-    assert!(result.is_ok());
-    assert!(transport.is_shut());
-    assert!(transport.writes.load(std::sync::atomic::Ordering::Acquire) >= 1);
-}
-
 #[test]
 fn host_token_is_private_and_matches_in_constant_time() {
     let dir = tempfile::tempdir().unwrap();
@@ -1929,4 +1829,162 @@ fn connect_target_connects_to_a_local_socket_path() {
     let (_dir, name) = v1_server("connect-local", Arc::new(TestHost::new(7)));
     let mut client = Client::connect_target(&name).unwrap();
     assert_eq!(client.call(&Op::Sidebar), Ok(OpResult::Done));
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn os_thread_count() -> usize {
+    #[cfg(target_os = "macos")]
+    {
+        use std::mem::MaybeUninit;
+        let mut info = MaybeUninit::<libc::proc_taskinfo>::uninit();
+        let size = i32::try_from(std::mem::size_of::<libc::proc_taskinfo>()).unwrap_or(i32::MAX);
+        // SAFETY: `info` is sized for proc_taskinfo and the kernel writes at most `size` bytes.
+        let read = unsafe {
+            libc::proc_pidinfo(
+                libc::getpid(),
+                libc::PROC_PIDTASKINFO,
+                0,
+                info.as_mut_ptr().cast(),
+                size,
+            )
+        };
+        if read == size {
+            // SAFETY: the kernel filled a complete proc_taskinfo.
+            let threads = unsafe { info.assume_init() }.pti_threadnum;
+            usize::try_from(threads).unwrap_or_default()
+        } else {
+            0
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        std::fs::read_dir("/proc/self/task").map_or(0, Iterator::count)
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[derive(Clone)]
+struct SessionGate {
+    ready: Arc<tokio::sync::Barrier>,
+    release: tokio::sync::watch::Receiver<bool>,
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn twenty_concurrent_socket_sessions_add_at_most_one_os_thread() {
+    let host: Arc<dyn Host> = Arc::new(TestHost::new(7));
+    let (_dir, token, addr) = loopback_server(host);
+    let runtime = kg_core::tokio_runtime();
+    let warmup = token.clone();
+    futures::executor::block_on(runtime.spawn(async move {
+        connect_noise_session(addr, &warmup, None)
+            .await
+            .expect("warmup session");
+    }));
+    let pool = Arc::new(std::sync::Barrier::new(20));
+    let mut workers = Vec::new();
+    for _ in 0..20 {
+        let pool = Arc::clone(&pool);
+        workers.push(runtime.spawn_blocking(move || {
+            pool.wait();
+        }));
+    }
+    futures::executor::block_on(async move {
+        for worker in workers {
+            worker.await;
+        }
+    });
+    let before = os_thread_count();
+    let clients = token.clone();
+    futures::executor::block_on(runtime.spawn(async move {
+        let ready = Arc::new(tokio::sync::Barrier::new(21));
+        let (release, released) = tokio::sync::watch::channel(false);
+        let gate = SessionGate {
+            ready: Arc::clone(&ready),
+            release: released,
+        };
+        let mut tasks = Vec::new();
+        for _ in 0..20 {
+            let token = clients.clone();
+            let gate = gate.clone();
+            tasks.push(tokio::spawn(async move {
+                connect_noise_session(addr, &token, Some(&gate)).await
+            }));
+        }
+        tokio::time::timeout(std::time::Duration::from_secs(10), ready.wait())
+            .await
+            .expect("all 20 sessions became ready");
+        let after = os_thread_count();
+        let threads_ok = after <= before.saturating_add(1);
+        let _ = release.send(true);
+        assert!(
+            threads_ok,
+            "20 concurrent socket sessions changed OS threads from {before} to {after}"
+        );
+        for task in tasks {
+            task.await.expect("client task").expect("session");
+        }
+    }));
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+async fn connect_noise_session(
+    addr: std::net::SocketAddr,
+    token: &str,
+    gate: Option<&SessionGate>,
+) -> std::io::Result<()> {
+    let mut stream = tokio::net::TcpStream::connect(addr).await?;
+    stream.set_nodelay(true)?;
+    let device = SigningKeypair::generate();
+    let mut handshake = NoiseHandshake::connect_xx(&device)?;
+    let first = handshake.write_message()?;
+    write_frame_async(&mut stream, &first).await?;
+    let second = read_frame_async(&mut stream).await?.ok_or_else(|| {
+        std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "handshake closed")
+    })?;
+    handshake.read_message(&second)?;
+    let third = handshake.write_message()?;
+    write_frame_async(&mut stream, &third).await?;
+    let session = handshake.into_session()?;
+    let mut transport = Transport::noise(stream, session, false);
+    transport
+        .outgoing
+        .write_frame(&ClientHello {
+            protocol: PROTOCOL_VERSION,
+            role: ClientRole::Cli,
+            token: Some(token.to_owned()),
+            client: "kg-test".into(),
+            capabilities: Capabilities::default(),
+        })
+        .await?;
+    let mut frames = FrameReader::new(MAX_FRAME_BYTES);
+    let line = transport
+        .incoming
+        .read_line(&mut frames)
+        .await?
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "closed"))?;
+    let _hello: ServerHello = kg_protocol::decode_line(&line)
+        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error.to_string()))?;
+    if let Some(gate) = gate {
+        gate.ready.wait().await;
+        let mut release = gate.release.clone();
+        while !*release.borrow() {
+            if release.changed().await.is_err() {
+                break;
+            }
+        }
+    }
+    transport
+        .outgoing
+        .write_frame(&ClientFrame::Ping { seq: 1 })
+        .await?;
+    let line = transport
+        .incoming
+        .read_line(&mut frames)
+        .await?
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "closed"))?;
+    let frame: HostFrame = kg_protocol::decode_line(&line)
+        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error.to_string()))?;
+    assert_eq!(frame, HostFrame::Pong { seq: 1 });
+    Ok(())
 }

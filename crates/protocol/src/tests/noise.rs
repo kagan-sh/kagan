@@ -1,9 +1,13 @@
 use std::collections::VecDeque;
 use std::io::{self, Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Barrier, Condvar, Mutex, mpsc};
+use std::thread;
 
-use crate::{ClientFrame, CryptoError, NoiseStream, SigningKeypair, VerifyingPubkey, decode_line};
+use crate::{
+    ClientFrame, CryptoError, NoiseHandshake, NoiseReader, NoiseSession, NoiseStream,
+    SigningKeypair, VerifyingPubkey, decode_line,
+};
 
 struct Channel {
     buffer: VecDeque<u8>,
@@ -140,6 +144,135 @@ fn assert_static_exchange(
     assert_eq!(
         server.remote_static(),
         Some(client_key.verifying_key().x25519_public_bytes().unwrap())
+    );
+}
+
+fn write_handshake_frame(stream: &mut Duplex, handshake: &mut NoiseHandshake) -> io::Result<()> {
+    let message = handshake.write_message()?;
+    let len = u16::try_from(message.len()).map_err(|_| io::Error::other("too large"))?;
+    stream.write_all(&len.to_be_bytes())?;
+    stream.write_all(&message)?;
+    stream.flush()
+}
+
+fn read_handshake_frame(stream: &mut Duplex, handshake: &mut NoiseHandshake) -> io::Result<()> {
+    let mut prefix = [0u8; 2];
+    stream.read_exact(&mut prefix)?;
+    let mut message = vec![0u8; usize::from(u16::from_be_bytes(prefix))];
+    stream.read_exact(&mut message)?;
+    handshake.read_message(&message)
+}
+
+fn ik_sessions(
+    client_key: &SigningKeypair,
+    server_key: &SigningKeypair,
+) -> (NoiseSession, NoiseSession) {
+    let (client, server, _, _) = Duplex::pair();
+    thread::scope(|scope| {
+        let handle = scope.spawn(move || {
+            let mut server = server;
+            let mut handshake = NoiseHandshake::accept_ik(server_key).unwrap();
+            read_handshake_frame(&mut server, &mut handshake).unwrap();
+            write_handshake_frame(&mut server, &mut handshake).unwrap();
+            handshake.into_session().unwrap()
+        });
+        let mut client = client;
+        let mut handshake =
+            NoiseHandshake::connect_ik(client_key, &server_key.verifying_key()).unwrap();
+        write_handshake_frame(&mut client, &mut handshake).unwrap();
+        read_handshake_frame(&mut client, &mut handshake).unwrap();
+        let client_session = handshake.into_session().unwrap();
+        (client_session, handle.join().unwrap())
+    })
+}
+
+fn decode_wire(reader: &mut NoiseReader, mut wire: &[u8], max_bytes: usize) -> Vec<u8> {
+    loop {
+        assert!(wire.len() >= 2, "wire prefix");
+        let len = usize::from(u16::from_be_bytes([wire[0], wire[1]]));
+        assert!(wire.len() >= 2 + len, "wire frame");
+        let frame = &wire[2..2 + len];
+        if let Some(message) = reader.accept_frame(frame, max_bytes).unwrap() {
+            return message;
+        }
+        wire = &wire[2 + len..];
+    }
+}
+
+#[test]
+fn split_halves_roundtrip_full_duplex_without_shared_lock() {
+    let client_key = SigningKeypair::from_seed([40u8; 32]);
+    let server_key = SigningKeypair::from_seed([41u8; 32]);
+    let (client_session, server_session) = ik_sessions(&client_key, &server_key);
+    assert_eq!(
+        client_session.handshake_hash(),
+        server_session.handshake_hash()
+    );
+    let (mut client_reader, mut client_writer) = client_session.split();
+    let (mut server_reader, mut server_writer) = server_session.split();
+    let (client_out, server_in) = mpsc::channel::<Vec<u8>>();
+    let (server_out, client_in) = mpsc::channel::<Vec<u8>>();
+    let start = Arc::new(Barrier::new(4));
+    let writer_start = Arc::clone(&start);
+    let client_writer = thread::spawn(move || {
+        writer_start.wait();
+        for seq in 0..200u32 {
+            let payload = format!("client-{seq}");
+            client_out
+                .send(client_writer.encrypt_message(payload.as_bytes()).unwrap())
+                .unwrap();
+        }
+    });
+    let writer_start = Arc::clone(&start);
+    let server_writer = thread::spawn(move || {
+        writer_start.wait();
+        for seq in 0..200u32 {
+            let payload = format!("server-{seq}");
+            server_out
+                .send(server_writer.encrypt_message(payload.as_bytes()).unwrap())
+                .unwrap();
+        }
+    });
+    let reader_start = Arc::clone(&start);
+    let server_reader = thread::spawn(move || {
+        reader_start.wait();
+        for seq in 0..200u32 {
+            let wire = server_in.recv().unwrap();
+            let message = decode_wire(&mut server_reader, &wire, 1024);
+            assert_eq!(message, format!("client-{seq}").into_bytes());
+        }
+    });
+    let reader_start = Arc::clone(&start);
+    let client_reader = thread::spawn(move || {
+        reader_start.wait();
+        for seq in 0..200u32 {
+            let wire = client_in.recv().unwrap();
+            let message = decode_wire(&mut client_reader, &wire, 1024);
+            assert_eq!(message, format!("server-{seq}").into_bytes());
+        }
+    });
+    for handle in [client_writer, server_writer, server_reader, client_reader] {
+        handle.join().expect("full-duplex thread joined");
+    }
+}
+
+#[test]
+fn split_halves_handle_large_and_empty_messages_concurrently() {
+    let client_key = SigningKeypair::from_seed([42u8; 32]);
+    let server_key = SigningKeypair::from_seed([43u8; 32]);
+    let (client_session, server_session) = ik_sessions(&client_key, &server_key);
+    let (mut client_reader, mut client_writer) = client_session.split();
+    let (mut server_reader, mut server_writer) = server_session.split();
+    let large: Vec<u8> = (0..140_000u32).map(|value| (value % 251) as u8).collect();
+    let client_wire = client_writer.encrypt_message(&large).unwrap();
+    let server_wire = server_writer.encrypt_message(b"").unwrap();
+    assert_eq!(
+        decode_wire(&mut server_reader, &client_wire, large.len()),
+        large
+    );
+    assert_eq!(
+        decode_wire(&mut client_reader, &server_wire, 16),
+        Vec::<u8>::new()
     );
 }
 

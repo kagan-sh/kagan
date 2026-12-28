@@ -6,6 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+chacha20poly1305.workspace = true
 ed25519-dalek.workspace = true
 kg-domain.workspace = true
 rand_core.workspace = true
@@ -14,6 +15,7 @@ serde_json.workspace = true
 sha2.workspace = true
 snow.workspace = true
 thiserror.workspace = true
+zeroize.workspace = true
 
 [lints]
 workspace = true

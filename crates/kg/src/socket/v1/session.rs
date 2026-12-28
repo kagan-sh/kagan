@@ -1,12 +1,10 @@
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     fmt,
-    io::{BufWriter, Write as _},
     sync::{
-        Arc, Condvar, Mutex, Once, Weak,
+        Arc, Mutex, Once, Weak,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
-    thread,
     time::Duration,
 };
 
@@ -16,8 +14,9 @@ use kg_protocol::{
     Capabilities, DeviceId, HostEvent, HostFrame, Topic, VerifyingPubkey, encode_line,
 };
 use serde::Serialize;
+use tokio::sync::watch;
 
-use super::transport::Conn;
+use super::transport::Outgoing;
 
 const OUTBOUND: usize = 32;
 const MAX_IN_FLIGHT: usize = 32;
@@ -169,9 +168,9 @@ impl ActiveSessions {
 }
 
 pub(super) struct Session {
-    conn: Conn,
     outbound: Mutex<Outbound>,
-    ready: Condvar,
+    wake: Sender<()>,
+    cancel: watch::Sender<bool>,
     closed: AtomicBool,
     disconnect_once: Once,
     present: Mutex<Option<Sender<()>>>,
@@ -190,24 +189,28 @@ pub(super) struct Session {
 
 impl Session {
     #[cfg(test)]
-    pub(super) fn open_with(conn: Conn, can_answer: bool) -> (Arc<Self>, Receiver<()>) {
-        Self::open(conn, SessionOptions::new(can_answer))
+    pub(super) fn open_with(outgoing: Outgoing, can_answer: bool) -> (Arc<Self>, Receiver<()>) {
+        Self::open(outgoing, SessionOptions::new(can_answer))
     }
 
-    pub(super) fn open(conn: Conn, options: SessionOptions) -> (Arc<Self>, Receiver<()>) {
+    pub(super) fn open(outgoing: Outgoing, options: SessionOptions) -> (Arc<Self>, Receiver<()>) {
         let (present, gone) = async_channel::bounded::<()>(1);
         let (event_stop, event_stopped) = async_channel::bounded::<()>(1);
+        let (wake, wake_rx) = async_channel::bounded::<()>(1);
+        let (cancel, cancel_rx) = watch::channel(false);
+        let (dirty_signal, dirty_rx) = async_channel::bounded::<()>(1);
+        let dirty = Arc::new(DirtyScreens::new(dirty_signal));
         let session = Arc::new(Self {
-            conn,
             outbound: Mutex::new(Outbound::default()),
-            ready: Condvar::new(),
+            wake,
+            cancel,
             closed: AtomicBool::new(false),
             disconnect_once: Once::new(),
             present: Mutex::new(Some(present)),
             event_stop: Mutex::new(Some(event_stop)),
             gone,
             topics: Mutex::new(Topics::default()),
-            dirty: Arc::new(DirtyScreens::new()),
+            dirty: Arc::clone(&dirty),
             in_flight: AtomicUsize::new(0),
             can_answer: options.can_answer,
             can_pair: options.can_pair,
@@ -219,8 +222,8 @@ impl Session {
         if let (Some(active), Some(device_id)) = (&session.active, session.peer.device_id) {
             active.register(device_id, &session);
         }
-        spawn_writer(Arc::clone(&session));
-        Arc::clone(&session.dirty).start(Arc::clone(&session));
+        spawn_writer(Arc::clone(&session), outgoing, wake_rx, cancel_rx);
+        dirty.start(Arc::clone(&session), dirty_rx, session.cancel.subscribe());
         (session, event_stopped)
     }
 
@@ -262,6 +265,10 @@ impl Session {
         self.closed.load(Ordering::Acquire)
     }
 
+    pub(super) fn subscribe_cancel(&self) -> watch::Receiver<bool> {
+        self.cancel.subscribe()
+    }
+
     pub(super) fn send(&self, frame: &impl Serialize) -> bool {
         self.send_keyed(None, frame)
     }
@@ -297,7 +304,8 @@ impl Session {
             return false;
         }
         outbound.queue.push_back(Queued { key, line });
-        self.ready.notify_one();
+        drop(outbound);
+        let _ = self.wake.try_send(());
         true
     }
 
@@ -305,10 +313,10 @@ impl Session {
         self.closed.store(true, Ordering::Release);
         self.disconnect_once.call_once(|| {
             kg_process::lock(&self.outbound).closed = true;
-            self.ready.notify_all();
+            self.cancel.send_replace(true);
+            self.wake.close();
             drop(kg_process::lock(&self.present).take());
             drop(kg_process::lock(&self.event_stop).take());
-            self.conn.shutdown();
             self.dirty.close();
         });
         if let (Some(active), Some(device_id)) = (&self.active, self.peer.device_id) {
@@ -332,48 +340,66 @@ struct DirtyState {
 
 struct DirtyScreens {
     state: Mutex<DirtyState>,
-    ready: Condvar,
+    signal: Sender<()>,
 }
 
 impl DirtyScreens {
-    fn new() -> Self {
+    fn new(signal: Sender<()>) -> Self {
         Self {
             state: Mutex::new(DirtyState {
                 threads: HashSet::new(),
                 closed: false,
             }),
-            ready: Condvar::new(),
+            signal,
         }
     }
 
     fn mark(&self, thread_id: ThreadId, terminal: Option<u32>) {
-        kg_process::lock(&self.state)
-            .threads
-            .insert((thread_id, terminal));
-        self.ready.notify_one();
+        {
+            let mut state = kg_process::lock(&self.state);
+            if state.closed {
+                return;
+            }
+            state.threads.insert((thread_id, terminal));
+        }
+        let _ = self.signal.try_send(());
     }
 
     fn close(&self) {
         kg_process::lock(&self.state).closed = true;
-        self.ready.notify_all();
+        self.signal.close();
     }
 
-    fn start(self: Arc<Self>, session: Arc<Session>) {
-        thread::spawn(move || {
+    fn start(
+        self: Arc<Self>,
+        session: Arc<Session>,
+        dirty: Receiver<()>,
+        mut cancel: watch::Receiver<bool>,
+    ) {
+        super::transport::spawn_task(async move {
             loop {
-                {
-                    let mut state = kg_process::lock(&self.state);
-                    while state.threads.is_empty() && !state.closed {
-                        state = self
-                            .ready
-                            .wait(state)
-                            .unwrap_or_else(|_| panic!("dirty screens lock poisoned"));
+                let stopped = tokio::select! {
+                    biased;
+                    changed = cancel.changed() => changed.is_err() || *cancel.borrow(),
+                    result = dirty.recv() => {
+                        if result.is_err() {
+                            return;
+                        }
+                        false
                     }
-                    if state.closed {
-                        return;
-                    }
+                };
+                if stopped {
+                    return;
                 }
-                thread::sleep(SCREEN_TICK);
+                tokio::select! {
+                    biased;
+                    changed = cancel.changed() => {
+                        if changed.is_err() || *cancel.borrow() {
+                            return;
+                        }
+                    }
+                    () = tokio::time::sleep(SCREEN_TICK) => {}
+                }
                 let batch = {
                     let mut state = kg_process::lock(&self.state);
                     if state.closed {
@@ -381,6 +407,9 @@ impl DirtyScreens {
                     }
                     std::mem::take(&mut state.threads)
                 };
+                if batch.is_empty() {
+                    continue;
+                }
                 for (thread_id, terminal) in batch {
                     if session.is_closed() {
                         return;
@@ -400,31 +429,47 @@ impl DirtyScreens {
     }
 }
 
-fn spawn_writer(session: Arc<Session>) {
-    thread::spawn(move || {
-        let mut writer = BufWriter::new(session.conn.clone());
+fn spawn_writer(
+    session: Arc<Session>,
+    mut outgoing: Outgoing,
+    wake: Receiver<()>,
+    mut cancel: watch::Receiver<bool>,
+) {
+    super::transport::spawn_task(async move {
         loop {
+            if session.is_closed() {
+                break;
+            }
             let line = {
                 let mut outbound = kg_process::lock(&session.outbound);
-                while outbound.queue.is_empty() && !outbound.closed {
-                    outbound = session
-                        .ready
-                        .wait(outbound)
-                        .unwrap_or_else(|_| panic!("outbound queue lock poisoned"));
-                }
                 if outbound.closed || session.is_closed() {
+                    None
+                } else {
+                    outbound.queue.pop_front().map(|queued| queued.line)
+                }
+            };
+            if let Some(line) = line {
+                let written = tokio::select! {
+                    biased;
+                    changed = cancel.changed() => {
+                        if changed.is_err() || *cancel.borrow() {
+                            break;
+                        }
+                        Ok(())
+                    }
+                    result = outgoing.write_line(&line) => result,
+                };
+                if written.is_err() {
                     break;
                 }
-                let Some(queued) = outbound.queue.pop_front() else {
-                    break;
-                };
-                queued.line
+                continue;
+            }
+            let continue_waiting = tokio::select! {
+                biased;
+                changed = cancel.changed() => changed.is_ok() && !*cancel.borrow(),
+                result = wake.recv() => result.is_ok(),
             };
-            if writer
-                .write_all(line.as_bytes())
-                .and_then(|()| writer.flush())
-                .is_err()
-            {
+            if !continue_waiting {
                 break;
             }
         }

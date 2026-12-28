@@ -8,4 +8,4 @@ mod keys_reference;
 mod mcp;
 mod offscreen;
 mod out;
-mod socket;
+pub(crate) mod socket;

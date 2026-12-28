@@ -20,9 +20,12 @@ use super::hosts::{self, HostAlias};
 use super::identity::DeviceIdentity;
 use super::name;
 use super::pairing::redeem_payload;
-use super::v1::Conn;
 use crate::data_folder::{data_dir_from_env, non_empty};
 use crate::local_socket::Stream;
+
+mod noise;
+
+use noise::NoiseConn;
 
 #[derive(Debug)]
 pub(crate) struct PairOutcome {
@@ -44,7 +47,7 @@ enum Inner {
         session: Session<Stream>,
         connected: bool,
     },
-    Loopback(Session<Conn>),
+    Loopback(Box<Session<NoiseConn>>),
 }
 
 impl Client {
@@ -149,11 +152,11 @@ impl Client {
         let control = stream.try_clone()?;
         let device = SigningKeypair::generate();
         let noise = NoiseStream::connect_xx(stream, &device)?;
-        let conn = Conn::noise(noise, control, false);
+        let conn = NoiseConn::new(noise, control);
         let mut session = Session::new(BufReader::new(conn));
         session.handshake(Some(host_token()?))?;
         session.reader.get_ref().set_read_timeout(None);
-        Ok(Self(Inner::Loopback(session)))
+        Ok(Self(Inner::Loopback(Box::new(session))))
     }
 
     pub(crate) fn connect_host(alias: &str) -> Result<Self, OpError> {
@@ -178,11 +181,11 @@ impl Client {
         stream.set_read_timeout(Some(Duration::from_secs(5)))?;
         let control = stream.try_clone()?;
         let noise = NoiseStream::connect_ik(stream, device.keypair(), &host_key)?;
-        let conn = Conn::noise(noise, control, true);
+        let conn = NoiseConn::new(noise, control);
         let mut session = Session::new(BufReader::new(conn));
         session.handshake(record.token)?;
         session.reader.get_ref().set_read_timeout(None);
-        Ok(Self(Inner::Loopback(session)))
+        Ok(Self(Inner::Loopback(Box::new(session))))
     }
 
     pub(crate) fn pair_with_uri(
@@ -476,13 +479,18 @@ fn finish(
 
 #[cfg(all(test, unix))]
 mod tests {
-    use std::io::{BufRead as _, BufReader, Write as _};
-    use std::time::{Duration, Instant};
+    use std::{
+        sync::Arc,
+        time::{Duration, Instant},
+    };
 
-    use kg_domain::OpResult;
-    use kg_protocol::{PROTOCOL_VERSION, ServerHello, encode_line};
+    use async_channel::Receiver;
+    use kg_core::{CoreEventBus, CoreEventSubscription};
+    use kg_domain::{Op, OpError, OpResult, ThreadId};
+    use kg_protocol::{GridSnapshot, PROTOCOL_VERSION, ServerHello};
 
     use super::Client;
+    use crate::socket::v1::{Host, HostSnapshot};
 
     type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -513,10 +521,11 @@ mod tests {
     #[test]
     fn probe_refuses_a_hung_host_within_its_timeout() -> Result<()> {
         let (_dir, location, listener) = local_server()?;
+        let listener = listener.into_std()?;
         let (accepted, ready) = std::sync::mpsc::channel();
         let (release, held) = std::sync::mpsc::channel::<()>();
-        std::thread::spawn(move || {
-            let stream = listener.incoming().next().and_then(std::result::Result::ok);
+        let server = std::thread::spawn(move || {
+            let stream = listener.accept().ok();
             let _ = accepted.send(());
             let _ = held.recv();
             drop(stream);
@@ -529,31 +538,51 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(1));
         assert!(ready.recv_timeout(Duration::from_secs(1)).is_ok());
         drop(release);
+        server.join().expect("server joined");
         Ok(())
+    }
+
+    struct OldHost;
+
+    impl Host for OldHost {
+        fn hello(&self) -> ServerHello {
+            ServerHello {
+                protocol: PROTOCOL_VERSION + 1,
+                host_id: "old".into(),
+                version: "0".into(),
+                capabilities: Vec::new(),
+            }
+        }
+
+        fn snapshot(&self) -> std::result::Result<HostSnapshot, OpError> {
+            Ok(HostSnapshot {
+                workspace: crate::tests::socket::empty_snapshot(0),
+                pending: Vec::new(),
+            })
+        }
+
+        fn subscribe(&self) -> std::result::Result<CoreEventSubscription, OpError> {
+            Ok(CoreEventBus::new(1).subscribe())
+        }
+
+        fn dispatch(
+            &self,
+            _op: Op,
+            _gone: &Receiver<()>,
+            _waiting: &mut dyn FnMut(&str),
+        ) -> std::result::Result<OpResult, OpError> {
+            Ok(OpResult::Done)
+        }
+
+        fn grid(&self, _thread_id: &ThreadId) -> Option<GridSnapshot> {
+            None
+        }
     }
 
     #[test]
     fn probe_refuses_a_peer_that_refuses_the_session() -> Result<()> {
         let (_dir, location, listener) = local_server()?;
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(stream) = stream else { continue };
-                let mut reader = BufReader::new(&stream);
-                let mut line = String::new();
-                let _ = reader.read_line(&mut line);
-                let Ok(mut out) = encode_line(&ServerHello {
-                    protocol: PROTOCOL_VERSION + 1,
-                    host_id: "old".into(),
-                    version: "0".into(),
-                    capabilities: Vec::new(),
-                }) else {
-                    continue;
-                };
-                out.push('\n');
-                let mut writer = &stream;
-                let _ = writer.write_all(out.as_bytes());
-            }
-        });
+        crate::socket::serve_host(listener, Arc::new(OldHost));
         assert!(!Client::probe_with_timeout(
             &location,
             Duration::from_secs(2)

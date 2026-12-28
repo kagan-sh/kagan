@@ -1,30 +1,75 @@
 use std::{
-    io,
-    net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream},
+    fmt, io,
+    net::{Ipv4Addr, SocketAddr, TcpListener},
+    str::FromStr,
     sync::{Arc, atomic::AtomicUsize},
-    thread,
 };
 
-use kg_protocol::NoiseStream;
+use kg_protocol::{NoiseHandshake, SigningKeypair};
 
 #[cfg(test)]
 use std::path::PathBuf;
 
-use super::{HANDSHAKE_TIMEOUT, Place, admit, v1};
+use super::{
+    HANDSHAKE_TIMEOUT, Place, admit, spawn_task,
+    v1::{self, Exposure},
+};
 
 const IK_FIRST_MESSAGES: [u16; 2] = [80, 96];
 const XX_FIRST_MESSAGE: u16 = 32;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Listen {
+    Port(u16),
+    Addr(SocketAddr),
+}
+
+impl Listen {
+    pub(crate) fn socket_addr(&self) -> SocketAddr {
+        match self {
+            Self::Port(port) => SocketAddr::from((Ipv4Addr::LOCALHOST, *port)),
+            Self::Addr(addr) => *addr,
+        }
+    }
+}
+
+impl fmt::Display for Listen {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Port(port) => port.fmt(f),
+            Self::Addr(addr) => addr.fmt(f),
+        }
+    }
+}
+
+impl FromStr for Listen {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        if let Ok(port) = text.parse::<u16>() {
+            return Ok(Self::Port(port));
+        }
+        text.parse::<SocketAddr>()
+            .map(Self::Addr)
+            .map_err(|error| format!("--listen needs <port> or <ip>:<port>: {error}"))
+    }
+}
+
+#[cfg(test)]
 pub(crate) fn bind_loopback(port: u16) -> io::Result<TcpListener> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
     let local = listener.local_addr()?;
-    if local.ip() != IpAddr::V4(Ipv4Addr::LOCALHOST) {
+    if local.ip() != std::net::IpAddr::V4(Ipv4Addr::LOCALHOST) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "the host listener must bind 127.0.0.1",
         ));
     }
     Ok(listener)
+}
+
+fn bind(listen: &Listen) -> io::Result<TcpListener> {
+    TcpListener::bind(listen.socket_addr())
 }
 
 #[cfg(test)]
@@ -35,89 +80,150 @@ pub(crate) fn serve_loopback(listener: TcpListener, host: Arc<dyn v1::Host>, dat
     }
 }
 
+#[cfg(test)]
 pub(crate) fn serve_loopback_with_auth(
     listener: TcpListener,
     host: Arc<dyn v1::Host>,
     auth: Arc<v1::HostAuth>,
 ) {
+    serve_with_auth(listener, host, auth);
+}
+
+pub(crate) fn serve_with_auth(
+    listener: TcpListener,
+    host: Arc<dyn v1::Host>,
+    auth: Arc<v1::HostAuth>,
+) {
     let serving = Arc::new(AtomicUsize::new(0));
-    if let Ok(addr) = listener.local_addr() {
-        auth.set_endpoint(addr.to_string());
-    }
-    thread::spawn(move || {
-        for stream in listener.incoming() {
-            let host = Arc::clone(&host);
-            match stream {
-                Ok(stream) => {
-                    if !admit(&serving) {
-                        let _ = stream.shutdown(std::net::Shutdown::Both);
-                        continue;
-                    }
-                    let serving = Arc::clone(&serving);
-                    let auth = Arc::clone(&auth);
-                    thread::spawn(move || {
-                        let _place = Place(serving);
-                        if let Err(error) = answer(stream, &host, &auth) {
-                            eprintln!("kg: host connection failed: {error}");
-                        }
-                    });
-                }
-                Err(error) => eprintln!("kg: host accept failed: {error}"),
+    let exposure = match listener.local_addr() {
+        Ok(addr) => {
+            auth.set_endpoint(addr.to_string());
+            if addr.ip().is_loopback() {
+                Exposure::Loopback
+            } else {
+                Exposure::Remote
             }
+        }
+        Err(_) => Exposure::Remote,
+    };
+    spawn_task(async move {
+        if let Err(error) = listener.set_nonblocking(true) {
+            eprintln!("kg: host listener failed: {error}");
+            return;
+        }
+        let listener = match tokio::net::TcpListener::from_std(listener) {
+            Ok(listener) => listener,
+            Err(error) => {
+                eprintln!("kg: host listener failed: {error}");
+                return;
+            }
+        };
+        loop {
+            let stream = match listener.accept().await {
+                Ok((stream, _)) => stream,
+                Err(error) => {
+                    eprintln!("kg: host accept failed: {error}");
+                    continue;
+                }
+            };
+            if !admit(&serving) {
+                drop(stream);
+                continue;
+            }
+            let serving = Arc::clone(&serving);
+            let host = Arc::clone(&host);
+            let auth = Arc::clone(&auth);
+            spawn_task(async move {
+                let _place = Place(serving);
+                if let Err(error) = answer(stream, &host, &auth, exposure).await {
+                    eprintln!("kg: host connection failed: {error}");
+                }
+            });
         }
     });
 }
 
-fn answer(stream: TcpStream, host: &Arc<dyn v1::Host>, auth: &Arc<v1::HostAuth>) -> io::Result<()> {
-    stream.set_nodelay(true)?;
-    stream.set_read_timeout(Some(HANDSHAKE_TIMEOUT))?;
-    let control = stream.try_clone()?;
-    let first = peek_length(&stream)?;
+async fn answer(
+    stream: tokio::net::TcpStream,
+    host: &Arc<dyn v1::Host>,
+    auth: &Arc<v1::HostAuth>,
+    exposure: Exposure,
+) -> io::Result<()> {
     let keypair = auth.identity().keypair();
-    let (noise, ik) = if IK_FIRST_MESSAGES.contains(&first) {
-        (NoiseStream::accept_ik(stream, keypair)?, true)
-    } else if first == XX_FIRST_MESSAGE {
-        (NoiseStream::accept_xx(stream, keypair)?, false)
+    let transport =
+        tokio::time::timeout(HANDSHAKE_TIMEOUT, accept_noise(stream, keypair, exposure))
+            .await
+            .map_err(|_| {
+                io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "the noise handshake deadline expired",
+                )
+            })??;
+    v1::accept(transport, host, Some(auth), exposure).await
+}
+
+async fn accept_noise(
+    mut stream: tokio::net::TcpStream,
+    keypair: &SigningKeypair,
+    exposure: Exposure,
+) -> io::Result<v1::Transport> {
+    stream.set_nodelay(true)?;
+    let first = super::v1::transport::read_frame_async(&mut stream)
+        .await?
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "the peer closed before the noise handshake",
+            )
+        })?;
+    let len = u16::try_from(first.len())
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "noise frame is too large"))?;
+    let ik = if IK_FIRST_MESSAGES.contains(&len) {
+        true
+    } else if len == XX_FIRST_MESSAGE {
+        if exposure == Exposure::Remote {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "non-loopback listeners require a noise ik handshake",
+            ));
+        }
+        false
     } else {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "the peer did not start a noise handshake",
         ));
     };
-    v1::accept(v1::Conn::noise(noise, control, ik), host, Some(auth))
-}
-
-fn peek_length(stream: &TcpStream) -> io::Result<u16> {
-    let deadline = std::time::Instant::now() + HANDSHAKE_TIMEOUT;
-    let mut prefix = [0_u8; 2];
-    loop {
-        let read = stream.peek(&mut prefix)?;
-        if read == 0 {
-            return Err(io::Error::new(
-                io::ErrorKind::UnexpectedEof,
-                "the peer closed before the noise handshake",
-            ));
-        }
-        if read >= prefix.len() {
-            return Ok(u16::from_be_bytes(prefix));
-        }
-        if std::time::Instant::now() >= deadline {
-            return Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "the noise handshake deadline expired",
-            ));
-        }
-        thread::sleep(std::time::Duration::from_millis(1));
+    let mut handshake = if ik {
+        NoiseHandshake::accept_ik(keypair)?
+    } else {
+        NoiseHandshake::accept_xx(keypair)?
+    };
+    handshake.read_message(&first)?;
+    let second = handshake.write_message()?;
+    super::v1::transport::write_frame_async(&mut stream, &second).await?;
+    if !ik {
+        let third = super::v1::transport::read_frame_async(&mut stream)
+            .await?
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "the peer closed during the noise handshake",
+                )
+            })?;
+        handshake.read_message(&third)?;
     }
+    let session = handshake.into_session()?;
+    Ok(v1::Transport::noise(stream, session, ik))
 }
 
 pub(crate) fn start_with_auth(
-    port: u16,
+    listen: Listen,
     host: Arc<dyn v1::Host>,
     auth: Arc<v1::HostAuth>,
 ) -> io::Result<SocketAddr> {
-    let listener = bind_loopback(port)?;
+    let listener = bind(&listen)?;
     let addr = listener.local_addr()?;
-    serve_loopback_with_auth(listener, host, auth);
+    serve_with_auth(listener, host, auth);
     Ok(addr)
 }

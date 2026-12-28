@@ -149,8 +149,8 @@ Run the headless host
 Usage: kg host run [OPTIONS]
 
 Options:
-      --listen <PORT>
-          Listen on 127.0.0.1:<port> (0 picks a free port)
+      --listen <ADDR>
+          Listen on 127.0.0.1:<port> or <ip>:<port> (0 picks a free port)
 
   -h, --help
           Print help
@@ -164,8 +164,8 @@ Install the user-level host service
 Usage: kg host install [OPTIONS]
 
 Options:
-      --listen <PORT>
-          Pass --listen <port> to the installed host
+      --listen <ADDR>
+          Pass --listen <port|ip:port> to the installed host
 
   -h, --help
           Print help

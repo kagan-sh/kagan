@@ -1,10 +1,10 @@
 use std::{
-    io::{self, Write},
+    future::Future,
+    io,
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
     },
-    thread,
     time::Duration,
 };
 
@@ -24,9 +24,9 @@ use kg_domain::ThreadId;
 #[cfg(test)]
 use kg_protocol::{GridSnapshot, PROTOCOL_VERSION, ServerHello};
 
+use crate::local_socket::Listener;
 #[cfg(test)]
 pub(crate) use crate::local_socket::bind;
-use crate::local_socket::{Listener, Stream};
 
 mod client;
 pub(crate) mod host_listener;
@@ -112,48 +112,59 @@ pub(crate) fn serve_host(listener: Listener, host: Arc<dyn v1::Host>) {
     serve_host_with_auth(listener, host, None);
 }
 
+pub(crate) fn spawn_task<F>(future: F)
+where
+    F: Future<Output = ()> + Send + 'static,
+{
+    kg_core::tokio_runtime().spawn(future).detach();
+}
+
 pub(crate) fn serve_host_with_auth(
     listener: Listener,
     host: Arc<dyn v1::Host>,
     auth: Option<Arc<v1::HostAuth>>,
 ) {
     let serving = Arc::new(AtomicUsize::new(0));
-    thread::spawn(move || {
-        for stream in listener.incoming() {
-            let host = Arc::clone(&host);
-            match stream {
-                Ok(stream) => {
-                    #[cfg(unix)]
-                    if !peer_is_owner(&stream) {
-                        continue;
-                    }
-                    if !admit(&serving) {
-                        let _ = refuse(stream);
-                        continue;
-                    }
-                    let serving = serving.clone();
-                    let auth = auth.clone();
-                    thread::spawn(move || {
-                        let _place = Place(serving);
-                        if let Err(error) = answer(stream, &host, auth.as_ref()) {
-                            eprintln!("kg: connection failed: {error}");
-                        }
-                    });
+    spawn_task(async move {
+        let mut listener = listener;
+        loop {
+            let stream = match listener.accept().await {
+                Ok(stream) => stream,
+                Err(error) => {
+                    eprintln!("kg: accept failed: {error}");
+                    continue;
                 }
-                Err(error) => eprintln!("kg: accept failed: {error}"),
+            };
+            #[cfg(unix)]
+            if !peer_is_owner(&stream) {
+                continue;
             }
+            if !admit(&serving) {
+                let mut stream = stream;
+                spawn_task(async move {
+                    let _ = refuse_stream(&mut stream).await;
+                });
+                continue;
+            }
+            let serving = Arc::clone(&serving);
+            let host = Arc::clone(&host);
+            let auth = auth.clone();
+            spawn_task(async move {
+                let _place = Place(serving);
+                if let Err(error) = answer(stream, &host, auth.as_ref()).await {
+                    eprintln!("kg: connection failed: {error}");
+                }
+            });
         }
     });
 }
 
 // The peer's effective user id must be ours: modes alone cannot keep another local user out.
 #[cfg(unix)]
-pub(crate) fn peer_is_owner(stream: &Stream) -> bool {
+pub(crate) fn peer_is_owner(stream: &tokio::net::UnixStream) -> bool {
     stream
-        .peer_creds()
-        .ok()
-        .and_then(|creds| creds.euid())
-        .is_some_and(|uid| uid == effective_uid())
+        .peer_cred()
+        .is_ok_and(|creds| creds.uid() == effective_uid())
 }
 
 // Takes a place when one is free, so a client past the cap is refused instead of served.
@@ -174,20 +185,34 @@ impl Drop for Place {
     }
 }
 
-fn refuse(mut stream: Stream) -> io::Result<()> {
+async fn refuse_stream<S>(stream: &mut S) -> io::Result<()>
+where
+    S: tokio::io::AsyncWrite + Unpin,
+{
+    use tokio::io::AsyncWriteExt as _;
     let mut line = serde_json::to_vec(&OpError::Failed(format!(
         "kagan is handling {CONNECTIONS} connections already; try again"
     )))?;
     line.push(b'\n');
-    stream.write_all(&line)
+    stream.write_all(&line).await?;
+    stream.flush().await
 }
 
-fn answer(
-    stream: Stream,
+async fn answer<S>(
+    stream: S,
     host: &Arc<dyn v1::Host>,
     auth: Option<&Arc<v1::HostAuth>>,
-) -> io::Result<()> {
-    v1::accept(v1::Conn::local(stream), host, auth)
+) -> io::Result<()>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + Unpin + 'static,
+{
+    v1::accept(
+        v1::Transport::plain(stream),
+        host,
+        auth,
+        v1::Exposure::Local,
+    )
+    .await
 }
 
 #[cfg(test)]
