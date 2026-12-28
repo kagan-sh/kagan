@@ -1,4 +1,4 @@
-use kg_domain::{OpError, OpResult, PreferenceOp, Slot, ThemeOp, ThemeSettings, prefs};
+use kg_domain::{OpError, OpResult, PreferenceOp, ThemeOp, ThemeSettings, prefs};
 use serde::Deserialize as _;
 
 use crate::host::database::{Database, Result};
@@ -54,7 +54,6 @@ enum Kind {
     Flag,
     Notify,
     FontSize,
-    Slot,
     LeftWidth,
     RightWidth,
     Map,
@@ -93,9 +92,6 @@ const PREFERENCES: &[(&str, Kind)] = &[
     (prefs::DENSITY, Kind::Density),
     (prefs::FONT_UI, Kind::FontName),
     (prefs::FONT_TERMINAL, Kind::FontName),
-    (Slot::Threads.preference(), Kind::Slot),
-    (Slot::Review.preference(), Kind::Slot),
-    (Slot::Chat.preference(), Kind::Slot),
     (prefs::REVIEW_VIEWED, Kind::Map),
     (prefs::RAIL_HIDDEN, Kind::PluginIds),
 ];
@@ -148,9 +144,6 @@ fn accepts(kind: Kind, key: &str, value: &serde_json::Value) -> Result<()> {
                     prefs::TERMINAL_FONT_MAX
                 ))
             }),
-        Kind::Slot => kg_domain::SlotChoice::deserialize(value)
-            .map(|_| ())
-            .map_err(|_| OpError::Invalid(format!("{key} must be a plugin id or kagan"))),
         Kind::Notify => kg_domain::NotifyLevel::deserialize(value)
             .map(|_| ())
             .map_err(|_| OpError::Invalid(format!("{key} must be all, asks or off"))),

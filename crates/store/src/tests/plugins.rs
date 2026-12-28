@@ -33,7 +33,6 @@ fn plugin_enabled_and_commit_update_the_same_row() {
         skills: vec!["skills/demo".into()],
         error: None,
         note: None,
-        state: None,
     };
     store.insert_plugin(&plugin).unwrap();
     plugin.enabled = false;

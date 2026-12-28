@@ -40,20 +40,18 @@ Job kinds the loop receives, and the reply each expects:
 - `page` `{ panelId, message }`: reply value for `window.kagan.request`, ignored for `window.kagan.post`.
 - `instruct` `{ threadId, projectId }`: reply string or `{ text }`.
 - `schedule` `{ name }`: reply `null` when the run ends.
-- `call` `{ name, input, caller }`: any JSON value; a thrown error rejects the caller's `call`.
 
 ## Standard modules and globals
 
 The entry and its relative modules may import these built-ins; a relative import is confined to the plugin folder (no `..`, no absolute path, no symlinks, 8 MiB per module).
 
-- `path`: `join`, `resolve`, `normalize`, `isAbsolute`, `dirname`, `basename`, `extname`, `relative`, `parse`, `format`, `sep`, `delimiter` (also a default object).
 - `os`: `platform()`, `arch()`, `homedir()`, `tmpdir()`, `EOL` (also a default object).
 - `process`: `env` (empty object: kagan provides no host variables and no power grants one), `platform`, `arch`, `dataDir` (this plugin's data folder, the base of relative `fs/promises` paths; also a default object).
 - `crypto`: `randomBytes(size)` → `Uint8Array` (at most 16 MiB; `.toString("hex")` gives hex), `randomUUID()`, `getRandomValues(typedArray)` (at most 64 KiB), `createHash("sha256").update(data, "utf8"?).digest("hex" | "base64")` (also a default object and the global `crypto`).
 - `console`: `debug`, `log`, `info`, `warn`, `error`, written to the plugin log (the `console` module default-exports the global).
-- Globals: `setTimeout`/`clearTimeout`, `setInterval`/`clearInterval`, `queueMicrotask`, `TextEncoder`/`TextDecoder` (UTF-8 only), `URL`/`URLSearchParams`, `crypto`, `process`, `fetch`, `localStorage`.
+- Globals: `setTimeout`/`clearTimeout`, `setInterval`/`clearInterval`, `queueMicrotask`, `TextEncoder`/`TextDecoder` (UTF-8 only), `crypto`, `process`, `fetch`, `localStorage`.
 
-Refused imports: `node:*`, `buffer`, `zlib`, `net`, `url`, `websocket` (module not found), and every `gpui-*` specifier (fails load with `Made for kagan's old plugin UI. Update it to a version for kagan 0.27.0 or later.`). There is no `Buffer` and no WebSocket.
+Refused imports: `node:*`, `buffer`, `zlib`, `net`, `path`, `url`, `websocket` (module not found), and every `gpui-*` specifier. There is no `Buffer` and no WebSocket.
 
 ### `fetch`
 
@@ -69,7 +67,7 @@ Synchronous `getItem(key)` → string or `null`, `setItem(key, value)`, `removeI
 
 ## Host calls
 
-Host calls come from `kagan/host` (`pluginId`, `log`, `settings`, `call`, `context`, `onContextChanged`, `theme`, `setStatus`, `setCommandState`, `setCommandTitle`, `threadOnScreen`, `openThread`, `openNewThread`, `openPanel`, `openUrl`, `toast`, `addComment`, `pasteIntoThread`, `writeClipboardPng`), `kagan/panel` (`post`, `load`), `kagan/threads`, `kagan/chat`, and the other `kagan/*` modules named by `powers.areas`; `fs/promises`, `kagan/files`, `kagan/jobs`, `kagan/panel` and `kagan/host` are always granted. An unlisted area fails with an error that names it. `settings()` returns the declared settings, with a secret's text or `null`; never put a secret in a page, log or reply. `writeClipboardPng(pngBase64)` is sync and needs `powers.clipboard.write` (Linux refuses it).
+Host calls come from `kagan/host` (`pluginId`, `log`, `settings`, `context`, `onContextChanged`, `theme`, `setStatus`, `setCommandState`, `setCommandTitle`, `threadOnScreen`, `openThread`, `openNewThread`, `openPanel`, `openUrl`, `toast`, `addComment`, `pasteIntoThread`, `writeClipboardPng`), `kagan/panel` (`post`, `load`), `kagan/threads`, and the other `kagan/*` modules named by `powers.areas`; `fs/promises`, `kagan/jobs`, `kagan/panel` and `kagan/host` are always granted. An unlisted area fails with an error that names it. `settings()` returns the declared settings, with a secret's text or `null`; never put a secret in a page, log or reply. `writeClipboardPng(pngBase64)` is sync and needs `powers.clipboard.write` (Linux refuses it).
 
 `setCommandState(commandId, { on, threadId? })` sync sets whether one of this plugin's commands with `"kind": "toggle"` is on. Without `threadId` it sets the global state; with `threadId` it sets that thread's state. A thread's own state wins over the global state, and both default off. The host draws the switch in the prompt row and header and reports `"on"` or `"off"` as its `kg ui` value. `setCommandTitle(commandId, text, { threadId? })` sync sets a declared command's label globally or per thread with the same precedence; the secret redaction runs first, then the title must be one plain line of 1 to 40 characters with no control or bidi characters. Both return nothing and need no power or area beyond the plugin's own commands; state is kept in memory only and clears on unload, disable, remove, reload and crash. The host also exposes `setStatus(text, { tone, tooltip? })`: `tone` defaults to `quiet`, and `tooltip` is an optional plain line checked and redacted like `text`.
 
@@ -77,7 +75,7 @@ Host calls come from `kagan/host` (`pluginId`, `log`, `settings`, `call`, `conte
 
 `threads.send(id, text)` needs the `threads` area. It types the text and presses Enter in any running program, at most 1 MiB, into whatever that program is reading now, and writes a user `message` only after the write succeeds. It does not queue on a terminal thread; on a chat thread it is the prompt, and while the agent replies it waits in that thread's queue until the reply ends. Empty text, control-only text, and a program that is not running are refused. `threads.spawn` starts a thread the way `kg thread run` does, with the same `link`, `options` and first-`prompt` rules, and `threads.startAgain(id)` runs a stopped thread's program again like `kg thread start-again`; both need the `threads` area. `process.dataDir` is this plugin's data folder (read-write through `fs/promises`); `process.env` is empty.
 
-A user `message` written by a plugin send (`threads.send`, `threads.spawn`'s first `prompt`, or `chat.send`) is stamped by the host with `origin: { kind: "plugin", pluginId, userGesture: false }`; extra plugin arguments cannot add or change it, and the person's own sends have no `origin`.
+A user `message` written by a plugin send (`threads.send` or `threads.spawn`'s first `prompt`) is stamped by the host with `origin: { kind: "plugin", pluginId, userGesture: false }`; extra plugin arguments cannot add or change it, and the person's own sends have no `origin`.
 
 Files under the data folder and the plugin folder need no extra power. A read outside them needs `powers.read` or a `folder` setting.
 

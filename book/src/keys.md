@@ -47,9 +47,6 @@ it, and Ctrl alone goes to the terminal program except the few chords the window
 | F6 | F6 | Focus next section | The window |
 | Shift+F6 | Shift+F6 | Focus previous section | The window |
 | Ctrl+` | Ctrl+` | Focus terminal | The window |
-| Cmd+Alt+Shift+B | Ctrl+Shift+K, I | Use built-in sidebar | The window |
-| Cmd+Alt+V | Ctrl+Shift+K, V | Use built-in review | The window |
-| Cmd+Alt+N | Ctrl+Shift+K, N | Use built-in chat | The window |
 | Cmd+Shift+P | Ctrl+Shift+P | Command list | The window |
 | Cmd+/ | Ctrl+Shift+/ | Shortcut sheet | The window |
 | Cmd+Shift+F | Ctrl+Shift+F | Search threads… | The window |

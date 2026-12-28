@@ -415,31 +415,6 @@ fn wait_outcome_wire() {
 }
 
 #[test]
-fn plugin_use_op() {
-    round_trip(
-        &Op::Plugin(PluginOp::Use {
-            slot: crate::Slot::Review,
-            id: crate::SlotChoice::Kagan,
-            thread_id: None,
-        }),
-        &json!({ "plugin": { "use": { "slot": "review", "id": "kagan", "threadId": null }}}),
-    );
-}
-
-#[test]
-fn a_slot_choice_is_kagan_or_a_plugin_id() {
-    use crate::SlotChoice;
-    assert_eq!("kagan".parse::<SlotChoice>(), Ok(SlotChoice::Kagan));
-    assert_eq!(
-        "dev.example.list".parse::<SlotChoice>(),
-        Ok(SlotChoice::Plugin(PluginId("dev.example.list".into())))
-    );
-    for bad in ["../../outside", "a.b-", "single", "Dev.Example", ""] {
-        assert!(bad.parse::<SlotChoice>().is_err(), "{bad}");
-    }
-}
-
-#[test]
 fn a_config_value_never_shows_in_a_debug_print() {
     let op = Op::Plugin(PluginOp::Config {
         id: PluginId("dev.kagan.linear".into()),

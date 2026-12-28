@@ -50,20 +50,6 @@ impl PluginHost {
             .iter()
             .find(|item| item.id == panel)
     }
-
-    /// Whether the panel keeps cookies and storage. Needs its `store` flag and an approved grant.
-    #[must_use]
-    pub fn web_store(&self, id: &PluginId, panel: &str) -> bool {
-        self.allows_page_store(id) && self.panel(id, panel).is_some_and(|item| item.store)
-    }
-
-    /// Whether the approved grant lets this plugin keep page data.
-    #[must_use]
-    pub fn allows_page_store(&self, id: &PluginId) -> bool {
-        self.active
-            .get(id)
-            .is_some_and(|active| active.grant.page_store)
-    }
 }
 impl PluginHost {
     /// Delivers one JSON page message to the plugin script as a `page` job.
@@ -225,7 +211,7 @@ impl PluginHost {
         self.unload(id, cx);
         self.active.remove(id);
         self.warnings.remove(id);
-        self.drop_pages(id, &[]);
+        self.drop_pages(id);
         cx.notify();
     }
 }

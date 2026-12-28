@@ -2,7 +2,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use kg_domain::{OpError, Plugin};
 use serde::{Deserialize, Serialize};
-#[cfg(any(test, feature = "test"))]
 use serde_json::Value;
 
 use super::fetch::{
@@ -32,8 +31,6 @@ pub(crate) struct Grant {
     /// The folder a person approved for each folder setting, canonical.
     #[serde(default)]
     pub(crate) paths: BTreeMap<String, std::path::PathBuf>,
-    #[serde(default)]
-    pub(crate) page_store: bool,
     #[serde(default)]
     pub(crate) instruct: bool,
     #[serde(default)]
@@ -72,7 +69,6 @@ impl Grant {
                 })
                 .collect(),
             paths: BTreeMap::new(),
-            page_store: manifest.ui.panels.iter().any(|panel| panel.store),
             instruct: manifest.instruct,
             skills: !manifest.skills.is_empty(),
             schedules: manifest
@@ -172,7 +168,6 @@ impl Grant {
                     write: mine.clipboard.write && theirs.clipboard.write,
                 },
                 areas: mine.areas.intersection(&theirs.areas).copied().collect(),
-                calls: mine.calls.intersection(&theirs.calls).cloned().collect(),
                 read: theirs
                     .read
                     .iter()
@@ -189,7 +184,6 @@ impl Grant {
                 .map(|(key, path)| (key.clone(), path.clone()))
                 .collect(),
             folders,
-            page_store: self.page_store && other.page_store,
             instruct: self.instruct && other.instruct,
             skills: self.skills && other.skills,
             schedules: self
@@ -224,7 +218,6 @@ impl Grant {
                 .folders
                 .keys()
                 .all(|key| approved.folders.contains_key(key))
-            && (!self.page_store || approved.page_store)
             && (!self.instruct || approved.instruct)
             && (!self.skills || approved.skills)
             && self
@@ -307,14 +300,8 @@ impl Grant {
         for area in &powers.areas {
             lines.push(area.phrase().into());
         }
-        for plugin in &powers.calls {
-            lines.push(format!("asks the {} plugin to do work for it", plugin.0));
-        }
         for title in self.folders.values() {
             lines.push(format!("reads a folder you choose ({title})"));
-        }
-        if self.page_store {
-            lines.push("keeps page data on macOS 14 or later".into());
         }
         for tool in &self.tools {
             lines.push(tool_line(tool));
@@ -414,7 +401,11 @@ fn megabytes(max_bytes: u64) -> String {
 }
 
 pub(crate) fn approved(record: &Plugin) -> crate::Result<Grant> {
-    serde_json::from_value(record.approved.clone()).map_err(|error| {
+    let mut stored = record.approved.clone();
+    if let Some(Value::Object(powers)) = stored.get_mut("powers") {
+        powers.remove("calls");
+    }
+    serde_json::from_value(stored).map_err(|error| {
         OpError::Invalid(format!(
             "plugin {}: the stored approval cannot be read; approve it again ({error})",
             record.id

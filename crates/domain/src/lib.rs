@@ -46,8 +46,7 @@ pub use event::{
 pub use fork::{CURSOR_MAX, Cursor, CursorError, ForkSource, Forks};
 pub use id::{
     AutomationId, CONVERSATION_MAX, Conversation, ConversationError, EnvironmentId,
-    PendingInteractionId, PluginId, PreviewId, ProjectId, SavedPromptId, SectionId, ThreadId,
-    Timestamp,
+    PendingInteractionId, PluginId, ProjectId, SavedPromptId, SectionId, ThreadId, Timestamp,
 };
 pub use indicator::{ThreadActivity, ThreadIndicator};
 pub use keys::{
@@ -55,7 +54,7 @@ pub use keys::{
     is_known_key, os, parse_chord, parse_key,
 };
 pub use layout::{
-    ActivityStripLayout, DrawerLayout, LayoutDensity, LayoutPreset, LayoutPresetError, LayoutSlots,
+    ActivityStripLayout, DrawerLayout, LayoutDensity, LayoutPreset, LayoutPresetError,
     MAX_LAYOUT_BYTES, SidebarLayout,
 };
 pub use notify::{NotifyLevel, NotifyReason, ThreadNotify};
@@ -67,14 +66,13 @@ pub use op::{
     CheckError, Clock, CommandGroup, ConfigOp, DEFAULT_THEME, DiagnosticsOp, DiffOp, DiffQuery,
     DropSide, EVENTS_PAGE, EVENTS_PAGE_MAX, EnvOp, EnvironmentOp, EnvironmentSpec, ExtraTerminal,
     FAILED_RUNS_LIMIT, FIXED_KEYS, FOLDER_IN_USE, FixedKey, GuideChapter, INSTRUCTIONS_MAX,
-    INTERVAL_MAX, IndexOp, InstructionsOp, KEYMAP_VERSION, KeyContext, KeyPlatform, Keymap,
-    KeymapAction, KeymapOp, LinkError, MAX_THREAD_HIERARCHY_DEPTH, Metadata, NotifyOp, OWN_THREAD,
-    Op, OpError, OpResult, OptionChoice, Order, OutdatedPlugin, PageAction, PinnedSetup,
-    PluginKeymap, PluginOp, PluginPreview, PluginPreviewOp, PreferenceOp, ProgramOp, ProjectBranch,
-    ProjectOp, RailAction, Run, RunKind, SCREEN_MAX_BYTES, SEARCH_DEFAULT, SEARCH_LIMIT,
-    SEARCH_TEXT_MAX, SHORTCUTS, SavedPromptOp, SectionOp, SelectMode, SettingsOp, SetupConsent,
-    SetupFile, Shortcut, ShortcutGroup, ShortcutScope, ShortcutWhen, Skill, SkillOp, SkillSource,
-    SkillTemplate, Slot, SlotChoice, SlotChoiceError, SurfaceAct, SurfaceItem, SurfaceOp,
+    INTERVAL_MAX, InstructionsOp, KEYMAP_VERSION, KeyContext, KeyPlatform, Keymap, KeymapAction,
+    KeymapOp, LinkError, MAX_THREAD_HIERARCHY_DEPTH, Metadata, NotifyOp, OWN_THREAD, Op, OpError,
+    OpResult, OptionChoice, Order, OutdatedPlugin, PageAction, PinnedSetup, PluginKeymap, PluginOp,
+    PreferenceOp, ProgramOp, ProjectBranch, ProjectOp, RailAction, Run, RunKind, SCREEN_MAX_BYTES,
+    SEARCH_DEFAULT, SEARCH_LIMIT, SEARCH_TEXT_MAX, SHORTCUTS, SavedPromptOp, SectionOp, SelectMode,
+    SettingsOp, SetupConsent, SetupFile, Shortcut, ShortcutGroup, ShortcutScope, ShortcutWhen,
+    Skill, SkillOp, SkillSource, SkillTemplate, SurfaceAct, SurfaceItem, SurfaceOp,
     SurfacePlacement, TERMINAL_COLS, TERMINAL_ROWS, TEXT_MAX, TerminalOp, ThemeOp, ThemeSettings,
     ThreadOp, TimeFlags, TurnOp, UI_PERSON_ONLY, UI_RESIZE_VISIBLE, UI_SCREENSHOT_UNAVAILABLE,
     UI_UNAVAILABLE, UiBounds, UiElement, UiOp, UiSnapshot, UpdateTarget, WaitOutcome, WindowOp,
@@ -92,7 +90,7 @@ pub use program::{
 pub use queue::QueuedMessage;
 pub use record::{
     ASK_TEXT_MAX_CHARS, AgentTool, ApprovalDetail, AskField, Environment, EnvironmentProvider,
-    EnvironmentStatus, Found, GIT_SOURCE, IndexEntry, InteractionOption, Link, Listing, LogCounts,
+    EnvironmentStatus, Found, GIT_SOURCE, IndexEntry, InteractionOption, Link, LogCounts,
     OptionRole, PendingInteraction, Plugin, PluginCommand, PluginLog, Project, ProjectKind,
     SavedPrompt, Section, Sidebar, Snippet, Thread, ThreadMark, ThreadRuntime, ThreadStatus,
     Visibility, archive_span, is_git_source, leaving_thread_ids, newest_first,

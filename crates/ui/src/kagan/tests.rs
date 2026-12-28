@@ -9,7 +9,6 @@ use gpui::{App, Context, Entity, Window};
 pub(crate) use super::archive_prompt::{SCREEN_LOST, archive_line};
 pub(crate) use super::keys::is_chord;
 pub(crate) use super::layout::read as layout_read;
-pub(crate) use super::replace::tests as replace_read;
 pub(crate) use super::review::tests as review_read;
 pub(crate) use super::screen::tests as screen_read;
 #[cfg(unix)]
@@ -19,8 +18,8 @@ pub(crate) use super::tabs::{
 #[cfg(target_os = "macos")]
 pub(crate) use super::web_panel::inject;
 pub(crate) use super::web_panel::{
-    TestPage, deliver as post, forget, page_failed, page_held, page_load_failed, serve_page,
-    testing_page, testing_page_retried, testing_pages, testing_set_seen,
+    TestPage, deliver as post, forget, page_failed, page_held, page_load_failed, testing_page,
+    testing_page_retried, testing_pages, testing_set_seen,
 };
 #[cfg(target_os = "macos")]
 pub(crate) use super::web_panel::{mark_stale, queue_page};

@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 
 use super::{
     check_plugin, installed_at, open, plugin_dir, plugin_op, read_manifest, sample_manifest,
-    spare_data, write_plugin,
+    write_plugin,
 };
 
 #[gpui::test]
@@ -18,118 +18,17 @@ fn an_active_plugin_is_listed_for_the_window(cx: &mut TestAppContext) {
 }
 
 #[test]
-fn check_parses_exports_without_running_plugin_code() {
+fn check_does_not_run_plugin_code() {
     let plugin = plugin_dir();
-    std::fs::write(
-        plugin.path().join("main.js"),
-        "throw new Error('must not run'); export default class Plugin {}",
-    )
-    .unwrap();
-    check_plugin(plugin.path()).unwrap();
-    std::fs::write(plugin.path().join("main.js"), "export const only = 1;").unwrap();
-    check_plugin(plugin.path()).unwrap();
-    std::fs::write(
-        plugin.path().join("main.js"),
-        "import { View } from \"gpui-kit\";\nexport default class Plugin {}\n",
-    )
-    .unwrap();
-    let error = check_plugin(plugin.path()).unwrap_err().to_string();
-    assert!(error.contains(crate::OLD_UI_SENTENCE), "{error}");
-    std::fs::write(plugin.path().join("main.js"), "export default class {").unwrap();
-    assert!(check_plugin(plugin.path()).is_err());
-}
-
-#[test]
-fn old_ui_manifests_get_the_outdated_sentence() {
-    let plugin = plugin_dir();
-    let mut changed = sample_manifest();
-    changed["ui"] = json!({"panels": [
-        {"id": "panel", "title": "Panel", "view": "Panel", "placement": "left"}
-    ]});
-    std::fs::write(
-        plugin.path().join(crate::manifest::FILE),
-        changed.to_string(),
-    )
-    .unwrap();
-    std::fs::write(
-        plugin.path().join("main.js"),
-        "export default class Plugin {}",
-    )
-    .unwrap();
-    let error = check_plugin(plugin.path()).unwrap_err().to_string();
-    assert!(error.contains(crate::OLD_UI_SENTENCE), "{error}");
-    assert!(error.contains("view"), "{error}");
-
-    let mut declared = sample_manifest();
-    declared["kagan"] = json!(">=0.26.0");
-    write_plugin(plugin.path(), &declared);
-    let error = check_plugin(plugin.path()).unwrap_err().to_string();
-    assert!(error.contains(">=0.26.0"), "{error}");
-    assert!(error.contains(crate::OLD_UI_SENTENCE), "{error}");
-}
-
-#[test]
-fn a_replacement_panel_names_one_slot_in_its_own_place() {
-    let plugin = plugin_dir();
-    let panels = |panels: Value| {
-        let mut declared = sample_manifest();
-        declared["ui"]["panels"] = panels;
-        write_plugin(plugin.path(), &declared);
-        read_manifest(plugin.path()).map(|_| ())
-    };
-    assert!(
-        panels(json!([
-            { "id": "list", "title": "List", "view": "List", "placement": "left", "replaces": "threads" },
-            { "id": "diff", "title": "Diff", "view": "Diff", "placement": "center", "replaces": "review" }
-        ]))
-        .is_ok()
+    let marker = plugin.path().join("ran.txt");
+    let script = format!(
+        "// @ts-check\nconst marker = {};\n",
+        serde_json::to_string(&marker.display().to_string()).unwrap()
     );
-    std::fs::create_dir_all(plugin.path().join("ui")).unwrap();
-    std::fs::write(plugin.path().join("ui/list.html"), "<p>list</p>").unwrap();
-    std::fs::write(plugin.path().join("ui/chat.html"), "<p>chat</p>").unwrap();
-    assert!(
-        panels(json!([
-            { "id": "list", "title": "List", "web": "ui/list.html", "placement": "left", "replaces": "threads" },
-            { "id": "chat", "title": "Chat", "web": "ui/chat.html", "placement": "center", "replaces": "chat" }
-        ]))
-        .is_ok(),
-        "a web panel may replace a host slot"
-    );
-    for (declared, message) in [
-        (
-            json!([{ "id": "list", "title": "List", "view": "List", "placement": "center", "replaces": "threads" }]),
-            "panel list replaces threads, so it must be placed left",
-        ),
-        (
-            json!([{ "id": "diff", "title": "Diff", "view": "Diff", "placement": "left", "replaces": "review" }]),
-            "panel diff replaces review, so it must be placed center",
-        ),
-        (
-            json!([
-                { "id": "one", "title": "One", "view": "One", "placement": "left", "replaces": "threads" },
-                { "id": "two", "title": "Two", "view": "Two", "placement": "left", "replaces": "threads" }
-            ]),
-            "only one panel may replace threads",
-        ),
-        (
-            json!([{ "id": "list", "title": "List", "view": "List", "placement": "left", "replaces": "terminal" }]),
-            "unknown variant",
-        ),
-    ] {
-        let error = panels(declared).unwrap_err().to_string();
-        assert!(error.contains(message), "{error}");
-    }
-    let mut declared = sample_manifest();
-    declared["ui"]["panels"] = json!([
-        { "id": "diff", "title": "Diff", "view": "Diff", "placement": "center", "replaces": "review" }
-    ]);
-    declared["powers"]["run"] = json!([{ "program": "git" }]);
-    write_plugin(plugin.path(), &declared);
-    assert!(read_manifest(plugin.path()).is_ok());
+    std::fs::write(plugin.path().join("main.js"), script).unwrap();
+    check_plugin(plugin.path()).unwrap();
+    assert!(!marker.exists());
 }
-
-// Install and check both read the manifest first, so a manifest for a spot kagan does not draw is
-// refused before any code runs.
 
 #[test]
 fn a_manifest_for_a_spot_kagan_does_not_draw_is_refused() {
@@ -139,46 +38,57 @@ fn a_manifest_for_a_spot_kagan_does_not_draw_is_refused() {
         let error = read_manifest(plugin.path()).unwrap_err().to_string();
         assert!(error.contains(message), "{error}");
     };
-    for spot in ["toolbar", "status-bar", "sidebar-footer"] {
+    for spot in [
+        "toolbar",
+        "status-bar",
+        "sidebar-footer",
+        "overlay",
+        "settings",
+    ] {
         let mut declared = sample_manifest();
-        declared["ui"][spot] = json!([{ "id": "item", "view": "Item" }]);
-        refused(declared, &format!("ui.{spot} is not in this version"));
+        declared["ui"][spot] = json!([{ "id": "item", "title": "Item" }]);
+        refused(declared, "unknown field");
     }
-    let mut declared = sample_manifest();
-    declared["ui"]["thread-list"] = json!("Board");
-    refused(
-        declared,
-        "declare a left panel with \"replaces\": \"threads\"",
-    );
-    for placement in ["left", "right", "center"] {
-        let mut declared = sample_manifest();
-        declared["ui"]["panels"] =
-            json!([{ "id": "notes", "title": "Notes", "view": "Notes", "placement": placement }]);
-        write_plugin(plugin.path(), &declared);
-        assert!(read_manifest(plugin.path()).is_ok(), "{placement}");
-    }
-    let mut declared = sample_manifest();
-    declared["ui"]["panels"] =
-        json!([{ "id": "notes", "title": "Notes", "view": "Notes", "placement": "right" }]);
-    write_plugin(plugin.path(), &declared);
-    let error = crate::development::check(plugin.path(), spare_data())
-        .unwrap_err()
-        .to_string();
-    assert!(error.contains(crate::OLD_UI_SENTENCE), "{error}");
-    assert!(error.contains("view"), "{error}");
-    let mut declared = sample_manifest();
-    declared["ui"]["panels"] =
-        json!([{ "id": "notes", "title": "Notes", "view": "Notes", "placement": "bottom" }]);
-    refused(declared, "bottom panels are not in this version");
     let mut declared = sample_manifest();
     declared["ui"]["panels"] = json!([{
         "id": "notes",
         "title": "Notes",
-        "view": "Notes",
-        "placement": "right",
+        "web": "ui/notes.html",
+        "placement": "left",
+        "view": "Notes"
+    }]);
+    refused(declared, "unknown field");
+
+    std::fs::create_dir_all(plugin.path().join("ui")).unwrap();
+    std::fs::write(plugin.path().join("ui/notes.html"), "<p>notes</p>").unwrap();
+    for placement in ["left", "right", "center"] {
+        let mut declared = sample_manifest();
+        declared["ui"]["panels"] = json!([{
+            "id": "notes",
+            "title": "Notes",
+            "web": "ui/notes.html",
+            "placement": placement
+        }]);
+        write_plugin(plugin.path(), &declared);
+        assert!(read_manifest(plugin.path()).is_ok(), "{placement}");
+    }
+    let mut declared = sample_manifest();
+    declared["ui"]["panels"] = json!([{
+        "id": "notes",
+        "title": "Notes",
+        "web": "ui/notes.html",
+        "placement": "bottom"
+    }]);
+    refused(declared, "bottom panels are not in this version of kagan");
+    let mut declared = sample_manifest();
+    declared["ui"]["panels"] = json!([{
+        "id": "notes",
+        "title": "Notes",
+        "web": "ui/notes.html",
+        "placement": "left",
         "store": true
     }]);
-    refused(declared, "store belongs on WebView.store(true)");
+    refused(declared, "unknown field");
 }
 
 #[test]
@@ -225,27 +135,16 @@ fn a_prompt_command_needs_when_thread_and_at_most_four() {
 }
 
 #[test]
-fn an_overlay_names_one_exported_view() {
-    let plugin = plugin_dir();
-    let mut declared = sample_manifest();
-    declared["ui"]["overlay"] = json!("Plate");
-    write_plugin(plugin.path(), &declared);
-    let read = read_manifest(plugin.path()).unwrap();
-    assert_eq!(read.ui.overlay.as_deref(), Some("Plate"));
-    for overlay in [json!(""), json!(["Plate"]), json!({ "view": "Plate" })] {
-        declared["ui"]["overlay"] = overlay;
-        write_plugin(plugin.path(), &declared);
-        assert!(read_manifest(plugin.path()).is_err());
-    }
-}
-
-#[test]
 fn ui_manifest_rejects_unknown_spots_and_duplicate_panels() {
     let plugin = plugin_dir();
+    std::fs::create_dir_all(plugin.path().join("ui")).unwrap();
+    std::fs::write(plugin.path().join("ui/a.html"), "<p>a</p>").unwrap();
     for ui in [
         json!({"unknown": "View"}),
-        json!({"panels": [{"id":"same","title":"A","view":"A","placement":"left"}, {"id":"same","title":"B","view":"B","placement":"right"}]}),
-        json!({"overlay":"../escape"}),
+        json!({"panels": [
+            {"id":"same","title":"A","web":"ui/a.html","placement":"left"},
+            {"id":"same","title":"B","web":"ui/a.html","placement":"right"}
+        ]}),
     ] {
         let mut declared = sample_manifest();
         declared["ui"] = ui;
@@ -285,19 +184,6 @@ fn a_web_panel_must_name_a_plain_html_file_inside_the_plugin() {
 }
 
 #[test]
-fn a_file_opener_is_refused_with_a_reason() {
-    let plugin = plugin_dir();
-    let mut declared = sample_manifest();
-    declared["ui"] = json!({"file-opener": {"extensions": [".rs"], "job": "open"}});
-    write_plugin(plugin.path(), &declared);
-    let error = read_manifest(plugin.path()).unwrap_err().to_string();
-    assert!(
-        error.contains("ui.file-opener is not in this version of kagan"),
-        "{error}"
-    );
-}
-
-#[test]
 fn a_status_item_is_one_titled_line() {
     let plugin = plugin_dir();
     let mut declared = sample_manifest();
@@ -324,29 +210,30 @@ fn a_status_item_is_one_titled_line() {
 }
 
 #[test]
-fn status_bar_points_to_the_status_item() {
+fn removed_ui_fields_are_refused() {
     let plugin = plugin_dir();
-    let mut declared = sample_manifest();
-    declared["ui"] = json!({ "status-bar": [{}] });
-    write_plugin(plugin.path(), &declared);
-    let error = read_manifest(plugin.path()).unwrap_err().to_string();
-    assert_eq!(
-        error,
-        format!(
-            "kagan.json in {}: ui.status-bar is not in this version of kagan; declare ui.status for one line in the activity strip",
-            plugin.path().display()
-        )
-    );
+    for ui in [
+        json!({ "file-opener": { "extensions": [".rs"], "job": "open" } }),
+        json!({ "status-bar": [{}] }),
+        json!({ "thread-list": "Board" }),
+    ] {
+        let mut declared = sample_manifest();
+        declared["ui"] = ui;
+        write_plugin(plugin.path(), &declared);
+        let error = read_manifest(plugin.path()).unwrap_err().to_string();
+        assert!(error.contains("unknown field"), "{error}");
+    }
 }
 
 #[gpui::test]
-fn check_names_the_invalid_javascript_file_and_line(cx: &mut TestAppContext) {
+fn check_reports_a_web_page_with_a_form(cx: &mut TestAppContext) {
     let plugin = plugin_dir();
-    std::fs::write(
-        plugin.path().join("main.js"),
-        "export default class View {}\nconst = ;\n",
-    )
-    .unwrap();
+    std::fs::create_dir_all(plugin.path().join("ui")).unwrap();
+    std::fs::write(plugin.path().join("ui/index.html"), "<form></form>").unwrap();
+    let mut declared = sample_manifest();
+    declared["ui"] =
+        json!({"panels": [{"id":"p","title":"P","web":"ui/index.html","placement":"right"}]});
+    write_plugin(plugin.path(), &declared);
     open(cx, &[]);
     let task = plugin_op(
         cx,
@@ -354,13 +241,9 @@ fn check_names_the_invalid_javascript_file_and_line(cx: &mut TestAppContext) {
             path: plugin.path().to_path_buf(),
         },
     );
-    let error = cx
-        .foreground_executor()
-        .block_test(task)
-        .unwrap_err()
-        .to_string();
-    assert!(
-        error.contains("main.js") && error.contains("line 2"),
-        "{error}"
-    );
+    let result = cx.foreground_executor().block_test(task).unwrap();
+    let kg_domain::OpResult::Warnings(warnings) = result else {
+        panic!("warnings")
+    };
+    assert!(warnings[0].contains("<form"), "{warnings:?}");
 }

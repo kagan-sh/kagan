@@ -40,7 +40,6 @@ pub(in crate::kagan) struct SettingsState {
     pub(in crate::kagan) approvals: usize,
     pub(in crate::kagan) drafts: Drafts,
     pub(in crate::kagan) keyboard: Recorder,
-    pub(in crate::kagan) advanced: bool,
     pub(super) section: Category,
     // The center Settings covered: Close puts it back.
     pub(in crate::kagan) covered: Option<Center>,

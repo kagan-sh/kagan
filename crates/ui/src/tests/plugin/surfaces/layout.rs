@@ -1,5 +1,4 @@
 use crate::kagan::screen_read;
-use crate::kagan::web_panel::frame;
 
 use gpui::{AnyWindowHandle, AppContext as _, TestAppContext, px, size};
 use kg_core::Workspace;
@@ -7,12 +6,11 @@ use kg_domain::{Op, OpResult, PluginId, PreferenceOp};
 use serde_json::json;
 
 use super::{
-    ALPHA, BLANK, body, close_surface, install_blank, install_pair, item, open_surface, run,
-    surfaces, tab_to, web_panel_id, web_panel_shown, wide, width_of,
+    ALPHA, BLANK, body, close_surface, install_blank, install_pair, item, open_surface, surfaces,
+    tab_to, web_panel_id, web_panel_shown, wide, width_of,
 };
 use crate::tests::kagan::{
-    click, focused_of, open_preview_with_plugins_then, open_with_plugins_then, press_key,
-    run_shell, selected_of, shows, wait_until,
+    click, focused_of, open_with_plugins_then, press_key, run_shell, selected_of, shows, wait_until,
 };
 
 pub(in crate::tests) fn saved(cx: &mut TestAppContext, key: &str) -> serde_json::Value {
@@ -131,17 +129,12 @@ fn a_failed_open_keeps_the_saved_layout(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn opening_the_same_surface_again_keeps_its_view(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open_preview_with_plugins_then(cx, install_pair);
+    let (_kagan, window, _data) = open_with_plugins_then(cx, install_pair);
     wide(cx, window);
     open_surface(cx, ALPHA, "tool").unwrap();
     wait_until(cx, |cx| web_panel_shown(cx, window, ALPHA, "tool"));
     let plugin = PluginId(ALPHA.into());
     let slot = format!("panel-{ALPHA}-tool");
-    let page = crate::kagan::web_panel::fake_page(ALPHA, "tool");
-    page.controls(vec![crate::kagan::web_panel::FakeControl::new(
-        "button",
-        "Alpha tool",
-    )]);
     cx.update(|cx| crate::kagan::testing_page(&plugin, "tool", "ui/tool.html", &slot, true, cx));
     cx.update_window(window, |_, window, cx| {
         crate::ui_dispatch::render_frame(window, cx);
@@ -161,19 +154,6 @@ fn opening_the_same_surface_again_keeps_its_view(cx: &mut TestAppContext) {
         cx.update(|cx| crate::kagan::web_panel::testing_pages(cx)[0].file.clone()),
         "ui/tool.html"
     );
-    let node = frame::node_id(&slot);
-    assert_eq!(
-        run(
-            cx,
-            Op::Ui(kg_domain::UiOp::Click {
-                element_id: format!("{node}/1"),
-                within: None,
-                window: 0,
-            })
-        ),
-        Ok(OpResult::Done)
-    );
-    assert_eq!(page.clicked(), vec![1]);
 }
 
 #[gpui::test]

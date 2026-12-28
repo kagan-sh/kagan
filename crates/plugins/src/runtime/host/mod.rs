@@ -6,10 +6,9 @@ use kg_core::WorkspaceHandle;
 use kg_domain::{OpError, PluginId, ThemeFile, ThreadId};
 use serde_json::{Map, Value};
 
-use crate::discover::Schema;
 use crate::jobs::Jobs;
 use crate::manifest::{AgentChoice, Grant, Manifest};
-use crate::{Contributions, DropPages, Result, downloads, index, process, secret};
+use crate::{Contributions, DropPages, Result, downloads, process, secret};
 use driver::Driver;
 
 mod activation;
@@ -83,22 +82,17 @@ pub struct PluginHost {
     pub(crate) secrets: secret::Store,
     /// The source of the install that runs now, if one does. One install runs at a time.
     pub(crate) installing: Arc<Mutex<Option<String>>>,
-    /// Index locations, searched in this order, or why the saved list cannot be read.
-    pub(crate) indexes: std::result::Result<Vec<String>, index::Error>,
     /// Dropping this sender stops the install that runs now.
     pub(crate) install_stop: Arc<Mutex<Option<async_channel::Sender<()>>>>,
     /// Each installed plugin's name and version from its manifest, kept whether or not it runs.
     pub(crate) identities: BTreeMap<PluginId, (String, String)>,
     pub(crate) warnings: BTreeMap<PluginId, String>,
-    /// Plugins whose manifests are made for kagan's old native plugin UI.
-    pub(crate) outdated: BTreeMap<PluginId, String>,
     pub(crate) records: BTreeMap<PluginId, kg_domain::Plugin>,
     pub(crate) running_commands: BTreeMap<PluginId, BTreeMap<String, RunningCommand>>,
     pub(crate) command_states: BTreeMap<PluginId, BTreeMap<String, CommandState>>,
     pub(crate) started: bool,
     started_waiters: Vec<futures::channel::oneshot::Sender<()>>,
     pub(crate) active: BTreeMap<PluginId, Active>,
-    pub(crate) previews: crate::runtime::preview::Previews,
     pub(crate) next_activation: u64,
     pub(crate) next_generation: u64,
     pub(crate) permits: BTreeMap<PluginId, Arc<Mutex<Option<u64>>>>,
@@ -118,7 +112,6 @@ pub(crate) enum Hold {
     Saved,
     Activation,
     Lifecycle,
-    PreviewStart,
 }
 
 pub(crate) struct RunningCommand {
@@ -171,7 +164,7 @@ pub(crate) struct Active {
     pub(crate) icons: BTreeMap<String, Vec<u8>>,
     pub(crate) themes: Vec<(String, ThemeFile)>,
     pub(crate) grant: Grant,
-    pub(crate) schemas: Vec<Schema>,
+    pub(crate) schemas: Vec<Value>,
     pub(crate) settings: Arc<Mutex<Map<String, Value>>>,
     pub(crate) agents: Agents,
     pub(crate) bindings: BTreeMap<String, Option<String>>,
@@ -264,7 +257,6 @@ pub enum MountError {
 impl PluginHost {
     pub(crate) fn close(&mut self) {
         self.quitting = true;
-        self.previews.quit_all();
         for active in self.active.values_mut() {
             active.close();
         }
@@ -291,9 +283,8 @@ impl PluginHost {
         self.safe.flag
     }
 
-    /// Whether plugins are paused, including while a safe-mode resume is in flight.
-    #[must_use]
-    pub fn plugins_paused(&self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn plugins_paused(&self) -> bool {
         self.safe_mode() || self.safe.restore.is_some()
     }
 
@@ -305,9 +296,9 @@ impl PluginHost {
     pub fn set_drop_pages(&mut self, drop_pages: DropPages) {
         self.drop_pages = Some(drop_pages);
     }
-    pub(crate) fn drop_pages(&self, id: &PluginId, stores: &[[u8; 16]]) {
+    pub(crate) fn drop_pages(&self, id: &PluginId) {
         if let Some(drop_pages) = &self.drop_pages {
-            drop_pages(id, stores);
+            drop_pages(id);
         }
     }
 }

@@ -66,12 +66,6 @@ struct FakeState {
     scripts: Vec<String>,
     focused: bool,
     fail_snapshot: bool,
-    hold: Option<FakeHold>,
-}
-
-pub(super) struct FakeHold {
-    pub(super) entered: async_channel::Sender<()>,
-    pub(super) release: async_channel::Receiver<()>,
 }
 
 type FakeKey = (String, String);
@@ -116,15 +110,6 @@ impl FakePage {
         if let Some(state) = fake_state(&self.plugin, &self.panel) {
             state.borrow_mut().url = url.to_owned();
         }
-    }
-
-    pub(crate) fn hold(&self) -> (async_channel::Receiver<()>, async_channel::Sender<()>) {
-        let (entered, entered_rx) = async_channel::bounded(1);
-        let (release_tx, release) = async_channel::bounded(1);
-        if let Some(state) = fake_state(&self.plugin, &self.panel) {
-            state.borrow_mut().hold = Some(FakeHold { entered, release });
-        }
-        (entered_rx, release_tx)
     }
 
     pub(crate) fn press(&self, key: &str, window: &mut Window, cx: &mut App) -> bool {
@@ -209,7 +194,6 @@ pub(crate) fn fake_page(plugin: &str, panel: &str) -> FakePage {
                 scripts: Vec::new(),
                 focused: false,
                 fail_snapshot: false,
-                hold: None,
             })),
         );
     });
@@ -243,10 +227,6 @@ pub(super) fn record_blur(plugin: &PluginId, panel: &str) {
 
 pub(super) fn fake_url(plugin: &PluginId, panel: &str) -> String {
     fake_state(&plugin.0, panel).map_or_default(|state| state.borrow().url.clone())
-}
-
-pub(super) fn take_hold(plugin: &PluginId, panel: &str) -> Option<FakeHold> {
-    fake_state(&plugin.0, panel).and_then(|state| state.borrow_mut().hold.take())
 }
 
 fn script_ref(script: &str) -> Option<u32> {
@@ -349,46 +329,6 @@ pub(crate) fn page_failed(plugin: &PluginId, panel: &str, cx: &App) -> bool {
 
 pub(crate) fn page_load_failed(plugin: &PluginId, panel: &str, cx: &App) -> bool {
     send_to_page(plugin, panel, PageIpc::Stop(PageStop::LoadFailed), cx)
-}
-
-pub(crate) fn serve_page(plugin: &PluginId, panel: &str, cx: &mut App) -> bool {
-    let Some((file, theme, sender, signals)) = cx.try_global::<Pages>().and_then(|pages| {
-        pages
-            .pages
-            .iter()
-            .find(|page| page.meta.plugin == *plugin && page.meta.panel == panel)
-            .map(|page| {
-                (
-                    page.meta.file.clone(),
-                    page.meta.theme.clone(),
-                    page.meta.ipc.clone(),
-                    page.meta.signals.clone(),
-                )
-            })
-    }) else {
-        return false;
-    };
-    let Some(host) = PluginHost::try_global(cx) else {
-        return false;
-    };
-    let Some(root) = host.read(cx).plugin_root(plugin) else {
-        return false;
-    };
-    let grants = host.read(cx).fetch_hosts(plugin);
-    let Ok(url) = crate::web::page_url(&plugin.0, &file) else {
-        return false;
-    };
-    let protocol = super::native::ipc::PageProtocol {
-        root,
-        plugin: plugin.0.clone(),
-        grants,
-        theme,
-        url: url.clone(),
-        sender,
-        signals,
-    };
-    let _ = protocol.respond("GET", &url);
-    true
 }
 
 // Queues a page job with the open page's lifetime token, as the IPC drain does after its checks.

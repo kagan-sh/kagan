@@ -47,7 +47,7 @@ pub(crate) struct Started {
 
 struct FileSetup {
     source: Result<kg_script::Loaded, String>,
-    held: crate::files::Held,
+    held: crate::runtime::fs::roots::Held,
 }
 
 enum Command {
@@ -122,9 +122,10 @@ impl Engine {
                     .spawn_blocking(move || {
                         let source =
                             Script::read_source(&root, &entry).map_err(|error| error.to_string());
-                        let held = crate::files::Held::open(&read_roots, &data, |error| {
-                            secrets.note(&id, crate::log::Level::Error, &error.to_string());
-                        });
+                        let held =
+                            crate::runtime::fs::roots::Held::open(&read_roots, &data, |error| {
+                                secrets.note(&id, crate::log::Level::Error, &error.to_string());
+                            });
                         FileSetup { source, held }
                     })
                     .await;

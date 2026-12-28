@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use kg_domain::{ThreadId, prefs};
+use kg_domain::ThreadId;
 
 use crate::Workspace;
 use crate::bus::CoreEventBus;
@@ -10,7 +10,7 @@ use crate::common::now;
 use crate::host::database::{Database, Result};
 use crate::runtime::{OrderedRuntime, Runtime, RuntimeTask};
 use crate::workspace::{
-    Envelope, News, Request, WeakWorkspace, WorkspaceCx, WorkspaceHandle, open_data, preview_mode,
+    Envelope, News, Request, WeakWorkspace, WorkspaceCx, WorkspaceHandle, open_data,
 };
 
 fn tell_parent(workspace: &mut Workspace, id: &ThreadId, news: News<'_>, cx: &mut WorkspaceCx) {
@@ -72,8 +72,6 @@ fn open_inner(
         database
             .call(crate::lifecycle::recovery::interrupted)
             .await?;
-        let preview_setting = database.call(|store| store.setting(prefs::PREVIEW)).await?;
-        let preview = preview_mode(preview_setting.as_ref());
         let (requests, incoming) = async_channel::unbounded::<Envelope>();
         let bus = CoreEventBus::default();
         let preferences = crate::bus::PreferenceBus::default();
@@ -86,7 +84,6 @@ fn open_inner(
             data_dir,
             cli,
             socket,
-            preview,
             sections: Vec::new(),
             projects: BTreeMap::new(),
             preparing_projects: BTreeMap::new(),

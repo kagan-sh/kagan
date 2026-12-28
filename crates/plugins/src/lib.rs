@@ -1,22 +1,21 @@
 //! The plugin host: discovery, activation, contributions, and the panels and pages plugins add.
 
 mod authoring;
-mod call;
 mod install;
 mod runtime;
 mod schedule;
-mod schema;
 
 pub(crate) use authoring::{command, contributions, development, discover, icon, manifest, share};
-pub(crate) use install::{index, migrate, source};
+pub(crate) use install::source;
+pub use install::source::shown;
 pub use runtime::keys;
 pub(crate) use runtime::log;
 pub(crate) use runtime::log::{Level, log};
 pub use runtime::strip::{PluginStrip, StatusItem, StatusTone};
 pub(crate) use runtime::{
-    area, ask, browser, chat, clipboard, commands, database, downloads, fetch, files, fs, host,
-    jobs, local_storage, module, ops, page, process, programs, secret, sidecar, strip, threads,
-    ui_host, watchdog, web_store,
+    area, ask, browser, clipboard, commands, database, downloads, fetch, fs, host, jobs,
+    local_storage, module, ops, page, process, programs, secret, sidecar, strip, threads, ui_host,
+    watchdog,
 };
 
 #[cfg(any(test, feature = "test"))]
@@ -37,21 +36,17 @@ pub(crate) use host::PluginHostGlobal;
 pub use host::{
     HostCx, MountError, PluginHost, PluginHostHandle, contributions, init, init_safe_mode,
 };
-pub use index::shown;
-pub use manifest::{AgentChoice, OLD_UI_SENTENCE, Setting, ViewGrant, ViewScheme, WEB_UI_SINCE};
+pub use manifest::{AgentChoice, Setting, ViewGrant, ViewScheme};
 pub use page::{MESSAGE_CAP, PageFileError, SCHEME, parse_message, read_plugin_file};
 pub use runtime::changes::{subscribe_changes, subscribe_strip_changes};
 pub use ui_host::{
     HostContext, HostTheme, HostUi, HostUiEvent, HostWindow, ReviewComment, ToastAction, UiCx,
     WorkbenchColors, WorkbenchTheme, set_host_theme,
 };
-pub use watchdog::{PluginState, PluginStatus};
-#[cfg(target_os = "macos")]
-pub use web_store::macos_major;
-pub use web_store::{StoreRemoveResult, keep_store, set_store_remover};
+pub use watchdog::PluginStatus;
 
 type Result<T> = std::result::Result<T, OpError>;
-type DropPages = Arc<dyn Fn(&PluginId, &[[u8; 16]]) + Send + Sync>;
+type DropPages = Arc<dyn Fn(&PluginId) + Send + Sync>;
 
 fn event_data(kind: &kg_domain::EventKind) -> Value {
     serde_json::to_value(kind)

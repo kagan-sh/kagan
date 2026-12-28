@@ -91,8 +91,6 @@ pub fn delete_archived_days(days: u64) -> Option<u32> {
         .then_some(days)
 }
 pub const RAIL_HIDDEN: &str = "rail-hidden";
-/// Set in a preview app's own folder when a person approved its plugin there; it is never a window setting.
-pub const PREVIEW: &str = "preview";
 
 pub const TERMINAL_FONT_MIN: u8 = 9;
 pub const TERMINAL_FONT_MAX: u8 = 24;

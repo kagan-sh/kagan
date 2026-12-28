@@ -20,7 +20,6 @@ use crate::host::database::{Database, DatabaseTask, Result};
 use crate::runtime::{OrderedRuntime, Runtime};
 use crate::{Environment, Project, Requester, Thread};
 
-use super::data::PreviewMode;
 use super::refresh::Refresh;
 use super::waiting::Waiting;
 
@@ -215,8 +214,6 @@ pub struct Workspace {
     pub(crate) cli: PathBuf,
     /// Where this app listens for `kg`; every process it starts gets it as `KG_SOCKET`.
     pub(crate) socket: Option<std::ffi::OsString>,
-    /// Whether this data folder is a preview's, which `seed_preview` made.
-    pub(crate) preview: PreviewMode,
     pub(crate) projects: BTreeMap<ProjectId, Project>,
     pub(crate) preparing_projects: BTreeMap<ProjectId, usize>,
     pub(crate) removing_projects: BTreeSet<ProjectId>,

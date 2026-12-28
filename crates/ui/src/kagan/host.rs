@@ -1,6 +1,4 @@
 use super::{Kagan, SurfaceCommit};
-use crate::kagan::screen::state::Center;
-use crate::kagan::screen::state::Shown;
 use crate::kagan::toast::state::{Toast, ToastCommand};
 
 use super::{surface, web_panel};
@@ -47,7 +45,6 @@ impl Kagan {
                 super::activity::now(),
             );
             this.sync_slots(window, cx);
-            this.sync_replaced(window, cx);
             super::settings::plugins::sync(&mut this.settings.drafts, window, cx);
             cx.notify();
         }));
@@ -114,13 +111,6 @@ impl Kagan {
                 let opened = self.open_new_thread(project.clone(), window, cx);
                 let _ = reply.try_send(opened);
             }
-            HostUiEvent::ChatDraft {
-                thread,
-                text,
-                reply,
-            } => {
-                let _ = reply.try_send(self.chat_draft(thread, text.as_deref(), window, cx));
-            }
             HostUiEvent::OpenPanel {
                 plugin,
                 panel,
@@ -161,15 +151,8 @@ impl Kagan {
                 );
                 let _ = reply.try_send(Ok(()));
             }
-            HostUiEvent::Comment {
-                plugin,
-                comment,
-                reply,
-            } => {
-                let window = window.window_handle().window_id();
-                if let Some(saved) = self.plugin_comment(plugin, comment, window, cx) {
-                    let _ = reply.try_send(saved);
-                }
+            HostUiEvent::Comment { reply, .. } => {
+                let _ = reply.try_send(Err("no plugin review is on screen".into()));
             }
             HostUiEvent::PostPage {
                 plugin,
@@ -216,6 +199,54 @@ impl Kagan {
         }
     }
 
+    pub(super) fn open_new_thread(
+        &mut self,
+        project: Option<kg_domain::ProjectId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        let project = match project {
+            Some(project) => {
+                let listed = self
+                    .sidebar
+                    .read(cx)
+                    .listing
+                    .projects
+                    .iter()
+                    .any(|item| item.id == project);
+                if !listed {
+                    return Err(format!("project {project} does not exist"));
+                }
+                project
+            }
+            None => self
+                .default_new_thread_project(cx)
+                .ok_or("Add a project first.")?,
+        };
+        self.start.clear_ask();
+        self.show_start(project, window, cx);
+        Ok(())
+    }
+
+    fn default_new_thread_project(&self, cx: &App) -> Option<kg_domain::ProjectId> {
+        self.sidebar
+            .read(cx)
+            .chosen()
+            .cloned()
+            .or_else(|| {
+                self.shown_thread(cx)
+                    .and_then(|id| self.record(&id, cx).map(|thread| thread.project_id.clone()))
+            })
+            .or_else(|| {
+                self.sidebar
+                    .read(cx)
+                    .listing
+                    .projects
+                    .first()
+                    .map(|project| project.id.clone())
+            })
+    }
+
     pub(super) fn open_thread(
         &mut self,
         id: &kg_domain::ThreadId,
@@ -228,25 +259,6 @@ impl Kagan {
         if listed {
             self.select(id.clone(), window, cx);
         }
-    }
-
-    // A plugin reads or writes the prompt box of the chat on screen, and nothing else's.
-    fn chat_draft(
-        &mut self,
-        thread: &kg_domain::ThreadId,
-        text: Option<&str>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Result<String, String> {
-        let view = match self.screen.current() {
-            Center::Work(Shown::Chat(view)) if view.read(cx).thread() == thread => view.clone(),
-            _ => crate::kagan::chat::boxed(thread, cx)
-                .ok_or_else(|| format!("the prompt box for {thread} is not on screen"))?,
-        };
-        if let Some(text) = text {
-            view.update(cx, |view, cx| view.set_draft(text.to_owned(), window, cx));
-        }
-        Ok(view.read(cx).draft(cx))
     }
 
     pub(super) fn run_command(

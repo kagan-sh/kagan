@@ -8,8 +8,6 @@ use super::{
     percent_decode, percent_encode_non_alphanumeric, refresh, serve, stylesheet,
 };
 use crate::theme::Families;
-#[cfg(target_os = "macos")]
-use crate::web_page::durable_store;
 use kg_plugins::{ViewGrant, ViewScheme};
 
 const PLUGIN: &str = "dev.kagan.page";
@@ -873,15 +871,6 @@ fn a_query_and_a_hash_stay_in_the_page_path() {
         let url = page_url(PLUGIN, file).unwrap();
         assert!(url.ends_with(encoded), "{url}");
     }
-}
-
-#[cfg(target_os = "macos")]
-#[test]
-fn a_store_id_is_only_durable_on_macos_14() {
-    let id = [1u8; 16];
-    assert_eq!(durable_store(Some(id), 13), None);
-    assert_eq!(durable_store(Some(id), 14), Some(id));
-    assert_eq!(durable_store(None, 14), None);
 }
 
 #[test]

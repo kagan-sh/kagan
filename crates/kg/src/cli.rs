@@ -46,7 +46,6 @@ pub(crate) fn run_with_host(
         Some(alias) => Client::connect_host(alias)?,
         None => Client::connect_cli(safe_mode, connect)?,
     };
-    crate::preview::check_start(&mut client, &op)?;
     match op {
         Op::Plugin(PluginOp::Dev { path, thread_id }) => {
             dev(&mut client, path, thread_id.as_ref(), json)
@@ -197,8 +196,6 @@ fn print(result: &OpResult, json: bool) -> Result<(), OpError> {
                 out::line(line)?;
                 return Ok(());
             }
-            OpResult::PluginPreview(preview) => return crate::preview::started(preview),
-            OpResult::PluginPreviews(previews) => return crate::preview::listed(previews),
             OpResult::Logs { text, .. } => return print_logs(text),
             OpResult::Wait(outcome) => {
                 out::line(outcome)?;
@@ -206,7 +203,7 @@ fn print(result: &OpResult, json: bool) -> Result<(), OpError> {
             }
             OpResult::Shared { entry, install } => {
                 out::line(format!(
-                    "Add this entry to plugins in your index's .kagan/index.json:\n  {}\nOr send a teammate this line:\n  {install}",
+                    "Send a teammate this entry and install line:\n  {}\n  {install}",
                     serde_json::to_string(entry)?
                 ))?;
                 return Ok(());

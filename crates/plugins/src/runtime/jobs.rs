@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use crate::module::{HostError, HostModule, HostValue};
 use async_channel::{Receiver, Sender};
-use kg_domain::{PluginId, ProjectId, ThreadId};
+use kg_domain::{ProjectId, ThreadId};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -16,8 +16,6 @@ use crate::page::MESSAGE_CAP;
 use crate::runtime::error_kind::UNLOADED;
 
 pub(crate) const TOOL_TIMEOUT: Duration = Duration::from_mins(2);
-
-pub(crate) const CALL_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub(crate) const INSTRUCT_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -30,11 +28,6 @@ const OTHER_TIMEOUT: Duration = Duration::from_secs(10);
     rename_all_fields = "camelCase"
 )]
 pub(crate) enum Job<'a> {
-    Call {
-        name: &'a str,
-        input: &'a Value,
-        caller: &'a PluginId,
-    },
     Schedule {
         name: &'a str,
     },
@@ -84,7 +77,6 @@ impl Job<'_> {
     pub(crate) fn timeout(&self) -> Duration {
         match self {
             Self::Tool { .. } | Self::Cli { .. } | Self::Schedule { .. } => TOOL_TIMEOUT,
-            Self::Call { .. } => CALL_TIMEOUT,
             Self::Instruct { .. } => INSTRUCT_TIMEOUT,
             Self::Event { .. } | Self::Command { .. } | Self::Page { .. } => OTHER_TIMEOUT,
         }
@@ -92,7 +84,7 @@ impl Job<'_> {
 
     pub(crate) fn name(&self) -> &str {
         match self {
-            Self::Call { name, .. } | Self::Tool { name, .. } | Self::Schedule { name } => name,
+            Self::Tool { name, .. } | Self::Schedule { name } => name,
             Self::Cli { command, .. } | Self::Command { command, .. } => command,
             Self::Instruct { .. } => "instruct",
             Self::Event { type_name, .. } => type_name,

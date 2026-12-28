@@ -6,8 +6,8 @@
     )
 )]
 use kg_domain::{
-    BrowserOp, ConfigOp, EnvOp, IndexOp, InstructionsOp, Op, OpError, PluginId, PluginOp,
-    ProjectId, TEXT_MAX, ThreadId, ThreadOp,
+    BrowserOp, ConfigOp, EnvOp, InstructionsOp, Op, OpError, PluginId, PluginOp, ProjectId,
+    TEXT_MAX, ThreadId, ThreadOp,
 };
 use serde_json::json;
 
@@ -401,14 +401,10 @@ fn browser_fill_reads_a_file_or_stdin_and_sends_the_text() {
 }
 
 #[test]
-fn install_sends_a_bare_name_to_the_indexes_and_a_folder_as_its_path() {
+fn install_keeps_a_bare_name_and_resolves_a_folder_as_its_path() {
     use crate::cli::paths::absolute;
     let source = |args: &[&str]| match absolute(parse(args)).unwrap() {
         Op::Plugin(PluginOp::Install { source, .. }) => source,
-        Op::Plugin(PluginOp::Index {
-            op: IndexOp::Add { location },
-        }) => location,
-        Op::Plugin(PluginOp::Search { text }) => text,
         op => panic!("{op:?}"),
     };
     assert_eq!(
@@ -419,15 +415,6 @@ fn install_sends_a_bare_name_to_the_indexes_and_a_folder_as_its_path() {
     assert_eq!(
         source(&["plugin", "install", "."]),
         folder.display().to_string()
-    );
-    assert_eq!(
-        source(&["plugin", "index", "add", "."]),
-        folder.display().to_string()
-    );
-    assert_eq!(
-        source(&["plugin", "search"]),
-        String::new(),
-        "search with no text lists every plugin"
     );
 }
 

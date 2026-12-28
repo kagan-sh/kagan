@@ -3,9 +3,9 @@ use std::path::PathBuf;
 use clap::{Subcommand, ValueEnum};
 use serde::{Deserialize, Serialize};
 
-use crate::{PluginId, PreviewId, ProjectId, ThreadId};
+use crate::{PluginId, ProjectId, ThreadId};
 
-use super::{ConfigOp, IndexOp, Slot, SlotChoice};
+use super::ConfigOp;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Subcommand)]
 #[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
@@ -63,11 +63,6 @@ pub enum PluginOp {
         #[arg(long, env = "KG_THREAD_ID")]
         thread_id: Option<ThreadId>,
     },
-    /// Run a local plugin in a hidden kagan of its own, so this window stays free
-    Preview {
-        #[command(subcommand)]
-        op: PluginPreviewOp,
-    },
     /// Read plugin logs
     Logs {
         id: PluginId,
@@ -92,7 +87,7 @@ pub enum PluginOp {
         #[serde(default)]
         thread_id: Option<ThreadId>,
     },
-    /// Install from `git:<url>@<ref>`, a local folder, or a plugin name an index lists
+    /// Install from `git:<url>@<ref>` or a local folder
     Install {
         source: String,
         #[arg(long)]
@@ -111,16 +106,6 @@ pub enum PluginOp {
     },
     /// Git plugins whose pinned ref now names a newer commit
     Outdated,
-    /// The plugin indexes searched by name, in order
-    Index {
-        #[command(subcommand)]
-        op: IndexOp,
-    },
-    /// Plugins the indexes list whose name or description holds the text
-    Search {
-        #[arg(default_value = "")]
-        text: String,
-    },
     /// Enable a plugin
     Enable { id: PluginId },
     /// Disable a plugin
@@ -141,59 +126,11 @@ pub enum PluginOp {
         #[arg(long, env = "KG_THREAD_ID")]
         thread_id: Option<ThreadId>,
     },
-    /// Fill a slot with a plugin that offers it. `kagan` is the built-in
-    Use {
-        #[arg(value_enum)]
-        slot: Slot,
-        /// A plugin id, or `kagan`
-        id: SlotChoice,
-        /// The thread where a person approves the choice
-        #[arg(long, env = "KG_THREAD_ID")]
-        #[serde(default)]
-        thread_id: Option<ThreadId>,
-    },
-}
-
-/// The hidden kagan a plugin is built and driven in, beside the person's own.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Subcommand)]
-#[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
-pub enum PluginPreviewOp {
-    /// Start a hidden kagan with a local plugin. The person approves it in their own window
-    Start {
-        #[arg(default_value = ".")]
-        path: PathBuf,
-        /// The thread that asks. A second start for the same plugin on this thread replaces the first
-        #[arg(long, env = "KG_THREAD_ID")]
-        #[serde(default)]
-        thread_id: Option<ThreadId>,
-        /// Allow interactive approvals inside the preview window instead of failing with `NO_ONE_HERE`
-        #[arg(long)]
-        #[serde(default)]
-        interactive_approvals: bool,
-    },
-    /// Stop a preview and remove its folder
-    Stop { id: PreviewId },
-    /// Running previews
-    List,
 }
 
 // `sockaddr_un.sun_path` holds the path and NUL (108 bytes on Linux, 104 on macOS).
 #[cfg(unix)]
 pub const SOCKET_PATH_MAX: usize = if cfg!(target_os = "linux") { 107 } else { 103 };
-
-/// A plugin preview: its id, the plugin, the folder it watches, and the two variables that point a
-/// `kg` command at it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PluginPreview {
-    pub id: PreviewId,
-    pub plugin: PluginId,
-    pub name: String,
-    pub thread_id: Option<ThreadId>,
-    pub path: PathBuf,
-    pub data_dir: PathBuf,
-    pub socket: PathBuf,
-}
 
 /// Whether a plugin's rail icons are drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ValueEnum)]

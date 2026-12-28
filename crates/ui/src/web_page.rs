@@ -525,40 +525,6 @@ fn restrain(view: &Entity<kg_webview::WebView>, cx: &App) {
     }
 }
 
-// A per-plugin `WKWebsiteDataStore` needs macOS 14 or later. Older versions keep the page private.
-#[cfg(target_os = "macos")]
-pub(crate) const STORE_NEEDS_MACOS: &str = "Saving page data needs macOS 14 or later.";
-
-#[cfg(target_os = "macos")]
-pub(crate) use kg_plugins::macos_major;
-
-// Keeps the store id only on macOS 14 or later. Older systems get None, so the page stays private.
-#[cfg(target_os = "macos")]
-#[must_use]
-pub(crate) fn durable_store(store: Option<[u8; 16]>, major: u32) -> Option<[u8; 16]> {
-    store.filter(|_| major >= 14)
-}
-
-// Gives a page its own durable store. Run it after `page::private`: a durable store needs
-// incognito off, and the last call wins.
-pub(crate) fn with_store(
-    builder: kg_webview::WebViewBuilder,
-    store: Option<[u8; 16]>,
-) -> kg_webview::WebViewBuilder {
-    #[cfg(target_os = "macos")]
-    {
-        match durable_store(store, macos_major()) {
-            Some(id) => builder.with_incognito(false).with_data_store_identifier(id),
-            None => builder,
-        }
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = store;
-        builder
-    }
-}
-
 pub(crate) fn panel_body(note: Option<AnyElement>, page: Option<AnyElement>) -> AnyElement {
     match (note, page) {
         (Some(note), None) => note,

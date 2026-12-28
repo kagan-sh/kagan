@@ -23,7 +23,7 @@ struct ListOptions {
 
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct EventsOptions {
+struct EventsOptions {
     pub(crate) after_seq: Option<u64>,
     pub(crate) limit: Option<u32>,
     pub(crate) order: Option<Order>,
@@ -271,23 +271,4 @@ fn ask_person(args: &HostArguments) -> Result<Op, HostError> {
         other,
         fields: Some(fields),
     }))
-}
-
-pub(crate) fn chat(id: &ThreadId, cx: &PluginHostHandle) -> Result<(), HostError> {
-    shown_thread(id, cx)?;
-    let workspace = cx.workspace();
-    let acp = workspace
-        .read(|workspace, _| {
-            workspace
-                .thread(id)
-                .is_some_and(|thread| thread.record().link == Link::Acp)
-        })
-        .map_err(error)?;
-    if acp {
-        Ok(())
-    } else {
-        Err(HostError::new(format!(
-            "thread {id} is not a chat; its transcript is its terminal"
-        )))
-    }
 }

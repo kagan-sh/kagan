@@ -15,7 +15,6 @@ fn plugin(id: &str) -> Plugin {
         skills: Vec::new(),
         error: None,
         note: None,
-        state: None,
     }
 }
 

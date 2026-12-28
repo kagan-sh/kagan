@@ -57,7 +57,7 @@ fn reply(status: u16, headers: Vec<(String, String)>, body: &[u8]) -> TestReply 
 }
 
 struct Job<'a> {
-    root: &'a files::Root,
+    root: &'a crate::runtime::fs::roots::Root,
     grants: &'a [Download],
     url: &'a Url,
     relative: &'a str,
@@ -101,7 +101,7 @@ where
     F: Fn(&Url) -> Result<TestReply, HttpError> + 'static,
 {
     let data = tempfile::tempdir().unwrap();
-    let root = files::hold(data.path()).unwrap();
+    let root = crate::runtime::fs::roots::hold(data.path()).unwrap();
     let grants = download_grants(&[("cdn.example.test", 1024)]);
     let url = Url::parse("https://cdn.example.test/tool.tgz").unwrap();
     let result = run_download(
@@ -125,7 +125,7 @@ where
     L: Fn(&str, u16) -> std::io::Result<Vec<IpAddr>> + 'static,
 {
     let data = tempfile::tempdir().unwrap();
-    let root = files::hold(data.path()).unwrap();
+    let root = crate::runtime::fs::roots::hold(data.path()).unwrap();
     let grants = download_grants(&[("cdn.example.test", 1024)]);
     let url = Url::parse("https://cdn.example.test/tool.tgz").unwrap();
     let cancel = Arc::new(AtomicBool::new(cancelled));
@@ -165,7 +165,7 @@ where
     F: Fn(&Url) -> Result<TestReply, HttpError> + 'static,
 {
     let data = tempfile::tempdir().unwrap();
-    let root = files::hold(data.path()).unwrap();
+    let root = crate::runtime::fs::roots::hold(data.path()).unwrap();
     let url = Url::parse(url).unwrap();
     let cancel = Arc::new(AtomicBool::new(false));
     let result = run_download(
@@ -390,7 +390,7 @@ fn a_redirect_to_a_granted_host_that_resolves_private_is_refused_without_contact
     let visited = Arc::new(Mutex::new(Vec::new()));
     let seen = visited.clone();
     let data = tempfile::tempdir().unwrap();
-    let root = files::hold(data.path()).unwrap();
+    let root = crate::runtime::fs::roots::hold(data.path()).unwrap();
     let url = Url::parse("https://a.example.test/start").unwrap();
     let cancel = Arc::new(AtomicBool::new(false));
     let error = run_download(

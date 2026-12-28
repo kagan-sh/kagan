@@ -22,7 +22,6 @@ pub(crate) struct Shared {
     pub(crate) engine: Mutex<Option<Box<dyn std::any::Any + Send>>>,
     pub(crate) clipboard_png: Mutex<Option<ClipboardPng>>,
     pub(crate) open_url: Mutex<Option<OpenUrl>>,
-    pub(crate) refresh: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     pub(crate) changed: Mutex<Option<ChangedHook>>,
     pub(crate) setting_writer: tokio::sync::Mutex<()>,
 }
@@ -340,7 +339,6 @@ impl PluginHostHandle {
             let waiting = {
                 let mut state = host.shared.state.write();
                 state.quitting = true;
-                state.previews.quit_all();
                 state.stop_programs()
             };
             waiting.await;
@@ -367,17 +365,6 @@ impl PluginHostHandle {
         match hook {
             Some(write) => write(plugin, bytes),
             None => Err("no kagan window is open".into()),
-        }
-    }
-
-    pub fn set_refresh(&self, refresh: impl Fn() + Send + Sync + 'static) {
-        *kg_process::lock(&self.shared.refresh) = Some(Arc::new(refresh));
-    }
-
-    pub(crate) fn refresh(&self) {
-        let hook = kg_process::lock(&self.shared.refresh).as_ref().cloned();
-        if let Some(refresh) = hook {
-            refresh();
         }
     }
 

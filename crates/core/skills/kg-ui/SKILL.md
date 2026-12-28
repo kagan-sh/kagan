@@ -15,8 +15,8 @@ You are running inside the **kagan desktop IDE**. `kg ui` controls the kagan win
 | Click, type, press keys, scroll, or drag in kagan | `kg ui click <id>`, `kg ui type <text>`, `kg ui key <keystroke>`, `kg ui scroll <id> <dy>`, `kg ui drag <from> <to>`, `kg ui drop` | NEVER use `cliclick`, `osascript`, or OS mouse/keyboard tools |
 | Capture a screenshot of the kagan window | `kg ui screenshot <path>` | Do not use `screencapture` or external screenshot tools |
 | Drive a web page inside kagan's Browser tab | `kg browser open <url> $KG_THREAD_ID`, `kg browser snapshot $KG_THREAD_ID`, `kg browser click <ref> $KG_THREAD_ID` | Do not use `kg ui` for the Browser tab |
-| Drive controls inside a plugin web panel | In a `kg plugin preview` window: `kg ui snapshot`, then `kg ui fill <panel-node-id>/<n> <text>`, `kg ui press <panel-node-id>/<n> <key>`, `kg ui select <panel-node-id>/<n> <option>` | In the person's main window these page actions are refused; snapshot works in any window |
-| QA a local plugin you are developing | `kg plugin preview start <path>`, then prefix `kg ui` with the printed `KG_DATA_DIR` and `KG_SOCKET` | Do not drive the person's main kagan window for plugin QA |
+| Read controls inside a plugin web panel | `kg ui snapshot` or `kg surface snapshot <plugin> <panel>` | Do not click, fill, press, select, scroll or drag a page ref; those actions are refused |
+| QA a local plugin you are developing | `kg plugin install <path>`, `kg plugin dev <path>`, `kg plugin logs <id>`, `kg ui snapshot` | Do not try to drive plugin page actions with `kg ui` |
 | Approve plugin powers or `kg thread delete` | Stop and ask the person in the app | NEVER try to click Approve with `kg ui` (refused by kagan) |
 
 ## Core workflow (always snapshot first)
@@ -38,7 +38,7 @@ kg ui resize <width> <height>
 3. Run `kg ui snapshot` to get exact element ids before calling `click`, `type`, `key`, `scroll`, or `drag` (`--hold`, then `drop` or `key escape`).
 4. Send a two-key shortcut in one command with a space between its keys: `kg ui key "f7 f8"`. Keys take effect only within their `kg ui` command; a last key that only starts a longer shortcut is dropped with an error, so send the whole shortcut.
 5. `kg ui screenshot <path>` writes a PNG to that path (required argument). `kg ui scroll <id> <dy>` scrolls by pixels: a negative dy scrolls down, a positive dy scrolls up (scroll down 300 px is `-300`). `kg ui resize <width> <height>` resizes an offscreen window. `kg ui attach <path>` attaches a file to the shown chat's prompt. `kg ui click <id>` may take `--within <id>`.
-6. Web panels: `kg ui snapshot` lists a plugin page as a document named by its title, with refs `<panel-node-id>/<n>` (`kg surface snapshot <plugin> <panel>` also works in any window). Mutating page verbs (`kg ui fill|press|select|click|scroll` on those refs, and `kg surface click|fill|type|press|select|scroll <plugin> <panel>`) drive the page only in a plugin preview window (`kg plugin preview`); in the person's own window they are refused with `web panel actions are allowed only in a plugin preview window; snapshot works in any window`. `kg ui type` and `kg ui key` still go to the window focus. `kg browser` drives Browser tab pages, not plugin panels.
+6. Web panels: `kg ui snapshot` lists a plugin page as a document named by its title, with refs `<panel-node-id>/<n>` (`kg surface snapshot <plugin> <panel>` also works in any window). Mutating page verbs (`kg ui fill|press|select|click|scroll|drag` on those refs, and `kg surface click|fill|type|press|select|scroll <plugin> <panel>`) are refused with `web panel actions are allowed only in a plugin preview window; snapshot works in any window`. `kg ui type` and `kg ui key` still go to the window focus. `kg browser` drives Browser tab pages, not plugin panels.
 7. Combine `kg ui` with other commands (`kg thread`, `kg theme`, `kg diff`) to verify state changes.
 
 ## Known control ids in a chat thread
@@ -53,4 +53,4 @@ kg ui resize <width> <height>
 
 ## Approvals rule
 
-`kg ui` refuses person-only approvals (`person-only approvals cannot be answered with kg ui`). Only the person grants plugin powers or answers approvals in the app. A chat plugin draws; the host handles input and approvals.
+`kg ui` refuses person-only approvals (`person-only approvals cannot be answered with kg ui`). Only the person grants plugin powers or answers approvals in the app. A plugin draws its own web pages; the host handles input and approvals.

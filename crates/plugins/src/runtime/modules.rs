@@ -12,7 +12,7 @@ use crate::module::{HostArguments, HostError, HostModule, HostValue};
 pub(crate) struct Bound<'a> {
     pub grant: &'a Grant,
     pub root: &'a Path,
-    pub files: &'a crate::files::Held,
+    pub files: &'a crate::runtime::fs::roots::Held,
     pub processes: &'a Arc<crate::process::Processes>,
     pub downloads: Arc<crate::downloads::Network>,
     pub sidecar: &'a crate::sidecar::Sidecar,
@@ -44,18 +44,6 @@ impl Gate {
             Self::Sidecar => !powers.sidecar.is_empty(),
         }
     }
-
-    pub(crate) fn requirement(self) -> Option<String> {
-        match self {
-            Self::Always => None,
-            Self::Area(area) => Some(format!(
-                "needs powers.areas to include {} in kagan.json",
-                serde_json::to_string(&area).unwrap_or_default()
-            )),
-            Self::Downloads => Some("needs powers.downloads in kagan.json".into()),
-            Self::Sidecar => Some("needs powers.sidecar in kagan.json".into()),
-        }
-    }
 }
 
 pub(crate) fn modules(
@@ -84,7 +72,6 @@ pub(crate) fn modules(
         Some(bound) => crate::sidecar::module(bound.sidecar),
         None => HostModule::new("kagan/sidecar").declarations(crate::sidecar::DECLARATIONS),
     };
-    let files = crate::files::module(bound.map(|bound| &bound.files.read));
     let status = values.status.clone();
     let generation = values.generation;
     let secrets = values.secrets.clone();
@@ -97,12 +84,10 @@ pub(crate) fn modules(
             crate::ui_host::extend(host(id, values), id, status.as_ref(), &secrets, generation),
         ),
         (Gate::Always, filesystem),
-        (Gate::Always, files),
         (Gate::Area(Area::Process), process),
         (Gate::Downloads, downloads),
         (Gate::Sidecar, sidecar),
         (Gate::Area(Area::Threads), crate::threads::module(id)),
-        (Gate::Area(Area::Chat), crate::chat::module(id)),
         (
             Gate::Area(Area::Database),
             crate::database::module(&data.join("database.sqlite3")),
@@ -114,7 +99,7 @@ pub(crate) fn modules(
 
 pub(crate) fn host(id: &PluginId, values: Values) -> HostModule {
     let named = id.0.clone();
-    let (logged, read, caller) = (id.clone(), id.clone(), id.clone());
+    let (logged, read) = (id.clone(), id.clone());
     let Values {
         settings,
         secrets,
@@ -128,13 +113,8 @@ pub(crate) fn host(id: &PluginId, values: Values) -> HostModule {
             "export function pluginId(): string;\n\
              export function log(level: \"debug\" | \"info\" | \"warn\" | \"error\", message: string): void;\n\
              /** Each declared setting by key. A `secret` setting is its text, or null until a person sets it. */\n\
-             export function settings(): Record<string, unknown>;\n\
-             /** Runs `name`, which another plugin lists in its `exports`, and resolves to its reply. */\n\
-             export function call(plugin: string, name: string, input?: unknown): Promise<unknown>;",
+             export function settings(): Record<string, unknown>;",
         )
-        .async_function("call", move |arguments| {
-            crate::call::call(arguments, &caller)
-        })
         .function("pluginId", move |_| Ok(named.as_str().into()))
         .function("log", move |arguments| {
             crate::runtime::tasks::with_live(&owned, generation, || {

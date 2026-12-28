@@ -116,40 +116,8 @@ fn an_install_that_waits_for_approval_names_the_plugin(cx: &mut TestAppContext) 
     assert!(cx.foreground_executor().block_test(installing).is_err());
 }
 
-#[gpui::test]
-fn plugin_indexes_wait_behind_advanced(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    open_settings(cx, window);
-    click(cx, window, "settings-section-installed");
-    cx.run_until_parked();
-    assert!(!present(cx, window, "setting-row-index-add"));
-    click(cx, window, "plugin-indexes-toggle");
-    cx.run_until_parked();
-    assert!(present(cx, window, "setting-row-index-add"));
-}
-
 // An empty field cannot be added: the button waits for an address, and Enter says what one looks
 // like instead of leaving the row dead.
-#[gpui::test]
-fn adding_an_index_with_an_empty_field_says_what_to_type(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    open_settings(cx, window);
-    click(cx, window, "settings-section-installed");
-    click(cx, window, "plugin-indexes-toggle");
-    cx.run_until_parked();
-    assert_eq!(disabled(cx, window, "plugin-index-add"), Some(true));
-    click(cx, window, "plugin-index");
-    cx.simulate_keystrokes(window, "enter");
-    cx.run_until_parked();
-    let error = aria_label(cx, window, "plugin-index-error").unwrap_or_default();
-    assert!(error.starts_with("Type a folder"), "{error}");
-    assert_eq!(disabled(cx, window, "plugin-index-add"), Some(true));
-    cx.simulate_input(window, "/tmp/index");
-    cx.run_until_parked();
-    assert_eq!(disabled(cx, window, "plugin-index-add"), Some(false));
-    assert_eq!(aria_label(cx, window, "plugin-index-error"), None);
-}
-
 // `New plugin…` under Settings comes back to Installed when its ask is left, not to the welcome
 // window, and Cancel takes the same way back.
 #[gpui::test]
@@ -569,28 +537,4 @@ fn an_installed_suggested_plugin_is_not_suggested_again(cx: &mut TestAppContext)
     click(cx, window, "settings-section-installed");
     assert!(!shows(cx, window, "suggested-install-dev.kagan.canvas"));
     assert!(shows(cx, window, "suggested-install-dev.kagan.kanban"));
-}
-
-#[gpui::test]
-fn adding_an_index_hides_every_suggestion(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open_with_plugins_then(cx, |_| {});
-    cx.run_until_parked();
-    let index = data.path().join("team");
-    std::fs::create_dir_all(index.join(".kagan")).unwrap();
-    std::fs::write(
-        index.join(".kagan/index.json"),
-        r#"{"schemaVersion":1,"name":"team","plugins":[]}"#,
-    )
-    .unwrap();
-    run_op(
-        cx,
-        Op::Plugin(PluginOp::Index {
-            op: kg_domain::IndexOp::Add {
-                location: index.display().to_string(),
-            },
-        }),
-    );
-    open_settings(cx, window);
-    click(cx, window, "settings-section-installed");
-    assert!(!shows(cx, window, "suggested-install-dev.kagan.kanban"));
 }

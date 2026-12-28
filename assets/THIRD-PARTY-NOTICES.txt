@@ -1,5 +1,5 @@
 Third-party notices for the kg binary.
-cargo-lock 70c933691e7305d2f2c87e9deeebfeaf2be44b9f5fa72193ddab7598b3332264
+cargo-lock f447a87c36f7b4d6467215aa1ec737099374d35ad1492e4b2a5d817ba15a081e
 
 kagan itself is Apache-2.0. See LICENSE.
 
@@ -4317,7 +4317,6 @@ once_cell_polyfill 1.70.2
 quick-error 1.2.3
 quick-error 2.0.1
 serde_spanned 0.6.9
-streaming-iterator 0.1.9
 toml 0.8.23
 toml_datetime 0.6.11
 toml_edit 0.22.27
@@ -15616,33 +15615,6 @@ SOFTWARE.
 
 ================================================================================
 MIT
-tree-sitter-javascript 0.25.0
-
-The MIT License (MIT)
-
-Copyright (c) 2014 Max Brunsfeld
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-
-================================================================================
-MIT
 freetype-sys 0.20.1
 
 The MIT License (MIT)
@@ -15879,34 +15851,6 @@ embed-resource 3.0.12
 The MIT License (MIT)
 
 Copyright (c) 2017 nabijaczleweli
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-
-================================================================================
-MIT
-tree-sitter-language 0.1.9
-tree-sitter 0.27.3
-
-The MIT License (MIT)
-
-Copyright (c) 2018 Max Brunsfeld
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

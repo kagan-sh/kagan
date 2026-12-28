@@ -9,7 +9,6 @@ mod environment;
 mod error;
 mod frontmatter;
 mod guide;
-mod index;
 mod instructions;
 mod keymap;
 mod notify;
@@ -39,7 +38,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-    AgentTool, Environment, EnvironmentId, Event, IndexEntry, Listing, PendingInteraction, Plugin,
+    AgentTool, Environment, EnvironmentId, Event, IndexEntry, PendingInteraction, Plugin,
     PluginCommand, PluginId, PluginLog, PreviewImageFormat, PreviewOp, ProgramList, Project,
     ProjectId, ProviderCatalog, SavedPrompt, Sidebar, Thread, ThreadId,
 };
@@ -63,7 +62,6 @@ pub use environment::{
 };
 pub use error::{OpError, invalid_json};
 pub use guide::GuideChapter;
-pub use index::IndexOp;
 pub use instructions::{INSTRUCTIONS_MAX, InstructionsOp};
 pub use keymap::{
     CommandGroup, FIXED_KEYS, FixedKey, KEYMAP_VERSION, KeyContext, KeyPlatform, Keymap,
@@ -73,9 +71,7 @@ pub use keymap::{
 pub use notify::NotifyOp;
 #[cfg(unix)]
 pub use plugin::SOCKET_PATH_MAX;
-pub use plugin::{
-    OutdatedPlugin, PluginOp, PluginPreview, PluginPreviewOp, RailAction, UpdateTarget,
-};
+pub use plugin::{OutdatedPlugin, PluginOp, RailAction, UpdateTarget};
 pub use preference::PreferenceOp;
 pub use program::ProgramOp;
 pub use project::ProjectOp;
@@ -83,9 +79,7 @@ pub use saved_prompt::SavedPromptOp;
 pub use section::SectionOp;
 pub use settings::SettingsOp;
 pub use skill::{Skill, SkillOp, SkillSource, SkillTemplate};
-pub use surface::{
-    Slot, SlotChoice, SlotChoiceError, SurfaceAct, SurfaceItem, SurfaceOp, SurfacePlacement,
-};
+pub use surface::{SurfaceAct, SurfaceItem, SurfaceOp, SurfacePlacement};
 pub use terminal::{
     ExtraTerminal, SCREEN_MAX_BYTES, SelectMode, TERMINAL_COLS, TERMINAL_ROWS, TerminalOp,
 };
@@ -189,7 +183,7 @@ pub enum Op {
     /// Keyboard shortcuts: built-in ones and plugin commands
     #[command(subcommand)]
     Keymap(KeymapOp),
-    /// Read or save a preference: confirm-archive, agent-integration, allow-native-subagents, default-acp-mode, notify, plugin-status, plugin-safe-mode, update-check, branch-prefix, font-ui, font-terminal, terminal-copy-on-select, terminal-links-browser, chat-links-browser, density, setup-guide, sidebar-order, sidebar-hide-empty-projects, sidebar-unread-first, sidebar-compact-rows, drawer-default-open, activity-strip-visible, delete-archived, delete-archived-days, terminal-font-size, review-viewed, rail-hidden, slot.threads, slot.review and slot.chat (set from the window or with kg plugin use), or one window's `<window>.left-sidebar`, `<window>.left-width`, `<window>.right-width`, `<window>.review-wrap` and `<window>.review-split`, where `<window>` is a window id such as main
+    /// Read or save a preference: confirm-archive, agent-integration, allow-native-subagents, default-acp-mode, notify, plugin-status, plugin-safe-mode, update-check, branch-prefix, font-ui, font-terminal, terminal-copy-on-select, terminal-links-browser, chat-links-browser, density, setup-guide, sidebar-order, sidebar-hide-empty-projects, sidebar-unread-first, sidebar-compact-rows, drawer-default-open, activity-strip-visible, delete-archived, delete-archived-days, terminal-font-size, review-viewed, rail-hidden, or one window's `<window>.left-sidebar`, `<window>.left-width`, `<window>.right-width`, `<window>.review-wrap` and `<window>.review-split`, where `<window>` is a window id such as main
     #[command(subcommand)]
     Preference(PreferenceOp),
     /// Agent rules: the global rules, or one project's, that a thread's program is told
@@ -251,8 +245,6 @@ pub enum OpResult {
     },
     Files(Vec<PathBuf>),
     Plugins(Vec<Plugin>),
-    PluginPreview(PluginPreview),
-    PluginPreviews(Vec<PluginPreview>),
     /// The git plugins behind their ref, and one line for each plugin that could not be checked
     Outdated {
         plugins: Vec<OutdatedPlugin>,
@@ -266,16 +258,10 @@ pub enum OpResult {
     },
     PluginLogs(Vec<PluginLog>),
     PluginCommands(Vec<PluginCommand>),
-    Indexes(Vec<String>),
     /// An index entry for a shared plugin, and the line a teammate runs
     Shared {
         entry: IndexEntry,
         install: String,
-    },
-    /// Index entries, and one line for each index that could not be read
-    Listings {
-        listings: Vec<Listing>,
-        warnings: Vec<String>,
     },
     Logs {
         text: String,

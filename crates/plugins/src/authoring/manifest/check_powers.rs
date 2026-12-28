@@ -110,13 +110,6 @@ impl Manifest {
         Ok(())
     }
 
-    pub(super) fn check_calls(&self) -> Result<(), Error> {
-        if self.powers.calls.contains(&self.id) {
-            return Err(Error::Invalid("a plugin cannot call itself".into()));
-        }
-        Ok(())
-    }
-
     pub(super) fn check_read(&self, data_dir: &Path) -> Result<(), Error> {
         for entry in &self.powers.read {
             read_root(entry, data_dir)?;

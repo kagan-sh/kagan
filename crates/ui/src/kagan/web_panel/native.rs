@@ -1,14 +1,13 @@
-use crate::kagan::screen::state::{Center, Side};
+use crate::kagan::screen::state::Side;
 use crate::kagan::web_panel::frame;
 use crate::kagan::web_panel::native::pages::{
     Pages, SlotHeld, SlotMeta, evaluate, find, next_seen, panel_view, release_page,
 };
 use gpui::{AnyElement, App, Entity, Window};
-use kg_domain::{PluginId, Slot as HostSlot};
+use kg_domain::PluginId;
 use kg_plugins::PluginHost;
 
 use super::page_watch;
-use crate::kagan::screen::state::Shown as CenterShown;
 use crate::kagan::surface::slot::Slot;
 use crate::kagan::web_panel::frame::sentence;
 use crate::kagan::{Kagan, right::state::Tab};
@@ -317,23 +316,6 @@ fn listed(kagan: &Kagan, cx: &App) -> Vec<(String, bool)> {
         && page.web.is_some()
     {
         open.push((page.id.clone(), !full));
-    }
-    for (slot, drawn) in [
-        (HostSlot::Threads, left),
-        (
-            HostSlot::Review,
-            !full && matches!(kagan.screen.current(), Center::Review(_)),
-        ),
-        (
-            HostSlot::Chat,
-            !full && matches!(kagan.screen.current(), Center::Work(CenterShown::Chat(_))),
-        ),
-    ] {
-        if let Some(mounted) = kagan.slots.replaced.mounted.get(&slot)
-            && mounted.web.is_some()
-        {
-            open.push((mounted.id.clone(), drawn));
-        }
     }
     open
 }

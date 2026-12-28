@@ -1454,7 +1454,7 @@ fn disabling_a_plugin_drops_its_pages(cx: &mut TestAppContext) {
     let count = std::sync::Arc::clone(&dropped);
     cx.update(|cx| {
         crate::PluginHost::global(cx).update(cx, |host, _| {
-            host.set_drop_pages(std::sync::Arc::new(move |_, _| {
+            host.set_drop_pages(std::sync::Arc::new(move |_| {
                 count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             }));
         });

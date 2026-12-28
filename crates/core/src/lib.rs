@@ -38,7 +38,7 @@ pub use kg_process::{capture, lock, log};
 pub use kg_terminal::{
     Ansi, Cell, Color, Cursor, Grid, LinkScheme, Motion, Mouse, Weight, ZeroWidth, link_scheme,
 };
-pub use plugin_folder::{plugin_data_dir, plugin_dir, plugin_log_file, plugins_dir, previews_dir};
+pub use plugin_folder::{plugin_data_dir, plugin_dir, plugin_log_file, plugins_dir};
 pub use preview::{grouped, human_size, preview_note, preview_supports};
 pub use private_data_folder::private_data_folder;
 pub use runtime::{OrderedRuntime, Runtime, RuntimeTask, RuntimeTimer, tokio_runtime};
@@ -49,10 +49,7 @@ pub use workspace::entity::{Environment, Project, Thread};
 pub use workspace::waiting::{Approval, Requester};
 
 pub use common::TYPING_QUIET;
-pub use workspace::{
-    ConfirmRole, NO_ONE_HERE, Permit, PluginDispatch, PluginRequest, UiDispatch, Workspace,
-    seed_preview, seed_preview_interactive,
-};
+pub use workspace::{ConfirmRole, Permit, PluginDispatch, PluginRequest, UiDispatch, Workspace};
 
 pub use lifecycle::open_workspace;
 #[cfg(any(test, feature = "test"))]

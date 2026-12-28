@@ -4,7 +4,7 @@ use kg_domain::{Op, PluginId, ProjectId, ThreadId, ThreadOp};
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::events::{accepted, emit_ui, receive_ui, ui};
+use super::events::{accepted, emit_ui, ui};
 use super::{HostUiEvent, ReviewComment, ToastAction};
 use crate::area::{error, from_host, to_host};
 use crate::authoring::contributions::StatusContribution;
@@ -142,50 +142,6 @@ fn open_new_thread(
         })
     })?;
     Ok(accepted(replied))
-}
-
-pub(crate) fn draft(
-    arguments: &HostArguments,
-) -> Result<impl Future<Output = Result<HostValue, HostError>> + Send + use<>, HostError> {
-    prompt(arguments, None)
-}
-
-pub(crate) fn set_draft(
-    arguments: &HostArguments,
-) -> Result<impl Future<Output = Result<HostValue, HostError>> + Send + use<>, HostError> {
-    let text = arguments.string(1)?.to_owned();
-    if text.len() > kg_domain::TEXT_MAX {
-        return Err(HostError::new(format!(
-            "text is over {} MiB",
-            kg_domain::TEXT_MAX >> 20
-        )));
-    }
-    prompt(arguments, Some(text))
-}
-
-// The prompt box is window state, so the window answers: `None` reads it and `Some` writes it.
-fn prompt(
-    arguments: &HostArguments,
-    text: Option<String>,
-) -> Result<impl Future<Output = Result<HostValue, HostError>> + Send + use<>, HostError> {
-    let thread = ThreadId(arguments.string(0)?.to_owned());
-    with_app(|host| crate::threads::chat(&thread, host))??;
-    let writing = text.is_some();
-    let replied = emit_ui(|reply| {
-        Ok(HostUiEvent::ChatDraft {
-            thread,
-            text,
-            reply,
-        })
-    })?;
-    Ok(async move {
-        let text = receive_ui(replied).await?;
-        Ok(if writing {
-            HostValue::Null
-        } else {
-            HostValue::Str(text)
-        })
-    })
 }
 
 fn paste_into_thread(

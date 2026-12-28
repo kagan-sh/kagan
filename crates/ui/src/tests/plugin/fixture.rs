@@ -16,7 +16,6 @@ pub(in crate::tests) fn plugin(id: &str, root: PathBuf, approved: Value) -> Plug
         skills: Vec::new(),
         error: None,
         note: None,
-        state: None,
     }
 }
 

@@ -47,6 +47,9 @@ fn box_keys(window: &Window, cx: &mut Context<ChatView>) -> Subscription {
         }
         let taken = this
             .update(cx, |this, cx| {
+                if matches!(key, "up" | "down") && this.history_key(&event.keystroke, window, cx) {
+                    return true;
+                }
                 if matches!(this.popover, Some(ActivePopover::Project(_))) {
                     match event.keystroke.key.as_str() {
                         "tab" => {
@@ -187,6 +190,7 @@ impl ChatView {
             frame: FrameState::default(),
             older_task: None,
             prompt,
+            history: crate::kagan::chat::composer::history::PromptHistory::default(),
             attachments: restored.attachments,
             thread_refs: restored.thread_refs,
             handoff: restored.handoff,
@@ -259,6 +263,7 @@ impl ChatView {
     }
 
     pub(crate) fn set_draft(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.history.reset();
         self.prompt
             .update(cx, |prompt, cx| prompt.replace_all(text, window, cx));
         self.sync_placeholder(window, cx);
@@ -312,6 +317,7 @@ impl ChatView {
     // read again, because the view is kept and nothing else would read it.
     pub(crate) fn reshown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.visible = true;
+        self.history.reset();
         self.sync_folder(cx);
         let restored = restore_draft(&self.thread, &self.prompt, window, cx);
         self.thread_refs = restored.thread_refs;

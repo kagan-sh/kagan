@@ -49,7 +49,6 @@ impl std::fmt::Debug for HostUiEvent {
         let name = match self {
             Self::OpenThread { .. } => "OpenThread",
             Self::OpenNewThread { .. } => "OpenNewThread",
-            Self::ChatDraft { .. } => "ChatDraft",
             Self::OpenPanel { .. } => "OpenPanel",
             Self::Toast { .. } => "Toast",
             Self::Comment { .. } => "Comment",
@@ -69,11 +68,6 @@ pub enum HostUiEvent {
     OpenNewThread {
         project: Option<ProjectId>,
         reply: Sender<Result<(), String>>,
-    },
-    ChatDraft {
-        thread: ThreadId,
-        text: Option<String>,
-        reply: Sender<Result<String, String>>,
     },
     OpenPanel {
         plugin: PluginId,
@@ -429,5 +423,5 @@ impl HostUiState {
 mod api;
 mod events;
 
-pub(crate) use api::{draft, extend, set_draft};
+pub(crate) use api::extend;
 pub(crate) use events::{accepted, emit};

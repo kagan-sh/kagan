@@ -328,13 +328,6 @@ impl HostClient {
     }
 
     #[must_use]
-    pub fn is_preview(&self, _cx: &App) -> Option<bool> {
-        self.workspace
-            .read(|workspace, _| workspace.is_preview())
-            .ok()
-    }
-
-    #[must_use]
     pub fn screen_note(&self, id: &ThreadId, _cx: &App) -> Option<&'static str> {
         self.workspace
             .read(|workspace, _| workspace.screen_note(id))

@@ -25,7 +25,7 @@ The socket connects `kg` to the window; it matters when `kg` cannot find the win
 
 ## Network
 
-kagan uses the network only to fetch a git plugin or plugin index you add or update, and to check for and download a kagan update.
+kagan uses the network only to fetch a git plugin you add or update, and to check for and download a kagan update.
 
 - **Check for updates** (kagan menu, command list, Settings → Updates, or `kg update check`) always works when run. It reads one signed file from the kagan releases on GitHub over HTTPS. A thread program can run `kg update check`, or turn on automatic checks.
 - Automatic checks run at launch and daily, staying off until you turn on **Check automatically** in Settings → Updates (`kg preference set update-check true`).

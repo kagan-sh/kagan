@@ -2,7 +2,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::{PluginId, Slot, SlotChoice, prefs};
+use crate::prefs;
 
 pub const MAX_LAYOUT_BYTES: u64 = 64 * 1024;
 
@@ -76,28 +76,6 @@ impl Default for ActivityStripLayout {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields, default)]
-pub struct LayoutSlots {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub threads: Option<SlotChoice>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub review: Option<SlotChoice>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub chat: Option<SlotChoice>,
-}
-
-impl LayoutSlots {
-    #[must_use]
-    pub fn get(&self, slot: Slot) -> Option<&SlotChoice> {
-        match slot {
-            Slot::Threads => self.threads.as_ref(),
-            Slot::Review => self.review.as_ref(),
-            Slot::Chat => self.chat.as_ref(),
-        }
-    }
-}
-
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LayoutPreset {
@@ -107,7 +85,6 @@ pub struct LayoutPreset {
     pub drawer: DrawerLayout,
     pub activity_strip: ActivityStripLayout,
     pub density: LayoutDensity,
-    pub slots: LayoutSlots,
 }
 
 #[derive(Deserialize)]
@@ -123,8 +100,6 @@ struct RawPreset {
     activity_strip: ActivityStripLayout,
     #[serde(default)]
     density: LayoutDensity,
-    #[serde(default)]
-    slots: LayoutSlots,
 }
 
 impl<'de> Deserialize<'de> for LayoutPreset {
@@ -141,7 +116,6 @@ impl<'de> Deserialize<'de> for LayoutPreset {
             },
             activity_strip: raw.activity_strip,
             density: raw.density,
-            slots: raw.slots,
         })
     }
 }
@@ -177,14 +151,6 @@ impl LayoutPreset {
             .filter(|name| !name.is_empty())
             .unwrap_or(id)
             .to_owned()
-    }
-
-    #[must_use]
-    pub fn slot_choice(&self, slot: Slot, offered: impl FnOnce(&PluginId) -> bool) -> SlotChoice {
-        match self.slots.get(slot) {
-            Some(SlotChoice::Plugin(id)) if offered(id) => SlotChoice::Plugin(id.clone()),
-            _ => SlotChoice::Kagan,
-        }
     }
 
     /// Reads a layout preset from a path.

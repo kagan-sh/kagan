@@ -68,6 +68,7 @@ pub(crate) struct ChatView {
     pub(super) frame: FrameState,
     pub(super) older_task: Option<gpui::Task<()>>,
     pub(super) prompt: gpui::Entity<TextareaState>,
+    pub(super) history: crate::kagan::chat::composer::history::PromptHistory,
     // The files the next send carries, in the order the box draws them.
     pub(super) attachments: Vec<Staged>,
     pub(in crate::kagan) thread_refs: Vec<ThreadId>,

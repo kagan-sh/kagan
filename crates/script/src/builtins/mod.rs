@@ -5,8 +5,6 @@
 
 mod crypto;
 mod encoding;
-mod path;
-mod url;
 
 use std::rc::Rc;
 
@@ -74,8 +72,6 @@ impl ModuleDef for OsModule {
     }
 }
 
-pub(crate) use path::PathModule;
-
 pub(crate) fn install(ctx: &Ctx<'_>, state: Rc<HostState>) -> JsResult<Installed> {
     ctx.store_userdata(ScriptData {
         state: state.clone(),
@@ -83,7 +79,6 @@ pub(crate) fn install(ctx: &Ctx<'_>, state: Rc<HostState>) -> JsResult<Installed
     .map_err(|_| Exception::throw_internal(ctx, "the script runtime is already in use"))?;
     install_values(ctx, &state)?;
     encoding::install(ctx)?;
-    url::install(ctx)?;
     crypto::install(ctx)?;
     let timers = timers::shared();
     timers::install(ctx, timers.clone())?;
