@@ -97,7 +97,6 @@ pub struct PluginHost {
     pub(crate) command_states: BTreeMap<PluginId, BTreeMap<String, CommandState>>,
     pub(crate) started: bool,
     started_waiters: Vec<futures::channel::oneshot::Sender<()>>,
-    pub(crate) watcher: kg_watch::Watcher,
     pub(crate) active: BTreeMap<PluginId, Active>,
     pub(crate) previews: crate::runtime::preview::Previews,
     pub(crate) next_activation: u64,
@@ -199,25 +198,22 @@ pub(crate) struct Loading {
     pub(crate) waiters: Vec<async_channel::Sender<Result<Arc<Jobs>>>>,
     pub(crate) processes: Arc<process::Processes>,
     pub(crate) downloads: Arc<downloads::Network>,
-    pub(crate) watches: crate::runtime::watch::Watches,
     pub(crate) sidecar: crate::sidecar::Sidecar,
 }
 
 impl Loading {
-    fn close(&self, watcher: &kg_watch::Watcher) -> Vec<async_channel::Receiver<()>> {
+    fn close(&self) -> Vec<async_channel::Receiver<()>> {
         self.sidecar.close();
         self.downloads.close();
-        self.watches.close(watcher);
         self.processes.close()
     }
 }
 
 impl Loaded {
-    fn close(&mut self, watcher: &kg_watch::Watcher) -> Vec<async_channel::Receiver<()>> {
+    fn close(&mut self) -> Vec<async_channel::Receiver<()>> {
         self.driver.stop();
         self.jobs.close();
         self.downloads.close();
-        self.watches.close(watcher);
         self.processes.close()
     }
 }
@@ -229,13 +225,13 @@ impl Active {
         }
     }
 
-    fn close(&mut self, watcher: &kg_watch::Watcher) -> Vec<async_channel::Receiver<()>> {
+    fn close(&mut self) -> Vec<async_channel::Receiver<()>> {
         let mut finished = Vec::new();
         if let Some(mut loaded) = self.loaded.take() {
-            finished.extend(loaded.close(watcher));
+            finished.extend(loaded.close());
         }
         if let Some(loading) = self.loading.take() {
-            finished.extend(loading.close(watcher));
+            finished.extend(loading.close());
         }
         finished
     }
@@ -247,7 +243,6 @@ pub(crate) struct Loaded {
     pub(crate) jobs: Arc<Jobs>,
     pub(crate) processes: Arc<process::Processes>,
     pub(crate) downloads: downloads::Downloads,
-    pub(crate) watches: crate::runtime::watch::Watches,
     pub(crate) sidecar: crate::sidecar::Sidecar,
 }
 impl Drop for Loaded {
@@ -270,9 +265,8 @@ impl PluginHost {
     pub(crate) fn close(&mut self) {
         self.quitting = true;
         self.previews.quit_all();
-        let watcher = self.watcher.clone();
         for active in self.active.values_mut() {
-            active.close(&watcher);
+            active.close();
         }
     }
 
@@ -397,10 +391,9 @@ impl PluginHost {
         *kg_process::lock(permit) = activation;
     }
     pub(crate) fn stop_programs(&mut self) -> impl std::future::Future<Output = ()> + use<> {
-        let watcher = self.watcher.clone();
         let mut finished = Vec::new();
         for active in self.active.values_mut() {
-            finished.extend(active.close(&watcher));
+            finished.extend(active.close());
         }
         async move {
             futures::future::join_all(finished.into_iter().map(|finished| async move {

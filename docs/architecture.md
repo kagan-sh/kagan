@@ -12,12 +12,12 @@ One process per user holds the window, the database, and the plugin host. With n
 
 ## Crates
 
-Normal dependencies; `crate-boundaries` checks dev-dependencies separately too. `cargo metadata` is the check. `kg-script`, `kg-watch` and `kg-kit` are leaves with no kagan edges, beside `domain`.
+Normal dependencies; `crate-boundaries` checks dev-dependencies separately too. `cargo metadata` is the check. `kg-script` and `kg-kit` are leaves with no kagan edges, beside `domain`.
 
 ```text
 kg ──► kg-core, kg-domain, kg-kit, kg-plugins, kg-process, kg-protocol, kg-ui
-kg-ui ──► kg-core, kg-domain, kg-kit, kg-plugins, kg-watch, kg-webview
-kg-plugins ──► kg-core, kg-domain, kg-process, kg-script, kg-watch
+kg-ui ──► kg-core, kg-domain, kg-kit, kg-plugins, kg-webview
+kg-plugins ──► kg-core, kg-domain, kg-process, kg-script
 kg-script ──►
 kg-protocol ──► kg-domain, kg-terminal
 kg-core ──► kg-domain, kg-process, kg-store, kg-terminal
@@ -26,7 +26,6 @@ kg-domain ──►
 kg-process ──►
 kg-terminal ──► kg-process
 kg-webview ──► kg-kit
-kg-watch ──►
 kg-kit ──►
 ```
 

@@ -42,7 +42,7 @@ crates/core/src/thread/acp/map.rs 6
 crates/core/src/thread/acp/mention.rs 2
 crates/core/src/thread/acp/mod.rs 1
 crates/core/src/thread/acp/option.rs 17
-crates/core/src/thread/acp/prompt.rs 7
+crates/core/src/thread/acp/prompt.rs 6
 crates/core/src/thread/acp/session.rs 8
 crates/core/src/thread/acp/transport.rs 8
 crates/core/src/thread/agent.rs 14
@@ -62,7 +62,7 @@ crates/core/src/thread/mod.rs 2
 crates/core/src/thread/notify.rs 14
 crates/core/src/thread/options.rs 12
 crates/core/src/thread/queue.rs 3
-crates/core/src/thread/queue/drain.rs 7
+crates/core/src/thread/queue/drain.rs 6
 crates/core/src/thread/read.rs 7
 crates/core/src/thread/run.rs 2
 crates/core/src/thread/search.rs 5
@@ -223,7 +223,7 @@ crates/ui/src/kagan/chat/meridian/plot.rs 3
 crates/ui/src/kagan/chat/meridian/rail.rs 3
 crates/ui/src/kagan/chat/meridian/state.rs 10
 crates/ui/src/kagan/chat/message.rs 28
-crates/ui/src/kagan/chat/mode.rs 5
+crates/ui/src/kagan/chat/mode.rs 4
 crates/ui/src/kagan/chat/option_menu/card.rs 4
 crates/ui/src/kagan/chat/option_menu/chip.rs 1
 crates/ui/src/kagan/chat/option_menu/state.rs 2
@@ -256,7 +256,7 @@ crates/ui/src/kagan/events.rs 6
 crates/ui/src/kagan/files.rs 1
 crates/ui/src/kagan/header.rs 2
 crates/ui/src/kagan/host.rs 4
-crates/ui/src/kagan/keys.rs 7
+crates/ui/src/kagan/keys.rs 5
 crates/ui/src/kagan/layout.rs 2
 crates/ui/src/kagan/layout/fit.rs 13
 crates/ui/src/kagan/layout/layer.rs 12
@@ -392,8 +392,6 @@ crates/ui/src/ui_registry.rs 7
 crates/ui/src/web.rs 14
 crates/ui/src/web_page.rs 15
 crates/ui/src/web_page/pool.rs 2
-crates/watch/src/lib.rs 1
-crates/watch/src/windows.rs 3
 crates/webview/src/macos/capture.rs 1
 crates/webview/src/pending.rs 2
 crates/webview/src/view.rs 4

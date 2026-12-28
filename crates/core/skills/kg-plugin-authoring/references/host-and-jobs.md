@@ -27,7 +27,7 @@ async function handle(job) {
 }
 ```
 
-Jobs may be handled at once and replied to in any order (`reply(id, value)`, `fail(id, message)` are sync). Budgets count engine-thread CPU time, not wall time: 5 s for the synchronous part of load, 50 ms per synchronous slice of a job, event, timer or page call, each with a 30 s wall-clock backstop for blocking host calls (a blocking host call is not interrupted: it runs to completion, then JS keeps running until the next interrupt check stops the script); more than 1.5 s of engine-thread CPU time in any sliding 5 s wall-clock window stops the script and clears its timers; 64 MiB memory and 1 MiB stack per plugin. A loop past a budget fails that call, unloads the script (its continuations do not run, and its processes, sidecar, watches and downloads close), and the plugin row says why until the person reloads, re-enables or updates it; heavy work goes to `process.run`. A failed plugin does not load again on restart until the person reloads, re-enables or updates it.
+Jobs may be handled at once and replied to in any order (`reply(id, value)`, `fail(id, message)` are sync). Budgets count engine-thread CPU time, not wall time: 5 s for the synchronous part of load, 50 ms per synchronous slice of a job, event, timer or page call, each with a 30 s wall-clock backstop for blocking host calls (a blocking host call is not interrupted: it runs to completion, then JS keeps running until the next interrupt check stops the script); more than 1.5 s of engine-thread CPU time in any sliding 5 s wall-clock window stops the script and clears its timers; 64 MiB memory and 1 MiB stack per plugin. A loop past a budget fails that call, unloads the script (its continuations do not run, and its processes, sidecar and downloads close), and the plugin row says why until the person reloads, re-enables or updates it; heavy work goes to `process.run`. A failed plugin does not load again on restart until the person reloads, re-enables or updates it.
 
 Values crossing the host boundary may nest at most 16 levels deep and hold at most 10,000 items in one array; a script may have at most 1,024 host calls pending. Timers are clamped in the host: timeouts wait at least 4 ms and intervals at least 10 ms, a plugin may have at most 10,000 timers pending, and adding one past that throws a `RangeError`.
 
@@ -66,20 +66,6 @@ Refused imports: `node:*`, `buffer`, `zlib`, `net`, `url`, `websocket` (module n
 ### `localStorage`
 
 Synchronous `getItem(key)` → string or `null`, `setItem(key, value)`, `removeItem(key)`, `clear()`. Values are strings and persist in one JSON file in the plugin data folder, capped at 1 MiB (one value and the whole file). It needs no power. Writes use a temp file and rename.
-
-### `kagan/files` watches
-
-`watch(path)` arms a watch on one file inside the read roots (16 paths per plugin), `unwatch(path)` stops it, and `changed()` waits for the sorted paths that changed since the last call. A watch says only that the file changed, including an editor's temp-file rename; read the file again after `changed()`.
-
-```js
-await watch(join(process.dataDir, "timeline.json"));
-for (;;) {
-  await changed();
-  // read again, then post the update
-}
-```
-
-Never poll a file or a page; watch the file and `post`. One `changed()` may wait at a time, and unload drops the watches.
 
 ## Host calls
 
