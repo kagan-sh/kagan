@@ -163,12 +163,12 @@ fn releasing_a_run_with_no_extra_terminal_ends_none() {
 
 #[test]
 fn the_screen_hash_ignores_trailing_whitespace_and_styles() {
-    use kg_terminal::{Cell, Color, Grid, Weight, ZeroWidth};
+    use kg_domain::{Ansi, Cell, Grid, GridColor, Weight, ZeroWidth};
     let cell = |c: char| Cell {
         c,
         zerowidth: ZeroWidth::default(),
-        fg: Color::Foreground,
-        bg: Color::Background,
+        fg: GridColor::Foreground,
+        bg: GridColor::Background,
         weight: Weight::Normal,
         italic: false,
         underline: false,
@@ -190,7 +190,7 @@ fn the_screen_hash_ignores_trailing_whitespace_and_styles() {
 
     let mut styled = plain.clone();
     styled.lines[0][0].weight = Weight::Bold;
-    styled.lines[0][0].fg = Color::Ansi(kg_terminal::Ansi::Red);
+    styled.lines[0][0].fg = GridColor::Ansi(Ansi::Red);
     assert_eq!(
         super::turn::screen_hash(&plain),
         super::turn::screen_hash(&styled)

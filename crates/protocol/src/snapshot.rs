@@ -2,7 +2,9 @@ use std::borrow::Borrow;
 
 use serde::{Deserialize, Serialize};
 
-use kg_terminal::{Ansi, Cell, Color, Cursor, Grid, Motion, Mouse, Weight, ZeroWidth};
+use kg_domain::{
+    Ansi, Cell, Grid, GridColor as Color, GridCursor as Cursor, Motion, Mouse, Weight, ZeroWidth,
+};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GridSnapshot {
@@ -14,6 +16,12 @@ pub struct GridSnapshot {
     pub selection: Vec<GridSelection>,
     pub wrapped: Vec<bool>,
     pub hyperlinks: Vec<GridHyperlink>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub display_offset: usize,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub history_size: usize,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub version: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -87,6 +95,9 @@ impl From<&Grid> for GridSnapshot {
                     uri: uri.clone(),
                 })
                 .collect(),
+            display_offset: grid.display_offset,
+            history_size: grid.history_size,
+            version: grid.version,
         }
     }
 }
@@ -114,6 +125,9 @@ impl From<GridSnapshot> for Grid {
                 .into_iter()
                 .map(|link| (link.line, link.start..link.end, link.uri))
                 .collect(),
+            display_offset: snapshot.display_offset,
+            history_size: snapshot.history_size,
+            version: snapshot.version,
         }
     }
 }
@@ -331,6 +345,16 @@ pub struct GridMeta {
     pub wrapped: Vec<bool>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hyperlinks: Vec<GridHyperlink>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub display_offset: usize,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub history_size: usize,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub version: u64,
+}
+
+fn is_zero<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 impl StyledSpan {
@@ -445,6 +469,9 @@ impl CompactGrid {
                 selection: snapshot.selection.clone(),
                 wrapped: snapshot.wrapped.clone(),
                 hyperlinks: snapshot.hyperlinks.clone(),
+                display_offset: snapshot.display_offset,
+                history_size: snapshot.history_size,
+                version: snapshot.version,
             },
         }
     }
@@ -461,6 +488,9 @@ impl CompactGrid {
             selection: self.meta.selection.clone(),
             wrapped: self.meta.wrapped.clone(),
             hyperlinks: self.meta.hyperlinks.clone(),
+            display_offset: self.meta.display_offset,
+            history_size: self.meta.history_size,
+            version: self.meta.version,
         }
     }
 

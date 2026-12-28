@@ -6,8 +6,9 @@ use std::sync::mpsc::Sender;
 use super::Screen;
 use super::shared::{Shared, lock, try_lock};
 use super::stream::Outgoing;
+use crate::Kept;
 use crate::screen::{Edit, SelectMode};
-use crate::{Grid, Kept};
+use kg_domain::Grid;
 
 /// A terminal's screen, read and moved from any thread. A running program and an ended one give the same type.
 #[derive(Clone)]

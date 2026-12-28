@@ -6,172 +6,13 @@ use alacritty_terminal::term::cell::{Cell as TermCell, Flags};
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::term::{Term, TermMode};
 use alacritty_terminal::vte::ansi::{Color as TermColor, NamedColor, Rgb};
-
-/// The screen as cells, at the rows on screen and the place the person scrolled to.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Grid {
-    pub lines: Vec<Vec<Cell>>,
-    pub cursor: Option<Cursor>,
-    /// Arrow keys send `ESC O` instead of `ESC [`.
-    pub app_cursor: bool,
-    pub bracketed_paste: bool,
-    pub mouse: Option<Mouse>,
-    /// The selected columns of each line: (line, columns).
-    pub selection: Vec<(usize, Range<usize>)>,
-    /// Whether each line goes on in the next one, because the terminal wrapped it.
-    pub wrapped: Vec<bool>,
-    /// Links the program set on its text (OSC 8): (line, columns, uri).
-    pub hyperlinks: Vec<(usize, Range<usize>, String)>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Cursor {
-    pub line: usize,
-    pub column: usize,
-}
-
-/// The mouse reports a program asked for. `sgr` is the wire form (1006); without it, the legacy one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Mouse {
-    pub motion: Motion,
-    pub sgr: bool,
-}
-
-/// Which mouse movements a program wants: none but clicks, moves while a button is held, or all.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Motion {
-    Click,
-    Drag,
-    All,
-}
-
-/// One column. The column after a wide character holds a space.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Cell {
-    pub c: char,
-    pub zerowidth: ZeroWidth,
-    pub fg: Color,
-    pub bg: Color,
-    pub weight: Weight,
-    pub italic: bool,
-    pub underline: bool,
-    pub strikeout: bool,
-}
-
-/// Zero-width characters that follow a cell's character.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ZeroWidth(Option<Box<ZeroWidthChars>>);
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct ZeroWidthChars(Box<[char]>);
-
-impl ZeroWidth {
-    /// Number of zero-width characters.
-    #[must_use]
-    pub fn len(&self) -> usize {
-        self.0.as_ref().map_or(0, |chars| chars.0.len())
-    }
-
-    /// Whether there are none.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.0.is_none()
-    }
-
-    /// The zero-width characters.
-    #[must_use]
-    pub fn as_slice(&self) -> &[char] {
-        self.0.as_ref().map_or(&[], |chars| &chars.0)
-    }
-
-    /// Iterates the zero-width characters.
-    pub fn iter(&self) -> impl Iterator<Item = char> + '_ {
-        self.as_slice().iter().copied()
-    }
-}
-
-impl From<&[char]> for ZeroWidth {
-    fn from(chars: &[char]) -> Self {
-        if chars.is_empty() {
-            Self::default()
-        } else {
-            Self(Some(Box::new(ZeroWidthChars(chars.into()))))
-        }
-    }
-}
-
-impl From<Vec<char>> for ZeroWidth {
-    fn from(chars: Vec<char>) -> Self {
-        if chars.is_empty() {
-            Self::default()
-        } else {
-            Self(Some(Box::new(ZeroWidthChars(chars.into_boxed_slice()))))
-        }
-    }
-}
-
-/// Inverse video is already applied.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Color {
-    Foreground,
-    Background,
-    /// One of the 16 ANSI colors. The client colors it from its theme.
-    Ansi(Ansi),
-    Rgb(u8, u8, u8),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Ansi {
-    Black,
-    Red,
-    Green,
-    Yellow,
-    Blue,
-    Magenta,
-    Cyan,
-    White,
-    BrightBlack,
-    BrightRed,
-    BrightGreen,
-    BrightYellow,
-    BrightBlue,
-    BrightMagenta,
-    BrightCyan,
-    BrightWhite,
-}
-
-impl Ansi {
-    pub const ALL: [Self; 16] = [
-        Self::Black,
-        Self::Red,
-        Self::Green,
-        Self::Yellow,
-        Self::Blue,
-        Self::Magenta,
-        Self::Cyan,
-        Self::White,
-        Self::BrightBlack,
-        Self::BrightRed,
-        Self::BrightGreen,
-        Self::BrightYellow,
-        Self::BrightBlue,
-        Self::BrightMagenta,
-        Self::BrightCyan,
-        Self::BrightWhite,
-    ];
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Weight {
-    Normal,
-    Bold,
-    Dim,
-}
+use kg_domain::{Ansi, Cell, Grid, GridColor, GridCursor, Motion, Mouse, Weight, ZeroWidth};
 
 pub(crate) fn grid<T: EventListener>(term: &Term<T>) -> Grid {
     let content = term.renderable_content();
     let offset = i32::try_from(content.display_offset).unwrap_or_default();
     let rows = term.screen_lines();
+    let history_size = term.grid().history_size();
     let mut lines = vec![Vec::with_capacity(term.columns()); rows];
     let mut selection: Vec<(usize, Range<usize>)> = Vec::new();
     let mut wrapped = vec![false; rows];
@@ -220,7 +61,7 @@ pub(crate) fn grid<T: EventListener>(term: &Term<T>) -> Grid {
             .then_some(cursor_row)
             .flatten()
             .filter(|line| *line < rows)
-            .map(|line| Cursor {
+            .map(|line| GridCursor {
                 line,
                 column: point.column.0,
             }),
@@ -239,6 +80,9 @@ pub(crate) fn grid<T: EventListener>(term: &Term<T>) -> Grid {
             },
             sgr: mode.contains(TermMode::SGR_MOUSE),
         }),
+        display_offset: content.display_offset,
+        history_size,
+        version: 0,
     }
 }
 
@@ -250,7 +94,7 @@ fn visible_char(cell: &TermCell) -> char {
     }
 }
 
-fn resolved_colors(cell: &TermCell, colors: &Colors) -> (Color, Color) {
+fn resolved_colors(cell: &TermCell, colors: &Colors) -> (GridColor, GridColor) {
     let (fg, bg) = (color(cell.fg, colors), color(cell.bg, colors));
     if cell.flags.contains(Flags::INVERSE) {
         (bg, fg)
@@ -306,7 +150,7 @@ pub(crate) fn same_cell(
         }
 }
 
-fn color(color: TermColor, colors: &Colors) -> Color {
+fn color(color: TermColor, colors: &Colors) -> GridColor {
     let index = match color {
         TermColor::Spec(rgb) => return rgb_color(rgb),
         TermColor::Indexed(index) => usize::from(index),
@@ -315,8 +159,8 @@ fn color(color: TermColor, colors: &Colors) -> Color {
             | NamedColor::BrightForeground
             | NamedColor::DimForeground
             | NamedColor::Cursor,
-        ) => return Color::Foreground,
-        TermColor::Named(NamedColor::Background) => return Color::Background,
+        ) => return GridColor::Foreground,
+        TermColor::Named(NamedColor::Background) => return GridColor::Background,
         TermColor::Named(name) => dim_index(name).unwrap_or(name as usize),
     };
     colors[index].map_or_else(|| palette(index), rgb_color)
@@ -337,15 +181,15 @@ pub(crate) fn dim_index(name: NamedColor) -> Option<usize> {
     })
 }
 
-fn rgb_color(Rgb { r, g, b }: Rgb) -> Color {
-    Color::Rgb(r, g, b)
+fn rgb_color(Rgb { r, g, b }: Rgb) -> GridColor {
+    GridColor::Rgb(r, g, b)
 }
 
 const CUBE: [u8; 6] = [0, 95, 135, 175, 215, 255];
 
-fn palette(index: usize) -> Color {
+fn palette(index: usize) -> GridColor {
     if let Some(name) = Ansi::ALL.get(index) {
-        return Color::Ansi(*name);
+        return GridColor::Ansi(*name);
     }
     let (r, g, b) = if index < 232 {
         let cube = index - 16;
@@ -354,7 +198,7 @@ fn palette(index: usize) -> Color {
         let level = u8::try_from(8 + 10 * (index.min(255) - 232)).unwrap_or(u8::MAX);
         (level, level, level)
     };
-    Color::Rgb(r, g, b)
+    GridColor::Rgb(r, g, b)
 }
 
 #[cfg(test)]

@@ -1,5 +1,4 @@
 use super::*;
-use crate::{Cell, Color, Weight, ZeroWidth};
 
 fn found(text: &str) -> Vec<&str> {
     links(text).into_iter().map(|range| &text[range]).collect()
@@ -34,13 +33,13 @@ fn row(text: &str) -> Vec<Cell> {
     text.chars()
         .map(|c| Cell {
             c,
-            zerowidth: ZeroWidth::default(),
-            fg: Color::Foreground,
-            bg: Color::Background,
-            weight: Weight::Normal,
+            fg: GridColor::Foreground,
+            bg: GridColor::Background,
             italic: false,
             underline: false,
             strikeout: false,
+            weight: Weight::Normal,
+            zerowidth: ZeroWidth::default(),
         })
         .collect()
 }
@@ -85,15 +84,10 @@ fn a_hyperlink_the_program_set_wins_and_only_safe_schemes_open() {
 }
 
 #[test]
-fn the_screen_reports_hyperlinks_and_wrapped_rows() {
-    let mut screen = crate::screen::Screen::new(12, 4);
-    screen.feed(b"\x1b]8;;https://a.test/\x1b\\docs\x1b]8;;\x1b\\ x\r\nhttp://localhost:3000/\r\n");
-    let grid = screen.grid();
-    assert_eq!(grid.hyperlinks, [(0, 0..4, "https://a.test/".to_owned())]);
-    assert_eq!(grid.link_at(0, 1).as_deref(), Some("https://a.test/"));
-    assert_eq!(grid.wrapped[..2], [false, true]);
+fn a_grid_starts_at_the_live_screen_with_no_version() {
+    let grid = Grid::default();
     assert_eq!(
-        grid.link_at(2, 3).as_deref(),
-        Some("http://localhost:3000/")
+        (grid.display_offset, grid.history_size, grid.version),
+        (0, 0, 0)
     );
 }

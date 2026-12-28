@@ -414,10 +414,10 @@ fn output_block(block: Block<'_>, lines: Vec<Line>, text: String, cx: &mut App) 
         .font_family(cx.theme().mono_font_family.clone())
         .text_size(px(type_mono(cx)));
     let block = if terminal {
-        let ground = terminal_color(kg_core::Color::Background, cx);
+        let ground = terminal_color(kg_domain::GridColor::Background, cx);
         block
             .bg(ground)
-            .text_color(terminal_color(kg_core::Color::Foreground, cx))
+            .text_color(terminal_color(kg_domain::GridColor::Foreground, cx))
             .when(ground == terminal_ground(cx), |block| {
                 block.border_1().border_color(cx.theme().border)
             })
@@ -591,7 +591,7 @@ fn diff_out(
     let Some(body) = tool.diff_body.as_ref() else {
         return plain_out(row, output, cx);
     };
-    let foreground = terminal_color(kg_core::Color::Foreground, cx);
+    let foreground = terminal_color(kg_domain::GridColor::Foreground, cx);
     let blocks = body
         .files
         .iter()

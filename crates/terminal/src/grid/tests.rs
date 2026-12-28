@@ -34,31 +34,34 @@ fn the_cursor_shows_where_the_program_left_it() {
 #[test]
 fn default_colors_are_left_to_the_client() {
     let cell = first("x");
-    assert_eq!((cell.fg, cell.bg), (Color::Foreground, Color::Background));
+    assert_eq!(
+        (cell.fg, cell.bg),
+        (GridColor::Foreground, GridColor::Background)
+    );
 }
 
 #[test]
 fn numbered_colors_resolve_to_slots_or_rgb() {
     for (code, want) in [
-        ("31", Color::Ansi(Ansi::Red)),
-        ("94", Color::Ansi(Ansi::BrightBlue)),
-        ("38;5;16", Color::Rgb(0, 0, 0)),
-        ("38;5;67", Color::Rgb(95, 135, 175)),
-        ("38;5;231", Color::Rgb(255, 255, 255)),
-        ("38;5;232", Color::Rgb(8, 8, 8)),
-        ("38;5;255", Color::Rgb(238, 238, 238)),
-        ("38;2;1;2;3", Color::Rgb(1, 2, 3)),
+        ("31", GridColor::Ansi(Ansi::Red)),
+        ("94", GridColor::Ansi(Ansi::BrightBlue)),
+        ("38;5;16", GridColor::Rgb(0, 0, 0)),
+        ("38;5;67", GridColor::Rgb(95, 135, 175)),
+        ("38;5;231", GridColor::Rgb(255, 255, 255)),
+        ("38;5;232", GridColor::Rgb(8, 8, 8)),
+        ("38;5;255", GridColor::Rgb(238, 238, 238)),
+        ("38;2;1;2;3", GridColor::Rgb(1, 2, 3)),
     ] {
         assert_eq!(first(&format!("\x1b[{code}mx")).fg, want, "{code}");
     }
-    assert_eq!(first("\x1b[42mx").bg, Color::Ansi(Ansi::Green));
+    assert_eq!(first("\x1b[42mx").bg, GridColor::Ansi(Ansi::Green));
 }
 
 #[test]
 fn a_color_the_program_set_wins_over_the_default() {
     assert_eq!(
         first("\x1b]4;1;rgb:12/34/56\x07\x1b[31mx").fg,
-        Color::Rgb(0x12, 0x34, 0x56)
+        GridColor::Rgb(0x12, 0x34, 0x56)
     );
 }
 
@@ -76,12 +79,12 @@ fn dim_and_bright_names_resolve() {
         (NamedColor::DimCyan, Ansi::Cyan),
         (NamedColor::DimWhite, Ansi::White),
     ] {
-        assert_eq!(named(name), Color::Ansi(slot), "{name:?}");
+        assert_eq!(named(name), GridColor::Ansi(slot), "{name:?}");
     }
-    assert_eq!(named(NamedColor::BrightForeground), Color::Foreground);
-    assert_eq!(named(NamedColor::DimForeground), Color::Foreground);
-    assert_eq!(named(NamedColor::Cursor), Color::Foreground);
-    assert_eq!(named(NamedColor::Background), Color::Background);
+    assert_eq!(named(NamedColor::BrightForeground), GridColor::Foreground);
+    assert_eq!(named(NamedColor::DimForeground), GridColor::Foreground);
+    assert_eq!(named(NamedColor::Cursor), GridColor::Foreground);
+    assert_eq!(named(NamedColor::Background), GridColor::Background);
 }
 
 #[test]
@@ -89,7 +92,7 @@ fn inverse_swaps_the_colors() {
     let cell = first("\x1b[7;31mx");
     assert_eq!(
         (cell.fg, cell.bg),
-        (Color::Background, Color::Ansi(Ansi::Red))
+        (GridColor::Background, GridColor::Ansi(Ansi::Red))
     );
 }
 
@@ -130,4 +133,18 @@ fn the_modes_that_change_keys_are_reported() {
     assert!(!plain.app_cursor && !plain.bracketed_paste);
     assert!(grid("\x1b[?1h").app_cursor);
     assert!(grid("\x1b[?2004h").bracketed_paste);
+}
+
+#[test]
+fn the_screen_reports_hyperlinks_and_wrapped_rows() {
+    let mut screen = Screen::new(12, 4);
+    screen.feed(b"\x1b]8;;https://a.test/\x1b\\docs\x1b]8;;\x1b\\ x\r\nhttp://localhost:3000/\r\n");
+    let grid = screen.grid();
+    assert_eq!(grid.hyperlinks, [(0, 0..4, "https://a.test/".to_owned())]);
+    assert_eq!(grid.link_at(0, 1).as_deref(), Some("https://a.test/"));
+    assert_eq!(grid.wrapped[..2], [false, true]);
+    assert_eq!(
+        grid.link_at(2, 3).as_deref(),
+        Some("http://localhost:3000/")
+    );
 }

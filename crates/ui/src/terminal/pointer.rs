@@ -4,8 +4,7 @@ use gpui::{
     Context, Modifiers, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent,
     Pixels, Point, ScrollEvent, Window, px,
 };
-use kg_core::{Grid, Motion, Mouse};
-use kg_domain::{Op, OpResult, PreferenceOp, SelectMode, ThreadOp, prefs};
+use kg_domain::{Grid, Motion, Mouse, Op, OpResult, PreferenceOp, SelectMode, ThreadOp, prefs};
 use serde_json::Value;
 
 use crate::kagan::browser::address::{LinkTarget, link_target};

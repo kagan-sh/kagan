@@ -3,7 +3,8 @@
     reason = "temporary W0-B allowlist: UI filesystem and process call sites are cleaned up in W5"
 )]
 use gpui::TestAppContext;
-use kg_core::{Ansi, Workspace};
+use kg_core::Workspace;
+use kg_domain::Ansi;
 use kg_domain::{
     Appearance, Link, Op, ProjectId, ThemeOp, Thread, ThreadId, ThreadIndicator, ThreadMark,
     ThreadNotify, ThreadStatus, Timestamp, Visibility,

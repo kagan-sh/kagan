@@ -1,7 +1,7 @@
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line};
 
-use crate::{Motion, Mouse};
+use kg_domain::{Ansi, GridColor, Motion, Mouse, Weight};
 
 use super::text::{ATTRIBUTES, write_color};
 use super::*;
@@ -623,7 +623,7 @@ fn a_snapshot_resets_style_between_history_rows() {
     let cell = &grid.lines[0][0];
     assert_eq!(
         cell.fg,
-        crate::Color::Ansi(crate::Ansi::Red),
+        GridColor::Ansi(Ansi::Red),
         "the oldest kept history row lost its color"
     );
 }
@@ -785,7 +785,7 @@ fn a_colour_only_rewrite_marks_the_screen_changed() {
     assert!(changed);
     let cell = &screen.grid().lines[0][0];
     assert_eq!(cell.c, 'x');
-    assert_eq!(cell.fg, crate::Color::Ansi(crate::Ansi::Red));
+    assert_eq!(cell.fg, GridColor::Ansi(Ansi::Red));
     let (_, same) = screen.feed_changed(b"\r\x1b[31mx");
     assert!(!same);
 }
@@ -806,7 +806,7 @@ fn a_style_only_rewrite_at_the_right_edge_marks_the_screen_changed() {
     assert!(changed);
     let cell = &screen.grid().lines[0][11];
     assert_eq!(cell.c, 'x');
-    assert_eq!(cell.weight, crate::Weight::Bold);
+    assert_eq!(cell.weight, Weight::Bold);
 }
 
 #[test]
@@ -899,4 +899,19 @@ fn transcript_lines_keep_a_wrapped_line_whole_when_a_trailing_row_is_empty() {
             "count {count}"
         );
     }
+}
+
+#[test]
+fn a_grid_carries_the_scroll_offset_and_history_size() {
+    let mut screen = Screen::new(8, 2);
+    for index in 0..6 {
+        screen.feed(format!("line {index}\r\n").as_bytes());
+    }
+    let bottom = screen.grid();
+    assert_eq!(bottom.display_offset, 0);
+    assert!(bottom.history_size > 0);
+    screen.apply(Edit::Scroll(2));
+    let scrolled = screen.grid();
+    assert_eq!(scrolled.display_offset, 2);
+    assert_eq!(scrolled.history_size, bottom.history_size);
 }

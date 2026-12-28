@@ -9,9 +9,9 @@ pub(crate) fn link_target(link: &str, in_tab: bool) -> LinkTarget {
     let Ok(url) = url::Url::parse(link) else {
         return LinkTarget::Blocked;
     };
-    match (kg_core::link_scheme(link), in_tab) {
-        (kg_core::LinkScheme::Web, true) => LinkTarget::Tab(url),
-        (kg_core::LinkScheme::Blocked, _) => LinkTarget::Blocked,
+    match (kg_domain::link_scheme(link), in_tab) {
+        (kg_domain::LinkScheme::Web, true) => LinkTarget::Tab(url),
+        (kg_domain::LinkScheme::Blocked, _) => LinkTarget::Blocked,
         _ => LinkTarget::System,
     }
 }

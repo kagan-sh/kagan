@@ -6,8 +6,7 @@ use gpui::{
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
     px,
 };
-use kg_core::Color;
-use kg_domain::ThreadId;
+use kg_domain::{GridColor, ThreadId};
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::menu::PopupMenuItem;
 use kg_kit::component::{h_flex, v_flex};
@@ -38,7 +37,7 @@ impl Kagan {
             .h(px(fixed::BAR_HEIGHT))
             .type_body(cx)
             // The bar sits on the page's ground in both modes, so it reads in the terminal's ink rather than the window's.
-            .text_color(terminal_color(Color::Foreground, cx))
+            .text_color(terminal_color(GridColor::Foreground, cx))
             .ui_observe_as(Facts::label("Ended", line.clone()))
             // The exit sentence reads whole beside the steps; the tooltip keeps the whole line for the one that is not.
             .child(

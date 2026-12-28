@@ -159,7 +159,7 @@ pub(super) async fn links(handle: &WorkspaceHandle, id: ThreadId) -> Result<OpRe
             for kept in terminals.iter().map(View::kept) {
                 for line in &kept.lines {
                     all.extend(
-                        kg_terminal::links(&line.text)
+                        kg_domain::links(&line.text)
                             .into_iter()
                             .map(|range| line.text[range].to_owned()),
                     );

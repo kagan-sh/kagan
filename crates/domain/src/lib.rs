@@ -7,6 +7,7 @@ mod cron;
 mod diff;
 mod event;
 mod fork;
+mod grid;
 pub mod hex;
 mod id;
 mod indicator;
@@ -44,6 +45,10 @@ pub use event::{
     approve_all_option_value, ensure_approve_all_mode, is_approve_all_mode,
 };
 pub use fork::{CURSOR_MAX, Cursor, CursorError, ForkSource, Forks};
+pub use grid::{
+    Ansi, Cell, Grid, GridColor, GridCursor, LinkScheme, Motion, Mouse, Weight, ZeroWidth,
+    link_scheme, links,
+};
 pub use id::{
     AutomationId, CONVERSATION_MAX, Conversation, ConversationError, EnvironmentId,
     PendingInteractionId, PluginId, ProjectId, SavedPromptId, SectionId, ThreadId, Timestamp,

@@ -132,14 +132,14 @@ pub(super) fn terminal_selection_of(terminal: &kg_domain::TerminalColors) -> Hsl
     token_color(terminal.fg).alpha(0.28)
 }
 
-pub(crate) fn terminal_color(color: kg_core::Color, cx: &App) -> Hsla {
+pub(crate) fn terminal_color(color: kg_domain::GridColor, cx: &App) -> Hsla {
     let state = ThemeState::global(cx);
     let terminal = state.read(cx).palette.terminal();
     match color {
-        kg_core::Color::Foreground => token_color(terminal.fg),
-        kg_core::Color::Background => token_color(terminal.bg),
-        kg_core::Color::Ansi(name) => token_color(terminal::ansi(&terminal, name)),
-        kg_core::Color::Rgb(r, g, b) => rgb(u32::from_be_bytes([0, r, g, b])).into(),
+        kg_domain::GridColor::Foreground => token_color(terminal.fg),
+        kg_domain::GridColor::Background => token_color(terminal.bg),
+        kg_domain::GridColor::Ansi(name) => token_color(terminal::ansi(&terminal, name)),
+        kg_domain::GridColor::Rgb(r, g, b) => rgb(u32::from_be_bytes([0, r, g, b])).into(),
     }
 }
 

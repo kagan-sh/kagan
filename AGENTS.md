@@ -12,9 +12,9 @@ be held on one page and debugged without an agent.
 | Crate | Truth it owns | Interface |
 | --- | --- | --- |
 | `kg-store` | SQLite schema, migrations, typed rows, append-only event log | `Store`; only `kg-core` depends on it |
-| `kg-domain` | IDs, records, statuses, `Op`/`OpResult`, theme file format | pure data; no GPUI |
+| `kg-domain` | IDs, records, statuses, `Op`/`OpResult`, grid DTOs, theme file format | pure data; no GPUI |
 | `kg-core` | One host: workspace, threads, environments, operations, event bus | `Workspace`/`WorkspaceHandle::dispatch` |
-| `kg-terminal` | PTY lifecycle, VTE parser, host-owned grid and scrollback | `Grid`, terminal ops |
+| `kg-terminal` | PTY lifecycle, VTE parser, host-owned grid and scrollback | terminal ops, `View` |
 | `kg-process` | Owned process trees, timeouts, output caps, child env | process capture API |
 | `kg-protocol` | Version 1 wire frames, Noise, grid DTOs | framing/Noise types |
 | `kg-plugins` | Plugin manifests, grants, host modules, sidecars, panels | `PluginHost`, host hooks |

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use gpui::{FontStyle, FontWeight, ShapedLine, SharedString, TestAppContext, font, px, size};
-use kg_core::{Cell, Color, Grid, Weight, ZeroWidth};
+use kg_domain::{Cell, Grid, GridColor, Weight, ZeroWidth};
 
 use super::glyphs::{Glyphs, Style, background_spans, runs, text_run};
 use super::pointer::{
@@ -29,8 +29,8 @@ fn cell(c: char) -> Cell {
     Cell {
         c,
         zerowidth: ZeroWidth::default(),
-        fg: Color::Foreground,
-        bg: Color::Background,
+        fg: GridColor::Foreground,
+        bg: GridColor::Background,
         weight: Weight::Normal,
         italic: false,
         underline: false,
@@ -77,7 +77,7 @@ fn every_style_field_splits_a_run() {
     let mut strikeout = cell('s');
     strikeout.strikeout = true;
     let mut red = cell('r');
-    red.fg = Color::Rgb(1, 0, 0);
+    red.fg = GridColor::Rgb(1, 0, 0);
     let line = [cell('a'), italic, underline, strikeout, red, cell('b')];
     assert_eq!(runs(&line).1.len(), 6);
 }
@@ -86,11 +86,11 @@ fn every_style_field_splits_a_run() {
 fn only_colored_backgrounds_are_painted() {
     let tinted = |c| {
         let mut cell = cell(c);
-        cell.bg = Color::Rgb(9, 9, 9);
+        cell.bg = GridColor::Rgb(9, 9, 9);
         cell
     };
     let mut other = cell('o');
-    other.bg = Color::Rgb(1, 1, 1);
+    other.bg = GridColor::Rgb(1, 1, 1);
     let line = [
         cell('a'),
         tinted('b'),
@@ -106,9 +106,9 @@ fn only_colored_backgrounds_are_painted() {
     assert_eq!(
         spans,
         [
-            (1, 2, Color::Rgb(9, 9, 9)),
-            (3, 1, Color::Rgb(1, 1, 1)),
-            (5, 1, Color::Rgb(9, 9, 9)),
+            (1, 2, GridColor::Rgb(9, 9, 9)),
+            (3, 1, GridColor::Rgb(1, 1, 1)),
+            (5, 1, GridColor::Rgb(9, 9, 9)),
         ]
     );
 }
@@ -134,7 +134,7 @@ fn a_font_that_measures_nothing_gets_six_tenths_of_its_size() {
 
 fn style(weight: Weight, italic: bool, decorated: bool) -> Style {
     Style {
-        fg: Color::Rgb(255, 0, 0),
+        fg: GridColor::Rgb(255, 0, 0),
         weight,
         italic,
         underline: decorated,
@@ -287,8 +287,8 @@ fn scoped_element_ids_separate_main_and_extra_terminals() {
 
 #[test]
 fn wheel_scrolls_are_buffered_into_one_report() {
-    let mouse = kg_core::Mouse {
-        motion: kg_core::Motion::Click,
+    let mouse = kg_domain::Mouse {
+        motion: kg_domain::Motion::Click,
         sgr: true,
     };
     let spot = super::mouse::Spot { column: 2, row: 3 };
