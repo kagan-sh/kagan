@@ -1,9 +1,7 @@
-//! The bundled icon subset used by kagan's window and the kept kit components.
 use gpui::{
     AnyElement, AssetSource, IntoElement, RenderOnce, Result, SharedString, Styled, Window, svg,
 };
 use std::borrow::Cow;
-/// The bundled icon names. Only the icons kagan and the kept kit components draw are kept.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, IntoElement)]
 pub enum IconName {
     Archive,
@@ -92,7 +90,6 @@ pub enum IconName {
 }
 
 impl IconName {
-    /// Every bundled icon in variant-name order.
     pub const ALL: &'static [Self] = &[
         Self::Archive,
         Self::ArrowDown,
@@ -179,7 +176,6 @@ impl IconName {
         Self::X,
     ];
 
-    /// The path understood by the bundled asset source.
     pub fn path(self) -> SharedString {
         match self {
             Self::Archive => "icons/archive.svg",
@@ -270,7 +266,6 @@ impl IconName {
     }
 }
 
-/// A named icon that resolves to a path in an application's asset source.
 pub trait IconNamed {
     fn path(self) -> SharedString;
 }
@@ -395,11 +390,9 @@ fn list_icons(path: &str) -> Vec<SharedString> {
         .collect()
 }
 
-/// The bundled icon asset source.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Assets;
 
-/// The complete bundled icon source; the kept subset is the whole catalog.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct AllAssets;
 

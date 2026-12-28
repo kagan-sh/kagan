@@ -24,8 +24,6 @@ impl From<char> for CharacterKind {
     }
 }
 
-/// Scripts are listed one by one rather than taken from `char::is_alphanumeric`,
-/// which would also join runs of CJK ideographs that have no spaces to break on.
 pub(crate) fn is_word_character(character: char) -> bool {
     character == '_'
         || character.is_ascii_alphanumeric()
@@ -33,41 +31,32 @@ pub(crate) fn is_word_character(character: char) -> bool {
         || is_hebrew_or_arabic_word_character(character)
         || is_greek_word_character(character)
         || is_devanagari_word_character(character)
-        // Hangul jamo, compatibility jamo and syllables. Korean separates words with spaces.
         || matches!(character, '\u{1100}'..='\u{11FF}' | '\u{3130}'..='\u{318F}' | '\u{AC00}'..='\u{D7A3}')
 }
 
-/// Letters, digits and combining marks (niqqud, harakat) of the Hebrew and Arabic
-/// blocks. Their punctuation and symbols, such as `،` and `؟`, still break words.
 fn is_hebrew_or_arabic_word_character(character: char) -> bool {
     matches!(
         character,
-        '\u{0590}'..='\u{05FF}' // Hebrew
-            | '\u{0600}'..='\u{06FF}' // Arabic
-            | '\u{0750}'..='\u{077F}' // Arabic Supplement
-            | '\u{0870}'..='\u{08FF}' // Arabic Extended-B, Arabic Extended-A
-            | '\u{FB1D}'..='\u{FB4F}' // Hebrew presentation forms
-            | '\u{FB50}'..='\u{FDFF}' // Arabic Presentation Forms-A
-            | '\u{FE70}'..='\u{FEFF}' // Arabic Presentation Forms-B
-            | '\u{10EC0}'..='\u{10EFF}' // Arabic Extended-C
+        '\u{0590}'..='\u{05FF}'
+            | '\u{0600}'..='\u{06FF}'
+            | '\u{0750}'..='\u{077F}'
+            | '\u{0870}'..='\u{08FF}'
+            | '\u{FB1D}'..='\u{FB4F}'
+            | '\u{FB50}'..='\u{FDFF}'
+            | '\u{FE70}'..='\u{FEFF}'
+            | '\u{10EC0}'..='\u{10EFF}'
     ) && (character.is_alphanumeric() || bidi_class(character) == BidiClass::NSM)
 }
 
-/// Letters, digits and combining marks of the Greek and Greek Extended blocks.
-/// Their punctuation, such as the Greek question mark `;`, still breaks words.
 fn is_greek_word_character(character: char) -> bool {
     matches!(character, '\u{0370}'..='\u{03FF}' | '\u{1F00}'..='\u{1FFF}')
         && (character.is_alphanumeric() || bidi_class(character) == BidiClass::NSM)
 }
 
-/// Letters, digits and marks of the Devanagari block. Its punctuation, such
-/// as the danda `।`, still breaks words.
 fn is_devanagari_word_character(character: char) -> bool {
     matches!(character, '\u{0900}'..='\u{097F}')
         && (character.is_alphanumeric()
             || bidi_class(character) == BidiClass::NSM
-            // Spacing vowel signs (Mc), such as `ा` and `ि`, belong to the
-            // word too, but they are neither alphanumeric nor non-spacing.
             || matches!(character, '\u{0903}' | '\u{093B}' | '\u{093E}'..='\u{0940}' | '\u{0949}'..='\u{094C}' | '\u{094E}'..='\u{094F}'))
 }
 
@@ -101,8 +90,6 @@ pub(crate) fn word_range_from_chars(
 pub(crate) fn word_range_at(text: &str, offset: usize) -> Option<Range<usize>> {
     let mut offset = clip_offset_left(text, offset);
     if offset == text.len() {
-        // A click past the last character, as on a Latin word or number that
-        // ends a right-to-left paragraph, selects the word ending there.
         let last = text
             .chars()
             .next_back()

@@ -12,10 +12,8 @@ use super::{SpaceStep, TypeScale as _, fixed, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-/// The label column of the inline form.
 pub(crate) const FORM_LABEL: f32 = 80.;
 
-// The one line under a field: what it takes, or what is wrong with it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum FieldNote {
     Help(SharedString),
@@ -34,10 +32,6 @@ impl FieldNote {
     }
 }
 
-/// A labelled field: label at body size, frame at the one radius, note at caption size.
-///
-/// The body must draw no border of its own (`Input::bordered(false)`), so the frame is the only
-/// hairline and the focus ring paints outside it without moving the text.
 pub(crate) struct Field {
     id: SharedString,
     label: Option<SharedString>,
@@ -91,7 +85,6 @@ impl Field {
         self
     }
 
-    /// The field's column: its label, its frame around `body`, and its note.
     pub(crate) fn render(self, body: impl IntoElement, cx: &App) -> AnyElement {
         let label = self.label.map(|label| {
             div()
@@ -121,8 +114,6 @@ impl Field {
             cx.theme().ring
         };
         let radius = cx.theme().radius;
-        // The frame is drawn over the body, so its hairline never adds to the control's height:
-        // every field is the form's 32, and focus never reflows the text by a pixel.
         let frame = div()
             .id(ElementId::Name(self.id.clone()))
             .relative()
@@ -161,19 +152,10 @@ impl Field {
     }
 }
 
-/// The kit's input with no horizontal inset, so its text starts where the page's spine does.
-///
-/// The kit insets a Medium input by 10 points on each side, which on a page whose title, words
-/// and text all start at one x draws three left edges. A page that draws its own frame calls
-/// this inside it.
 pub(crate) fn flush_input(state: &Entity<InputState>) -> Input {
     Input::new(state).bordered(false).focus_ring(false).px_0()
 }
 
-/// The kit's body editor with no inset, for text that sits straight on the page's spine.
-///
-/// The kit gives a multi-line editor an inset of its own size on every render; the wrapper gives
-/// the same inset back on both sides, so the first ink starts on the spine and the width holds.
 pub(crate) fn flush_body(state: &Entity<TextareaState>, cx: &App) -> gpui::Div {
     let size = Size::Small;
     let inset = size.input_px();
@@ -187,10 +169,6 @@ pub(crate) fn flush_body(state: &Entity<TextareaState>, cx: &App) -> gpui::Div {
     )
 }
 
-/// A search field: the one field, a magnifier, and a 24-point slot that clears the text.
-///
-/// Escape that clears and then closes belongs to the layer the field sits in, because only that
-/// layer knows what closing means.
 pub(crate) fn search_field(
     id: &str,
     name: impl Into<SharedString>,
@@ -243,7 +221,6 @@ fn clear_control(id: &str, state: &Entity<InputState>, muted: gpui::Hsla, cx: &A
                 .text_color(muted),
         )
         .on_click(move |_, window, cx| {
-            // `set_value` writes silently, and the list behind the field redraws on the change.
             state.update(cx, |state, cx| {
                 state.set_value("", window, cx);
                 cx.emit(InputEvent::Change);
@@ -253,8 +230,6 @@ fn clear_control(id: &str, state: &Entity<InputState>, muted: gpui::Hsla, cx: &A
         .into_any_element()
 }
 
-/// The shared inline form: a label column, a field per row, and the form's own actions at the
-/// right end of its footer.
 pub(crate) fn inline_form(
     id: &str,
     rows: Vec<(&'static str, AnyElement)>,

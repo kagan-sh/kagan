@@ -9,16 +9,12 @@ mod root;
 mod sizing;
 mod styled;
 mod virtual_list;
-mod window_border;
-mod window_ext;
 
 pub(crate) mod actions {
     pub use crate::base::actions::*;
 }
 
-pub mod button;
 pub mod command;
-pub mod dialog;
 pub mod input;
 pub mod label;
 pub mod menu;
@@ -48,14 +44,9 @@ pub use resizable::{
 pub use styled::*;
 pub use theme::*;
 pub use virtual_list::{VirtualList, VirtualListScrollHandle, h_virtual_list, v_virtual_list};
-pub use window_border::{WindowBorder, window_border, window_corner_radii, window_paddings};
-pub use window_ext::WindowExt;
 
 pub const TITLE_BAR_HEIGHT: Pixels = px(34.);
 
-/// Initialize the components.
-///
-/// You must initialize the components at your application's entry point.
 pub fn init(cx: &mut App) {
     theme::init(cx);
     global_state::init(cx);

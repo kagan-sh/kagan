@@ -45,7 +45,6 @@ fn merge_dirty(left: Option<Range<usize>>, right: Range<usize>) -> Range<usize> 
     }
 }
 
-// One page of a thread's log, oldest first, and what waits above it.
 struct Page {
     events: Vec<Event>,
     above: Above,
@@ -62,7 +61,6 @@ impl ChatView {
                 if let Ok(page) = read {
                     this.pages = Pages::Held { above: page.above };
                     let mut events = page.events;
-                    // A live event that landed while the page was read joins it once, by seq.
                     let pending = std::mem::take(&mut this.pending);
                     let last = events.last().map_or(0, |event| event.seq);
                     events.extend(pending.into_iter().filter(|event| event.seq > last));
@@ -71,8 +69,6 @@ impl ChatView {
                     this.record_history(&events);
                     this.refresh_commands();
                 } else {
-                    // A load that fails still ends the wait: the live events behind it are drawn,
-                    // and the box says why the log is missing.
                     this.pages = Pages::Unread;
                     let pending = std::mem::take(&mut this.pending);
                     this.transcript.fold_from(&pending);
@@ -99,8 +95,6 @@ impl ChatView {
         self.boundary_after = boundary_after;
     }
 
-    // The page above the oldest event held joins the transcript, and the reading position stays
-    // on the row the person was on.
     pub(super) fn older_page(&mut self, cx: &mut Context<Self>) {
         let Some(first) = self.oldest_seq else {
             return;
@@ -114,8 +108,6 @@ impl ChatView {
             _ = this.update(cx, |this, cx| {
                 this.older_task = None;
                 let Ok(page) = read else {
-                    // The page will not come: the box says so, and the next reach of the top asks
-                    // again.
                     this.pages = Pages::Held {
                         above: Above::Failed,
                     };
@@ -230,7 +222,6 @@ impl ChatView {
         )
     }
 
-    // Why the transcript is missing a page, in one line under the box.
     pub(super) fn page_problem(&self) -> Option<&'static str> {
         match self.pages {
             Pages::Unread => Some("Could not read this chat's log. Open the thread again to try."),
@@ -244,10 +235,6 @@ impl ChatView {
         }
     }
 
-    // The person reached the top of what this transcript holds: the page above it joins.
-    // shortcut: a page that folds to no rows asks for the next one, so a log of thousands of
-    // consecutive plan or usage events costs one read a page; upgrade with a row-aware page size
-    // if such a log ever exists.
     pub(super) fn older_at_top(&mut self, cx: &mut Context<Self>) {
         if self.older_task.is_some() || !self.older_waits() {
             return;
@@ -385,7 +372,6 @@ impl ChatView {
     }
 }
 
-// One read of a thread's log, in the shape a page step asks for.
 #[derive(Clone, Copy)]
 struct Log {
     after: Option<u64>,
@@ -395,11 +381,6 @@ struct Log {
     kind: Option<&'static str>,
 }
 
-// One page of a thread's log, oldest first. The page starts at the first event of its oldest turn,
-// so the fold a page shows is the fold the whole log shows: a page that starts inside a turn would
-// draw that turn's steps loose, and fold them into a group when the page above brought its start.
-// shortcut: a turn longer than one bounded read keeps a mid-turn page, and the pages above bring
-// the rest of it; upgrade with a turn-aware store read if such a turn is common.
 fn read_page(
     thread: &ThreadId,
     before: Option<u64>,
@@ -477,8 +458,6 @@ fn read_page(
             )
         });
         let mut gap = events_of(gap.await)?;
-        // A gap the read could not hold leaves the page as it came: prepending part of the turn
-        // would hide the rest of it for good, and the pages above still bring every event.
         if u64::try_from(gap.len()).is_ok_and(|len| len == oldest_seq.saturating_sub(start)) {
             gap.append(&mut events);
             events = gap;
@@ -524,8 +503,6 @@ fn latest_commands(events: Vec<Event>) -> Option<(u64, Vec<ThreadCommand>)> {
     })
 }
 
-// The seq of the newest turn's start above a seq, so a page can begin where the turn it holds part
-// of began.
 fn turn_start(
     thread: &ThreadId,
     before: u64,

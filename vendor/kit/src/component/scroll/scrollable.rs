@@ -9,12 +9,7 @@ use gpui::{
     StyleRefinement, Styled, Window, div, prelude::FluentBuilder,
 };
 
-/// A trait for elements that can be made scrollable with scrollbars.
-///
-/// The wrapped element is the scroll area itself, rather than being inserted as
-/// a child of a new scroll area.
 pub trait ScrollableElement: InteractiveElement + Styled + ParentElement + Element {
-    /// Adds a scrollbar to the element.
     #[track_caller]
     fn scrollbar<H: ScrollbarHandle + Clone>(
         self,
@@ -28,47 +23,37 @@ pub trait ScrollableElement: InteractiveElement + Styled + ParentElement + Eleme
         })
     }
 
-    /// Adds a vertical scrollbar to the element.
     #[track_caller]
     fn vertical_scrollbar<H: ScrollbarHandle + Clone>(self, scroll_handle: &H) -> Self {
         self.scrollbar(scroll_handle, ScrollbarAxis::Vertical)
     }
 
-    /// Adds a horizontal scrollbar to the element.
     #[track_caller]
     fn horizontal_scrollbar<H: ScrollbarHandle + Clone>(self, scroll_handle: &H) -> Self {
         self.scrollbar(scroll_handle, ScrollbarAxis::Horizontal)
     }
 
-    /// Almost equivalent to [`StatefulInteractiveElement::overflow_scroll`], but adds scrollbars.
-    /// Preserves the source element as the scrollable container.
     #[track_caller]
     fn overflow_scrollbar(self) -> Scrollable<Self> {
         Scrollable::new(self, ScrollbarAxis::Both)
     }
 
-    /// Almost equivalent to [`StatefulInteractiveElement::overflow_x_scroll`], but adds Horizontal scrollbar.
-    /// Preserves the source element as the scrollable container.
     #[track_caller]
     fn overflow_x_scrollbar(self) -> Scrollable<Self> {
         Scrollable::new(self, ScrollbarAxis::Horizontal)
     }
 
-    /// Almost equivalent to [`StatefulInteractiveElement::overflow_y_scroll`], but adds Vertical scrollbar.
-    /// Preserves the source element as the scrollable container.
     #[track_caller]
     fn overflow_y_scrollbar(self) -> Scrollable<Self> {
         Scrollable::new(self, ScrollbarAxis::Vertical)
     }
 }
 
-/// A scrollable element wrapper that renders the original element as the scroll area and overlays scrollbars.
 #[derive(IntoElement)]
 pub struct Scrollable<E: InteractiveElement + Styled + ParentElement + Element> {
     id: ElementId,
     element: E,
     axis: ScrollbarAxis,
-    scroll_bounce: Option<bool>,
 }
 
 impl<E> Scrollable<E>
@@ -81,23 +66,11 @@ where
             id: caller_id(),
             element,
             axis: axis.into(),
-            scroll_bounce: None,
         }
     }
 
-    /// Set a specific element id, default is the [`std::panic::Location::caller`].
-    ///
-    /// Only needed when one call site creates several scrollables, which would
-    /// otherwise share a single scroll position.
     pub fn id(mut self, id: impl Into<ElementId>) -> Self {
         self.id = id.into();
-        self
-    }
-
-    /// Bounce at the vertical boundaries. On by default on iOS, Android and
-    /// macOS, off elsewhere; horizontal-only areas do not bounce.
-    pub fn scroll_bounce(mut self, enabled: bool) -> Self {
-        self.scroll_bounce = Some(enabled);
         self
     }
 }
@@ -141,8 +114,6 @@ where
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let scroll_handle = scroll_handle_for(&self.id, window, cx);
 
-        // Preserve the caller-requested size on the wrapper, while keeping the
-        // caller's element as the actual scroll-tracked layout container.
         let root_style = root_style_from(&mut self.element, self.axis);
 
         let root_id = self.id.clone();
@@ -159,9 +130,6 @@ where
                 ScrollbarAxis::Horizontal => this.w_auto().min_w_full(),
                 ScrollbarAxis::Both => this.size_auto().min_size_full(),
             });
-        // The wrapper holds the caller's maximum size. Left on the content
-        // too, it would cap the content at the area's size on the scrolled
-        // axis, so nothing would overflow and the area would not scroll.
         let max_size = &mut content.style().max_size;
         match self.axis {
             ScrollbarAxis::Vertical => max_size.height = None,
@@ -169,10 +137,6 @@ where
             ScrollbarAxis::Both => *max_size = Default::default(),
         }
 
-        // Keep the scroll area in the normal flow: its content size must
-        // propagate to auto-sized ancestors (e.g. a Dialog that grows with
-        // its content). An absolutely positioned scroll area would collapse
-        // such ancestors to zero height.
         let scroll_area = div()
             .id(area_id)
             .size_full()
@@ -181,25 +145,11 @@ where
             .map(|this| match self.axis {
                 ScrollbarAxis::Vertical => this.flex_col().overflow_y_scroll(),
                 ScrollbarAxis::Horizontal => this.flex_row().overflow_x_scroll(),
-                // A row stretches its items' height to its own, which would
-                // hold the content to the area's height: nothing would
-                // overflow vertically and the area would only scroll
-                // horizontally. Start-aligned, the content keeps its height
-                // and `min_size_full` still fills the area.
                 ScrollbarAxis::Both => this.flex_row().items_start().overflow_scroll(),
             })
-            // On a single-axis area gpui otherwise remaps the other axis' delta
-            // onto ours, so a purely horizontal swipe scrolls this vertically.
             .lock_scroll_axis()
             .child(content);
 
-        // The wrapper lays the area out as a flex item along the scrolled
-        // axis, so the area shrinks to the wrapper's size. Sized by its 100%
-        // alone, the area is not held to a maximum size on the wrapper with
-        // GPUI Fast: in a column whose height follows its content, inside a
-        // row, the area came out as tall as that column and the wrapper
-        // clipped the rows past its maximum height instead of scrolling to
-        // them.
         div()
             .id(root_id)
             .size_full()
@@ -210,16 +160,7 @@ where
                 ScrollbarAxis::Horizontal => this.flex_row(),
                 ScrollbarAxis::Vertical | ScrollbarAxis::Both => this.flex_col(),
             })
-            .child(
-                crate::base::ScrollBounce::new(
-                    (self.id.clone(), "bounce"),
-                    &scroll_handle,
-                    scroll_area,
-                )
-                .when_some(self.scroll_bounce, |bounce, on| bounce.enabled(on)),
-            )
-            // A plain mouse wheel has only a vertical axis, which the locked
-            // horizontal area above would ignore.
+            .child(scroll_area)
             .when(self.axis == ScrollbarAxis::Horizontal, |this| {
                 this.child(ScrollableMask::vertical_wheel(&scroll_handle))
             })
@@ -271,22 +212,6 @@ fn scroll_handle_for(id: &ElementId, window: &mut Window, cx: &mut App) -> Scrol
         .clone()
 }
 
-/// Copies the outer layout styles from the element, so the wrapper can
-/// participate in the parent's layout the same way the source element would.
-///
-/// A flex item only drops its content-based automatic minimum size when its own
-/// overflow is not [`Overflow::Visible`]; otherwise the item refuses to shrink
-/// around its content. The scrolled overflow lives on the inner scroll area, so
-/// the wrapper has to declare the scrolled axis clipped itself — without it a
-/// scroll region used as a flex item pushes its siblings out of the container
-/// instead of scrolling, and every call site has to remember `min_h_0()` /
-/// `min_w_0()`.
-///
-/// [`Overflow::Hidden`] rather than a zero minimum: it is the axis' real
-/// behavior, it leaves an explicit `min_size` from the caller in charge, and it
-/// keeps the region's content size contributing to an auto-sized ancestor such
-/// as a Dialog that grows with its body. The mask it installs matches the inner
-/// scroll area's own mask, so nothing new is clipped.
 #[inline]
 fn root_style_from<E>(element: &mut E, axis: ScrollbarAxis) -> StyleRefinement
 where
@@ -317,8 +242,6 @@ fn render_scrollbar<H: ScrollbarHandle + Clone>(
     window: &mut Window,
     cx: &mut App,
 ) -> Div {
-    // Do not render scrollbar when inspector is picking elements,
-    // to allow us to pick the background elements.
     let is_inspector_picking = window.is_inspector_picking(cx);
     if is_inspector_picking {
         return div();

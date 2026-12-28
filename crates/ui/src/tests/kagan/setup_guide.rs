@@ -51,7 +51,7 @@ fn the_guide_offers_the_one_filled_action_and_the_welcome_buttons_wait(cx: &mut 
         .expect("an unfinished step");
     assert!(!shows(cx, window, "new-personal-thread"));
     assert!(!shows(cx, window, "welcome-add-project"));
-    let fill = cx.update(|cx| cx.theme().button_primary);
+    let fill = cx.update(|cx| cx.theme().action);
     assert!(
         filled_with(cx, window, &format!("setup-guide-step-{next}"), fill),
         "step {next} is the guide's one filled action"

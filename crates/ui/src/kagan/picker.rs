@@ -12,10 +12,7 @@ use crate::kagan::controls::dispatch;
 use crate::ui_registry::Facts;
 
 pub(crate) const CONTEXT: &str = "ProgramPicker";
-// The card grid alone takes Enter: a focused button under it keeps its own Enter.
 pub(crate) const GRID_CONTEXT: &str = "ProgramGrid";
-// The Custom command button: the start form binds Enter to nothing in its controls, so the button
-// binds its own.
 pub(crate) const CUSTOM_CONTEXT: &str = "ProgramCustom";
 
 pub(crate) fn bindings() -> [gpui::KeyBinding; 7] {
@@ -51,9 +48,7 @@ enum Programs {
     Failed(String),
 }
 
-// The most seals a row holds when the form's width is not known yet.
 const DEFAULT_PER_ROW: usize = 6;
-// The fewest: one seal and the door to the rest.
 const MIN_PER_ROW: usize = 2;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -63,7 +58,6 @@ enum Mode {
     Custom,
 }
 
-// The program a card remembers: its command and the folder that tells two alike commands apart.
 #[derive(Clone)]
 struct Choice {
     command: String,
@@ -71,12 +65,9 @@ struct Choice {
 }
 
 pub(super) struct Cards {
-    // The one search model every searchable list reads.
     pub(super) search: crate::kagan::search::Search<Program>,
-    // The program the card opened on, so a query that matches nothing never moves the choice.
     chosen: Option<Choice>,
     loading: bool,
-    // The seals in a row, as the form's width allows. Up and Down move by this many.
     per_row: usize,
 }
 
@@ -128,15 +119,12 @@ impl Cards {
         self.remember_shown();
     }
 
-    // A query moves the choice to the one row it leaves, so that row is the choice from then on; a
-    // query that leaves no row moves nothing.
     fn remember_shown(&mut self) {
         if self.selected().is_some() {
             self.remember();
         }
     }
 
-    // The program the row wears now, remembered as the choice a query never changes.
     fn remember(&mut self) {
         self.chosen = self.selected().map(|program| Choice {
             command: program.command.clone(),
@@ -144,11 +132,7 @@ impl Cards {
         });
     }
 
-    // Every program is shown again, and the program in force stays the chosen one: a query is the
-    // card's, not the screen's, so closing the card takes it and the choice with it. A query that
-    // matched nothing left the cursor on no row, so the remembered choice puts it back.
     fn clear_query(&mut self) {
-        // The empty query must not re-remember the first row: the choice is the one from before.
         self.search.search("", keeps);
         let Some(choice) = self.chosen.clone() else {
             return;
@@ -170,27 +154,20 @@ impl Cards {
 pub(crate) struct Picker {
     state: Programs,
     cards: Cards,
-    // The seals are one row in the form; the opener shows the searchable list in their place.
     open: bool,
-    // Keys go to the seals when they have the focus; the search field keeps its own arrows.
     grid: FocusHandle,
     scroll: ScrollHandle,
     search: Entity<InputState>,
-    // The card's custom command row: the card's other control, beside the search.
     custom: FocusHandle,
     mode: Mode,
     program: Entity<InputState>,
     arguments: Entity<InputState>,
-    // The name a custom command is saved under. While `editing`, it is the only field: a rename.
     name: Entity<InputState>,
     editing: Option<String>,
     notice: Option<SharedString>,
     _subscriptions: Vec<Subscription>,
     load_task: Option<Task<()>>,
-    // The project the program list was read for: its default, and the default of a retry.
     project: Option<kg_domain::ProjectId>,
-    // A save or rename is in flight. A second submit meanwhile is ignored, so Enter twice cannot
-    // rename the same program twice.
     saving: bool,
 }
 

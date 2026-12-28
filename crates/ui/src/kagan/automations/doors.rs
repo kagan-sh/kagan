@@ -3,7 +3,7 @@ use gpui::{
     SharedString, Styled as _, Window, div, px,
 };
 use kg_kit::component::ActiveTheme as _;
-use kg_kit::component::menu::{DropdownMenu as _, PopupMenu};
+use kg_kit::component::menu::PopupMenu;
 
 use crate::design::quiet;
 use crate::kagan::automations::state::Page;
@@ -26,7 +26,7 @@ where
     let trigger = quiet(label, focus, cx)
         .h(px(control_height(cx)))
         .tooltip(name)
-        .dropdown_menu(menu);
+        .menu(menu);
     div()
         .id(id)
         .ui_report_as(Facts {

@@ -62,6 +62,14 @@ local changes:
   Tooltips take plain text; menus and the command palette no longer resolve keybinding hints.
 - Spinner turns in 16 steps of the app's shared clock, one each 50 ms, so it redraws the window at
   most 20 times a second and together with kagan's own marks.
+- Collapsed the widget theme onto the slim `Theme` struct that kagan projects from its own
+  `Palette`; dropped the JSON theme files, role schema, legacy color table, defaults and standalone
+  highlight/font/motion theme modules, and dropped the unreferenced button, dialog, alert_dialog,
+  window_border and WindowExt modules.
+- Dropped unused input editor modules (indent, spelling, tab_stops, long_lines, cell_index), the
+  scroll bounce, overscroll and reduce-motion modules, and unrouted input features left without a
+  caller; removed the dependencies that only those paths used (serde_json, ashpd, windows).
+- Stripped comments from the kept vendored Rust sources to fit the vendored size ceiling.
 
 dropped upstream tests (151):
 

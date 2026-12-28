@@ -9,7 +9,7 @@ use kg_domain::{
     EnvironmentSpec, Event, EventKind, Op, OpResult, ProjectId, Role, Run, Thread, ThreadId,
     ThreadOp, Timestamp, Visibility,
 };
-use kg_kit::component::{ActiveTheme as _, WindowExt as _};
+use kg_kit::component::ActiveTheme as _;
 use std::time::Duration;
 
 use crate::kagan::actions::{ArchiveThread, FocusLatestToast, FocusSidebar, TogglePinned};
@@ -215,8 +215,10 @@ fn archive_takes_the_thread_off_without_asking_by_default(cx: &mut TestAppContex
     cx.dispatch_action(window, ArchiveThread);
     wait_until(cx, |cx| thread_record(cx, &id).archived_at.is_some());
     assert!(
-        !cx.update_window(window, |_, window, cx| window.has_active_dialog(cx))
-            .unwrap()
+        !cx.update_window(window, |_, window, cx| crate::design::modal::is_open(
+            window, cx
+        ))
+        .unwrap()
     );
     assert_eq!(cx.update(|cx| kagan.read(cx).shown_thread(cx)), None);
 }
@@ -1471,8 +1473,10 @@ fn parent_with_child(cx: &mut TestAppContext, window: AnyWindowHandle) -> Thread
 }
 
 fn dialog_open(cx: &mut TestAppContext, window: AnyWindowHandle) -> bool {
-    cx.update_window(window, |_, window, cx| window.has_active_dialog(cx))
-        .unwrap_or(false)
+    cx.update_window(window, |_, window, cx| {
+        crate::design::modal::is_open(window, cx)
+    })
+    .unwrap_or(false)
 }
 
 // The person's menu is taller than a short window, so it scrolls rather than reaching off the edge;

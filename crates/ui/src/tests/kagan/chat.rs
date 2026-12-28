@@ -17,7 +17,6 @@ use kg_domain::{
 use kg_domain::{EnvironmentSpec, Link, OpResult, Run};
 use kg_kit::base::TextSelection;
 use kg_kit::component::ActiveTheme as _;
-use kg_kit::component::WindowExt as _;
 use kg_kit::component::input::Undo;
 
 #[cfg(unix)]
@@ -3854,8 +3853,10 @@ fn a_hold_on_a_button_leaves_no_press_for_the_person_to_finish(cx: &mut TestAppC
 }
 
 fn dialog(cx: &mut TestAppContext, window: AnyWindowHandle) -> bool {
-    cx.update_window(window, |_, window, cx| window.has_active_dialog(cx))
-        .unwrap()
+    cx.update_window(window, |_, window, cx| {
+        crate::design::modal::is_open(window, cx)
+    })
+    .unwrap()
 }
 
 #[gpui::test]
@@ -5162,13 +5163,8 @@ fn send_is_a_line_ring_until_there_is_something_to_say(cx: &mut TestAppContext) 
     use kg_kit::component::ActiveTheme as _;
     let (_kagan, window, _data) = show_running_chat(cx, Vec::new());
     wait_until(cx, |cx| shows(cx, window, "chat-send"));
-    let (box_fill, ring, ready) = cx.update(|cx| {
-        (
-            cx.theme().secondary,
-            cx.theme().border,
-            cx.theme().button_primary,
-        )
-    });
+    let (box_fill, ring, ready) =
+        cx.update(|cx| (cx.theme().secondary, cx.theme().border, cx.theme().action));
     assert!(
         ringed_with(cx, window, "chat-send", ring),
         "an empty box keeps a quiet Send: a 1-point line ring"
@@ -5193,7 +5189,7 @@ fn send_shows_loading_while_a_send_is_in_flight(cx: &mut TestAppContext) {
     use kg_kit::component::ActiveTheme as _;
     let (chat, window, _data) = typing_chat(cx);
     wait_until(cx, |cx| shows(cx, window, "chat-send"));
-    let (ring, ready) = cx.update(|cx| (cx.theme().border, cx.theme().button_primary));
+    let (ring, ready) = cx.update(|cx| (cx.theme().border, cx.theme().action));
 
     click(cx, window, "chat-prompt");
     cx.simulate_input(window, "hello");
@@ -8104,7 +8100,7 @@ fn editing_a_waiting_message_keeps_send_the_one_action(cx: &mut TestAppContext) 
     .unwrap();
     click(cx, window, "chat-queue-edit-1");
     wait_until(cx, |cx| shows(cx, window, "chat-queue-edit"));
-    let (action, line) = cx.update(|cx| (cx.theme().button_primary, cx.theme().border));
+    let (action, line) = cx.update(|cx| (cx.theme().action, cx.theme().border));
     assert!(
         filled_with(cx, window, "chat-send", action),
         "Send keeps the action fill"

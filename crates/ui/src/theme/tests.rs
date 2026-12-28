@@ -8,10 +8,8 @@ use kg_domain::{
     Appearance, Link, Op, ProjectId, ThemeOp, Thread, ThreadId, ThreadIndicator, ThreadMark,
     ThreadNotify, ThreadStatus, Timestamp, Visibility,
 };
-use kg_kit::component::theme::HighlightTheme;
 use kg_plugins::HostUi;
 
-use super::colors::highlight;
 use super::*;
 use crate::tests::kagan::{host_then, wait_until};
 use crate::theme::state::Families;
@@ -83,10 +81,10 @@ fn popovers_are_raised_above_the_surfaces_they_cover() {
         let file = entry.file.unwrap();
         for mode in [ThemeMode::Light, ThemeMode::Dark] {
             let p = palette(&file, mode);
-            let colors = config(&file, mode, &Families::default()).colors;
+            let theme = config(&file, mode, &Families::default());
             assert_eq!(
-                colors.popover.as_deref(),
-                Some(p.raised.hex().as_str()),
+                theme.popover,
+                token_color(p.raised),
                 "{} {mode:?}",
                 entry.id
             );
@@ -202,15 +200,11 @@ fn every_shipped_theme_fills_the_commit_button_with_its_action() {
         for mode in [ThemeMode::Light, ThemeMode::Dark] {
             let p = palette(&file, mode);
             let action = p.action.unwrap_or_else(|| panic!("{id} has no action"));
-            let config = config(&file, mode, &Families::default());
+            let theme = config(&file, mode, &Families::default());
+            assert_eq!(theme.action, token_color(action), "{id} {mode:?}");
             assert_eq!(
-                config.colors.button_primary.as_deref(),
-                Some(action.hex().as_str()),
-                "{id} {mode:?}"
-            );
-            assert_eq!(
-                config.colors.button_primary_foreground.as_deref(),
-                Some(p.primary_foreground.hex().as_str()),
+                theme.primary_foreground,
+                token_color(p.primary_foreground),
                 "{id} {mode:?}"
             );
             let ratio = contrast(p.primary_foreground, action);
@@ -240,9 +234,8 @@ fn the_on_switch_keeps_the_ink_fill() {
     let night = catalog_file("night");
     for mode in [ThemeMode::Light, ThemeMode::Dark] {
         let p = palette(&night, mode);
-        let config = config(&night, mode, &Families::default());
-        let ink = p.ink.hex();
-        assert_eq!(config.colors.primary.as_deref(), Some(ink.as_str()));
+        let theme = config(&night, mode, &Families::default());
+        assert_eq!(theme.primary, token_color(p.ink));
     }
 }
 
@@ -381,25 +374,26 @@ fn a_written_theme_reads_back_the_same() {
 
 #[test]
 fn a_default_look_projects_the_numbers_the_window_had_before() {
-    let config = config(&fjord(), ThemeMode::Light, &Families::default());
-    assert_eq!(config.font_size, Some(16.));
-    assert_eq!(config.mono_font_size, Some(12.));
-    assert_eq!(config.radius, Some(8));
-    assert_eq!(config.radius_lg, Some(8));
-    assert_eq!(config.colors.selection.as_deref(), Some("#9a4116"));
-    assert_eq!(config.colors.input.as_deref(), Some("#d3d9e2"));
+    let file = fjord();
+    let p = palette(&file, ThemeMode::Light);
+    let theme = config(&file, ThemeMode::Light, &Families::default());
+    assert_eq!(theme.font_size, gpui::px(16.));
+    assert_eq!(theme.mono_font_size, gpui::px(12.));
+    assert_eq!(theme.radius, gpui::px(8.));
+    assert_eq!(theme.radius_lg, gpui::px(8.));
+    assert_eq!(theme.selection, token_color(p.selection()));
+    assert_eq!(theme.input, token_color(p.input()));
 }
 
 // The kit paints a selection at 30% alpha. A selection that matches the fill under it is not a
 // highlight: the draft's selection used to draw in `raised` over the box's own `raised`.
 #[test]
 fn a_selection_differs_from_the_fills_it_is_drawn_on() {
-    fn rgb(hex: &str) -> [f32; 3] {
-        let hex = hex.trim_start_matches('#');
-        let byte = |at: usize| f32::from(u8::from_str_radix(&hex[at..at + 2], 16).unwrap());
-        [byte(0), byte(2), byte(4)]
+    fn rgb(color: Color) -> [f32; 3] {
+        let [_, red, green, blue] = color.rgb().to_be_bytes();
+        [f32::from(red), f32::from(green), f32::from(blue)]
     }
-    fn wash(selection: &str, under: &str) -> f32 {
+    fn wash(selection: Color, under: Color) -> f32 {
         let (selection, under) = (rgb(selection), rgb(under));
         (0..3)
             .map(|channel| (selection[channel] - under[channel]).abs() * 0.3)
@@ -425,16 +419,15 @@ fn a_selection_differs_from_the_fills_it_is_drawn_on() {
     }
     let file = fjord();
     for mode in [ThemeMode::Light, ThemeMode::Dark] {
-        let colors = config(&file, mode, &Families::default()).colors;
-        let selection = colors.selection.as_deref().unwrap();
-        for beneath in [colors.secondary.as_deref(), colors.background.as_deref()] {
-            let beneath = beneath.unwrap();
+        let p = palette(&file, mode);
+        let selection = p.selection();
+        for beneath in [p.raised, p.bg] {
             assert!(
                 wash(selection, beneath) >= 24.,
-                "{mode:?}: {selection} over {beneath} changes too little"
+                "{mode:?}: {selection:?} over {beneath:?} changes too little"
             );
         }
-        let background = rgb(colors.background.as_deref().unwrap());
+        let background = rgb(p.bg);
         let washed = over(rgb(selection), background, 0.3);
         let [_, red, green, blue] = super::colors::quiet_ink_of(palette(&file, mode))
             .rgb()
@@ -483,64 +476,10 @@ fn a_custom_look_projects_its_numbers() {
         control: 20,
         ..kg_domain::Look::default()
     };
-    let config = config(&file, ThemeMode::Dark, &Families::default());
-    assert_eq!(config.mono_font_size, Some(11.));
+    let theme = config(&file, ThemeMode::Dark, &Families::default());
+    assert_eq!(theme.mono_font_size, gpui::px(11.));
     assert_eq!(file.look.radius.radius, 4);
-    assert_eq!(config.radius, Some(4));
-}
-
-#[test]
-fn a_theme_without_highlight_keeps_the_gpui_default_syntax() {
-    let file = fjord();
-    assert_eq!(
-        *highlight(&file, ThemeMode::Light),
-        *HighlightTheme::default_light()
-    );
-    assert_eq!(
-        *highlight(&file, ThemeMode::Dark),
-        *HighlightTheme::default_dark()
-    );
-}
-
-#[test]
-fn a_theme_picks_its_own_highlight_for_each_mode() {
-    let mut file = fjord();
-    file.highlight = Some(kg_domain::Highlight {
-        light: Some(serde_json::json!({
-            "name": "Light ink",
-            "appearance": "light",
-            "style": {"syntax": {"keyword": {"color": "#112233", "font_weight": 700}}},
-        })),
-        dark: Some(serde_json::json!({
-            "name": "Dark ink",
-            "style": {"syntax": {"keyword": {"color": "#445566"}}},
-        })),
-    });
-    let light = highlight(&file, ThemeMode::Light);
-    assert_eq!(light.name, "Light ink");
-    assert_eq!(
-        light
-            .style
-            .syntax
-            .style("keyword")
-            .and_then(|style| style.color),
-        Some(token_color(Color::new(0x11_2233)))
-    );
-    let dark = highlight(&file, ThemeMode::Dark);
-    assert_eq!(dark.name, "Dark ink");
-    assert_eq!(
-        dark.style
-            .syntax
-            .style("keyword")
-            .and_then(|style| style.color),
-        Some(token_color(Color::new(0x44_5566)))
-    );
-    file.highlight.as_mut().unwrap().light = None;
-    assert_eq!(
-        *highlight(&file, ThemeMode::Light),
-        *HighlightTheme::default_light(),
-        "a mode without its own syntax keeps the default"
-    );
+    assert_eq!(theme.radius, gpui::px(4.));
 }
 
 fn thread(status: ThreadStatus, read: bool) -> Thread {

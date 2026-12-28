@@ -1,17 +1,15 @@
-#![expect(
-    clippy::disallowed_methods,
-    reason = "temporary W0-B allowlist: design wraps the kit button until W2 replaces it"
-)]
 use std::rc::Rc;
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, ClickEvent, ElementId, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, Styled as _, Window, div, px,
+    AnyElement, App, ClickEvent, Div, ElementId, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
+    Window, div, px,
 };
-use kg_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
-use kg_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex};
+use kg_kit::base::TestSupportExt as _;
+use kg_kit::component::tooltip::Tooltip;
+use kg_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex};
 
-use super::choice::ChoiceExt as _;
 use super::{SpaceStep, TypeScale as _, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -145,78 +143,92 @@ impl Segmented {
                 + 2. * FRAME_INSET
                 + 2. * FRAME_EDGE));
         }
-        for item in self.segments {
-            let focus = crate::design::tab_stop(window, cx, format!("{}-focus", item.id));
-            let name = item.name();
-            let click = item.click.clone();
-            let mut toggle = segment(
-                ElementId::Name(format!("{}-button", item.id).into()),
-                item.selected,
-                item.disabled,
-                cx,
-            )
-            .w_full()
-            .h_full()
-            .px(px(pad))
-            .track_focus(&focus)
-            .on_click(move |event, window, cx| click(event, window, cx))
-            .disabled(item.disabled)
-            .child(match item.icon {
-                Some(icon) => h_flex()
-                    .items_center()
-                    .justify_center()
-                    .child(Icon::new(icon).with_size(px(16.)))
-                    .into_any_element(),
-                None => h_flex()
-                    .items_center()
-                    .justify_center()
-                    .min_w_0()
-                    .gap(px(space(SpaceStep::Xs, cx)))
-                    .child(
-                        div()
-                            .id(ElementId::Name(format!("{}-label", item.id).into()))
-                            .ui_container()
-                            .flex_shrink_0()
-                            .type_body(cx)
-                            .child(item.label.clone()),
-                    )
-                    .children(item.detail.clone().map(|detail| {
-                        div()
-                            .id(ElementId::Name(format!("{}-detail", item.id).into()))
-                            .ui_container()
-                            .min_w_0()
-                            .text_ellipsis()
-                            .type_caption(cx)
-                            .text_color(cx.theme().muted_foreground)
-                            .child(format!("· {detail}"))
-                    }))
-                    .into_any_element(),
-            });
-            if item.detail.is_some() {
-                toggle = toggle.tooltip(name.clone());
-            }
-            let cell = div()
-                .id(ElementId::Name(item.id.clone()))
-                .h_full()
-                .occlude()
-                .ui_report_as(Facts {
-                    role: gpui::Role::RadioButton,
-                    disabled: item.disabled,
-                    selected: Some(item.selected),
-                    focus: Some(focus),
-                    ..Facts::button(name)
-                })
-                .child(toggle);
-            let cell = if self.full_width {
-                cell.flex_1().min_w(px(SEGMENT_MIN))
-            } else if let Some(width) = widest {
-                cell.w(px(width))
-            } else {
-                cell
-            };
+        let full_width = self.full_width;
+        for item in &self.segments {
+            let cell = Self::cell(full_width, item, widest, window, cx);
             frame = frame.child(cell);
         }
         frame.into_any_element()
+    }
+
+    fn cell(
+        full_width: bool,
+        item: &Segment,
+        widest: Option<f32>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        let focus = crate::design::tab_stop(window, cx, format!("{}-focus", item.id));
+        let name = item.name();
+        let click = item.click.clone();
+        let mut toggle = segment(
+            ElementId::Name(format!("{}-button", item.id).into()),
+            item.selected,
+            item.disabled,
+            cx,
+        )
+        .w_full()
+        .h_full()
+        .px(px(space(SpaceStep::Sm, cx)))
+        .track_focus(&focus)
+        .when(!item.disabled, |toggle| {
+            toggle.on_click(move |event, window, cx| click(event, window, cx))
+        })
+        .child(match item.icon {
+            Some(icon) => h_flex()
+                .items_center()
+                .justify_center()
+                .child(Icon::new(icon).with_size(px(16.)))
+                .into_any_element(),
+            None => h_flex()
+                .items_center()
+                .justify_center()
+                .min_w_0()
+                .gap(px(space(SpaceStep::Xs, cx)))
+                .child(
+                    div()
+                        .id(ElementId::Name(format!("{}-label", item.id).into()))
+                        .ui_container()
+                        .flex_shrink_0()
+                        .type_body(cx)
+                        .child(item.label.clone()),
+                )
+                .children(item.detail.clone().map(|detail| {
+                    div()
+                        .id(ElementId::Name(format!("{}-detail", item.id).into()))
+                        .ui_container()
+                        .min_w_0()
+                        .text_ellipsis()
+                        .type_caption(cx)
+                        .text_color(cx.theme().muted_foreground)
+                        .child(format!("· {detail}"))
+                }))
+                .into_any_element(),
+        });
+        if item.detail.is_some() {
+            let tip = name.clone();
+            toggle = toggle.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx));
+        }
+        let cell = div()
+            .id(ElementId::Name(item.id.clone()))
+            .h_full()
+            .occlude()
+            .ui_report_as(Facts {
+                role: gpui::Role::RadioButton,
+                disabled: item.disabled,
+                selected: Some(item.selected),
+                focus: Some(focus),
+                ..Facts::button(name)
+            })
+            .child(toggle);
+        if full_width {
+            cell.flex_1().min_w(px(SEGMENT_MIN))
+        } else if let Some(width) = widest {
+            cell.w(px(width))
+        } else {
+            cell
+        }
+        .into_any_element()
     }
 }
 
@@ -251,31 +263,45 @@ fn widest(segments: &[Segment], pad: f32, window: &mut Window, cx: &App) -> f32 
         .fold(0., f32::max)
 }
 
-fn segment(id: impl Into<ElementId>, selected: bool, disabled: bool, cx: &App) -> Button {
-    let button = Button::new(id)
-        .small()
-        .h_full()
-        .rounded((cx.theme().radius - px(FRAME_INSET)).max(px(2.)))
-        .text_color(if disabled {
-            crate::design::disabled_ink(cx)
-        } else if selected {
-            cx.theme().foreground
-        } else {
-            cx.theme().muted_foreground
-        });
-    if selected {
-        let (fill, edge) = super::choice::colors(cx);
-        button
-            .custom(
-                ButtonCustomVariant::new(cx)
-                    .color(edge)
-                    .foreground(cx.theme().foreground)
-                    .hover(fill)
-                    .active(fill),
-            )
-            .font_weight(FontWeight::SEMIBOLD)
-            .chosen(cx)
+fn segment(
+    id: impl Into<ElementId>,
+    selected: bool,
+    disabled: bool,
+    cx: &App,
+) -> kg_kit::base::ObservedElement<Stateful<Div>> {
+    let theme = cx.theme();
+    let (fill, edge) = if selected {
+        super::choice::colors(cx)
     } else {
-        button.ghost()
-    }
+        (theme.transparent, theme.transparent)
+    };
+    let ink = if disabled {
+        crate::design::disabled_ink(cx)
+    } else if selected {
+        theme.foreground
+    } else {
+        theme.muted_foreground
+    };
+    let rounding = (theme.radius - px(FRAME_INSET)).max(px(2.));
+    let hover = if selected { fill } else { theme.list_hover };
+    let ring = theme.ring;
+    div()
+        .id(id.into())
+        .test_support()
+        .flex()
+        .items_center()
+        .justify_center()
+        .min_w_0()
+        .rounded(rounding)
+        .border_1()
+        .border_color(if selected { edge } else { theme.transparent })
+        .bg(fill)
+        .text_color(ink)
+        .font_weight(if selected && !disabled {
+            FontWeight::SEMIBOLD
+        } else {
+            FontWeight::NORMAL
+        })
+        .focus_visible(move |line| line.border_color(ring))
+        .when(!disabled, |button| button.hover(move |line| line.bg(hover)))
 }

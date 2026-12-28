@@ -32,15 +32,10 @@ pub(crate) fn caret_line_box(position: Point<Pixels>, line_height: Pixels) -> Bo
     Bounds::new(position, gpui::size(px(0.), line_height))
 }
 
-/// An opaque selection layer identifier.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct TextSelectionScopeId(u64);
 
 impl TextSelectionScopeId {
-    /// Allocates a process-unique scope identifier.
-    ///
-    /// Keep the returned identifier for the semantic lifetime of the scope;
-    /// do not allocate a new identifier on every frame.
     pub fn new() -> Self {
         static NEXT_SCOPE_ID: AtomicU64 = AtomicU64::new(1);
         let value = NEXT_SCOPE_ID
@@ -52,23 +47,19 @@ impl TextSelectionScopeId {
     }
 }
 
-/// Stable participant-defined identity for virtualized participant content.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct TextSelectionContentKey(u64);
 
 impl TextSelectionContentKey {
-    /// Creates a key from a participant-defined stable content identity.
     pub const fn new(value: u64) -> Self {
         Self(value)
     }
 
-    /// Returns the participant-defined value.
     pub const fn value(self) -> u64 {
         self.0
     }
 }
 
-/// A selection endpoint anchored to a participant's content coordinates.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextSelectionEndpoint {
     entity_id: Option<EntityId>,
@@ -77,7 +68,6 @@ pub struct TextSelectionEndpoint {
 }
 
 impl TextSelectionEndpoint {
-    /// Creates an endpoint at a participant-relative content point.
     pub(crate) const fn new(entity_id: Option<EntityId>, point: Point<Pixels>) -> Self {
         Self {
             entity_id,
@@ -86,29 +76,24 @@ impl TextSelectionEndpoint {
         }
     }
 
-    /// Sets participant-defined endpoint metadata.
     pub(crate) const fn with_content_key(mut self, content_key: TextSelectionContentKey) -> Self {
         self.content_key = Some(content_key);
         self
     }
 
-    /// Returns the participant which owns this endpoint, when it hit one.
     pub const fn entity_id(&self) -> Option<EntityId> {
         self.entity_id
     }
 
-    /// Returns the participant-relative content point.
     pub const fn content_point(&self) -> Point<Pixels> {
         self.point
     }
 
-    /// Returns participant-defined endpoint metadata captured when it hit a participant.
     pub const fn content_key(&self) -> Option<TextSelectionContentKey> {
         self.content_key
     }
 }
 
-/// Window-coordinate anchor and cursor points for painting a selection.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextSelectionWindowPoints {
     anchor: Point<Pixels>,
@@ -116,18 +101,15 @@ pub struct TextSelectionWindowPoints {
 }
 
 impl TextSelectionWindowPoints {
-    /// Returns the stable anchor in window coordinates.
     pub const fn anchor(&self) -> Point<Pixels> {
         self.anchor
     }
 
-    /// Returns the moving cursor in window coordinates.
     pub const fn cursor(&self) -> Point<Pixels> {
         self.cursor
     }
 }
 
-/// Participant-relative selection endpoints with an optional rendering projection.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextSelectionSnapshot {
     anchor: TextSelectionEndpoint,
@@ -137,22 +119,16 @@ pub struct TextSelectionSnapshot {
     coverage: TextSelectionCoverage,
 }
 
-/// How much of one participant participates in a window selection.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TextSelectionCoverage {
-    /// Only the interval between this participant's two endpoints is selected.
     #[default]
     Bounded,
-    /// The participant is selected from its beginning through its endpoint.
     FromStart,
-    /// The participant is selected from its endpoint through its end.
     ToEnd,
-    /// The entire participant lies between endpoints in other participants.
     Full,
 }
 
 impl TextSelectionSnapshot {
-    /// Creates a snapshot from stable participant-relative endpoints.
     pub(crate) const fn new(anchor: TextSelectionEndpoint, cursor: TextSelectionEndpoint) -> Self {
         Self {
             anchor,
@@ -163,13 +139,11 @@ impl TextSelectionSnapshot {
         }
     }
 
-    /// Sets whether the pointer gesture is still active.
     pub(crate) const fn with_selecting(mut self, is_selecting: bool) -> Self {
         self.is_selecting = is_selecting;
         self
     }
 
-    /// Sets the current window-coordinate rendering projection.
     pub(crate) const fn with_window_points(
         mut self,
         window_points: Option<TextSelectionWindowPoints>,
@@ -178,49 +152,34 @@ impl TextSelectionSnapshot {
         self
     }
 
-    /// Returns the stable anchor endpoint.
     pub const fn anchor(&self) -> TextSelectionEndpoint {
         self.anchor
     }
 
-    /// Returns the moving cursor endpoint.
     pub const fn cursor(&self) -> TextSelectionEndpoint {
         self.cursor
     }
 
-    /// Returns whether the pointer gesture is still active.
     pub const fn is_selecting(&self) -> bool {
         self.is_selecting
     }
 
-    /// Returns the window-coordinate endpoints for participants that need them.
     pub const fn window_points(&self) -> Option<TextSelectionWindowPoints> {
         self.window_points
     }
 
-    /// Returns the portion of the receiving participant covered by this selection.
     pub const fn coverage(&self) -> TextSelectionCoverage {
         self.coverage
     }
 }
 
-/// Retained element state proving a participant is still in the window.
-///
-/// A participant reports its geometry from `paint`, which a cached view
-/// (`Entity::cached`) skips: GPUI replays the recorded frame instead. The
-/// element's retained state is replayed with it, so this marker outlives the
-/// frames whose paint never ran, and dies with the frame that drops the
-/// element for good.
 struct RenderedMarker;
 
-/// Per-frame geometry reported by a [`TextSelectionHandle`] participant.
 pub struct TextSelectionRegistration {
     hitbox: Hitbox,
     bounds: Bounds<Pixels>,
     scroll_offset: Point<Pixels>,
     scope: TextSelectionScopeId,
-    /// The innermost element marked with
-    /// [`crate::base::ElementExt::contain_text_selection`] around the participant.
     containment: Containment,
     document_order: u64,
     paint_order: bool,
@@ -230,7 +189,6 @@ pub struct TextSelectionRegistration {
 }
 
 impl TextSelectionRegistration {
-    /// Creates a registration with default scope, order, and scroll offset.
     pub fn new(hitbox: Hitbox, bounds: Bounds<Pixels>) -> Self {
         Self {
             hitbox,
@@ -246,12 +204,6 @@ impl TextSelectionRegistration {
         }
     }
 
-    /// Ties this registration to the retained state of the element reporting
-    /// it, so that a frame replayed from that element's cached view keeps it.
-    ///
-    /// Call this from the reporting element's `prepaint` or `paint`. A
-    /// registration made outside a drawing element cannot be tied to one and
-    /// is swept the first frame it misses, as every registration used to be.
     pub fn with_rendered_element(
         mut self,
         participant: &TextSelectionHandle,
@@ -273,97 +225,73 @@ impl TextSelectionRegistration {
         self
     }
 
-    /// Whether the element that reported this registration is still part of
-    /// the window, even if it did not paint the frame that just finished.
     fn is_rendered(&self) -> bool {
         self.rendered
             .as_ref()
             .is_some_and(|marker| marker.upgrade().is_some())
     }
 
-    /// Marks a participant that scrolls its own content in response to
-    /// [`TextSelectionEvent::AutoScroll`]. Drag auto-scroll then drives it
-    /// directly, measured against its own bounds, instead of synthesizing a
-    /// wheel event for the nearest scrollable ancestor.
     pub(crate) fn with_self_scroll(mut self, self_scroll: bool) -> Self {
         self.self_scroll = self_scroll;
         self
     }
 
-    /// Sets the participant's content scroll offset.
     pub fn with_scroll_offset(mut self, scroll_offset: Point<Pixels>) -> Self {
         self.scroll_offset = scroll_offset;
         self
     }
 
-    /// Sets the opaque selection scope.
     pub fn with_scope(mut self, scope: TextSelectionScopeId) -> Self {
         self.scope = scope;
         self
     }
 
-    /// Sets the stable logical document order.
     pub fn with_document_order(mut self, document_order: u64) -> Self {
         self.document_order = document_order;
         self
     }
 
-    /// Uses the order of the TextViews in a complete painted frame. A cached
-    /// view keeps that order while only some of its siblings paint again.
     pub(crate) fn in_paint_order(mut self) -> Self {
         self.paint_order = true;
         self
     }
 
-    /// Sets the glyph-bearing bounds used to reject blank-only gestures.
     pub fn with_text_bounds(mut self, text_bounds: Vec<Bounds<Pixels>>) -> Self {
         self.text_bounds = text_bounds;
         self
     }
 
-    /// Returns the participant hitbox.
     pub fn hitbox(&self) -> &Hitbox {
         &self.hitbox
     }
 
-    /// Returns the participant's window-coordinate bounds.
     pub const fn bounds(&self) -> Bounds<Pixels> {
         self.bounds
     }
 
-    /// Returns the participant's content scroll offset.
     pub const fn scroll_offset(&self) -> Point<Pixels> {
         self.scroll_offset
     }
 
-    /// Returns the opaque selection scope.
     pub const fn scope(&self) -> TextSelectionScopeId {
         self.scope
     }
 
-    /// Returns the stable logical document order.
     pub const fn document_order(&self) -> u64 {
         self.document_order
     }
 
-    /// Returns the glyph-bearing bounds used to reject blank-only gestures.
     pub fn text_bounds(&self) -> &[Bounds<Pixels>] {
         &self.text_bounds
     }
 }
 
-/// Laid-out text reported by a plain selection participant during paint.
 #[derive(Clone)]
 pub struct TextSelectionRun {
-    /// Logical order within the containing participant.
     document_order: u64,
-    /// The exact text used to produce `layout`.
     text: SharedString,
-    /// Laid-out glyph geometry in window coordinates.
     layout: TextLayout,
-    /// The run's window-coordinate paint bounds.
     bounds: Bounds<Pixels>,
-    /// The boundary a triple-click drag snaps to in this run.
     triple_click: TripleClickSelection,
 }
 
@@ -375,7 +303,6 @@ enum TripleClickSelection {
 }
 
 impl TextSelectionRun {
-    /// Creates a laid-out text run.
     pub fn new(text: impl Into<SharedString>, layout: TextLayout, bounds: Bounds<Pixels>) -> Self {
         Self {
             document_order: 0,
@@ -386,14 +313,11 @@ impl TextSelectionRun {
         }
     }
 
-    /// Sets the run's logical order within the participant.
     pub const fn with_document_order(mut self, document_order: u64) -> Self {
         self.document_order = document_order;
         self
     }
 
-    /// Uses TextView's triple-click boundary: the whole paragraph, or the
-    /// laid-out row when this run is one piece of an inline flow.
     pub(crate) const fn with_paragraph(mut self, row: Option<Bounds<Pixels>>) -> Self {
         self.triple_click = match row {
             Some(row) => TripleClickSelection::Row(row),
@@ -402,53 +326,39 @@ impl TextSelectionRun {
         self
     }
 
-    /// Returns the run's logical order within its participant.
     pub const fn document_order(&self) -> u64 {
         self.document_order
     }
 
-    /// Returns the exact text used to produce the layout.
     pub fn text(&self) -> &SharedString {
         &self.text
     }
 
-    /// Returns the laid-out glyph geometry.
     pub fn layout(&self) -> &TextLayout {
         &self.layout
     }
 
-    /// Returns the run's window-coordinate paint bounds.
     pub const fn bounds(&self) -> Bounds<Pixels> {
         self.bounds
     }
 }
 
-/// Selection projected onto a participant's laid-out text runs.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TextSelectionProjection {
-    /// Selected UTF-8 byte ranges paired with the input runs.
     ranges: Vec<Option<Range<usize>>>,
-    /// Whether the participant participates in the current selection.
     is_active: bool,
 }
 
 impl TextSelectionProjection {
-    /// Returns selected UTF-8 byte ranges paired with the input runs.
     pub fn ranges(&self) -> &[Option<Range<usize>>] {
         &self.ranges
     }
 
-    /// Returns whether the participant participates in the selection.
     pub const fn is_active(&self) -> bool {
         self.is_active
     }
 }
 
-/// Projects a participant selection snapshot onto laid-out plain-text runs.
-///
-/// The returned states retain the input order so callers can pair every state
-/// with its run. The ranges are always character boundaries; `order` is used
-/// only when a participant caches selected text for copying.
 fn project_ranges(
     snapshot: Option<TextSelectionSnapshot>,
     runs: &[TextSelectionRun],
@@ -499,8 +409,6 @@ fn selection_range_for_run(
     )
 }
 
-/// Borrowed layout geometry for projecting a drag selection without repeating
-/// per-character `position_for_index` scans.
 pub(crate) struct SelectionLayout<'a> {
     pub(crate) lines: &'a [Arc<WrappedLineLayout>],
     pub(crate) len: usize,
@@ -901,12 +809,6 @@ impl<'a> RowGeometry<'a> {
     }
 }
 
-/// Project a drag selection onto laid-out wrapped lines.
-///
-/// Walks `WrappedLineLayout` rows instead of calling `position_for_index` for
-/// every character: lines and rows outside the vertical selection band are
-/// skipped, rows strictly inside the band are absorbed in O(1), and only the
-/// one or two rows holding the drag endpoints sweep their own glyphs.
 pub(crate) fn project_selection_lines(
     text: &str,
     layout: SelectionLayout<'_>,
@@ -1045,8 +947,6 @@ pub(crate) fn project_selection_lines(
     selection
 }
 
-/// The top of the first laid-out row of `lines` and the bottom of its last one,
-/// each row `row_height` tall while rows advance by `layout_line_height`.
 pub(crate) fn rows_extent_for_lines(
     lines: &[Arc<WrappedLineLayout>],
     top: Pixels,
@@ -1063,8 +963,6 @@ pub(crate) fn rows_extent_for_lines(
     (top, last_row_top + row_height)
 }
 
-/// The carets at the two ends of what `click_count` clicks at `position`
-/// select: the word under it for two, its line or paragraph for three.
 fn carets_for_multi_click(
     runs: &[TextSelectionRun],
     position: Point<Pixels>,
@@ -1076,15 +974,12 @@ fn carets_for_multi_click(
     }
     let offset = match run.layout.index_for_position(position) {
         Ok(offset) => offset,
-        // Beside a line, as after a short last one: three clicks still mean that line.
         Err(nearest) if click_count >= 3 => nearest,
         Err(_) => return None,
     };
     unit_carets(run, offset, click_count)
 }
 
-/// The carets at the two ends of the word (`click_count` 2) or the run's
-/// triple-click boundary (3 or more) at the byte `offset` of `run`.
 fn unit_carets(
     run: &TextSelectionRun,
     offset: usize,
@@ -1119,14 +1014,10 @@ type ClearHandler = Rc<dyn Fn(&mut App)>;
 type CopyCallback = Rc<dyn Fn(&mut App) -> String>;
 type ContentKeyResolver = Rc<dyn Fn(Point<Pixels>, &App) -> Option<TextSelectionContentKey>>;
 
-/// Notifications emitted by a text-selection participant.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TextSelectionEvent {
-    /// The participant's window-selection projection changed.
     SelectionChanged(Option<TextSelectionSnapshot>),
-    /// The active drag requests vertical auto-scroll, or `None` to stop.
     AutoScroll(Option<Pixels>),
-    /// Window selection cleared the participant's participant-local state.
     Cleared,
 }
 
@@ -1175,10 +1066,7 @@ fn clear_departed_participants(
 struct SelectableTextState {
     fallback_copy_text: String,
     window_selection: RefCell<Option<WeakEntity<WindowSelectionState>>>,
-    /// The selected text as the participant last painted it. Painting
-    /// projects it, which is not a change of the participant.
     projected_copy_text: RefCell<Option<String>>,
-    /// The participant's text as it last painted it, for hit testing.
     runs: RefCell<Vec<TextSelectionRun>>,
     local_selection: bool,
     snapshot: Option<TextSelectionSnapshot>,
@@ -1206,28 +1094,19 @@ impl SelectableTextState {
         }
     }
 
-    /// The current geometry selection snapshot for this participant.
     fn snapshot(&self) -> Option<TextSelectionSnapshot> {
         self.snapshot
     }
 
-    /// Sets the text copied by this participant when it participates in selection.
     fn set_fallback_copy_text(&mut self, text: impl Into<String>) {
         self.fallback_copy_text = text.into();
         *self.projected_copy_text.get_mut() = None;
     }
 
-    /// Marks participant-local selection (for example select-all) as active.
     fn set_local_selection(&mut self, active: bool) {
         self.local_selection = active;
     }
 
-    /// Projects this participant's current snapshot onto plain-text runs and caches
-    /// their selected substrings for the window selection query.
-    ///
-    /// Call this once per painted run. A snapshot change or
-    /// Clearing window selection invalidates the cache immediately, so copy
-    /// never returns text from a previous projection while waiting to repaint.
     fn update_runs(&self, runs: &[TextSelectionRun]) -> TextSelectionProjection {
         *self.runs.borrow_mut() = runs.to_vec();
         let states = project_ranges(self.snapshot, runs);
@@ -1253,7 +1132,6 @@ impl SelectableTextState {
         states
     }
 
-    /// Installs the callback which focuses the participant when a drag begins in it.
     fn set_focus_handler(&mut self, callback: impl Fn(&mut Window, &mut App) + 'static) {
         self.on_focus = Some(Rc::new(callback));
     }
@@ -1262,12 +1140,10 @@ impl SelectableTextState {
         self.clear = Some(Rc::new(callback));
     }
 
-    /// Installs a participant-specific copy projection.
     fn copy_with(&mut self, callback: impl Fn(&mut App) -> String + 'static) {
         self.copy = Some(Rc::new(callback));
     }
 
-    /// Installs a participant-specific lookup for stable virtualized content keys.
     fn resolve_content_key_with(
         &mut self,
         callback: impl Fn(Point<Pixels>, &App) -> Option<TextSelectionContentKey> + 'static,
@@ -1290,8 +1166,6 @@ impl SelectableTextState {
         }
     }
 
-    /// Whether clearing the participant would change anything: it is part
-    /// of the window selection, or selected on its own.
     fn has_selection_to_clear(&self) -> bool {
         self.snapshot.is_some() || self.local_selection
     }
@@ -1328,27 +1202,22 @@ impl SelectableTextState {
     }
 }
 
-/// A stable, participant-neutral handle for text that participates in window selection.
 #[derive(Clone)]
 pub struct TextSelectionHandle(Entity<SelectableTextState>);
 
 impl TextSelectionHandle {
-    /// Creates a selection participant handle with fallback text for copying.
     pub fn new(fallback_copy_text: impl Into<String>, cx: &mut App) -> Self {
         Self(cx.new(|_| SelectableTextState::new(fallback_copy_text)))
     }
 
-    /// Returns this participant's stable identity.
     pub fn entity_id(&self) -> EntityId {
         self.0.entity_id()
     }
 
-    /// Returns the current geometry selection snapshot for this participant.
     pub fn snapshot(&self, cx: &App) -> Option<TextSelectionSnapshot> {
         self.0.read(cx).snapshot()
     }
 
-    /// Records the anchor cell during prepaint, before any participant paints.
     pub(crate) fn record_table_cell(&self, bounds: Bounds<Pixels>, cx: &App) {
         let Some(state) = self.window_selection(cx) else {
             return;
@@ -1368,7 +1237,6 @@ impl TextSelectionHandle {
         }
     }
 
-    /// The current gesture's anchor cell, shared only by participants in its window.
     pub(crate) fn table_cell_selection(&self, cx: &App) -> Option<Bounds<Pixels>> {
         let state = self.window_selection(cx)?;
         let state = state.read(cx);
@@ -1376,7 +1244,6 @@ impl TextSelectionHandle {
         (self.snapshot(cx)?.anchor() == anchor).then_some(bounds)
     }
 
-    /// Retires an anchor projection when its participant replaces its content.
     pub(crate) fn clear_table_cell_selection(&self, cx: &App) {
         if let Some(state) = self.window_selection(cx) {
             let state = state.read(cx);
@@ -1399,24 +1266,20 @@ impl TextSelectionHandle {
             .upgrade()
     }
 
-    /// Sets the fallback text copied while this participant participates.
     pub fn set_fallback_copy_text(&self, text: impl Into<String>, cx: &mut App) {
         self.0
             .update(cx, |state, _| state.set_fallback_copy_text(text));
     }
 
-    /// Marks participant-local selection, such as select-all, as active.
     pub fn set_local_selection(&self, active: bool, cx: &mut App) {
         self.0
             .update(cx, |state, _| state.set_local_selection(active));
     }
 
-    /// Returns whether participant-local selection is active.
     pub fn has_local_selection(&self, cx: &App) -> bool {
         self.0.read(cx).local_selection
     }
 
-    /// Registers this participant and its geometry for the current frame.
     pub fn register(
         &self,
         mut registration: TextSelectionRegistration,
@@ -1435,9 +1298,6 @@ impl TextSelectionHandle {
         state.read(cx).register_quietly(self, registration);
         let snapshot = state.read(cx).participant_snapshot(self.entity_id());
         if self.snapshot(cx) != snapshot {
-            // Plain text projects its runs immediately after registering.
-            // Rich text may already have painted, so notify after the frame
-            // as well, when another draw can actually be scheduled.
             self.0.update(cx, |participant, _| {
                 participant.set_snapshot_quietly(snapshot);
             });
@@ -1450,13 +1310,10 @@ impl TextSelectionHandle {
         schedule_selection_frame(&state, window, cx);
     }
 
-    /// Projects the current snapshot onto plain-text runs and caches their copy text.
     pub fn update_runs(&self, runs: &[TextSelectionRun], cx: &mut App) -> TextSelectionProjection {
         self.0.read(cx).update_runs(runs)
     }
 
-    /// The projected text this participant adds to the window's selected
-    /// text, or `None` when it adds none or copies through its own callback.
     pub(crate) fn projected_copy_text(&self, cx: &App) -> Option<String> {
         self.0
             .read(cx)
@@ -1465,15 +1322,10 @@ impl TextSelectionHandle {
             .map(|item| item.fallback)
     }
 
-    // Rich text renders its own selection; retain geometry only for word hit testing.
     pub(crate) fn set_hit_test_runs(&self, runs: &[TextSelectionRun], cx: &mut App) {
         *self.0.read(cx).runs.borrow_mut() = runs.to_vec();
     }
 
-    /// Lets a drag from a double or triple click that this participant
-    /// selected for itself, from the caret `start` to the caret `end` in
-    /// window coordinates, extend the selection by the same unit through the
-    /// window selection, as a shift-click after it does.
     pub(crate) fn hold_multi_click(
         &self,
         start: Bounds<Pixels>,
@@ -1491,7 +1343,6 @@ impl TextSelectionHandle {
         });
     }
 
-    /// Subscribes to participant selection notifications.
     pub fn subscribe(
         &self,
         mut callback: impl FnMut(&TextSelectionEvent, &mut App) + 'static,
@@ -1500,7 +1351,6 @@ impl TextSelectionHandle {
         cx.subscribe(&self.0, move |_, event, cx| callback(event, cx))
     }
 
-    /// Subscribes `window` to refresh whenever this participant's selection changes.
     #[must_use = "retain the subscription or explicitly detach it"]
     pub fn refresh_window_on_change(&self, window: &Window, cx: &mut App) -> Subscription {
         let window = window.window_handle();
@@ -1514,23 +1364,19 @@ impl TextSelectionHandle {
         )
     }
 
-    /// Sets the callback which focuses the participant when a drag begins in it.
     pub fn focus_with(&self, callback: impl Fn(&mut Window, &mut App) + 'static, cx: &mut App) {
         self.0
             .update(cx, |state, _| state.set_focus_handler(callback));
     }
 
-    /// Sets the synchronous participant cleanup command used by window clear.
     pub fn clear_with(&self, callback: impl Fn(&mut App) + 'static, cx: &mut App) {
         self.0.update(cx, |state, _| state.clear_with(callback));
     }
 
-    /// Sets a participant-specific copy projection.
     pub fn copy_with(&self, callback: impl Fn(&mut App) -> String + 'static, cx: &mut App) {
         self.0.update(cx, |state, _| state.copy_with(callback));
     }
 
-    /// Sets a participant-specific lookup for stable virtualized content keys.
     pub fn resolve_content_key_with(
         &self,
         callback: impl Fn(Point<Pixels>, &App) -> Option<TextSelectionContentKey> + 'static,
@@ -1593,8 +1439,6 @@ impl SelectionEndpoint {
             .map(|participant| participant.entity_id())
     }
 
-    /// This endpoint moved by `delta` within its participant, its content
-    /// key to be resolved again.
     fn moved(&self, delta: Point<Pixels>) -> Self {
         let point = self.point + delta;
         Self {
@@ -1609,20 +1453,14 @@ impl SelectionEndpoint {
     }
 }
 
-/// The word or line a double or triple click selected. A drag from the
-/// click, and a shift-click after it, extend the selection by the same unit,
-/// and it stays selected whichever way they go.
 #[derive(Clone)]
 struct SelectionUnit {
     click_count: usize,
     start: SelectionEndpoint,
     end: SelectionEndpoint,
-    /// The heights of the rows the unit starts and ends on.
     row_heights: (Pixels, Pixels),
 }
 
-/// Automatic order is committed only after all live TextViews have painted.
-/// A partial frame is a subsequence of that order, not a new document.
 #[derive(Default)]
 struct ParticipantPaintOrder {
     next: u64,
@@ -1632,15 +1470,10 @@ struct ParticipantPaintOrder {
     refresh_requested: bool,
 }
 
-/// Window-local generic text-selection state.
 #[derive(Default)]
 struct WindowSelectionState {
-    /// What each participant painted this frame, or last painted. Painting
-    /// reports it without changing the selection: see
-    /// [`WindowSelectionState::register_quietly`].
     participants: RefCell<HashMap<EntityId, ParticipantRegistration>>,
     active_scope: TextSelectionScopeId,
-    /// A prepaint projection owned by this window and reset with its selection.
     table_cell_anchor: Cell<Option<(TextSelectionEndpoint, Bounds<Pixels>)>>,
     anchor: Option<SelectionEndpoint>,
     cursor: Option<SelectionEndpoint>,
@@ -1652,34 +1485,15 @@ struct WindowSelectionState {
     finish_frame_scheduled: Cell<bool>,
     layer_painted: Cell<bool>,
     paint_order: RefCell<ParticipantPaintOrder>,
-    /// Participants given an updated snapshot while drawing. Their observers
-    /// run after the frame, including adapters which registered after paint.
     draw_changed: RefCell<HashMap<EntityId, WeakEntity<SelectableTextState>>>,
     refresh_held_cursor: Cell<bool>,
     mouse_down_prepared: bool,
     mouse_lifecycle: Vec<Subscription>,
     auto_scroll: AutoScroll,
-    /// Where the anchor's text was when the last synthetic wheel went out,
-    /// and how many went out without moving it. A container at its end
-    /// cannot scroll further; pushing it on would only make one that
-    /// bounces stretch and snap back on every tick.
     auto_scroll_stall: (Option<(Bounds<Pixels>, Point<Pixels>)>, u8),
-    /// The hitboxes where a press keeps the selection, by element (see
-    /// [`crate::base::ElementExt::keep_text_selection`]). One drawn from an earlier
-    /// frame (a cached view) keeps its hitbox, and one no longer drawn never
-    /// hits again. GPUI cannot tell the two apart, so an entry stays for the
-    /// window's lifetime: one per element id.
     keep_regions: HashMap<GlobalElementId, Hitbox>,
-    /// Where each element marked with
-    /// [`crate::base::ElementExt::contain_text_selection`] was drawn, with how many
-    /// such elements enclose it and when it was drawn. Kept like
-    /// `keep_regions`.
     containment_regions: HashMap<GlobalElementId, ContainmentRegion>,
-    /// Counts the containment regions drawn, to order overlapping ones.
     containment_draws: u64,
-    /// The containment the current drag stays in, taken from where it was
-    /// pressed. `None` when the gesture started on a participant's text, and
-    /// the anchor's containment applies.
     drag_containment: Option<Containment>,
 }
 
@@ -1697,8 +1511,6 @@ impl WindowSelectionState {
                     .and_then(|endpoint| endpoint.content_key_resolver.clone()),
             ]
         });
-        // Nothing to resolve and no selection to publish: an event that
-        // changed nothing does not change the state either.
         if pending.iter().all(Option::is_none) && !state.read(cx).is_active() {
             return;
         }
@@ -1838,9 +1650,6 @@ impl WindowSelectionState {
             .collect()
     }
 
-    /// Finishes bookkeeping through a read of the window entity. Updating it
-    /// would invalidate every retained view that registered a participant.
-    /// Returns whether one complete frame is needed to recover paint order.
     fn finish_registrations(&self) -> bool {
         let generation = self.frame_generation.get();
         let mut participants = self.participants.borrow_mut();
@@ -1879,8 +1688,6 @@ impl WindowSelectionState {
         !self.finish_frame_scheduled.replace(true)
     }
 
-    /// Whether there is a selection, or a gesture or touch selection that
-    /// may make one: what painting the participants reports can change it.
     fn is_active(&self) -> bool {
         self.anchor.is_some()
             || self.cursor.is_some()
@@ -1889,9 +1696,6 @@ impl WindowSelectionState {
             || self.refresh_held_cursor.get()
     }
 
-    /// Records one participant in constant time, even during a selection.
-    /// Full publication belongs to input handling or the end of the frame,
-    /// never to each participant's draw callback.
     fn register_quietly(
         &self,
         selection: &TextSelectionHandle,
@@ -1922,9 +1726,6 @@ impl WindowSelectionState {
                 },
                 |previous| previous.document_order,
             );
-            // Reparenting an element changes its keyed marker and may move it
-            // among retained siblings. Geometry alone is not a topology change:
-            // scrolling an ancestor moves its text without changing its order.
             if previous.is_some_and(|previous| {
                 previous
                     .registration
@@ -1941,7 +1742,6 @@ impl WindowSelectionState {
             let inverted = order.last.is_some_and(|last| last > number);
             order.dirty |= inverted;
             order.last = Some(number);
-            // As with geometry, a handle painted twice takes its last position.
             order.painted.push(selection.entity_id());
             number
         } else {
@@ -1958,7 +1758,6 @@ impl WindowSelectionState {
         );
     }
 
-    /// Ends the current gesture and keeps its selection visible.
     pub fn end(&mut self, cx: &mut App) {
         self.pending_extension_anchor = None;
         if !self.is_selecting {
@@ -1973,7 +1772,6 @@ impl WindowSelectionState {
         self.publish_snapshots(cx);
     }
 
-    /// Clears both window selection and every participant's local selection.
     pub fn clear(&mut self, cx: &mut App) {
         let handlers = self.clear_state(cx);
         dispatch_clear_handlers(handlers, cx);
@@ -1999,9 +1797,6 @@ impl WindowSelectionState {
             .collect()
     }
 
-    /// Whether a press at `position` acts on the selection instead of
-    /// replacing it: one on an element marked with
-    /// [`crate::base::ElementExt::keep_text_selection`].
     fn keeps_selection_at(&self, position: Point<Pixels>, window: &Window) -> bool {
         self.keep_regions.values().any(|hitbox| {
             hitbox.bounds.contains(&position) && hitbox.is_hovered_at(position, window)
@@ -2019,7 +1814,6 @@ impl WindowSelectionState {
             .collect()
     }
 
-    /// Returns whether a drag or a participant-local selection is active.
     pub fn has_selection(&self, cx: &App) -> bool {
         self.snapshot().is_some()
             || self.participants.borrow().values().any(|registration| {
@@ -2030,7 +1824,6 @@ impl WindowSelectionState {
             })
     }
 
-    /// Returns the current resolved selection endpoints.
     pub fn snapshot(&self) -> Option<TextSelectionSnapshot> {
         if !self.did_hit_text {
             return None;
@@ -2093,7 +1886,6 @@ impl WindowSelectionState {
         }
     }
 
-    /// Selects the word or line under `position`, and returns it.
     fn select_at(
         &mut self,
         position: Point<Pixels>,
@@ -2123,8 +1915,6 @@ impl WindowSelectionState {
         Some(unit)
     }
 
-    /// The word or line of `participant` from the caret `start` to the caret
-    /// `end`, both in window coordinates, that `click_count` clicks selected.
     fn unit_of(
         &self,
         participant: &Entity<SelectableTextState>,
@@ -2161,18 +1951,12 @@ impl WindowSelectionState {
         })
     }
 
-    /// Keeps the gesture of the click that selected `unit` going: a drag
-    /// from it, until the button is released, and a shift-click after it
-    /// extend the selection by the same unit.
     fn hold_unit(&mut self, unit: SelectionUnit, cx: &mut App) {
         self.unit = Some(unit);
         self.is_selecting = true;
         self.publish_snapshots(cx);
     }
 
-    /// Moves the cursor to the edge of the unit at `position`, which
-    /// `endpoint` hit, and the anchor to the far edge of `unit`. A pointer
-    /// over no text moves the cursor to itself, as a plain drag does.
     fn extend_unit(
         &mut self,
         unit: &SelectionUnit,
@@ -2197,8 +1981,6 @@ impl WindowSelectionState {
             position.y < start.y || (position.y < start.y + start_height && position.x < start.x);
         let after = position.y >= end.y + end_height || (position.y >= end.y && position.x > end.x);
         if !before && !after {
-            // A participant's own multi-click selection stands until the
-            // pointer leaves it.
             if self.anchor.is_some() {
                 self.anchor = Some(unit.start.clone());
                 self.cursor = Some(unit.end.clone());
@@ -2217,8 +1999,6 @@ impl WindowSelectionState {
         self.did_hit_text = true;
     }
 
-    /// `endpoint`, hit at `position`, moved to the `edge` of the word or line
-    /// under the pointer.
     fn unit_edge_at(
         endpoint: &SelectionEndpoint,
         position: Point<Pixels>,
@@ -2235,7 +2015,6 @@ impl WindowSelectionState {
         if run.text.len() != run.layout.len() {
             return None;
         }
-        // Past the end of a row, the pointer takes the character closest to it.
         let offset = run
             .layout
             .index_for_position(position)
@@ -2277,10 +2056,8 @@ impl WindowSelectionState {
             .inside
             .then(|| endpoint.participant.clone())
             .flatten();
-        // A shift-click extends only within the containment it lands in.
         let previous_anchor = previous_anchor
             .filter(|anchor| self.containment_of(anchor).as_ref() == Some(&containment));
-        // Nor by the unit of a double or triple click there.
         if self.unit.as_ref().is_some_and(|unit| {
             self.containment_of(&unit.start)
                 .is_some_and(|unit_containment| unit_containment != containment)
@@ -2293,7 +2070,6 @@ impl WindowSelectionState {
         self.drag_containment = Some(containment);
         self.did_hit_text = anchor.inside_text || endpoint.inside_text;
         self.is_selecting = true;
-        // A shift-click after a double or triple click extends by its unit.
         if let Some(unit) = extend.then(|| self.unit.clone()).flatten() {
             self.extend_unit(&unit, position, endpoint, cx);
         }
@@ -2328,8 +2104,6 @@ impl WindowSelectionState {
         self.publish_snapshots(cx);
     }
 
-    /// The participant under `position`, or the nearest one before it. With
-    /// `within`, only participants in that containment count.
     fn endpoint(
         &mut self,
         position: Point<Pixels>,
@@ -2518,25 +2292,18 @@ impl WindowSelectionState {
         window: &Window,
         cx: &mut Context<Self>,
     ) {
-        // A finished gesture keeps its anchor for shift-click extension; only
-        // a live drag may scroll.
         if !self.is_selecting {
             return;
         }
         let Some((_, registration)) = self.anchor_registration() else {
             return;
         };
-        // Exactly one writer per drag: a participant that scrolls its own
-        // content is notified directly; anything else gets a synthetic wheel.
         if registration.self_scroll {
             self.auto_scroll.stop();
             self.update_participant_auto_scroll(position, cx);
             return;
         }
-        // Keeps the synthesized wheel event hit-testing inside the viewport.
         const HIT_TEST_INSET: Pixels = px(1.);
-        // No text is hidden in either direction, or the viewport leaves an
-        // empty clamp range below — stop.
         let Some(visible_bounds) = self.auto_scroll_viewport(&registration).filter(|bounds| {
             bounds.size.width >= HIT_TEST_INSET * 2. && bounds.size.height >= HIT_TEST_INSET * 2.
         }) else {
@@ -2561,9 +2328,6 @@ impl WindowSelectionState {
             let Some(position) = state.auto_scroll.last_drag_position else {
                 return;
             };
-            // Hold off once the container has shown, over a few ticks, that
-            // it has nowhere left to go; the next move of the finger asks
-            // again.
             const STALLED_TICKS: u8 = 3;
             let geometry = state
                 .anchor_registration()
@@ -2595,16 +2359,7 @@ impl WindowSelectionState {
         });
     }
 
-    /// The viewport a drag scrolls: between the nearest edges above and below
-    /// `anchor` that cut selectable text off. A clip that hides no text, such as
-    /// a rounded card around the anchor, is not an edge. A side with no hidden
-    /// text has no edge, so the pointer never reaches it and nothing scrolls
-    /// that way. `None` when no text is hidden at all.
-    ///
-    /// The edges stay where they are while the content scrolls, so a drag keeps
-    /// scrolling the same region after the anchor has moved out of view.
     fn auto_scroll_viewport(&self, anchor: &TextSelectionRegistration) -> Option<Bounds<Pixels>> {
-        // Farther than any pointer position, for a side with no edge.
         const NO_EDGE: Pixels = px(1e7);
         let anchor_mask = anchor.hitbox.content_mask.bounds;
         let mut top = None::<Pixels>;
@@ -2634,8 +2389,6 @@ impl WindowSelectionState {
         ))
     }
 
-    /// Drives the anchor participant's own scrolling, measured against the
-    /// visible portion of the participant's element bounds.
     fn update_participant_auto_scroll(&self, position: Point<Pixels>, cx: &mut App) {
         let Some((participant, registration)) = self.anchor_registration() else {
             return;
@@ -2659,7 +2412,6 @@ impl WindowSelectionState {
         participant.update(cx, |state, cx| state.set_auto_scroll(None, cx));
     }
 
-    /// The live participant owning the anchor of the current gesture.
     fn anchor_participant(&self) -> Option<Entity<SelectableTextState>> {
         self.anchor
             .as_ref()
@@ -2669,7 +2421,6 @@ impl WindowSelectionState {
             .upgrade()
     }
 
-    /// The anchor participant together with its current frame registration.
     fn anchor_registration(
         &self,
     ) -> Option<(Entity<SelectableTextState>, Rc<TextSelectionRegistration>)> {
@@ -2682,19 +2433,12 @@ impl WindowSelectionState {
         Some((participant, registration.registration))
     }
 
-    /// The containment of the participant `endpoint` lies in, `None` when no
-    /// participant registered this frame holds it.
     fn containment_of(&self, endpoint: &SelectionEndpoint) -> Option<Containment> {
         let id = endpoint.entity_id()?;
         let participants = self.participants.borrow();
         Some(participants.get(&id)?.registration.containment.clone())
     }
 
-    /// Where a press at `position` anchors, and the containment its drag
-    /// stays in. A press on a participant takes that participant's
-    /// containment, even where its text overflows the marked element. One
-    /// on blank space takes the innermost marked element under it, so the
-    /// fallback to a nearby participant never crosses into another region.
     fn press_endpoint(
         &mut self,
         position: Point<Pixels>,
@@ -2715,9 +2459,6 @@ impl WindowSelectionState {
         (endpoint, containment)
     }
 
-    /// The innermost element marked with
-    /// [`crate::base::ElementExt::contain_text_selection`] at `position`, `None`
-    /// outside every one. Without a window, by bounds alone (tests).
     fn containment_at(&self, position: Point<Pixels>, window: Option<&Window>) -> Containment {
         if self.containment_regions.is_empty() {
             return None;
@@ -2740,8 +2481,6 @@ impl WindowSelectionState {
 }
 
 #[derive(Default)]
-/// Non-owning window locator; retained [`TextSelection`] element state owns
-/// each live selection entity.
 struct SelectionStateRegistry(HashMap<gpui::WindowId, WeakEntity<WindowSelectionState>>);
 
 impl Global for SelectionStateRegistry {}
@@ -2751,22 +2490,14 @@ struct PendingTextSelectionScopes(HashMap<gpui::WindowId, TextSelectionScopeId>)
 
 impl Global for PendingTextSelectionScopes {}
 
-/// The element marked with [`crate::base::ElementExt::contain_text_selection`] that
-/// a participant was painted in, `None` outside any.
 type Containment = Option<GlobalElementId>;
 
-/// Where an element marked with [`crate::base::ElementExt::contain_text_selection`]
-/// was last drawn.
 struct ContainmentRegion {
     hitbox: Hitbox,
-    /// How many such elements enclose it.
     depth: usize,
-    /// When it was drawn: of two overlapping regions at the same depth, the
-    /// later is on top.
     drawn: u64,
 }
 
-/// What an element marks the participants painted inside it with.
 #[derive(Clone)]
 enum TextSelectionMark {
     Scope(TextSelectionScopeId),
@@ -2819,8 +2550,6 @@ fn current_text_selection_scope(
         .flatten()
 }
 
-/// How many elements marked with [`crate::base::ElementExt::contain_text_selection`]
-/// enclose the element being drawn.
 fn text_selection_containment_depth(window_id: gpui::WindowId, cx: &App) -> usize {
     cx.try_global::<TextSelectionScopeStacks>()
         .and_then(|stacks| stacks.0.get(&window_id))
@@ -2875,20 +2604,9 @@ fn with_text_selection_mark<T>(
     }
 }
 
-/// Window-level operations for text selection.
 pub struct TextSelection;
 
 impl TextSelection {
-    /// Returns whether `position` hits selectable text in the active scope.
-    ///
-    /// Uses the current frame's registered text geometry and hitboxes without
-    /// starting or changing a selection. Blank space and text outside the active
-    /// selection scope do not match. A containing control can yield a long press
-    /// to the window's text selection before claiming the gesture itself.
-    /// Call during pointer dispatch with the event's position, so the hitboxes
-    /// reflect the point being queried. Touch-selection controls and the
-    /// elements marked with [`crate::base::ElementExt::keep_text_selection`] do not
-    /// match.
     pub fn is_selectable_at(position: Point<Pixels>, window: &Window, cx: &mut App) -> bool {
         live_text_selection_state(window, cx).is_some_and(|state| {
             state.update(cx, |state, cx| {
@@ -2898,7 +2616,6 @@ impl TextSelection {
         })
     }
 
-    /// Returns the currently selected text in logical document order.
     pub fn selected_text(window: &mut Window, cx: &mut App) -> String {
         let Some(state) = live_text_selection_state(window, cx) else {
             return String::new();
@@ -2907,13 +2624,10 @@ impl TextSelection {
         resolve_copy_items(items, cx)
     }
 
-    /// Returns whether the window has a geometry selection or any participant
-    /// has an active participant-local selection such as select-all.
     pub fn has_selection(window: &mut Window, cx: &mut App) -> bool {
         live_text_selection_state(window, cx).is_some_and(|state| state.read(cx).has_selection(cx))
     }
 
-    /// Clears window selection and every participant's local selection.
     pub fn clear(window: &mut Window, cx: &mut App) {
         if let Some(state) = live_text_selection_state(window, cx) {
             let handlers = state.update(cx, |state, cx| state.clear_state(cx));
@@ -2921,22 +2635,16 @@ impl TextSelection {
         }
     }
 
-    /// Clears selection for a known window identifier.
-    ///
-    /// Prefer [`Self::clear`] when a window reference is available. This
-    /// narrow entry point supports hosts retiring deprecated window wrappers.
     pub fn clear_for_window(window_id: gpui::WindowId, cx: &mut App) {
         clear_window_text_selection(window_id, cx);
     }
 
-    /// Ends the current drag while leaving its selection visible.
     pub fn end(window: &mut Window, cx: &mut App) {
         if let Some(state) = live_text_selection_state(window, cx) {
             state.update(cx, |state, cx| state.end(cx));
         }
     }
 
-    /// Activates the opaque selection scope for this window.
     pub fn activate_scope(scope: TextSelectionScopeId, window: &mut Window, cx: &mut App) {
         let Some(state) = WindowSelectionState::existing(window, cx) else {
             if !cx.has_global::<PendingTextSelectionScopes>() {
@@ -2955,17 +2663,12 @@ impl TextSelection {
     }
 }
 
-/// A zero-sized root layer which enables text selection for a window.
-///
-/// Mount one as the root's first child. Its stable `"window-text-selection"`
-/// element identity retains the window-local selection entity across frames.
 pub struct TextSelectionLayer;
 
 pub(crate) fn keep_text_selection(id: ElementId) -> impl IntoElement {
     KeepTextSelection { id }
 }
 
-/// Covers its parent with a hitbox where a press keeps the selection.
 struct KeepTextSelection {
     id: ElementId,
 }
@@ -2989,8 +2692,6 @@ impl Element for KeepTextSelection {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
-        // Without an inset, an absolute child starts after the padding but is
-        // still sized to the padding box, overhanging the far edges.
         let mut style = Style::default();
         style.position = gpui::Position::Absolute;
         style.inset.top = px(0.).into();
@@ -3008,7 +2709,6 @@ impl Element for KeepTextSelection {
         window: &mut Window,
         cx: &mut App,
     ) -> Self::PrepaintState {
-        // `Normal`: the element under it is still hovered and clicked.
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
         if let (Some(id), Some(state)) = (id, WindowSelectionState::existing(window, cx)) {
             state.update(cx, |state, _| {
@@ -3047,9 +2747,6 @@ pub(crate) fn contain_text_selection(id: ElementId, element: impl IntoElement) -
     }
 }
 
-/// Keeps a selection that starts in its subtree inside it, and one that starts
-/// outside out of it. Its global id tells the subtrees apart from frame to
-/// frame; its hitbox tells which one a press on blank space is in.
 struct TextSelectionContainment {
     id: ElementId,
     element: AnyElement,
@@ -3094,9 +2791,6 @@ impl Element for TextSelectionContainment {
         self.with_mark(id, window, cx, |element, window, cx| {
             element.prepaint(window, cx)
         });
-        // Above its children, so that one which occludes the content under
-        // it does not hide the region; `Normal`, so that they are still
-        // hovered and clicked. An overlay drawn later still covers it.
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
         if let (Some(id), Some(state)) = (id, WindowSelectionState::existing(window, cx)) {
             state.update(cx, |state, _| {
@@ -3284,8 +2978,6 @@ fn retain_text_selection_state(
             (state.clone(), state)
         },
     );
-    // Registered once: writing the global again every frame would change it,
-    // and every view that reads it, on every frame.
     let registered = cx.has_global::<SelectionStateRegistry>()
         && cx
             .global::<SelectionStateRegistry>()
@@ -3329,8 +3021,6 @@ fn schedule_selection_frame(
             let stale = state
                 .read(cx)
                 .stale_participants(state.read(cx).layer_painted.get());
-            // Retiring an endpoint is a real selection change. Ordinary
-            // frame publication does not write the shared window entity.
             let mut handlers = if state.read(cx).endpoint_departed(&stale) {
                 state.update(cx, |state, cx| state.clear_state(cx))
             } else {
@@ -3362,13 +3052,8 @@ fn schedule_selection_frame(
             }
             dispatch_clear_handlers(handlers, cx);
             if refresh_order {
-                // GPUI does not expose the position of a replayed subtree in
-                // paint order. Recover it once after an incomplete topology
-                // change, not on ordinary partial selection redraws.
                 window.refresh();
             }
-            // Direct participant scrolling produces no wheel event. Refresh
-            // the held cursor after paint registers the new scroll geometry.
             if state.read(cx).refresh_held_cursor.replace(false) && state.read(cx).is_selecting {
                 state.update(cx, |state, cx| {
                     state.update_in_window(window.mouse_position(), window, cx);
@@ -3391,17 +3076,12 @@ fn paint_text_selection(state: &Entity<WindowSelectionState>, window: &mut Windo
         if event.button != MouseButton::Left {
             return;
         }
-        // Windows reports presses on the native title bar and resize frame
-        // in client coordinates outside the viewport. Those start a window
-        // move or resize, never a text selection, and must not clear one.
         if !press_is_in_viewport(event.position, window) {
             return;
         }
         let Some(state) = mouse_down_state.upgrade() else {
             return;
         };
-        // A press on a handle, the edit menu or a control acts on the
-        // selection; it must not clear it.
         if state.read(cx).keeps_selection_at(event.position, window) {
             return;
         }
@@ -3417,8 +3097,6 @@ fn paint_text_selection(state: &Entity<WindowSelectionState>, window: &mut Windo
             });
             dispatch_clear_handlers(handlers, cx);
 
-            // Selection layers share this latch for one dispatch. A release
-            // may be stopped by a child or occur outside the window.
             let latch = state.downgrade();
             cx.defer(move |cx| {
                 if let Some(state) = latch.upgrade() {
@@ -3449,8 +3127,6 @@ fn paint_text_selection(state: &Entity<WindowSelectionState>, window: &mut Windo
         }
     });
 
-    // Every touch is offered as a drag first; that is how a tap's mouse
-    // events are later told apart from a mouse's.
     window.on_mouse_event(move |event: &TouchDragEvent, phase, _, cx| {
         if phase.capture() && event.phase == TouchPhase::Started {
             GlobalState::note_touch(cx);
@@ -3468,7 +3144,6 @@ fn paint_text_selection(state: &Entity<WindowSelectionState>, window: &mut Windo
         if phase.bubble()
             && event.pressed_button == Some(MouseButton::Left)
             && let Some(state) = mouse_move_state.upgrade()
-            // Moving the pointer only moves a selection being made.
             && state.read(cx).is_selecting
         {
             state.update(cx, |state, cx| {
@@ -3489,9 +3164,6 @@ fn paint_text_selection(state: &Entity<WindowSelectionState>, window: &mut Windo
 
     let mouse_up_state = state.downgrade();
     window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
-        // Capture, not bubble: a control under the pointer (a button, a
-        // terminal) may stop the release from propagating, and the selection
-        // must still end.
         if phase.capture()
             && let Some(state) = mouse_up_state.upgrade()
         {
@@ -3507,7 +3179,6 @@ fn paint_text_selection(state: &Entity<WindowSelectionState>, window: &mut Windo
         if phase.capture() {
             return;
         }
-        // A scroll only moves a selection being made under the pointer.
         if phase.bubble() && state.read(cx).is_selecting {
             let position = window.mouse_position();
             state.update(cx, |state, cx| state.update_in_window(position, window, cx));

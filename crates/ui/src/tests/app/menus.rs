@@ -7,7 +7,6 @@ use gpui::{
 };
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::{Op, SelectMode, ThreadOp, WindowOp};
-use kg_kit::component::WindowExt as _;
 use kg_kit::component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 
 use crate::kagan::actions::{About, Close, Docs, Hide, HideOthers, Minimize, Quit, ShowAll, Zoom};
@@ -705,8 +704,10 @@ fn is_action<T: gpui::Action>(item: &OwnedMenuItem) -> bool {
 }
 
 fn dialog(cx: &mut TestAppContext, window: AnyWindowHandle) -> bool {
-    cx.update_window(window, |_, window, cx| window.has_active_dialog(cx))
-        .unwrap()
+    cx.update_window(window, |_, window, cx| {
+        crate::design::modal::is_open(window, cx)
+    })
+    .unwrap()
 }
 
 fn pid(cx: &mut TestAppContext, id: &kg_domain::ThreadId) -> Option<u32> {

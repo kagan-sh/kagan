@@ -4,13 +4,9 @@ use gpui::{Action, AnyElement, App, IntoElement, SharedString, Window};
 
 use crate::component::{Disableable, Icon};
 
-/// A single command in a [`crate::component::command::Command`] palette.
-///
 pub struct CommandItem {
     label: Option<SharedString>,
     keywords: Vec<SharedString>,
-    /// Boxed: an [`Icon`] carries a whole `StyleRefinement`, which would make
-    /// every item — and so the palette's item vector — kilobytes wide.
     pub(crate) icon: Option<Box<Icon>>,
     pub(crate) action: Option<Box<dyn Action>>,
     pub(crate) checked: bool,
@@ -33,7 +29,6 @@ impl Clone for CommandItem {
 }
 
 impl CommandItem {
-    /// Create an empty command item.
     pub fn new() -> Self {
         Self {
             label: None,
@@ -46,37 +41,26 @@ impl CommandItem {
         }
     }
 
-    /// Set the label to display and search.
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
         self.label = Some(label.into());
         self
     }
 
-    /// Set the leading icon.
     pub fn icon(mut self, icon: impl Into<Icon>) -> Self {
         self.icon = Some(Box::new(icon.into()));
         self
     }
 
-    /// Set the Action dispatched when this item is clicked or confirmed.
-    ///
-    /// The Action's active keybinding is also shown by the default row.
     pub fn action(mut self, action: Box<dyn Action>) -> Self {
         self.action = Some(action);
         self
     }
 
-    /// Mark this item as the chosen one, drawing a check at the right end of
-    /// the row.
-    ///
-    /// A resolved Action binding takes that slot, so an item with one shows no
-    /// check.
     pub fn checked(mut self, checked: bool) -> Self {
         self.checked = checked;
         self
     }
 
-    /// Add extra terms the search matches against, besides the label.
     pub fn keywords<I, S>(mut self, keywords: I) -> Self
     where
         I: IntoIterator<Item = S>,
@@ -87,11 +71,6 @@ impl CommandItem {
         self
     }
 
-    /// Replace the row content (icon and label) with a lazily built child.
-    ///
-    /// The builder may run more than once for measurement and rendering, so it
-    /// must be side-effect-free. Custom children own their complete visual
-    /// presentation, including any keybinding hint.
     pub fn child<F, E>(mut self, builder: F) -> Self
     where
         F: Fn(&mut Window, &mut App) -> E + 'static,
@@ -103,12 +82,10 @@ impl CommandItem {
         self
     }
 
-    /// Whether this item is non-interactive.
     pub(crate) fn is_disabled(&self) -> bool {
         self.disabled
     }
 
-    /// Whether this item matches a query that has already been lowercased.
     pub(crate) fn matches_lowercase(&self, query_lower: &str) -> bool {
         if query_lower.is_empty() {
             return true;
@@ -127,13 +104,6 @@ impl CommandItem {
         self.label.as_ref()
     }
 
-    /// Whether `other` filters and measures exactly like this item, so a
-    /// palette can keep its rows and row sizes when a host re-render rebuilds
-    /// an unchanged model.
-    ///
-    /// An item with a custom child never counts as unchanged, even when it is
-    /// a clone sharing the same closure: the child can read state outside the
-    /// item, so only laying it out again tells whether its height changed.
     pub(crate) fn same_layout(&self, other: &Self) -> bool {
         self.content.is_none()
             && other.content.is_none()
@@ -184,9 +154,6 @@ impl Disableable for CommandItem {
     }
 }
 
-/// A titled section of [`CommandItem`]s.
-///
-/// The heading is hidden while every item in the group is filtered out.
 pub struct CommandGroup {
     heading: Option<SharedString>,
     pub(crate) items: Vec<CommandItem>,
@@ -202,7 +169,6 @@ impl Clone for CommandGroup {
 }
 
 impl CommandGroup {
-    /// Create a new group without a label.
     pub fn new() -> Self {
         Self {
             heading: None,
@@ -210,25 +176,21 @@ impl CommandGroup {
         }
     }
 
-    /// Set the label displayed above the group's items.
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
         self.heading = Some(label.into());
         self
     }
 
-    /// Add an item to the group.
     pub fn item(mut self, item: CommandItem) -> Self {
         self.items.push(item);
         self
     }
 
-    /// Add multiple items to the group.
     pub fn items(mut self, items: impl IntoIterator<Item = CommandItem>) -> Self {
         self.items.extend(items);
         self
     }
 
-    /// The heading of the group, when it has one.
     pub fn heading(&self) -> Option<&SharedString> {
         self.heading.as_ref()
     }
@@ -244,22 +206,13 @@ impl CommandGroup {
     }
 }
 
-/// A top-level entry in a [`crate::component::command::Command`].
 pub enum CommandEntry {
-    /// A single ungrouped item.
     Item(CommandItem),
-    /// A titled group of items.
     Group(CommandGroup),
-    /// A divider between groups.
-    ///
-    /// A separator that ends up leading, trailing, or next to another
-    /// separator once the query has filtered the list is not rendered.
     Separator,
 }
 
 impl CommandEntry {
-    /// Whether `other` produces the same rows and row sizes as this entry for
-    /// any query. See [`CommandItem::same_layout`].
     pub(crate) fn same_layout(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Item(item), Self::Item(other)) => item.same_layout(other),

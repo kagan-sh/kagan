@@ -1,6 +1,5 @@
 use std::ops::{Range, RangeBounds};
 
-/// A selection in the text, represented by start and end byte indices.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Default)]
 pub struct Selection {
     pub start: usize,
@@ -20,13 +19,11 @@ impl Selection {
         self.start == self.end
     }
 
-    /// Clears the selection, setting start and end to 0.
     pub fn clear(&mut self) {
         self.start = 0;
         self.end = 0;
     }
 
-    /// Checks if the given offset is within the selection range.
     pub fn contains(&self, offset: usize) -> bool {
         offset >= self.start && offset < self.end
     }
@@ -144,14 +141,12 @@ impl Selections {
         }
     }
 
-    /// Returns the active selection.
     pub(super) fn active(&self) -> &CursorSelection {
         self.selections
             .first()
             .expect("Selections always has at least one selection")
     }
 
-    /// Returns a mutable reference to the active selection.
     pub(super) fn active_mut(&mut self) -> &mut CursorSelection {
         self.selections
             .first_mut()
@@ -162,46 +157,34 @@ impl Selections {
         self.selections.iter()
     }
 
-    /// Returns the number of selections (always `>= 1`).
     pub(super) fn len(&self) -> usize {
         self.selections.len()
     }
 
-    /// Returns true when there is exactly one selection.
     pub(super) fn is_single(&self) -> bool {
         self.selections.len() == 1
     }
 
-    /// Generates a new unique cursor id.
     pub(super) fn generate_id(&mut self) -> CursorId {
         let id = CursorId::new(self.next_id);
         self.next_id += 1;
         id
     }
 
-    /// Adds an additional selection.
     pub(super) fn add(&mut self, selection: CursorSelection) {
         self.selections.push(selection);
     }
 
-    /// Replaces all selections. Ignores an empty vec to keep the
-    /// "always at least one selection" invariant.
     pub(super) fn replace_all(&mut self, selections: Vec<CursorSelection>) {
         if !selections.is_empty() {
             self.selections = selections;
         }
     }
 
-    /// Removes every selection except the active one (index 0).
     pub(super) fn remove_all_but_active(&mut self) {
         self.selections.truncate(1);
     }
 
-    /// Merges overlapping selections.
-    ///
-    /// Selections are sorted by start and folded together when they overlap.
-    /// The active selection is preserved, propagated onto
-    /// the merged result if it was absorbed, and re-fronted afterwards.
     pub(super) fn merge_overlapping(&mut self) {
         if self.selections.len() <= 1 {
             return;
@@ -215,14 +198,12 @@ impl Selections {
         for selection in &self.selections {
             if let Some(last) = merged.last_mut() {
                 if selection.start <= last.end {
-                    // Overlapping or adjacent, extend the last one.
                     let did_merge = selection.start != last.start || selection.end != last.end;
                     last.end = last.end.max(selection.end);
                     if selection.id == active_id {
                         last.id = active_id;
                         last.reversed = selection.reversed;
                     }
-                    // Reset the column anchor on a real merge.
                     if did_merge {
                         last.column_anchor = None;
                     }
@@ -232,7 +213,6 @@ impl Selections {
             merged.push(*selection);
         }
 
-        // Re-front the active selection so it stays at index 0.
         if let Some(pos) = merged.iter().position(|s| s.id == active_id) {
             merged.swap(0, pos);
         }

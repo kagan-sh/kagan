@@ -25,7 +25,7 @@ use kg_domain::{
     ProjectId,
 };
 use kg_kit::component::scroll::{Scrollbar, ScrollbarMode};
-use kg_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
+use kg_kit::component::{ActiveTheme as _, v_flex};
 
 use super::Kagan;
 use super::screen::FocusReturn;
@@ -401,36 +401,36 @@ impl Page {
         let focus = cx.focus_handle().tab_stop(true);
         let footer_focus = focus.clone();
         let title = SharedString::from(format!("Delete the automation “{name}”?"));
-        window.open_alert_dialog(cx, move |dialog, _, cx| {
-            let page = page.clone();
-            let id = id.clone();
-            dialog
-                .title(title.clone())
-                .footer(crate::kagan::controls::confirm_footer(
+        crate::design::modal::Modal::new()
+            .title(title)
+            .footer(move |_, cx| {
+                crate::kagan::controls::confirm_footer(
                     "automation-delete",
                     "Delete",
                     &footer_focus,
                     cx.theme().danger,
                     cx.theme().danger_foreground,
                     cx,
-                ))
-                .on_ok(move |_, window, cx| {
-                    _ = page.update(cx, |page, cx| {
-                        crate::kagan::person::with_person_action(|action| {
-                            page.send_person_only(
-                                Op::Automation(AutomationOp::Delete {
-                                    id: id.clone(),
-                                    confirmed: true,
-                                }),
-                                action,
-                                window,
-                                cx,
-                            );
-                        });
+                )
+                .into_any_element()
+            })
+            .on_ok(move |window, cx| {
+                _ = page.update(cx, |page, cx| {
+                    crate::kagan::person::with_person_action(|action| {
+                        page.send_person_only(
+                            Op::Automation(AutomationOp::Delete {
+                                id: id.clone(),
+                                confirmed: true,
+                            }),
+                            action,
+                            window,
+                            cx,
+                        );
                     });
-                    true
-                })
-        });
+                });
+                true
+            })
+            .open(window, cx);
         window.focus(&focus, cx);
     }
 

@@ -1,7 +1,7 @@
 use std::cell::{Cell, RefCell};
 
-use gpui::{App, AppContext as _, Global};
-use kg_kit::component::{ActiveTheme as _, WindowExt as _};
+use gpui::{App, AppContext as _, Global, IntoElement as _};
+use kg_kit::component::ActiveTheme as _;
 
 use super::controls::confirm_footer;
 use super::show;
@@ -54,8 +54,10 @@ fn present(cx: &mut App) {
     }
     if cx.has_global::<QuitPrompt>() {
         let open = super::front(cx).is_some_and(|(handle, _)| {
-            cx.update_window(handle, |_, window, cx| window.has_active_dialog(cx))
-                .unwrap_or(false)
+            cx.update_window(handle, |_, window, cx| {
+                crate::design::modal::is_open(window, cx)
+            })
+            .unwrap_or(false)
         });
         if open {
             return;
@@ -95,29 +97,30 @@ fn open_quit_prompt(handle: gpui::AnyWindowHandle, running: usize, cx: &mut App)
     cx.set_global(QuitPrompt);
     let focus = cx.focus_handle();
     let opened = cx.update_window(handle, move |_, window, cx| {
-        let quit = focus.clone();
-        window.open_alert_dialog(cx, move |dialog, _, cx| {
-            let description = description.clone();
-            dialog
-                .title("Quit kagan?")
-                .description(description)
-                .footer(confirm_footer(
+        let footer_focus = focus.clone();
+        crate::design::modal::Modal::new()
+            .title("Quit kagan?")
+            .description_text(description)
+            .footer(move |_, cx| {
+                confirm_footer(
                     "quit",
                     "Quit",
-                    &quit,
+                    &footer_focus,
                     cx.theme().danger,
                     cx.theme().danger_foreground,
                     cx,
-                ))
-                .on_ok(|_, _, cx| {
-                    accept(cx);
-                    true
-                })
-                .on_cancel(|_, _, cx| {
-                    decline(cx);
-                    true
-                })
-        });
+                )
+                .into_any_element()
+            })
+            .on_ok(|_, cx| {
+                accept(cx);
+                true
+            })
+            .on_cancel(|_, cx| {
+                decline(cx);
+                true
+            })
+            .open(window, cx);
         window.focus(&focus, cx);
     });
     if opened.is_err() {

@@ -2,12 +2,8 @@ use gpui::{App, Entity, IntoElement, RenderOnce, Window};
 
 use super::{InputBaseState, TextareaMode};
 
-/// State for editing ordinary multi-line text.
-///
-/// This is the shared editing engine in its multi-line kind.
 pub type TextareaState = InputBaseState<TextareaMode>;
 
-/// An unstyled ordinary multi-line text input.
 #[derive(IntoElement)]
 pub struct Textarea {
     state: Entity<TextareaState>,

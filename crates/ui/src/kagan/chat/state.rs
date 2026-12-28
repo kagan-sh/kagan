@@ -20,8 +20,6 @@ use super::part;
 use super::{draft, embed};
 use crate::design::note::ComposerNote;
 
-// The box's own keys, taken before the text area's bindings and the window's Escape: lists take
-// arrows and Enter while open, and Backspace at caret 0 pops the last thread reference pill.
 fn box_keys(window: &Window, cx: &mut Context<ChatView>) -> Subscription {
     let this = cx.weak_entity();
     let here = window.window_handle();
@@ -143,16 +141,11 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) -> Self {
         let prompt = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, BOX_ROWS));
-        // Back in this thread, the box holds the draft waiting for it, with the caret after it.
-        // A box built for a thread starts with an empty history, so the restore is not an edit.
         let restored = restore_draft(&thread, &prompt, window, cx);
         let prompt_watch = cx.subscribe_in(&prompt, window, |this, _, event, window, cx| {
             this.prompt_event(event, window, cx);
         });
         let scroller = cx.new(|cx| MessageScrollerState::new(0, cx));
-        // The list lives inside this view's element tree, so a scroll that changes what the
-        // scroller draws (the jump button, the bottom fade) has to bring the view back, and a
-        // scroll to the top asks for the page above it.
         let scroller_watch = cx.observe(&scroller, |this, _, cx| {
             this.older_at_top(cx);
             if this.frame.scroller_quiet {
@@ -164,8 +157,6 @@ impl ChatView {
         let keys = box_keys(window, cx);
         let chat = cx.weak_entity();
         let cards = cx.new(|_| Cards::new(chat));
-        // A permission this thread waits on takes the box's place, so the card comes and goes
-        // with the questions, not with the transcript.
         let attention = attention::global(cx);
         let questions = cx.observe_in(&attention, window, |this, _, window, cx| {
             this.question_left(window, cx);
@@ -241,8 +232,6 @@ impl ChatView {
         &self.thread
     }
 
-    // What the list reports: how many rows it holds, the row at the top, and whether the reader
-    // has left the tail. The indicator draws from this state.
     #[cfg(test)]
     pub(crate) fn scroller_state(&self, cx: &App) -> (usize, usize, bool) {
         let state = self.scroller.read(cx);
@@ -270,8 +259,6 @@ impl ChatView {
         cx.notify();
     }
 
-    // Review comments land in the box, under whatever the person already typed, so they read and
-    // send them from there.
     pub(in crate::kagan) fn paste_review(
         &mut self,
         text: &str,
@@ -286,7 +273,6 @@ impl ChatView {
         draft::text(&self.thread, next.clone(), cx);
         let end = next.len();
         self.set_draft(next, window, cx);
-        // The caret waits after the comments, so the person's next word does not land inside them.
         self.prompt
             .update(cx, |prompt, cx| prompt.set_selected_range(end..end, cx));
         let focus = self.prompt.read(cx).focus_handle(cx);
@@ -312,9 +298,6 @@ impl ChatView {
         }
     }
 
-    // A chat shown again keeps its fold and starts where a fresh one did: at its newest row, with
-    // the draft waiting rather than as an undo step. A first page that failed is
-    // read again, because the view is kept and nothing else would read it.
     pub(crate) fn reshown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.visible = true;
         self.history.reset();
@@ -354,7 +337,6 @@ impl ChatView {
             .plan()
             .map(|(id, entries)| (id, entries.to_vec()));
         self.cards.update(cx, |cards, cx| cards.set_plan(plan, cx));
-        // A turn held on a permission is not working: the card is the one thing to do.
         self.working =
             self.answering(cx) && self.asked(cx).is_none() && !self.transcript.live_last();
         let desired = self.transcript.rows.len()
@@ -413,8 +395,6 @@ impl ChatView {
         }
     }
 
-    // Starts the one ticker when a busy row begins counting and lets it stop with the last one,
-    // so a running step's time moves every second without an event and an idle chat wakes for nothing.
     pub(super) fn tick(&mut self, cx: &mut Context<Self>) {
         self.ticker.live = self.visible && self.transcript.ticking(self.busy(cx));
         if !self.ticker.live || self.ticker.running {
@@ -487,18 +467,11 @@ impl ChatView {
         cx.notify();
     }
 
-    // A release over the transcript copies the words its window selection crossed; the prompt box
-    // is the person's own field and keeps its selection, so it never comes here.
     pub(super) fn copied_release(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !TextSelection::has_selection(window, cx) {
             return;
         }
         let text = TextSelection::selected_text(window, cx);
-        // The kit took the keyboard to select the words, and a copied page leaves it nowhere, so
-        // the center's box takes it back: the next keystroke and Enter continue the draft. The
-        // text is read first, because focusing can clear the selection, and the move waits for
-        // the release's own handlers so nothing later in the dispatch can take it back. An embed
-        // never takes the window's keyboard.
         if self.place == Place::Center {
             cx.defer_in(window, |this, window, cx| {
                 let focus = this.prompt.read(cx).focus_handle(cx);
@@ -508,8 +481,6 @@ impl ChatView {
         cx.emit(ChatRequest::Copied(text));
     }
 
-    // A copy made elsewhere drops the box's highlight, and the caret stays where the selection
-    // ended, so the next keystroke continues the draft.
     pub(in crate::kagan) fn say_copied(&mut self, cx: &mut Context<Self>) {
         self.prompt.update(cx, |prompt, cx| {
             let end = prompt.selected_range().end;

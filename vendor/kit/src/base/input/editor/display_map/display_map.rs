@@ -1,4 +1,3 @@
-/// DisplayMap: soft-wrap coordinate mapping for text inputs.
 use std::ops::Range;
 
 use gpui::{App, Font, Pixels};
@@ -31,8 +30,6 @@ impl DisplayMap {
         self.wrap_map.wrap_pos_to_buffer_pos(wrap_pos)
     }
 
-    /// A number that changes whenever a buffer line may have taken different
-    /// display rows: an edit or a rewrap.
     #[inline]
     pub fn version(&self) -> usize {
         self.wrap_map.wrapper().version()
@@ -47,17 +44,14 @@ impl DisplayMap {
         self.wrap_map.wrap_row_to_buffer_line(display_row)
     }
 
-    /// Get the display row range for a buffer line: [start, end)
     pub fn buffer_line_to_display_row_range(&self, line: usize) -> Option<Range<usize>> {
         Some(self.wrap_map.buffer_line_to_wrap_row_range(line))
     }
 
-    /// First display row of a buffer line.
     pub fn buffer_line_to_display_row(&self, line: usize) -> usize {
         self.wrap_map.buffer_line_to_first_wrap_row(line)
     }
 
-    /// The display row clamped to the laid-out rows.
     pub(crate) fn text_display_row(&self, display_row: usize, _forward: bool) -> usize {
         display_row.min(self.display_row_count().saturating_sub(1))
     }
@@ -93,10 +87,6 @@ impl DisplayMap {
 
     pub fn set_wrapping_indent(&mut self, wrapping_indent: WrappingIndent, cx: &mut App) {
         self.wrap_map.set_wrapping_indent(wrapping_indent, cx);
-    }
-
-    pub(crate) fn set_tab_size(&mut self, tab_size: usize, cx: &mut App) {
-        self.wrap_map.set_tab_size(tab_size, cx);
     }
 
     pub fn set_font(&mut self, font: Font, font_size: Pixels, cx: &mut App) {

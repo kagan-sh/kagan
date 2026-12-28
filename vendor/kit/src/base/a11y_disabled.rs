@@ -1,15 +1,8 @@
-//! Disabled semantics on a control's accessibility node.
-//!
-//! GPUI has no `aria_disabled` setter, so a disabled control would reach
-//! assistive technology as one that accepts input. [`A11yDisabledExt`] wraps the
-//! control's root element without adding a layout node, a focus stop or an
-//! accessibility node, and only marks the node it writes disabled.
 use gpui::{
     App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, InteractiveElement,
     Interactivity, IntoElement, LayoutId, Pixels, Window, accesskit,
 };
 
-/// A control's root element whose accessibility node may be marked disabled.
 pub struct A11yDisabled<E> {
     inner: E,
     disabled: bool,
@@ -21,10 +14,6 @@ impl<E> A11yDisabled<E> {
     }
 }
 
-/// Marks a control's accessibility node disabled while `disabled` is true.
-///
-/// Call it at the end of the control's builder chain. With `test-support`, the
-/// wrapper goes inside the observation, so its snapshot reports the flag too.
 pub trait A11yDisabledExt: Sized {
     type Output: IntoElement;
 

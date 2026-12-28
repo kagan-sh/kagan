@@ -58,8 +58,6 @@ pub(super) fn tab_body(
             .size_full()
             .when(!page, |body| body.p(pad))
             .when(page, gpui::Styled::overflow_hidden)
-            // A web page is native and takes the mouse the window never sees, so it starts 8 points
-            // inside the drawer, clear of the seam's divider band.
             .when(slot.web.is_some(), |body| {
                 body.pl(gpui::px(crate::design::fixed::PAGE_INSET))
             })
@@ -231,13 +229,10 @@ fn tab_width(title: &str, tab: &Tab, count: Option<usize>, window: &mut Window, 
         + crate::design::geometry::shell::RIGHT_TAB_SLACK
 }
 
-// The points the tabs get: the panel's drawn width, less the bar's two side paddings and each
-// button with the gap before it.
 fn tab_room(pane: f32, buttons: &[f32], gap: f32, sides: f32) -> f32 {
     pane - sides - buttons.iter().map(|width| width + gap).sum::<f32>()
 }
 
-// The room the tabs have, taken from the width the panel is drawn at, for the buttons beside them.
 fn room(kagan: &Kagan, cx: &App, door: bool, overflow: bool, full: bool) -> f32 {
     let pane = kagan.right_pane_width(cx);
     let mut buttons = [0.; 3];
@@ -271,7 +266,6 @@ fn right_pad(kagan: &Kagan, cx: &App) -> f32 {
     }
 }
 
-// In Full screen the drawer takes the window's top-left, where macOS draws its window buttons.
 fn leading_inset(kagan: &Kagan) -> f32 {
     if cfg!(target_os = "macos") && kagan.full_screen() {
         fixed::TRAFFIC_LIGHT_INSET
@@ -280,8 +274,6 @@ fn leading_inset(kagan: &Kagan) -> f32 {
     }
 }
 
-// The whole tabs the row draws, in order: the waiting Questions tab and the chosen tab always,
-// then every other tab that still fits. What is left over becomes the `+N` gate.
 fn run(widths: &[f32], room: f32, chosen: Option<usize>, waiting: Option<usize>) -> Vec<usize> {
     let gap = fixed::GAP_TIGHT;
     let mut kept: Vec<usize> = waiting.into_iter().collect();
@@ -291,8 +283,6 @@ fn run(widths: &[f32], room: f32, chosen: Option<usize>, waiting: Option<usize>)
         kept.push(chosen);
     }
     kept.sort_unstable();
-    // Both tabs the row never drops count against the room first, so a tab drawn in between
-    // cannot push one of them past the row's edge.
     let mut used: f32 = kept
         .iter()
         .enumerate()
@@ -347,8 +337,6 @@ fn built_in_tab(
         .id(ElementId::Name(id.into()))
         .ui_container()
         .flex_none()
-        // A click switches the body and leaves the keyboard where it was: typing keeps going to the
-        // terminal, and the window keys keep working. Only the keyboard's own walk takes a tab.
         .capture_any_mouse_down(|_, window, _| window.prevent_default())
         .child(tab)
         .into_any_element()
@@ -484,7 +472,6 @@ mod tests {
     use crate::design::geometry::shell::RIGHT_DEFAULT_WIDTH;
     use crate::theme::fixed;
 
-    // The bar pads 8 each side and leaves a 2-point gap before each button.
     #[test]
     fn the_tabs_get_the_panel_less_its_padding_buttons_and_gaps() {
         assert!((tab_room(320., &[32., 24., 24.], 2., 16.) - 218.).abs() < 0.01);
@@ -492,7 +479,6 @@ mod tests {
         assert!((tab_room(320., &[24.], 2., 16.) - 278.).abs() < 0.01);
     }
 
-    // Two tabs of 60 fit in 124 points: 60 + 2 + 60.
     #[test]
     fn a_waiting_questions_tab_and_the_chosen_one_are_always_drawn() {
         let widths = vec![60., 60., 60., 60.];
@@ -509,8 +495,6 @@ mod tests {
         assert_eq!(run(&widths, 121., Some(1), Some(0)), vec![0, 1]);
     }
 
-    // The drawer's 280 points leave 212 beside the add and Full screen controls, or 178 with the
-    // overflow count too; a tab past the room is gated, not drawn and cut.
     #[test]
     fn a_tab_past_the_280_point_drawers_room_is_gated() {
         let room = tab_room(

@@ -25,7 +25,6 @@ use crate::theme::{FOCUS_WIDTH, TypeScale as _, quiet_ink};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-// What a message row carries: its own content, and the time and author its accessible name uses.
 #[derive(Clone, Copy)]
 pub(super) struct Said<'a> {
     pub(super) id: u64,
@@ -69,7 +68,6 @@ pub(super) fn message_view(
         .iter()
         .filter(|item| match &item.attachment {
             Attachment::Image { .. } => true,
-            // A file the person attached is a card; a file the prompt named is a chip.
             Attachment::File { uri, .. } => !uri.starts_with("file://"),
             Attachment::Mention { .. } => false,
         })
@@ -106,7 +104,6 @@ pub(super) fn message_view(
         .group("chat-message")
         .track_focus(&focus)
         .tab_stop(true)
-        // Enter or Space on a message the keyboard is on copies it, as its chip's Copy does.
         .on_key_down(move |event: &gpui::KeyDownEvent, _, cx| {
             if matches!(event.keystroke.key.as_str(), "enter" | "space") {
                 cx.write_to_clipboard(ClipboardItem::new_string(copied.to_string()));
@@ -124,8 +121,6 @@ pub(super) fn message_view(
         .into_any_element()
 }
 
-// The prose keeps a readable measure; a code block or a table takes the whole column. A person's
-// bubble is narrower than the measure, so its blocks keep the bubble's own width.
 fn words(said: Said<'_>, available: Option<f32>, cx: &mut App) -> Option<AnyElement> {
     let Said {
         id,
@@ -146,8 +141,6 @@ fn words(said: Said<'_>, available: Option<f32>, cx: &mut App) -> Option<AnyElem
     Some(
         div()
             .id(ids::named("message-words", id))
-            // The column sizes this box to the bubble's width, never to the paragraph's longest
-            // line: a width only the content decides would let a long line paint past the bubble.
             .relative()
             .w_full()
             .min_w_0()
@@ -161,7 +154,6 @@ fn words(said: Said<'_>, available: Option<f32>, cx: &mut App) -> Option<AnyElem
     )
 }
 
-// An agent's words can hold a prototype fence; the person's own words stay words.
 fn words_view(
     id: u64,
     text: &SharedString,
@@ -179,7 +171,6 @@ fn words_view(
     );
     let view = crate::kagan::browser::links::chat_links(view, chat);
     let column = match blocks {
-        // A person's words are a bubble's text, not a reply that can hold a page.
         prose::Blocks::Box => return view.into_any_element(),
         prose::Blocks::Column(width) => width,
     };
@@ -188,8 +179,6 @@ fn words_view(
         super::prototype::claim(node, parse, &prototype_thread, id)
     })
     .markdown_block_renderer(super::prototype::NAME, move |node, window, cx| {
-        // A frame is a block, so it keeps the transcript's column while the prose holds its
-        // own measure.
         div()
             .w(px(column))
             .child(super::prototype::draw(node, window, cx))
@@ -197,8 +186,6 @@ fn words_view(
     .into_any_element()
 }
 
-// The keyboard's ring, drawn on an eight-point padding around what the row draws: the whole agent
-// message, or a person's bubble and chip. Over the box, so focusing re-wraps nothing.
 fn ring(radius: f32, cx: &App) -> AnyElement {
     let gap = space(SpaceStep::Sm, cx);
     div()
@@ -210,9 +197,6 @@ fn ring(radius: f32, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-// A person's message: a bubble on the right at most 80% of the column, with the chip in the free
-// space at its left when the column is whole; the ring hugs both there, and the bubble in a
-// narrow column where the chip overlays its end.
 fn bubble(
     id: u64,
     cards: Option<AnyElement>,
@@ -260,8 +244,6 @@ fn bubble(
     v_flex().items_end().child(body).into_any_element()
 }
 
-// Where the time and Copy sit: in the free space beside the prose once the transcript's column
-// is whole, else over the words' own end.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Chip {
     Margin,
@@ -269,8 +251,6 @@ enum Chip {
 }
 
 impl Chip {
-    // The column is 760 wide and the prose 640, so everything below the full column has no room;
-    // a last block that takes the column leaves none either, because it fills the margin.
     fn of(available: Option<f32>, ending: prose::Ending) -> Self {
         match available {
             Some(width)
@@ -285,10 +265,6 @@ impl Chip {
     }
 }
 
-// The time and Copy that sit at a message's end, so they take no height: a message keeps the
-// transcript's 8 pt gap under it, and showing them on hover or focus moves nothing. The message
-// is its own Tab stop, and the chip reads that focus rather than tracking the handle a second
-// time: two elements on one handle stall the Tab chain.
 struct Hover {
     clock: SharedString,
     text: SharedString,
@@ -319,7 +295,6 @@ fn hover_actions(id: u64, hover: Hover, cx: &mut App) -> AnyElement {
         .items_center()
         .rounded(px(crate::theme::radius(cx)));
     chip = match (place, user) {
-        // A person's bubble is right-aligned, so its free space is at its left.
         (Chip::Margin, true) => chip.pr(gap),
         (Chip::Margin, false) => chip.absolute().bottom_0().right_0(),
         (Chip::Overlay, _) => chip.absolute().bottom_0().right_0().pl(gap).bg(surface),
@@ -382,8 +357,6 @@ fn hover_actions(id: u64, hover: Hover, cx: &mut App) -> AnyElement {
                 "Copy",
             )
             .tooltip("Copy the message")
-            // The message is the one Tab stop here: Enter or Space on it copies, and this
-            // button hides itself the moment the message loses the keyboard.
             .skip_tab()
             .on_click(move |_, _, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
@@ -393,7 +366,6 @@ fn hover_actions(id: u64, hover: Hover, cx: &mut App) -> AnyElement {
         .into_any_element()
 }
 
-// The pill's left edge dissolves into the words under it, so a full line does not end on a cut.
 fn fade(id: u64, surface: gpui::Hsla, cx: &App) -> AnyElement {
     let width = px(space(SpaceStep::Lg, cx));
     div()

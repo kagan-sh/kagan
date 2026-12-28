@@ -23,25 +23,21 @@ use gpui::{
 use kg_domain::{AutomationOp, Op, ThemeOp};
 use kg_kit::base::{ResizeHandleContext, ResizeHandleState};
 use kg_kit::base::{TextSelection, TextSelectionLayer};
+use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::h_flex;
 use kg_kit::component::resizable::{
     ResizablePanel, h_resizable, resizable_panel, resize_handle_appearance,
 };
 use kg_kit::component::v_flex;
-use kg_kit::component::{ActiveTheme as _, WindowExt as _};
 use kg_kit::icons::IconName;
 
 impl Kagan {
-    // The sidebar lists its rows while building the columns, so the row's handle is there now.
-    // A frame that runs before the sidebar has listed them leaves the work for the next one.
     fn focus_first_row(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(row) = self.focus_row_on_paint.as_ref() else {
             return;
         };
         let focus = self.sidebar.read(cx).row_focus(row).cloned();
         let Some(focus) = focus else {
-            // A hidden sidebar never draws the row, so the keyboard falls back to the rail's
-            // Threads icon, the named control that is always drawn.
             if self.panes.left || self.screen.drawn(Side::Left) {
                 return;
             }
@@ -52,7 +48,6 @@ impl Kagan {
         window.focus(&focus, cx);
     }
 
-    // A new approval's card is drawn by the frame that set the key; the next frame focuses it.
     fn focus_card_on_paint(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(key) = self.focus_card_on_paint.take() else {
             return;
@@ -66,11 +61,7 @@ impl Kagan {
         web_panel::sync(self, cx);
     }
 
-    // A copy ends at the window's release, not at the edge of the panel that owns the words: a
-    // drag that runs past the transcript or the box still copies, and a page's own words do too.
     fn copy_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // A chat's transcript and box end their own selection, on either side of their edges;
-        // the window's release is what copies a page that has no box of its own.
         if matches!(
             self.screen.current(),
             crate::kagan::screen::state::Center::Work(Shown::Chat(_))
@@ -83,7 +74,6 @@ impl Kagan {
         }
     }
 
-    // A keyboard copy of the window's words says the same word a release does.
     fn copy_window_selection(
         &mut self,
         _: &kg_kit::component::input::Copy,
@@ -102,7 +92,6 @@ impl Kagan {
         cx.stop_propagation();
     }
 
-    // Copy on select writes the clipboard once, under the terminal's switch.
     pub(super) fn copied(text: String, note: Option<WeakEntity<ChatView>>, cx: &mut Context<Self>) {
         let setting = layout::read::<bool>(kg_domain::prefs::TERMINAL_COPY_ON_SELECT, cx);
         let kagan = cx.weak_entity();
@@ -117,8 +106,6 @@ impl Kagan {
         .detach();
     }
 
-    // An explicit Copy needs no permission and says so in the window's toast, unless an Undo is
-    // waiting; a chat's box lets its own highlight go where the copy ended.
     pub(crate) fn copy(
         &mut self,
         text: String,
@@ -129,9 +116,7 @@ impl Kagan {
             return;
         };
         cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
-        // The copy takes the highlight with the words. The gated path has no window, only its id.
         TextSelection::clear_for_window(self.window.window_id(), cx);
-        // A chat's box lets its own highlight go where the copy ended; the word is the window's.
         if let Some(note) = note {
             _ = note.update(cx, ChatView::say_copied);
         }
@@ -139,7 +124,6 @@ impl Kagan {
     }
 }
 
-// A selection that reaches the last word's line end carries its newline; copied text is words.
 pub(super) fn copied_words(text: String) -> Option<String> {
     let mut text = text;
     text.truncate(text.trim_end_matches('\n').len());
@@ -153,14 +137,13 @@ impl Render for Kagan {
     )]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         super::update::offer_whats_new(window, cx);
-        let covered = self.commands.is_some() || window.has_active_dialog(cx);
+        let covered = self.commands.is_some() || crate::design::modal::is_open(window, cx);
         crate::web_page::set_covered(window.window_handle().window_id(), covered, cx);
         self.sync_ask_drafts(window, cx);
         self.sync_window_title(window, cx);
         let main = self.center_body(window, cx);
         self.focus_card_on_paint(window, cx);
         self.fit_to_window(window, cx);
-        // The grid must know a resize before its cards lay out; the setter notifies only on a change.
         self.fit_picker_columns(cx);
         self.sync_browser(cx);
         self.sync_views(cx);
@@ -174,7 +157,6 @@ impl Render for Kagan {
             self.columns(main, window, cx)
         };
         web_panel::make_room(window.window_handle().window_id(), cx);
-        // The list built its rows above, so its row handles are this frame's.
         self.focus_first_row(window, cx);
         v_flex()
             .id("kagan")
@@ -265,9 +247,6 @@ impl Render for Kagan {
             .on_action(commands::open_sheet)
             .on_action(commands::search_threads)
             .on_action(commands::open_saved_prompts)
-            // A key reaches the root after every control that did not take it. Escape closes the
-            // list or the sheet from wherever the keyboard is, including a section F6 moved it
-            // to, while the card's own binding still runs the keys it has.
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 if this.commands.is_none() || event.keystroke.key != "escape" {
                     return;
@@ -282,23 +261,17 @@ impl Render for Kagan {
                 MouseButton::Left,
                 cx.listener(|this, _: &MouseUpEvent, window, cx| this.copy_selection(window, cx)),
             )
-            // The kit's window selection: one layer for the window, painted before the content it
-            // lets the person select.
             .child(TextSelectionLayer)
             .child(Self::drag_strip(cx))
             .child(window_body(self, columns, window, cx))
             .children(browser::links::layer(self, cx))
-            // The list layer is the window's, not the body's, so its scrim covers the title bar
-            // and the activity strip too; a toast is a window transient and draws after it.
             .children(commands::layer(self, window, cx))
-            // With a layer open, or the panels drawn over the page, the toast moves to the window
-            // root above its scrim; without one it stays in the center so the page's own layout
-            // owns it.
             .children(
                 (self.commands.is_some() || self.drawer_over_page())
                     .then(|| self.render_toasts(window, cx, Anchor::Window))
                     .flatten(),
             )
+            .children(crate::design::modal::layer(window, cx))
     }
 }
 
@@ -323,8 +296,6 @@ fn window_body(
 }
 
 impl Kagan {
-    // The right panel's tab headers are made while the panel is built, so an open that lands the
-    // keyboard on one waits for the frame that draws it; a frame that draws no panel keeps waiting.
     fn focus_panel_on_paint(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.focus_panel_on_paint.take().is_none() {
             return;
@@ -343,8 +314,6 @@ impl Kagan {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let width = self.left_fit();
-        // The drawer's column is the group's last panel, so its left edge is a seam the person
-        // drags, 8 points of sky from the page and the window.
         let drawer = self.panes.right.then(|| {
             let width = px(self.drawer_width(cx) + PAGE_INSET);
             (width, self.drawer(window, cx))
@@ -353,8 +322,6 @@ impl Kagan {
         let quiet = std::rc::Rc::new(
             move |handle: &ResizeHandleContext, window: &mut Window, cx: &mut App| {
                 if handle.state() == ResizeHandleState::Idle {
-                    // The kit falls back to its own line when a renderer declines, so an empty
-                    // element is how the seam stays unpainted at rest.
                     Some(gpui::div().into_any_element())
                 } else {
                     appearance(handle, window, cx)

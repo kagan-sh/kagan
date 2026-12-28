@@ -16,26 +16,14 @@ use crate::base::input::{NativeMenu, NativeMenuItem};
 use crate::component::menu::{PopupMenu, PopupMenuItem};
 use crate::component::{input::AnyInputState, root::WindowState};
 
-actions!(
-    menu,
-    [
-        /// Open the context menu of the focused element, as a right click on it
-        /// would. Bound to Shift+F10, the keyboard's way to a context menu on
-        /// Windows and Linux, and in macOS's accessibility keyboard navigation.
-        ShowContextMenu
-    ]
-);
+actions!(menu, [ShowContextMenu]);
 
 pub(crate) fn init(cx: &mut App) {
     cx.bind_keys([KeyBinding::new("shift-f10", ShowContextMenu, None)]);
 }
 
-/// Where a trigger is, as last painted, for the keyboard to open its menu.
 pub(crate) type KeyboardTrigger = Rc<RefCell<Option<Rc<Trigger>>>>;
 
-/// Open the menu of `trigger` from the keyboard, at its bottom start corner
-/// (a pixel up, inside it: the trigger that holds the position draws the
-/// menu). Whether it had been painted, and so could be opened.
 pub(crate) fn open_from_keyboard(
     trigger: &KeyboardTrigger,
     window: &mut Window,
@@ -45,9 +33,6 @@ pub(crate) fn open_from_keyboard(
         return false;
     };
     let bounds = trigger.hitbox.bounds;
-    // The menu's anchor corner is logical (`TopLeft` in LTR, `TopRight` in
-    // RTL), so open it from the trigger's start corner and the menu grows in
-    // the reading direction. The right edge is exclusive: stay a pixel inside.
     let x = if crate::base::LayoutDirection::global(cx).is_rtl() {
         (bounds.right() - px(1.)).max(bounds.left())
     } else {
@@ -58,15 +43,7 @@ pub(crate) fn open_from_keyboard(
     true
 }
 
-/// A extension trait for adding a context menu to an element.
 pub trait ContextMenuExt: InteractiveElement + ParentElement + Styled {
-    /// Add a context menu to the element.
-    ///
-    /// This will changed the element to be `relative` positioned, and add a child `ContextMenu` element.
-    /// Because the `ContextMenu` element is positioned `absolute`, it will not affect the layout of the parent element.
-    ///
-    /// The menu also opens from the keyboard ([`ShowContextMenu`], Shift+F10)
-    /// while focus is on the element or inside it.
     #[track_caller]
     fn context_menu(
         mut self,
@@ -84,8 +61,6 @@ pub trait ContextMenuExt: InteractiveElement + ParentElement + Styled {
                 }
             }
         });
-        // The ID must be stable across renders, otherwise the element state
-        // (open menu) is lost on every re-render.
         let caller = std::panic::Location::caller();
         let id = self
             .interactivity()
@@ -101,12 +76,10 @@ pub trait ContextMenuExt: InteractiveElement + ParentElement + Styled {
 
 impl<E: InteractiveElement + ParentElement + Styled> ContextMenuExt for E {}
 
-/// A context menu that can be shown on right-click.
 pub struct ContextMenu<E: ParentElement + Styled + Sized> {
     id: ElementId,
     element: Option<E>,
     menu: Option<Rc<MenuBuilder>>,
-    // This is not in use, just for style refinement forwarding.
     _ignore_style: StyleRefinement,
     anchor: Anchor,
     occlude: bool,
@@ -114,7 +87,6 @@ pub struct ContextMenu<E: ParentElement + Styled + Sized> {
 }
 
 impl<E: ParentElement + Styled> ContextMenu<E> {
-    /// Create a new context menu with the given ID.
     pub fn new(id: impl Into<ElementId>, element: E) -> Self {
         Self {
             id: id.into(),
@@ -127,17 +99,12 @@ impl<E: ParentElement + Styled> ContextMenu<E> {
         }
     }
 
-    /// Where this trigger is once painted, for the keyboard to open its
-    /// menu from outside the element (a list's chosen row, say).
-    /// Whether the click outside the open menu only closes it, without reaching the
-    /// UI below. Off by default.
     #[must_use]
     pub fn occlude(mut self, occlude: bool) -> Self {
         self.occlude = occlude;
         self
     }
 
-    /// Build the context menu using the given builder function.
     #[must_use]
     fn menu<F>(mut self, builder: F) -> Self
     where
@@ -185,28 +152,15 @@ impl<E: ParentElement + Styled> Styled for ContextMenu<E> {
 
 struct ContextMenuSharedState {
     menu_view: Option<Entity<PopupMenu>>,
-    /// Kept while open so replacing the menu preserves its input's selection
-    /// after the input has left the focused-input registry.
     selection_input: Option<AnyInputState>,
     open: bool,
     position: Point<Pixels>,
-    /// Registered on this element's dispatch node every frame and never
-    /// focused, so the menu can resolve its shortcut hints against the
-    /// trigger's key contexts on the frame it opens: GPUI looks a handle up in
-    /// the previously rendered frame, where the menu's own element is not yet.
     trigger_focus_handle: Option<FocusHandle>,
     _subscription: Option<Subscription>,
 }
 
 pub struct ContextMenuState {
     element: Option<AnyElement>,
-    /// Whether this trigger draws the open menu this frame.
-    ///
-    /// Triggers without an `ElementId` fall back to their code location, so
-    /// rows rendered from one call site share the element state and all see
-    /// the menu as open. Only the trigger that was pressed draws it: stacked
-    /// copies of one `PopupMenu` share an item's pending-click state, and the
-    /// covered copies clear it on mouse up before the visible one fires.
     draws_menu: Rc<Cell<bool>>,
     shared_state: Rc<RefCell<ContextMenuSharedState>>,
 }
@@ -228,11 +182,6 @@ impl Default for ContextMenuState {
     }
 }
 
-/// The deferred menu layer of one trigger.
-///
-/// Every trigger that shares the open state carries one, but only the trigger
-/// whose bounds contain the press builds and lays out the menu, so an open
-/// menu is rendered once per frame rather than once per row.
 struct DeferredMenu {
     draws: Rc<Cell<bool>>,
     menu_view: Entity<PopupMenu>,
@@ -250,8 +199,6 @@ impl DeferredMenu {
             .into_any()
     }
 
-    /// The menu is shown beyond the window, in a layer of its own; the scroll
-    /// blocker stays over the window in another.
     #[cfg(feature = "gpui-fast")]
     fn build_menu(&self, window: &mut Window, cx: &App) -> AnyElement {
         use crate::component::beyond_window::ExtendBeyondWindow as _;
@@ -277,8 +224,6 @@ impl DeferredMenu {
             .child(self.menu_view.clone())
     }
 
-    /// Covers the window, so that what is behind the open menu does not
-    /// scroll, nor take the closing click when `occlude` is set.
     fn scroll_blocker(&self, window: &Window) -> gpui::Div {
         div()
             .w(window.bounds().size.width)
@@ -309,8 +254,6 @@ impl Element for DeferredMenu {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, ()) {
-        // An empty absolute placeholder, where the menu's `anchored` root used
-        // to sit, so the trigger's own layout is unchanged.
         let style = Style {
             position: Position::Absolute,
             ..Style::default()
@@ -370,7 +313,6 @@ impl<E: ParentElement + Styled + IntoElement + 'static> Element for ContextMenu<
         window: &mut Window,
         cx: &mut App,
     ) -> (gpui::LayoutId, Self::RequestLayoutState) {
-        // At the pointer, the menu opens toward the end edge.
         let anchor =
             crate::base::logical_anchor(self.anchor, crate::base::LayoutDirection::global(cx));
 
@@ -464,10 +406,6 @@ impl<E: ParentElement + Styled + IntoElement + 'static> Element for ContextMenu<
             parent: PAINTING_TRIGGER.with(|current| current.borrow().clone()),
         });
 
-        // A finger has no right button, so a long press opens the menu. This
-        // listener goes in before the children paint, so an input inside the
-        // trigger claims its long press first. Rich-text selection is handled
-        // by the window layer, which runs later; yield over its text geometry.
         window.on_mouse_event({
             let trigger = trigger.clone();
             move |event: &LongPressEvent, phase, window, cx| {
@@ -487,8 +425,6 @@ impl<E: ParentElement + Styled + IntoElement + 'static> Element for ContextMenu<
             }
         });
 
-        // Register before child paint so bubbling reaches the innermost
-        // trigger first, after its input has had a chance to take focus.
         window.on_mouse_event({
             let trigger = trigger.clone();
             move |event: &MouseDownEvent, phase, window, cx| {
@@ -504,8 +440,6 @@ impl<E: ParentElement + Styled + IntoElement + 'static> Element for ContextMenu<
 
         *self.keyboard.borrow_mut() = Some(trigger.clone());
 
-        // Triggers painted inside this one record it as their parent, so an
-        // inner trigger with nothing to offer can hand the press outward.
         let parent = PAINTING_TRIGGER.with(|current| current.replace(Some(trigger)));
         if let Some(element) = &mut request_layout.element {
             element.paint(window, cx);
@@ -516,30 +450,18 @@ impl<E: ParentElement + Styled + IntoElement + 'static> Element for ContextMenu<
 
 type MenuBuilder = dyn Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu;
 
-/// A context menu trigger as painted in the current frame.
 pub(crate) struct Trigger {
     shared_state: Rc<RefCell<ContextMenuSharedState>>,
     builder: Option<Rc<MenuBuilder>>,
     hitbox: Hitbox,
-    /// The trigger this one was painted inside, if any.
     parent: Option<Rc<Trigger>>,
 }
 
 thread_local! {
-    /// The innermost trigger whose children are being painted.
     static PAINTING_TRIGGER: RefCell<Option<Rc<Trigger>>> = const { RefCell::new(None) };
 }
 
-/// Opens the menu of the innermost trigger with something to offer at
-/// `position`, starting from `trigger`.
-///
-/// The innermost trigger stops the press so outer triggers never see it, but
-/// its builder may return an empty menu (a `DataTable` or `Tree` without a
-/// menu of its own does). The press then falls through to the enclosing
-/// triggers under the pointer, innermost first.
 fn open_menu(trigger: &Rc<Trigger>, position: Point<Pixels>, window: &mut Window, cx: &mut App) {
-    // A managed tooltip on the trigger (a Kit `Button`'s, say) only hides on a
-    // left press; the menu opening over it must not leave it up.
     if let Some(overlay) = WindowState::tooltip_overlay(window, cx) {
         overlay.update(cx, |overlay, cx| overlay.hide(cx));
     }
@@ -553,8 +475,6 @@ fn open_menu(trigger: &Rc<Trigger>, position: Point<Pixels>, window: &mut Window
         parent = trigger.parent.clone();
     }
 
-    // Capture the focused element to restore focus to on dismiss.
-    // If focus is still on a previous menu, keep its captured focus.
     let previous_focus_handle = window.focused(cx).and_then(|focused| {
         candidates
             .iter()
@@ -569,7 +489,6 @@ fn open_menu(trigger: &Rc<Trigger>, position: Point<Pixels>, window: &mut Window
             .unwrap_or(Some(focused))
     });
 
-    // Retain the old menu's owner before clearing replacement state.
     let previous_selection_input = candidates.iter().find_map(|trigger| {
         let state = trigger.shared_state.borrow();
         let menu_focused = state.menu_view.as_ref().is_some_and(|menu| {
@@ -583,7 +502,6 @@ fn open_menu(trigger: &Rc<Trigger>, position: Point<Pixels>, window: &mut Window
             .cloned()
     });
     for trigger in &candidates {
-        // Clear any existing menu view to allow immediate replacement.
         let mut shared_state = trigger.shared_state.borrow_mut();
         shared_state.menu_view = None;
         shared_state.selection_input = None;
@@ -591,19 +509,13 @@ fn open_menu(trigger: &Rc<Trigger>, position: Point<Pixels>, window: &mut Window
         shared_state.open = false;
     }
 
-    // Use defer to build the menu in the next frame, avoiding race conditions
     window.defer(cx, {
         move |window, cx| {
-            // Resolve after pointer dispatch: the inner input has
-            // now taken focus and published its state, even if it
-            // was unfocused in the last rendered frame.
             let selection_input =
                 WindowState::try_update(window, cx, |state, _, _| state.focused_input.clone())
                     .flatten()
                     .filter(|input| input.focus_handle(cx).is_focused(window))
                     .or(previous_selection_input);
-            // An empty menu is never drawn, so nothing would dismiss it and
-            // hand focus back: skip it and leave focus where it is.
             let Some((shared_state, menu)) = candidates.into_iter().find_map(|trigger| {
                 let builder = trigger.builder.clone()?;
                 let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
@@ -624,9 +536,6 @@ fn open_menu(trigger: &Rc<Trigger>, position: Point<Pixels>, window: &mut Window
                 menu.set_previous_focus(previous_focus_handle, cx);
             });
 
-            // A menu on another element must not keep the last
-            // focused input highlighted. An explicit action target
-            // takes precedence over where the press landed.
             let selection_input = selection_input.filter(|input| {
                 let Some(bounds) = input.input_bounds(cx) else {
                     return false;
@@ -640,17 +549,8 @@ fn open_menu(trigger: &Rc<Trigger>, position: Point<Pixels>, window: &mut Window
                 input.set_selection_focus(Some(menu.focus_handle(cx)), cx);
             }
 
-            // Focus before the menu's first frame, not while prepainting it:
-            // a frame reports one focused accessibility node, and the element
-            // that held focus may already have claimed it by then.
             menu.focus_handle(cx).focus(window, cx);
 
-            // Set up the subscription for dismiss handling.
-            // Hold a Weak here, not a strong clone: the closure
-            // would otherwise close the cycle
-            // `shared_state -> _subscription -> closure ->
-            // shared_state`, so a menu left open when the window
-            // closes leaks its PopupMenu entity.
             let _subscription = window.subscribe(&menu, cx, {
                 let shared_state = Rc::downgrade(&shared_state);
                 move |_, _: &DismissEvent, window, _cx| {
@@ -663,7 +563,6 @@ fn open_menu(trigger: &Rc<Trigger>, position: Point<Pixels>, window: &mut Window
                 }
             });
 
-            // Update the shared state with the built menu and subscription
             {
                 let mut state = shared_state.borrow_mut();
                 state.menu_view = Some(menu.clone());

@@ -13,7 +13,6 @@ use crate::component::{ActiveTheme, StyledExt};
 
 const MASKED: &'static str = "•";
 
-/// Represents the type of match for highlighting text in a label.
 #[derive(Clone)]
 pub enum HighlightsMatch {
     Prefix(SharedString),
@@ -52,11 +51,6 @@ impl From<SharedString> for HighlightsMatch {
     }
 }
 
-/// A text label element with optional secondary text, masking, and highlighting capabilities.
-///
-/// A label is exposed to assistive technology as a `Label` node whose value is
-/// its text, so a screen reader can read it. A masked or empty label has no
-/// node.
 #[derive(IntoElement)]
 pub struct Label {
     id: ElementId,
@@ -68,10 +62,6 @@ pub struct Label {
 }
 
 impl Label {
-    /// Create a new label with the main label.
-    ///
-    /// The label's id defaults to this call site, which is unique wherever one
-    /// line builds one label. See [`Label::id`] for labels built in a loop.
     #[track_caller]
     pub fn new(label: impl Into<SharedString>) -> Self {
         let label: SharedString = label.into();
@@ -85,34 +75,21 @@ impl Label {
         }
     }
 
-    /// Set the label's element id, replacing the default taken from where
-    /// [`Label::new`] was called.
-    ///
-    /// Pass one where a single `Label::new` renders several labels as
-    /// siblings, such as in a loop: they share the default id, so assistive
-    /// technology gets only the first of them, and GPUI's debug builds panic
-    /// on the duplicate while it is connected. The id must be unique among
-    /// those siblings. Labels under parents that have their own ids, like the
-    /// rows of a `List`, are already distinct.
     pub fn id(mut self, id: impl Into<ElementId>) -> Self {
         self.id = id.into();
         self
     }
 
-    /// Set the secondary text for the label,
-    /// the secondary text will be displayed after the label text with `muted` color.
     pub fn secondary(mut self, secondary: impl Into<SharedString>) -> Self {
         self.secondary = Some(secondary.into());
         self
     }
 
-    /// Set whether to mask the label text.
     pub fn masked(mut self, masked: bool) -> Self {
         self.masked = masked;
         self
     }
 
-    /// Set for matching text to highlight in the label.
     pub fn highlights(mut self, text: impl Into<HighlightsMatch>) -> Self {
         self.highlights_text = Some(text.into());
         self
@@ -140,12 +117,10 @@ impl Label {
                 let (full_text_lower, offsets) = lowercase_with_offsets(full_text);
 
                 if matched.is_prefix() {
-                    // For prefix matching, only check if the text starts with the search term
                     if full_text_lower.starts_with(&search_lower) {
                         ranges.push(0..offsets[search_lower.len() - 1].end);
                     }
                 } else {
-                    // For full matching, find all occurrences
                     let mut search_start = 0;
                     while let Some(pos) = full_text_lower[search_start..].find(&search_lower) {
                         let match_start = search_start + pos;
@@ -229,20 +204,16 @@ impl RenderOnce for Label {
         };
 
         let highlights = self.measure_highlights(&text, cx);
-        // Plain text is not in the accessibility tree, so the label carries
-        // it. A masked label keeps its text out of the tree.
         let accessible_text = (!self.masked && !text.is_empty()).then(|| text.clone());
 
         div()
             .id(self.id)
             .test_support()
             .when_some(accessible_text, |this, text| {
-                // A `Label` node is named by its value, not its label.
                 this.role(gpui::Role::Label).aria_value(text)
             })
             .line_height(rems(1.25))
             .text_color(cx.theme().foreground)
-            // Start-aligned in RTL; LTR keeps the inherited alignment.
             .when(LayoutDirection::global(cx).is_rtl(), |this| {
                 this.text_start(cx)
             })
@@ -253,9 +224,6 @@ impl RenderOnce for Label {
     }
 }
 
-/// `text` with every occurrence of the search `query` drawn in the theme's
-/// `list_highlight_foreground` color, matched the way searchable lists filter:
-/// by case-insensitive substring.
 pub(crate) fn highlight_matches(text: SharedString, query: &str, cx: &App) -> StyledText {
     let style = HighlightStyle {
         color: Some(cx.theme().list_highlight_foreground),
@@ -269,12 +237,6 @@ pub(crate) fn highlight_matches(text: SharedString, query: &str, cx: &App) -> St
     StyledText::new(text).with_highlights(highlights)
 }
 
-/// `text` lowercased, with the byte range in `text` of the character behind
-/// every byte of the lowercase form.
-///
-/// Lowercasing is not byte-for-byte: `İ` becomes two characters and `ẞ` a
-/// shorter one. Mapping the lowercased offsets back keeps a match range on
-/// character boundaries.
 fn lowercase_with_offsets(text: &str) -> (String, Vec<Range<usize>>) {
     let lower = text.to_lowercase();
     let mut offsets = Vec::with_capacity(lower.len());
@@ -290,8 +252,6 @@ fn lowercase_with_offsets(text: &str) -> (String, Vec<Range<usize>>) {
     (lower, offsets)
 }
 
-/// The byte ranges of `text` covering each case-insensitive occurrence of
-/// `query`, at whole characters and without overlaps.
 fn match_ranges(text: &str, query: &str) -> Vec<Range<usize>> {
     let query = query.to_lowercase();
     let mut ranges = Vec::new();
@@ -306,8 +266,6 @@ fn match_ranges(text: &str, query: &str) -> Vec<Range<usize>> {
         let end = start + query.len();
         ranges.push(offsets[start].start..offsets[end - 1].end);
 
-        // A match can end inside a character whose lowercase expands, so skip
-        // the rest of that character and keep the ranges apart.
         search_start = end.max(start + 1);
         while search_start < lower.len() && offsets[search_start] == offsets[search_start - 1] {
             search_start += 1;

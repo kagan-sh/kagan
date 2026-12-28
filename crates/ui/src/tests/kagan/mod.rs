@@ -24,6 +24,7 @@ mod focus;
 mod keys;
 mod list_options;
 mod marks;
+mod modal;
 mod motion;
 mod paint;
 mod panel_state;

@@ -34,14 +34,12 @@ const UNDO: Duration = Duration::from_secs(10);
 const ACTION: Duration = Duration::from_secs(8);
 const SETTLE: Duration = Duration::from_millis(140);
 
-// A thread draws no band; an overlay screen's band is only known after its frame paints.
 enum Band {
     Thread,
     Unmeasured,
     Measured(f32),
 }
 
-// The page the stack lands on: the widest card, and the room a drawer drawn over the page takes.
 struct Place {
     width: f32,
     covered: f32,
@@ -85,7 +83,6 @@ impl Toasts {
 }
 
 impl Kagan {
-    // A key with nothing to act on says why, so a person never wonders whether it was heard.
     pub(super) fn say(&mut self, message: &'static str, cx: &mut Context<Self>) {
         self.show_toast(Toast::said(message.to_owned()), cx);
     }
@@ -115,8 +112,6 @@ impl Kagan {
         cx.notify();
     }
 
-    // A timer belongs to one toast and one arming of it: a pause bumps the number, so the task that
-    // was waiting finds the toast changed and leaves it alone.
     fn arm_toast(&mut self, id: u64, cx: &mut Context<Self>) {
         if !self.toasts.visible || self.toasts.focused {
             return;
@@ -174,7 +169,6 @@ impl Kagan {
         self.arm_shown(cx);
     }
 
-    // A card under the pointer keeps its clock; every other one waits again.
     fn arm_shown(&mut self, cx: &mut Context<Self>) {
         let ids: Vec<u64> = self
             .toasts
@@ -188,15 +182,12 @@ impl Kagan {
         }
     }
 
-    // The screen the toast would cover holds a control: the stack waits, and its clock stops.
     pub(super) fn set_toasts_visible(
         &mut self,
         visible: bool,
         window: &Window,
         cx: &mut Context<Self>,
     ) {
-        // Read from the stack every frame: an inactive window withholds the focus-out event, so a
-        // hold left to the listener alone would keep every later toast from ever being armed.
         let focused = self.toasts.focus.contains_focused(window, cx);
         let released = self.toasts.focused && !focused;
         self.toasts.focused = focused;
@@ -255,9 +246,6 @@ impl Kagan {
         }
     }
 
-    // Where the stack starts on this screen, from the band the frame that last painted measured. A
-    // header that wraps (Skills at a narrow center) or gains a row (a review's file bar) moves the
-    // stack with it instead of being mirrored by a formula here.
     fn band(&self, window: &Window) -> Band {
         let names: Option<&[&str]> = match self.screen.current() {
             Center::Work(_) => None,
@@ -266,8 +254,6 @@ impl Kagan {
                 "archived-close",
                 "archived-search",
                 "archived-note",
-                // The empty page draws neither search nor note; its one sentence is what the
-                // corner holds, so the stack starts below it.
                 "archived-empty",
             ]),
             Center::Review(_) => Some(&[
@@ -303,9 +289,6 @@ impl Kagan {
         }
     }
 
-    // The band is read after the frame that drew it: a render reads the registry from the paint
-    // before it, and a notify made during a draw does not ask for another frame. The deferred read
-    // notifies only when the top moved, so the stack settles in the frame after the change.
     pub(super) fn place_toasts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.toasts.visible || self.toasts.shown.is_empty() {
             return;
@@ -327,14 +310,11 @@ impl Kagan {
         }
     }
 
-    // The page a toast lands on: the card's width, and the width of a drawer drawn over the
-    // page. One helper answers both, so the card and the room it keeps clear cannot drift.
     fn place(&self, window: &Window, cx: &App) -> Place {
         let centre = crate::ui_registry::bounds(window, "center").map_or_else(
             || f32::from(window.viewport_size().width),
             |bounds| f32::from(bounds.size.width),
         );
-        // A drawer drawn over the page owns the page's right edge, 8 points in from it.
         let covered = if self.drawer_over_page() {
             crate::design::geometry::shell::RIGHT_DEFAULT_WIDTH + crate::design::fixed::PAGE_INSET
         } else {
@@ -370,7 +350,6 @@ impl Kagan {
         let (top, right) = match anchor {
             Anchor::Center => (px(top), px(inset + place.covered)),
             Anchor::Window => {
-                // Anchored to the center's corner from the window root, above the layer.
                 let center = crate::ui_registry::bounds(window, "center")?;
                 (
                     center.origin.y + px(top),
@@ -469,8 +448,6 @@ impl Kagan {
                     .id(name("toast-message"))
                     .flex_initial()
                     .min_w_0()
-                    // Two lines keep the card small; a longer message ends in an ellipsis with its
-                    // whole text in the tooltip, so a cut never reads as a typo.
                     .line_clamp(2)
                     .text_ellipsis()
                     .tooltip({
@@ -505,8 +482,6 @@ impl Kagan {
     }
 }
 
-// The card takes the page left between its 16-point insets and a drawer drawn over it, up to
-// the toast width.
 fn fitted_width(centre: f32, covered: f32, inset: f32) -> f32 {
     (centre - covered - 2. * inset).min(TOAST_MAX_WIDTH)
 }
@@ -537,8 +512,6 @@ mod tests {
     fn a_toast_stays_inside_the_visible_centre() {
         assert_eq!(fitted_width(1400., 0., 16.), MAX_WIDTH);
         assert_eq!(fitted_width(300., 0., 16.), 268.);
-        // What the reported window had: a 632-point centre under a 280-point drawer and its 8-point
-        // gap leaves 312.
         assert_eq!(fitted_width(632., 288., 16.), 312.);
     }
 }

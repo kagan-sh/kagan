@@ -9,7 +9,6 @@ use gpui::{
 };
 
 impl IconName {
-    /// Return the icon as an Entity<Icon>.
     pub fn view(self, cx: &mut App) -> Entity<Icon> {
         Icon::build(self).view(cx)
     }
@@ -21,7 +20,6 @@ impl<T: IconNamed> From<T> for Icon {
     }
 }
 
-/// Component view construction for the shared `crate::icons::IconName`.
 pub trait IconNameExt {
     fn view(self, cx: &mut App) -> Entity<Icon>;
 }
@@ -36,17 +34,6 @@ struct IconResolver(Rc<dyn Fn(&str, &App) -> Option<SharedString>>);
 
 impl Global for IconResolver {}
 
-/// Set the hook every [`Icon`] drawn from an asset path asks for the path to draw,
-/// including the icons components draw inside their own controls.
-///
-/// The resolver receives the icon's path (for example `icons/check.svg`) and returns
-/// the path to draw in its place, or `None` to keep it. GPUI caches a rendered SVG by
-/// its path, so returning a new path is how an application switches icon styles at
-/// runtime; the application's [`gpui::AssetSource`] must load the returned path.
-/// Icons created with [`Icon::data`] are not resolved.
-///
-/// The resolver runs every time an icon is drawn and should be cheap. Call
-/// [`App::refresh_windows`] after changing what it returns.
 pub fn set_icon_resolver(
     cx: &mut App,
     resolver: impl Fn(&str, &App) -> Option<SharedString> + 'static,
@@ -54,8 +41,6 @@ pub fn set_icon_resolver(
     cx.set_global(IconResolver(Rc::new(resolver)));
 }
 
-/// Return the path to draw for the icon at `path`: the answer of the resolver set with
-/// [`set_icon_resolver`], or `path` itself.
 pub fn resolve_icon_path(path: SharedString, cx: &App) -> SharedString {
     match cx.try_global::<IconResolver>() {
         Some(resolver) if !path.is_empty() => (resolver.0)(&path, cx).unwrap_or(path),
@@ -63,13 +48,6 @@ pub fn resolve_icon_path(path: SharedString, cx: &App) -> SharedString {
     }
 }
 
-/// Warn once per path when the application's asset source cannot load an icon.
-///
-/// GPUI draws nothing for an SVG path its asset source does not resolve, and does
-/// not log it, so a missing `.with_assets(gpui_kit::assets::Assets)` or an
-/// incomplete custom source otherwise shows up as blank space. The check runs only
-/// for icons that are actually drawn, so applications that draw no icons never pay
-/// for it or see it, and only in debug builds, so release rendering is unchanged.
 #[cfg(debug_assertions)]
 fn warn_missing_icon(path: &SharedString, cx: &App) {
     use std::{cell::RefCell, collections::HashSet};
@@ -126,51 +104,28 @@ impl Icon {
         Self::default().path(name.path())
     }
 
-    /// Set the icon path of the Assets bundle
-    ///
-    /// For example: `icons/foo.svg`
-    /// Replaces any previously set path or SVG data.
     pub fn path(mut self, path: impl Into<SharedString>) -> Self {
         self.source = IconSource::Path(path.into());
         self
     }
 
-    /// Set raw SVG bytes without registering an asset path.
-    ///
-    /// Copies the bytes into shared storage; the input need not be static.
-    /// Cloning the icon shares those bytes. Replaces any previously set path or data.
-    /// Parsing and rendering follow GPUI's SVG behavior.
-    ///
-    /// ```
-    /// use gpui_component::Icon;
-    ///
-    /// let bytes = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
-    ///     <path d="M4 12h16" stroke="currentColor"/>
-    /// </svg>"#;
-    /// let icon = Icon::default().data(bytes);
-    /// ```
     pub fn data(mut self, data: &[u8]) -> Self {
         self.source = IconSource::Data(Arc::from(data));
         self
     }
 
-    /// Whether `other` takes up exactly the same space as this icon. The
-    /// source, color and transformation change only what it paints.
     pub(crate) fn same_layout(&self, other: &Self) -> bool {
         self.style == other.style && self.size == other.size
     }
 
-    /// Whether the icon was given a size, through [`Sizable`] or [`Styled`].
     pub(crate) fn has_size(&self) -> bool {
         self.size.is_some() || self.style.size.width.is_some() || self.style.size.height.is_some()
     }
 
-    /// Create a new view for the icon
     pub fn view(self, cx: &mut App) -> Entity<Icon> {
         cx.new(|_| self)
     }
 
-    /// Set the SVG transformation, replacing any previous transformation or rotation.
     pub fn transform(mut self, transformation: gpui::Transformation) -> Self {
         self.transformation = Some(transformation);
         self
@@ -180,9 +135,6 @@ impl Icon {
         Self::default()
     }
 
-    /// Rotate the icon by the given angle
-    ///
-    /// Replaces any previous transformation or rotation.
     pub fn rotate(mut self, radians: impl Into<Radians>) -> Self {
         self.transformation = Some(Transformation::rotate(radians));
         self

@@ -24,8 +24,6 @@ use super::cut_cache::{self, CutKey, CutProbe};
 use super::pick;
 use crate::kagan::chat::kind::cut;
 
-// The points a row's body sets its steps in from the row's own edge: the rail's 10-point margin,
-// its 1-point bar and its 13-point padding, or a nested body's own 12-point padding.
 pub(super) fn body_indent(rail: bool) -> f32 {
     if rail {
         geo::RAIL_MARGIN + 1. + geo::RAIL_PAD
@@ -38,15 +36,10 @@ pub(super) struct Face {
     pub(super) id: gpui::ElementId,
     pub(super) key: RowKey,
     pub(super) icon: IconName,
-    // The kind's words: the row's accessible name and, when the title says them already, its
-    // icon's tooltip.
     pub(super) kind: String,
-    // The words drawn on the line, absent when the agent's title opens with the same verb.
     pub(super) label: Option<String>,
     pub(super) title: Option<String>,
-    // The whole name behind a title the row shortened, as a folder-relative path.
     pub(super) tip: Option<String>,
-    // The whole name behind a label that cut it, for the tooltip when the row draws no title.
     pub(super) name: Option<String>,
     pub(super) title_mono: bool,
     pub(super) badge: Option<String>,
@@ -55,27 +48,18 @@ pub(super) struct Face {
     pub(super) word: &'static str,
     pub(super) fold: Fold,
     pub(super) tone: Tone,
-    // The word a row says at its right end for its state, when its label does not already say it.
     pub(super) state: Option<&'static str>,
     pub(super) weight: FontWeight,
-    // A body hangs off one 1 px rail under its own header. A row already inside a fold draws no
-    // second rail, so the transcript never stacks rails level after level.
     pub(super) rail: bool,
     pub(super) settle: bool,
-    // The points the row sits in from the transcript's row width, so its title is cut to the room
-    // this row really has.
     pub(super) indent: f32,
     pub(super) body: Option<AnyElement>,
 }
 
-// Nothing depends on colour: a busy or failed row carries its status as a word too.
 pub(super) fn state_of(tone: Tone) -> Option<&'static str> {
     matches!(tone, Tone::Busy | Tone::Failed).then(|| tone.word())
 }
 
-// A row's title is the one part that gives way, so it is cut on a word to the room the row has
-// left after the points it sits in, its leading slot, its label, its badge and its right-hand
-// slot; the tooltip carries the whole title.
 fn cut_to(title: &str, face: &Face, width: Option<f32>, window: &mut Window, cx: &App) -> String {
     let Some(width) = width else {
         return title.to_owned();
@@ -118,7 +102,6 @@ fn cut_to(title: &str, face: &Face, width: Option<f32>, window: &mut Window, cx:
     let shown = if full <= room {
         title.to_owned()
     } else {
-        // The longest cut that fits, searched by count because only a measured cut can say so.
         let mut fits = |keep: usize| {
             text_width(&cut(title, keep), &family, size, FontWeight::NORMAL, window) <= room
         };
@@ -147,7 +130,6 @@ fn cut_to(title: &str, face: &Face, width: Option<f32>, window: &mut Window, cx:
     shown
 }
 
-// The points a row's title has after its indent, leading slot, label, badge, right-hand slot and gaps.
 fn room(face: &Face, width: f32, window: &mut Window, cx: &App) -> f32 {
     let ui = cx.theme().font_family.clone();
     let small = crate::theme::type_caption(cx);
@@ -270,7 +252,6 @@ fn line(
     window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement {
-    // One cut serves the row's name and the title it draws, so neither is shorter than the other.
     let width = weak.read_with(cx, |this, _| this.row_width).ok().flatten();
     let shown = face
         .title
@@ -324,8 +305,6 @@ fn line(
         })
 }
 
-// The one slot a row leads with: its kind, the state it is in, or the chevron that opens it. The
-// chevron takes the slot while the pointer is on the row, so no row ever shows two icons.
 fn lead(face: &Face, cx: &App) -> gpui::Stateful<gpui::Div> {
     let muted = cx.theme().muted_foreground;
     let glyph = match (face.tone, face.fold.open()) {
@@ -349,7 +328,6 @@ fn lead(face: &Face, cx: &App) -> gpui::Stateful<gpui::Div> {
         .items_center()
         .justify_center()
         .child(glyph);
-    // A row that draws no label says its kind here, on the icon that stands for it.
     let slot = if face.label.is_some() {
         slot
     } else {
@@ -374,7 +352,6 @@ fn lead(face: &Face, cx: &App) -> gpui::Stateful<gpui::Div> {
     )
 }
 
-// A group's id is its first step's, so a node names its row's kind as well as its id.
 fn node(key: RowKey, part: &str) -> ElementId {
     match key {
         RowKey::Row(id) => ElementId::Name(format!("chat-row-{part}-{id}").into()),
@@ -424,8 +401,6 @@ fn content(row: gpui::Stateful<gpui::Div>, face: Face, cx: &mut App) -> gpui::St
     };
     let mut line = row.child(lead(&face, cx));
     if let Some(label) = face.label.clone() {
-        // The label is what the row is, so it keeps its whole width: `kind::label` bounds the name
-        // it may carry, and the title is the one part that gives way.
         let text = if face.tone == Tone::Busy {
             crate::design::motion::busy_label(
                 node(face.key, "label-sheen"),

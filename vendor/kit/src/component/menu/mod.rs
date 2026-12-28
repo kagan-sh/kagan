@@ -7,7 +7,7 @@ mod popup_menu;
 
 pub use context_menu::{ContextMenu, ContextMenuExt, ContextMenuState, ShowContextMenu};
 pub(crate) use context_menu::{ContextMenuOverlay, show_input_menu};
-pub use dropdown_menu::DropdownMenu;
+pub use dropdown_menu::DropdownMenuPopover;
 pub use popup_menu::{PopupMenu, PopupMenuItem};
 
 pub(crate) fn init(cx: &mut App) {
