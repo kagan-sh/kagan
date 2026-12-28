@@ -214,8 +214,6 @@ base_xdg_data_home=${XDG_DATA_HOME-}
 base_xdg_data_home_set=${XDG_DATA_HOME+x}
 base_codex_home=${CODEX_HOME-}
 base_codex_home_set=${CODEX_HOME+x}
-base_kg_usage_opencode_url=${KG_USAGE_OPENCODE_URL-}
-base_kg_usage_opencode_url_set=${KG_USAGE_OPENCODE_URL+x}
 for scene in $scenes; do
   scene_dir=$(new_app_dir)
   PATH=$base_path
@@ -239,28 +237,12 @@ for scene in $scenes; do
   else
     unset CODEX_HOME
   fi
-  if [ -n "$base_kg_usage_opencode_url_set" ]; then
-    KG_USAGE_OPENCODE_URL=$base_kg_usage_opencode_url
-    export KG_USAGE_OPENCODE_URL
-  else
-    unset KG_USAGE_OPENCODE_URL
-  fi
   case " $scene " in
   *" chat "*)
     mkdir -p "$scene_dir/bin"
     printf '#!/bin/sh\nexec "%s" "%s/scripts/acp-standin.py" "$@"\n' "$py" "$PWD" >"$scene_dir/bin/opencode"
     chmod +x "$scene_dir/bin/opencode"
     PATH=$scene_dir/bin:$base_path
-    ;;
-  *" usage "*|*" usage-sign-in "*)
-    mkdir -p "$scene_dir/bin" "$scene_dir/xdg" "$scene_dir/home"
-    XDG_DATA_HOME=$scene_dir/xdg
-    CODEX_HOME=$scene_dir/no-codex
-    HOME=$scene_dir/home
-    SHELL=/nonexistent
-    KG_USAGE_OPENCODE_URL=http://127.0.0.1:47833
-    export XDG_DATA_HOME CODEX_HOME HOME SHELL KG_USAGE_OPENCODE_URL
-    PATH=$scene_dir/bin:/usr/bin:/bin:/usr/sbin:/sbin
     ;;
   esac
   export PATH

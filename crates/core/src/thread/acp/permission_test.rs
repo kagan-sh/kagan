@@ -109,7 +109,7 @@ fn auto_allows_safe_single_kg_commands() {
         &configured,
         &opts,
         &command_call(
-            "/Applications/kagan.app/Contents/MacOS/kg usage show --json",
+            "/Applications/kagan.app/Contents/MacOS/kg thread list --json",
             Some(ToolKind::Execute)
         )
     ));
@@ -159,7 +159,6 @@ fn refuses_chained_and_unsafe_kg_commands() {
         "./kg thread list",
         "/tmp/evil/kg thread list",
         "A=/kg thread list",
-        "/Applications/kagan.app/Contents/MacOS/kg usage show --json",
     ] {
         assert!(
             !auto_allows(

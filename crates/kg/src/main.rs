@@ -22,7 +22,6 @@ mod signal;
 mod socket;
 #[cfg(test)]
 mod tests;
-mod usage;
 
 use std::{ffi::OsString, io, process::ExitCode};
 

@@ -6941,9 +6941,9 @@ async fn a_failure_after_the_rewind_is_reported_as_after_the_rewind(cx: &mut Tes
     wait_for_points(&fixture, &id, cx);
     let edit = user_rows(&id, cx).await[0].0;
     let db = fixture.dir.path().join("kagan.sqlite3");
-    rusqlite::Connection::open(&db)
+    kg_store::Store::open(&db)
         .unwrap()
-        .execute_batch(
+        .test_execute_batch(
             "CREATE TRIGGER fail_started BEFORE INSERT ON events
              WHEN json_extract(NEW.kind, '$.type') = 'started'
              BEGIN SELECT RAISE(ABORT, 'injected start failure'); END;",
@@ -6957,9 +6957,9 @@ async fn a_failure_after_the_rewind_is_reported_as_after_the_rewind(cx: &mut Tes
     assert!(error.contains("rewound"), "{error}");
     assert!(error.contains("could not be sent"), "{error}");
     assert!(!error.contains("nothing changed"), "{error}");
-    rusqlite::Connection::open(&db)
+    kg_store::Store::open(&db)
         .unwrap()
-        .execute_batch("DROP TRIGGER fail_started")
+        .test_execute_batch("DROP TRIGGER fail_started")
         .unwrap();
     stop(&id, cx).await;
 }

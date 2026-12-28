@@ -6,8 +6,8 @@ use super::Kagan;
 use super::appearance::{density_row, mode_group, terminal_size, theme_group};
 use super::fonts::{FontKind, font_row};
 use super::general::{
-    CHAT_LINKS_FLAG, COPY_ON_SELECT_FLAG, PLUGIN_STATUS_FLAG, TERMINAL_LINKS_FLAG, USAGE_FLAG,
-    agents, branch_group, environment, flag_row, program_group, setup_guide_group,
+    CHAT_LINKS_FLAG, COPY_ON_SELECT_FLAG, PLUGIN_STATUS_FLAG, TERMINAL_LINKS_FLAG, agents,
+    branch_group, environment, flag_row, program_group, setup_guide_group,
 };
 use super::indexes;
 use super::installed;
@@ -79,7 +79,6 @@ fn section_groups(
     let (confirm_archive, plugin_status) = (prefs.confirm_archive, prefs.plugin_status);
     let (copy_on_select, links_in_tab) = (prefs.copy_on_select, prefs.links_in_tab);
     let chat_links_in_tab = prefs.chat_links_in_browser;
-    let usage_limits = prefs.usage_limits;
     let mut out = match section {
         Category::General => {
             let mut out = vec![
@@ -102,11 +101,6 @@ fn section_groups(
                 setup_guide_group(cx),
                 super::command::group(kagan, cx),
                 environment(kagan),
-                group(
-                    "usage",
-                    "Usage",
-                    vec![flag_row(USAGE_FLAG, usage_limits, window, cx)],
-                ),
             ];
             if let Some(programs) = program_group(kagan, window, cx) {
                 out.insert(1, programs);

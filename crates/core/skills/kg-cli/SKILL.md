@@ -41,7 +41,6 @@ kg guide
 | Inspect or toggle plugin surfaces | `kg surface list`, `kg surface open\|close <plugin> <id>` | Guessing panel ids |
 | Change theme, keys, preferences, or agent rules | `kg theme`, `kg keymap`, `kg preference`, `kg instructions` (skill `kg-customize`) | Editing config files, SQLite, or logs in `dataDir` |
 | Create or list reusable skills | `kg skill new <name>`, `kg skill list`, `kg skill show <name>` (skill `kg-skill-creator`) | Manually editing `~/.claude/skills` or `.agents/skills` |
-| Check provider usage limits | `kg usage show` | Guessing quota or scraping provider pages |
 | Report a kagan bug or export diagnostics | `kg diagnostics export` and tell the person via `kg thread ask` | Silently working around broken kagan behavior |
 
 ## Common lookup commands

@@ -1,5 +1,4 @@
 use crate::kagan::shown::state::ThreadPick;
-use crate::kagan::usage::state::Usage;
 use crate::kagan::{
     sidebar::{options::ListOptions, order::Place},
     surface::state::OpenSurface,
@@ -118,7 +117,6 @@ pub(in crate::kagan) struct Sidebar {
     pub(super) drag: Option<ProjectId>,
     pub(super) drop: Option<(ProjectId, Place)>,
     pub(super) drag_keys: Option<Subscription>,
-    pub(in crate::kagan) usage: Entity<Usage>,
 }
 
 #[derive(Clone)]

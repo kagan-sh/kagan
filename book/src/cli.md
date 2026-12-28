@@ -34,7 +34,7 @@ Commands:
   window        The application menu and the window
   surface       Plugin surfaces in the window
   keymap        Keyboard shortcuts: built-in ones and plugin commands
-  preference    Read or save a preference: confirm-archive, agent-integration, allow-native-subagents, default-acp-mode, notify, plugin-status, plugin-safe-mode, update-check, usage-limits, branch-prefix, font-ui, font-terminal, terminal-copy-on-select, terminal-links-browser, chat-links-browser, density, setup-guide, sidebar-order, sidebar-hide-empty-projects, sidebar-unread-first, sidebar-compact-rows, drawer-default-open, activity-strip-visible, delete-archived, delete-archived-days, terminal-font-size, review-viewed, rail-hidden, slot.threads, slot.review and slot.chat (set from the window or with kg plugin use), or one window's `<window>.left-sidebar`, `<window>.left-width`, `<window>.right-width`, `<window>.review-wrap` and `<window>.review-split`, where `<window>` is a window id such as main
+  preference    Read or save a preference: confirm-archive, agent-integration, allow-native-subagents, default-acp-mode, notify, plugin-status, plugin-safe-mode, update-check, branch-prefix, font-ui, font-terminal, terminal-copy-on-select, terminal-links-browser, chat-links-browser, density, setup-guide, sidebar-order, sidebar-hide-empty-projects, sidebar-unread-first, sidebar-compact-rows, drawer-default-open, activity-strip-visible, delete-archived, delete-archived-days, terminal-font-size, review-viewed, rail-hidden, slot.threads, slot.review and slot.chat (set from the window or with kg plugin use), or one window's `<window>.left-sidebar`, `<window>.left-width`, `<window>.right-width`, `<window>.review-wrap` and `<window>.review-split`, where `<window>` is a window id such as main
   instructions  Agent rules: the global rules, or one project's, that a thread's program is told
   ui            Native window for QA and agents
   notify        System notifications
@@ -43,7 +43,6 @@ Commands:
   preview       One file in the Preview tab, read-only
   diagnostics   Write a local diagnostics file
   update        Check for a newer kagan
-  usage         Provider usage limits, read live from each signed-in provider when the `usage-limits` preference is on
   help          Print this message or the help of the given subcommand(s)
 
 Options:
@@ -4395,7 +4394,7 @@ Options:
 ## `kg preference`
 
 ```text
-Read or save a preference: confirm-archive, agent-integration, allow-native-subagents, default-acp-mode, notify, plugin-status, plugin-safe-mode, update-check, usage-limits, branch-prefix, font-ui, font-terminal, terminal-copy-on-select, terminal-links-browser, chat-links-browser, density, setup-guide, sidebar-order, sidebar-hide-empty-projects, sidebar-unread-first, sidebar-compact-rows, drawer-default-open, activity-strip-visible, delete-archived, delete-archived-days, terminal-font-size, review-viewed, rail-hidden, slot.threads, slot.review and slot.chat (set from the window or with kg plugin use), or one window's `<window>.left-sidebar`, `<window>.left-width`, `<window>.right-width`, `<window>.review-wrap` and `<window>.review-split`, where `<window>` is a window id such as main
+Read or save a preference: confirm-archive, agent-integration, allow-native-subagents, default-acp-mode, notify, plugin-status, plugin-safe-mode, update-check, branch-prefix, font-ui, font-terminal, terminal-copy-on-select, terminal-links-browser, chat-links-browser, density, setup-guide, sidebar-order, sidebar-hide-empty-projects, sidebar-unread-first, sidebar-compact-rows, drawer-default-open, activity-strip-visible, delete-archived, delete-archived-days, terminal-font-size, review-viewed, rail-hidden, slot.threads, slot.review and slot.chat (set from the window or with kg plugin use), or one window's `<window>.left-sidebar`, `<window>.left-width`, `<window>.right-width`, `<window>.review-wrap` and `<window>.review-split`, where `<window>` is a window id such as main
 
 Usage: kg preference [OPTIONS] <COMMAND>
 
@@ -5813,59 +5812,6 @@ Options:
 The running version, how this copy was installed, and what the last check found. Only a person installs an update, from the window
 
 Usage: kg update status
-
-Options:
-  -h, --help
-          Print help
-```
-
-## `kg usage`
-
-```text
-Provider usage limits, read live from each signed-in provider when the `usage-limits` preference is on
-
-Usage: kg usage [OPTIONS] <COMMAND>
-
-Commands:
-  show     The usage each signed-in provider reported. Asks again when the last answer is over two minutes old
-  refresh  Ask each signed-in provider for its usage now
-  help     Print this message or the help of the given subcommand(s)
-
-Options:
-      --json
-          Print compact JSON; failures print the error envelope
-
-      --connect <TARGET>
-          Send commands to a socket path or 127.0.0.1:<port>
-
-      --host <ALIAS>
-          Send commands to a paired host alias
-
-      --safe-mode
-          Start kagan with plugins paused and built-in views; grants and data are kept
-
-  -h, --help
-          Print help
-```
-
-## `kg usage show`
-
-```text
-The usage each signed-in provider reported. Asks again when the last answer is over two minutes old
-
-Usage: kg usage show
-
-Options:
-  -h, --help
-          Print help
-```
-
-## `kg usage refresh`
-
-```text
-Ask each signed-in provider for its usage now
-
-Usage: kg usage refresh
 
 Options:
   -h, --help

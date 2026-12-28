@@ -113,7 +113,6 @@ kagan::OpenSavedPrompts
 kagan::OpenSettings
 kagan::OpenSkills
 kagan::OpenThemes
-kagan::OpenUsage
 kagan::PinSavedProgram
 kagan::Preview
 kagan::PreviousTerminal
@@ -241,8 +240,6 @@ ui::SelectDown
 ui::SelectLeft
 ui::SelectRight
 ui::SelectUp
-usage::Next
-usage::Previous
 zed::NoAction
 zed::Unbind
 bound
@@ -275,7 +272,6 @@ kagan::OpenLocalLink
 kagan::OpenSavedPrompts
 kagan::OpenSettings
 kagan::OpenSkills
-kagan::OpenUsage
 kagan::PinSavedProgram
 kagan::PreviousTerminal
 kagan::PreviousThread
@@ -359,7 +355,6 @@ OpenSavedPrompts kagan::OpenSavedPrompts mac=secondary-shift-i windows=ctrl-shif
 OpenSettings kagan::OpenSettings mac=secondary-, windows=ctrl-, linux=ctrl-,
 OpenSkills kagan::OpenSkills mac=secondary-alt-k windows=ctrl-shift-k k linux=ctrl-shift-k k
 OpenThemes kagan::OpenThemes mac= windows= linux=
-OpenUsage kagan::OpenUsage mac=secondary-alt-u windows=ctrl-shift-k u linux=ctrl-shift-k u
 PinSavedProgram kagan::PinSavedProgram mac=secondary-d windows=ctrl-shift-k d linux=ctrl-shift-k d
 PrevHunk review::PrevChange mac=alt-[ windows=shift-f8 linux=shift-f8
 PrevMatch review::PrevMatch mac=secondary-shift-g windows=ctrl-shift-g linux=ctrl-shift-g

@@ -1594,7 +1594,7 @@ def cmd_crate_boundaries(root, out, err):
         "kg-plugins": {"kg-core", "kg-store"},
         "kg-script": set(),
         "kg-protocol": set(),
-        "kg-core": {"kg-terminal"},
+        "kg-core": {"kg-store", "kg-terminal"},
         "kg-store": set(),
         "kg-domain": set(),
         "kg-process": set(),
@@ -1711,9 +1711,13 @@ def cmd_crate_boundaries(root, out, err):
         if name not in workspace:
             continue
         for dep in pkg.get("dependencies", []):
+            dep_name = dep["name"]
+            if dep_name == "rusqlite" and name not in {"kg-plugins", "kg-store"}:
+                errors.append(
+                    f"only kg-store and kg-plugins may depend on {dep_name}; {name} does too"
+                )
             if dep.get("kind") not in (None, "normal"):
                 continue
-            dep_name = dep["name"]
             if dep_name == "kg-store" and name != "kg-core":
                 errors.append(f"only kg-core may depend on {dep_name}; {name} does too")
             if dep_name == "anyhow" and name not in {"kg", "kg-kit"}:

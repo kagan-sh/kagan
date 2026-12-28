@@ -64,6 +64,15 @@ deny = [
             "wasm-bindgen-futures",
         ],
     },
+    {
+        crate = "rusqlite",
+        use-instead = "kg_store::Store for workspace data, or the kg-plugins database bridge",
+        reason = "SQLite lives in kg-store, reached only through kg-core, and the plugin database bridge lives in kg-plugins.",
+        wrappers = [
+            "kg-plugins",
+            "kg-store",
+        ],
+    },
 ]
 
 [sources]

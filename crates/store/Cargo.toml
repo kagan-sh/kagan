@@ -16,5 +16,8 @@ thiserror.workspace = true
 sha2.workspace = true
 tempfile.workspace = true
 
+[features]
+test = []
+
 [lints]
 workspace = true

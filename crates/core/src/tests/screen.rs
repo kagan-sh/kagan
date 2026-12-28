@@ -544,13 +544,13 @@ async fn an_unsafe_screen_is_a_limit_after_reopening(cx: &mut TestAppContext) {
                     }],
                 )
                 .unwrap();
-            let conn = rusqlite::Connection::open(&db).unwrap();
-            conn.execute(
+            let raw = kg_store::Store::open(&db).unwrap();
+            raw.test_execute_batch(&format!(
                 "INSERT INTO terminal_screens \
                     (thread_id, started_seq, cols, rows, replay, history_dropped, screen_kept) \
-                 VALUES ('thr_wide', ?1, 9999, 24, X'ABCD', 9, 1)",
-                [started[0].seq],
-            )
+                 VALUES ('thr_wide', {}, 9999, 24, X'ABCD', 9, 1)",
+                started[0].seq
+            ))
             .unwrap();
             let short = ThreadId("thr_short".into());
             store
@@ -562,12 +562,12 @@ async fn an_unsafe_screen_is_a_limit_after_reopening(cx: &mut TestAppContext) {
             store
                 .append_events(&short, Timestamp(2), [EventKind::Stopped])
                 .unwrap();
-            conn.execute(
+            raw.test_execute_batch(&format!(
                 "INSERT INTO terminal_screens \
                     (thread_id, started_seq, cols, rows, replay, history_dropped, screen_kept) \
-                 VALUES ('thr_short', ?1, 80, 0, X'00', 2, 1)",
-                [started[0].seq],
-            )
+                 VALUES ('thr_short', {}, 80, 0, X'00', 2, 1)",
+                started[0].seq
+            ))
             .unwrap();
         })
         .await;
@@ -718,8 +718,8 @@ async fn a_failed_screen_save_backs_off_instead_of_spinning(cx: &mut TestAppCont
     let fixture = Fixture::new(cx).await;
     let path = fixture.dir.path().join("kagan.sqlite3");
     {
-        let gate = rusqlite::Connection::open(&path).unwrap();
-        gate.execute_batch(
+        let gate = kg_store::Store::open(&path).unwrap();
+        gate.test_execute_batch(
             "CREATE TABLE persist_gate (fail INTEGER NOT NULL);
              INSERT INTO persist_gate VALUES (1);
              CREATE TRIGGER fail_screen_save BEFORE INSERT ON terminal_screens
@@ -731,12 +731,10 @@ async fn a_failed_screen_save_backs_off_instead_of_spinning(cx: &mut TestAppCont
     let restore_path = path.clone();
     let restore = std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(800));
-        let gate = rusqlite::Connection::open(restore_path).unwrap();
-        gate.busy_timeout(std::time::Duration::from_secs(5))
-            .unwrap();
+        let gate = kg_store::Store::open(restore_path).unwrap();
         let mut left = 50;
         while gate
-            .execute("UPDATE persist_gate SET fail = 0", [])
+            .test_execute_batch("UPDATE persist_gate SET fail = 0")
             .is_err()
             && left > 0
         {

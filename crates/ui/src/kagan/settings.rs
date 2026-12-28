@@ -176,7 +176,6 @@ pub(super) fn state(cx: &mut App) -> Entity<Prefs> {
         confirm_archive: false,
         notify: NotifyLevel::default(),
         plugin_status: true,
-        usage_limits: kg_domain::prefs::USAGE_LIMITS_DEFAULT,
         update_check: false,
         copy_on_select: true,
         links_in_tab: false,
@@ -232,7 +231,6 @@ impl Kagan {
         let agent = super::layout::read::<bool>(kg_domain::prefs::AGENT_INTEGRATION, cx);
         let notify = super::layout::read::<NotifyLevel>(kg_domain::prefs::NOTIFY, cx);
         let plugin_status = super::layout::read::<bool>(kg_domain::prefs::PLUGIN_STATUS, cx);
-        let usage_limits = super::layout::read::<bool>(kg_domain::prefs::USAGE_LIMITS, cx);
         let update = super::layout::read::<bool>(kg_domain::prefs::UPDATE_CHECK, cx);
         let confirm = super::layout::read::<bool>(kg_domain::prefs::CONFIRM_ARCHIVE, cx);
         let branch = super::layout::read::<String>(kg_domain::prefs::BRANCH_PREFIX, cx);
@@ -259,15 +257,10 @@ impl Kagan {
         let prefs = self.prefs.clone();
         self.settings.prefs_load = Some(cx.spawn(async move |this, cx| {
             let list_order = list_order.await.ok().flatten();
-            let usage_saved = usage_limits.await.ok().flatten();
-            let usage_on = usage_saved.unwrap_or(kg_domain::prefs::USAGE_LIMITS_DEFAULT);
             let hide_empty_projects = hide_empty.await.ok().flatten().unwrap_or(false);
             let unread_first = unread.await.ok().flatten().unwrap_or(false);
             let hidden_rail = hidden_rail.await.ok().flatten().unwrap_or_default();
             sidebar.update(cx, |sidebar, cx| {
-                sidebar
-                    .usage
-                    .update(cx, |usage, cx| usage.set_enabled(usage_on, cx));
                 sidebar.apply_options(list_order.as_deref(), hide_empty_projects, unread_first, cx);
                 sidebar.apply_hidden_rail(hidden_rail, cx);
             });
@@ -303,7 +296,6 @@ impl Kagan {
                 prefs.agent_integration = on;
                 prefs.notify = notifications;
                 prefs.plugin_status = status;
-                prefs.usage_limits = usage_on;
                 prefs.update_check = update_check;
                 prefs.copy_on_select = copy_on_select;
                 prefs.links_in_tab = links_in_tab;

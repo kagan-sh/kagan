@@ -155,10 +155,11 @@ fn foot_heights(cx: &mut TestAppContext, count: usize) -> Vec<f32> {
             (height - 36.).abs() < 0.5,
             "the utility bar is {height} points at {width} with {count} plugins"
         );
-        assert_eq!(
-            bounds_of(cx, window, "usage-control").origin.y,
-            bounds_of(cx, window, "settings-door-button").origin.y,
-            "a utility button left the bar at {width} with {count} plugins"
+        let bar = bounds_of(cx, window, "sidebar-util-bar");
+        let settings = bounds_of(cx, window, "settings-door-button");
+        assert!(
+            settings.origin.y >= bar.origin.y && settings.origin.y < bar.origin.y + bar.size.height,
+            "the settings door left the utility bar at {width} with {count} plugins"
         );
         heights.push(height_of(cx, window, "sidebar-foot"));
     }

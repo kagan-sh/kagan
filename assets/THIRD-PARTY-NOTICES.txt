@@ -1,5 +1,5 @@
 Third-party notices for the kg binary.
-cargo-lock eba76b5fc4fb96d18488899c6d0a3470380678db2da2f01da924c306b014dfd7
+cargo-lock 864a3b65051d4069318342655867cbcfcd2a6fc0392fd6a775b5a0fc5bf3d3c2
 
 kagan itself is Apache-2.0. See LICENSE.
 
@@ -304,7 +304,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 --------------------------------------------------------------------------------
 Agent marks in the program picker
 --------------------------------------------------------------------------------
-Agent marks for the program picker, the usage popup and plugin views. `AGENT_MARKS` in `crates/domain/src/program.rs` maps each command to its file here.
+Agent marks for the program picker and plugin views. `AGENT_MARKS` in `crates/domain/src/program.rs` maps each command to its file here.
 
 All marks are trademarks of their owners, used only to name the program they start.
 

@@ -59,14 +59,12 @@ fn private_database(path: &Path) -> Result<()> {
     }
     Ok(())
 }
-
 #[cfg(unix)]
 fn beside(path: &Path, suffix: &str) -> std::path::PathBuf {
     let mut name = path.as_os_str().to_owned();
     name.push(suffix);
     std::path::PathBuf::from(name)
 }
-
 // Reads the SQLite file header, so a file that is not kagan's is refused before SQLite opens it.
 fn refuse_unknown(path: &Path) -> Result<()> {
     let mut header = Vec::with_capacity(100);
@@ -100,7 +98,6 @@ fn refuse_unknown(path: &Path) -> Result<()> {
     }
     Ok(())
 }
-
 impl Store {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let path = path.as_ref();

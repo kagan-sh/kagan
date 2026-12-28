@@ -30,7 +30,6 @@ actions!(
         OpenSettings,
         OpenSkills,
         OpenAutomations,
-        OpenUsage,
         UseProjectFolder,
         UseWorktreeFolder,
         UseTerminalLink,

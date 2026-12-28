@@ -7,7 +7,6 @@ use crate::kagan::actions::{
 use crate::kagan::screen::state::Shown;
 use crate::kagan::screen::state::Side;
 use crate::kagan::settings::state::{NextItem, PreviousItem};
-use crate::kagan::usage::state::Usage;
 use crate::theme::{SpaceStep, TypeScale as _, space};
 
 use crate::design::IconButton;
@@ -242,12 +241,6 @@ impl Render for Kagan {
                         Op::Automation(AutomationOp::Open { project_id: None }),
                         cx,
                     );
-                }),
-            )
-            .on_action(
-                cx.listener(|this, _: &crate::kagan::actions::OpenUsage, _, cx| {
-                    let usage = this.sidebar.read(cx).usage.clone();
-                    usage.update(cx, Usage::toggle);
                 }),
             )
             .on_action(cx.listener(Self::use_project_folder))
