@@ -447,7 +447,11 @@ mod files {
         }
     }
 
-    fn kimi_skills(skills_root: &Path, folder: &Path, kimi_home: Option<&Path>) -> Vec<OsString> {
+    pub(super) fn kimi_skills(
+        skills_root: &Path,
+        folder: &Path,
+        kimi_home: Option<&Path>,
+    ) -> Vec<OsString> {
         let mut native = Vec::new();
         if let Some(home) = kimi_home {
             native.push(home.join("skills"));
@@ -535,7 +539,7 @@ mod files {
         files
     }
 
-    fn claude_settings(cli: &Path) -> String {
+    pub(super) fn claude_settings(cli: &Path) -> String {
         let hook = |phase: &str| {
             json!([{ "hooks": [{
             "type": "command",
@@ -601,10 +605,6 @@ mod files {
             .collect()
     }
 
-    #[cfg(test)]
-    #[path = "../../agent/files_test.rs"]
-    mod tests;
-
     pub(super) fn toml(text: &str) -> String {
         if text.contains('\'') {
             format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
@@ -613,6 +613,10 @@ mod files {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "agent/files_test.rs"]
+mod files_test;
 
 mod line {
     use std::path::Path;

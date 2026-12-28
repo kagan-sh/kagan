@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use super::claude_settings;
+use super::files::claude_settings;
 
 #[test]
 fn kimi_re_adds_its_user_roots() {
@@ -16,7 +16,7 @@ fn kimi_re_adds_its_user_roots() {
         std::env::set_var(home_var, dir.path());
         std::env::remove_var("KIMI_CODE_HOME");
     }
-    let args = super::kimi_skills(&dir.path().join("catalog"), dir.path(), None);
+    let args = super::files::kimi_skills(&dir.path().join("catalog"), dir.path(), None);
     // SAFETY: see above.
     unsafe {
         match previous_home {
@@ -71,7 +71,7 @@ fn a_turn_hook_runs_kg_directly_for_any_path() {
 #[cfg(windows)]
 #[test]
 fn windows_environment_keeps_cmd_from_running_current_folder_programs() {
-    let env = super::environment("thr_1", "proj_1", None, Path::new("kg"), None, None);
+    let env = super::files::environment("thr_1", "proj_1", None, Path::new("kg"), None, None);
     assert!(
         env.iter()
             .any(|(key, value)| key == "NoDefaultCurrentDirectoryInExePath" && value == "1"),
@@ -82,7 +82,7 @@ fn windows_environment_keeps_cmd_from_running_current_folder_programs() {
 #[test]
 fn allow_native_subagents_omits_subagent_blocks_only() {
     let dir = tempfile::tempdir().unwrap();
-    let files = super::AgentFiles {
+    let files = super::files::AgentFiles {
         hooks: true,
         allow_native_subagents: false,
         agent: dir.path(),
@@ -94,17 +94,17 @@ fn allow_native_subagents_omits_subagent_blocks_only() {
         skills_root: dir.path(),
         kimi_home: None,
     };
-    let blocked_claude = super::flags(super::Known::Claude, &files);
+    let blocked_claude = super::files::flags(super::spec::Known::Claude, &files);
     assert!(blocked_claude.iter().any(|arg| arg == "--disallowed-tools"));
-    let blocked_codex = super::flags(super::Known::Codex, &files);
+    let blocked_codex = super::files::flags(super::spec::Known::Codex, &files);
     assert!(blocked_codex.iter().any(|arg| arg == "multi_agent"));
 
     let mut allowed = files;
     allowed.allow_native_subagents = true;
-    let allowed_claude = super::flags(super::Known::Claude, &allowed);
+    let allowed_claude = super::files::flags(super::spec::Known::Claude, &allowed);
     assert!(!allowed_claude.iter().any(|arg| arg == "--disallowed-tools"));
     assert!(allowed_claude.iter().any(|arg| arg == "--mcp-config"));
     assert!(allowed_claude.iter().any(|arg| arg == "--settings"));
-    let allowed_codex = super::flags(super::Known::Codex, &allowed);
+    let allowed_codex = super::files::flags(super::spec::Known::Codex, &allowed);
     assert!(!allowed_codex.iter().any(|arg| arg == "multi_agent"));
 }
