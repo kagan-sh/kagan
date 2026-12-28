@@ -1,8 +1,11 @@
-#![expect(
-    clippy::disallowed_types,
-    reason = "temporary W0-B allowlist: std::process::Command call sites are cleaned up in W1 and W2"
-)]
 #![cfg(unix)]
+#![cfg_attr(
+    unix,
+    expect(
+        clippy::disallowed_types,
+        reason = "temporary W0-B allowlist: std::process::Command call sites are cleaned up in W1 and W2"
+    )
+)]
 #![cfg_attr(
     unix,
     expect(clippy::unwrap_used, reason = "a test stops at the first broken step")
