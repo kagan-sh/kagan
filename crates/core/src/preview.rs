@@ -408,7 +408,7 @@ fn dimensions<R: Read + Seek>(mut reader: R) -> Option<(u32, u32)> {
         }
         let width = u32::from_be_bytes(png[16..20].try_into().ok()?);
         let height = u32::from_be_bytes(png[20..24].try_into().ok()?);
-        return Some((width, height));
+        return (width > 0 && height > 0).then_some((width, height));
     }
     if png[..3] != JPEG {
         return None;
@@ -446,7 +446,7 @@ fn dimensions<R: Read + Seek>(mut reader: R) -> Option<(u32, u32)> {
             reader.read_exact(&mut sof).ok()?;
             let height = u32::from(u16::from_be_bytes([sof[1], sof[2]]));
             let width = u32::from(u16::from_be_bytes([sof[3], sof[4]]));
-            return Some((width, height));
+            return (width > 0 && height > 0).then_some((width, height));
         }
         let skip = i64::try_from(length - 2).ok()?;
         reader.seek(SeekFrom::Current(skip)).ok()?;

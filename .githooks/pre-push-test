@@ -57,7 +57,7 @@ fi
 if [ "$1" = metadata ]; then
   cat <<'JSON'
 {"packages":[
-{"id":"kg","name":"kg","dependencies":[{"name":"kg-core","kind":null},{"name":"kg-domain","kind":null},{"name":"kg-plugins","kind":null},{"name":"kg-process","kind":null},{"name":"kg-protocol","kind":null},{"name":"kg-ui","kind":null},{"name":"kg-kit","kind":null}]},
+{"id":"kg","name":"kg","dependencies":[{"name":"kg-core","kind":null},{"name":"kg-domain","kind":null},{"name":"kg-plugins","kind":null},{"name":"kg-process","kind":null},{"name":"kg-protocol","kind":null},{"name":"kg-ui","kind":null},{"name":"kg-kit","kind":null},{"name":"kg-core","kind":"dev"}]},
 {"id":"kg-ui","name":"kg-ui","dependencies":[{"name":"kg-core","kind":null},{"name":"kg-domain","kind":null},{"name":"kg-plugins","kind":null},{"name":"kg-webview","kind":null},{"name":"kg-kit","kind":null},{"name":"kg-core","kind":"dev"},{"name":"kg-plugins","kind":"dev"},{"name":"kg-store","kind":"dev"},{"name":"kg-kit","kind":"dev"}]},
 {"id":"kg-plugins","name":"kg-plugins","dependencies":[{"name":"kg-core","kind":null},{"name":"kg-domain","kind":null},{"name":"kg-process","kind":null},{"name":"kg-script","kind":null},{"name":"kg-core","kind":"dev"},{"name":"kg-store","kind":"dev"}]},
 {"id":"kg-script","name":"kg-script","dependencies":[]},

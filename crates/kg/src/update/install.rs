@@ -356,11 +356,9 @@ fn sweep(dir: &Path) {
         return;
     };
     for entry in entries.filter_map(Result::ok) {
-        if !entry
-            .file_name()
-            .to_string_lossy()
-            .starts_with(".kagan-update-")
-        {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if !name.starts_with(".kagan-update-") && !name.starts_with(".kagan-download-") {
             continue;
         }
         let Ok(kind) = entry.file_type() else {
