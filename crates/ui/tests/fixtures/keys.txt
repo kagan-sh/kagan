@@ -18,7 +18,6 @@ input::AddCursorAbove
 input::AddCursorBelow
 input::Backspace
 input::Copy
-input::CorrectSpelling
 input::Cut
 input::Delete
 input::DeleteToBeginningOfLine
@@ -30,7 +29,6 @@ input::Escape
 input::GoToDefinition
 input::Indent
 input::IndentInline
-input::LearnSpelling
 input::MoveDown
 input::MoveEnd
 input::MoveHome

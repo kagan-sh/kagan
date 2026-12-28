@@ -5,37 +5,11 @@ use gpui::{
 };
 use std::collections::HashMap;
 
-/// Initialize the focus trap manager as a global
 pub fn init(cx: &mut App) {
     cx.set_global(FocusTrapManager::new());
 }
 
-/// An extension trait to add `focus_trap` functionality to interactive elements.
 pub trait FocusTrapElement: InteractiveElement + Sized {
-    /// Enable focus trap for this element.
-    ///
-    /// When enabled, focus will automatically cycle within this container
-    /// instead of escaping to parent elements. This is useful for modal dialogs,
-    /// sheets, and other overlay components.
-    ///
-    /// The focus trap works by:
-    /// 1. Registering this element as a focus trap container
-    /// 2. When Tab/Shift-Tab is pressed, Root intercepts the event
-    /// 3. If focus would leave the container, it cycles back to the beginning/end
-    ///
-    /// # Example
-    ///
-    /// ```ignore
-    /// v_flex()
-    ///     .child(Button::new("btn1").label("Button 1"))
-    ///     .child(Button::new("btn2").label("Button 2"))
-    ///     .child(Button::new("btn3").label("Button 3"))
-    ///     .focus_trap("trap1", &self.container_focus_handle)
-    /// // Pressing Tab will cycle: btn1 -> btn2 -> btn3 -> btn1
-    /// // Focus will not escape to elements outside this container
-    /// ```
-    ///
-    /// See also: <https://github.com/focus-trap/focus-trap-react>
     fn focus_trap(
         self,
         id: impl Into<ElementId>,
@@ -49,16 +23,13 @@ pub trait FocusTrapElement: InteractiveElement + Sized {
 }
 impl<T: InteractiveElement + Sized> FocusTrapElement for T {}
 
-/// Global state to manage all focus trap containers
 pub(crate) struct FocusTrapManager {
-    /// Map from container element ID to its focus trap info
     traps: HashMap<GlobalElementId, WeakFocusHandle>,
 }
 
 impl Global for FocusTrapManager {}
 
 impl FocusTrapManager {
-    /// Create a new focus trap manager
     fn new() -> Self {
         Self {
             traps: HashMap::new(),
@@ -73,14 +44,12 @@ impl FocusTrapManager {
         cx.global_mut::<FocusTrapManager>()
     }
 
-    /// Register a focus trap container
     fn register_trap(id: &GlobalElementId, container_handle: WeakFocusHandle, cx: &mut App) {
         let this = Self::global_mut(cx);
         this.traps.insert(id.clone(), container_handle);
         this.cleanup();
     }
 
-    /// Find which focus trap contains the currently focused element
     fn find_active_trap(window: &Window, cx: &App) -> Option<FocusHandle> {
         let mut active: Option<FocusHandle> = None;
         for container_handle in Self::global(cx).traps.values() {
@@ -93,17 +62,12 @@ impl FocusTrapManager {
                     .as_ref()
                     .is_none_or(|current| current.contains(&container, window))
             {
-                // A child scope must confine navigation even if its ancestor
-                // was registered first (or visited first by the HashMap).
-                // Use the rendered focus tree so closing and reopening a
-                // retained scope cannot leave registration order in control.
                 active = Some(container);
             }
         }
         active
     }
 
-    /// Cleanup any traps with dropped handles
     fn cleanup(&mut self) {
         self.traps.retain(|_, handle| handle.upgrade().is_some());
     }
@@ -115,10 +79,6 @@ impl Default for FocusTrapManager {
     }
 }
 
-/// A wrapper element that implements focus trap behavior.
-///
-/// This element wraps another element and registers it as a focus trap container.
-/// Focus will automatically cycle within the container when Tab/Shift-Tab is pressed.
 pub struct FocusTrapContainer<E: InteractiveElement + ParentElement + Styled + Element> {
     id: ElementId,
     focus_handle: FocusHandle,
@@ -196,7 +156,6 @@ impl<E: InteractiveElement + ParentElement + Styled + Element + 'static> Element
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
-        // Register this focus trap with the manager
         FocusTrapManager::register_trap(global_id.unwrap(), self.focus_handle.downgrade(), cx);
 
         self.base.request_layout(global_id, None, window, cx)
@@ -237,7 +196,6 @@ impl<E: InteractiveElement + ParentElement + Styled + Element + 'static> Element
     }
 }
 
-/// Returns the focus handle for the active focus trap, if any.
 #[doc(hidden)]
 pub fn active_focus_trap(window: &Window, cx: &App) -> Option<FocusHandle> {
     FocusTrapManager::find_active_trap(window, cx)

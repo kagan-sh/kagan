@@ -117,7 +117,6 @@ impl Presence {
             window.request_animation_frame();
             #[cfg(any(test, feature = "test-support"))]
             if !snapshot.frame_scheduled {
-                // TestWindow does not fire request_animation_frame; one timer per frame.
                 state.update(cx, |state, _| state.frame_scheduled = true);
                 let view = window.current_view();
                 window

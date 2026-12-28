@@ -1,6 +1,5 @@
 use gpui::SharedString;
 
-/// Presentation-independent context-menu model produced by the editor.
 #[derive(Default)]
 pub struct NativeMenu {
     pub items: Vec<NativeMenuItem>,

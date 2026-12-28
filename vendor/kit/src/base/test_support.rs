@@ -1,7 +1,3 @@
-//! Opt-in headless observation built exclusively on public GPUI APIs.
-//!
-//! Native accessibility properties are read automatically. Applications register
-//! identified GPUI elements with `.test_support()`, without supplying test-only state.
 use gpui::{
     App, Bounds, Element, ElementId, FocusHandle, GlobalElementId, Hitbox, InspectorElementId,
     InteractiveElement, LayoutId, Pixels, SharedString, Visibility, Window, px,
@@ -14,10 +10,6 @@ use std::{
     rc::{Rc, Weak},
 };
 
-/// Owned facts from the last paint of an observed element.
-///
-/// A component-ID query may read semantics from an explicitly declared native
-/// owner, while keeping the component frame's path, bounds and visibility.
 #[derive(Clone)]
 pub struct ElementSnapshot {
     role: Option<gpui::Role>,
@@ -90,11 +82,9 @@ impl ElementSnapshot {
     pub fn expanded(&self) -> Option<bool> {
         self.expanded
     }
-    /// The native accessibility value, not rendered text or pixels.
     pub fn value(&self) -> Option<&str> {
         self.value.as_deref()
     }
-    /// The native numeric accessibility value, such as a slider's position.
     pub fn numeric_value(&self) -> Option<f64> {
         self.numeric_value
     }
@@ -105,17 +95,9 @@ impl ElementSnapshot {
     pub fn visible(&self) -> bool {
         self.visible
     }
-    /// Whether the tracked focus scope contains the current keyboard focus.
-    /// For a component with an explicit semantic owner, this is the owner's
-    /// focus scope, not the frame's independently focusable addon controls.
-    /// `None` means no focus binding or native focus capability was observed.
-    /// Panics if the native element advertises `Action::Focus` but its binding was missed.
-    /// Custom elements omitting that action cannot be diagnosed and may return `None`.
     pub fn focused(&self) -> Option<bool> {
         self.try_focused().unwrap_or_else(|error| panic!("{error}"))
     }
-    /// [`Self::focused`], returning the missed-binding diagnosis as an error
-    /// instead of panicking.
     pub fn try_focused(&self) -> Result<Option<bool>, String> {
         if self.focused.is_none() && self.focus_action {
             return Err(format!(
@@ -125,28 +107,20 @@ impl ElementSnapshot {
         }
         Ok(self.focused)
     }
-    /// `None` means the native element does not expose a disabled flag.
-    /// Absence is not evidence that a control accepts input.
     pub fn disabled(&self) -> Option<bool> {
         self.disabled
     }
-    /// The accessibility label; it can intentionally differ from visible text.
     pub fn label(&self) -> Option<&str> {
         self.label.as_deref()
     }
-    /// The accessibility description, read after the label; it does not replace it.
     pub fn description(&self) -> Option<&str> {
         self.description.as_deref()
     }
-    /// The accessibility placeholder: a prompt shown while the element has no value.
     pub fn placeholder(&self) -> Option<&str> {
         self.placeholder.as_deref()
     }
 }
 
-// Each Window owns a distinct Arc<WindowTextSystem>, stable even during initial
-// drawing before the Window itself is boxed. Its identity distinguishes equal
-// WindowIds in different Apps. Entries never own a Window or a view.
 type WindowKey = usize;
 type Registry = HashMap<WindowKey, HashMap<GlobalElementId, Weak<Registration>>>;
 thread_local! { static REGISTRY: RefCell<Registry> = RefCell::new(HashMap::new()); }
@@ -188,8 +162,6 @@ impl Registration {
             .and_then(Weak::upgrade)
             .ok_or_else(|| format!("semantic owner {owner_id:?} was not observed"))?;
         let semantics = owner.facts.borrow();
-        // Identity and pointer targeting belong to the frame; semantic facts
-        // belong only to the explicitly named native editor.
         Ok(ElementSnapshot {
             path: facts.path.clone(),
             bounds: facts.bounds,
@@ -224,7 +196,6 @@ fn window_key(window: &Window) -> WindowKey {
     std::rc::Rc::as_ptr(window.text_system()) as usize
 }
 
-/// Internal lookup used by Kit's testing API. Scope follows GPUI's element path.
 #[doc(hidden)]
 pub fn find(window: &Window, scope: &[ElementId], id: &ElementId) -> Option<ElementSnapshot> {
     let mut matches = find_all(window, scope, id);
@@ -236,15 +207,11 @@ pub fn find(window: &Window, scope: &[ElementId], id: &ElementId) -> Option<Elem
     matches.pop()
 }
 
-/// Every match for `id` below `scope`, top to bottom, then left to right by
-/// bounds origin. Includes invisible registrations; equal-origin order is unspecified.
 #[doc(hidden)]
 pub fn find_all(window: &Window, scope: &[ElementId], id: &ElementId) -> Vec<ElementSnapshot> {
     try_find_all(window, scope, id).unwrap_or_else(|error| panic!("{error}"))
 }
 
-/// [`find_all`], returning an error instead of panicking when a match names a
-/// semantic owner that was not painted.
 #[doc(hidden)]
 pub fn try_find_all(
     window: &Window,
@@ -271,21 +238,16 @@ pub fn try_find_all(
     Ok(matches)
 }
 
-/// Transparent forwarding element. Its registration is owned by GPUI element
-/// state, so normal state cleanup and cached-view replay determine its lifetime.
 pub struct Observed<E> {
     inner: E,
     focus: Option<FocusHandle>,
     semantic_owner: Option<SmallVec<[ElementId; 2]>>,
 }
 impl<E: Element> Observed<E> {
-    /// Repeated observation keeps one registration and the same native identity.
     pub fn test_support(self) -> Self {
         self
     }
 
-    /// Changes the native identity while keeping observation outside GPUI's
-    /// stateful wrapper, so later focus bindings still reach this element.
     pub fn id(self, id: impl Into<ElementId>) -> Observed<gpui::Stateful<E>>
     where
         E: InteractiveElement,
@@ -297,8 +259,6 @@ impl<E: Element> Observed<E> {
         }
     }
 
-    /// Replaces the observed element while keeping its observation, so a
-    /// wrapper inside it is seen by the snapshot.
     pub(crate) fn map_inner<F>(self, f: impl FnOnce(E) -> F) -> Observed<F> {
         Observed {
             inner: f(self.inner),
@@ -307,8 +267,6 @@ impl<E: Element> Observed<E> {
         }
     }
 
-    /// Query semantics come from this exact descendant, without changing native
-    /// accessibility, focus registration, frame geometry or GPUI identity.
     pub(crate) fn semantic_owner(mut self, path: impl IntoIterator<Item = ElementId>) -> Self {
         let path: SmallVec<_> = path.into_iter().collect();
         assert!(!path.is_empty(), "semantic owner path is nonempty");
@@ -371,9 +329,6 @@ impl<E: Element<PrepaintState = Option<Hitbox>> + InteractiveElement> Element fo
             numeric_value: node.numeric_value(),
             bounds,
             visible: false,
-            // Read focus here as well as in `paint`: a hidden ancestor (for
-            // example a close button revealed on hover) skips painting its
-            // children, yet the element keeps its focus binding.
             focused: self
                 .focus
                 .as_ref()

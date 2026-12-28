@@ -2,7 +2,6 @@ use crate::kagan::screen::state::{Activation, Center, Side};
 use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, space};
 use std::collections::BTreeSet;
 
-// What takes the keyboard when the right panels open over the center.
 pub(super) enum OverlayFocus {
     Answer(String),
     Panel,
@@ -45,8 +44,6 @@ impl Kagan {
             }
         }
         let questions = self.questions.read(cx).questions.clone();
-        // Per thread, the permission its chat draws is the first one the list holds; a later one
-        // waits behind it and cannot own a focus target of its own.
         let in_place: Vec<&PendingInteraction> = questions
             .iter()
             .filter(|asked| asked.is_permission() && self.drawn_in_a_chat(asked, cx))
@@ -60,8 +57,6 @@ impl Kagan {
                 continue;
             }
             if asked.is_permission() && self.drawn_in_a_chat(asked, cx) {
-                // The card is in the dock, where the keyboard is: one row keeps the count and
-                // points at it, so the same approval is never drawn twice.
                 let here: Vec<&PendingInteraction> = in_place
                     .iter()
                     .copied()
@@ -69,8 +64,6 @@ impl Kagan {
                     .collect();
                 let drawn = here.first().copied().unwrap_or(asked);
                 let queue = here.len().saturating_sub(1);
-                // One row points at the card, and one row counts the whole queue behind it,
-                // whatever its size: no two rows ever say the same number.
                 if drawn.id == asked.id {
                     cards.push(Self::waiting_in_chat(true, queue, drawn, window, cx));
                 } else if here.get(1).is_some_and(|second| second.id == asked.id) {
@@ -127,7 +120,6 @@ impl Kagan {
             .into_any_element()
     }
 
-    // Another thread's permission: how long ago it was asked, then its card.
     fn permission_note(
         thread: String,
         thread_id: &ThreadId,
@@ -186,7 +178,6 @@ impl Kagan {
         self.typing && !self.on_screen.contains(id)
     }
 
-    // The drawer keeps the count of an approval the chat already draws, and points at it.
     fn waiting_in_chat(
         drawn: bool,
         behind: usize,
@@ -199,8 +190,6 @@ impl Kagan {
         } else {
             format!("{behind} more waiting")
         };
-        // The drawn row and the queue row keep ids of their own, so a row never moves as the
-        // queue drains.
         let key = if drawn {
             format!("needs-in-chat-{}", card.id.0)
         } else {
@@ -248,7 +237,6 @@ impl Kagan {
         self.waiting(&approvals, cx).count()
     }
 
-    // The questions the pane draws: every permission, and an ask whose chat is not on screen.
     pub(super) fn pane_count(&self, cx: &App) -> usize {
         crate::HostClient::global(cx).approvals(cx).len()
             + self
@@ -264,7 +252,6 @@ impl Kagan {
         asked.is_permission() || !self.drawn_in_a_chat(asked, cx)
     }
 
-    // A question's chat draws the card in the composer, so that card is the one place to answer it.
     fn drawn_in_a_chat(&self, asked: &PendingInteraction, cx: &App) -> bool {
         let center = match self.screen.current() {
             Center::Work(Shown::Chat(view)) => Some(view.read(cx).thread().clone()),
@@ -288,7 +275,6 @@ impl Kagan {
             .map(|(id, _, _)| id.clone())
             .filter(|id| !in_place.contains(id))
             .collect();
-        // In the list's own order, so per thread the first one is the card the chat draws.
         let fresh: Vec<PendingInteractionId> = listed
             .iter()
             .filter(|asked| in_place.contains(&asked.id) && !self.announced.contains(&asked.id))
@@ -296,13 +282,10 @@ impl Kagan {
             .collect();
         self.announced
             .retain(|id| person.contains(id) || in_place.contains(id));
-        // An approval's card waits in the dock, where the keyboard is: the drawer selects its
-        // Questions tab and the card takes the keyboard on the answer that grants nothing.
         if self.screen.review().is_none() && !self.in_settings() {
             if !fresh.is_empty() {
                 self.select_right_tab(crate::kagan::right::Tab::Questions, cx);
             }
-            // A queued arrival still points at the card its thread draws, the first one.
             let mut focused: BTreeSet<ThreadId> = BTreeSet::new();
             for id in &fresh {
                 let Some(thread) = listed
@@ -322,8 +305,6 @@ impl Kagan {
                 self.focus_approval_card(&drawn, cx);
             }
         }
-        // The app brings the panels to the front for a waiting question. Once nothing waits, the
-        // ones it drew go again; a panel the person opened for the thread stays.
         if self.screen.drawn_for_question(Side::Right)
             && !self.right.open
             && self.waiting_count(cx) == 0
@@ -335,8 +316,6 @@ impl Kagan {
             self.dismiss_overlay(Side::Right, window, cx);
             return;
         }
-        // A question that arrives during review or Settings is not announced yet. Leaving them
-        // announces it, so it can open the panels then.
         if self.screen.review().is_some() || self.in_settings() {
             return;
         }
@@ -356,7 +335,6 @@ impl Kagan {
         }
     }
 
-    // The dock card's first answer, the one that grants nothing, for a new approval.
     fn focus_approval_card(&mut self, id: &PendingInteractionId, cx: &mut Context<Self>) {
         let asked = self
             .questions
@@ -370,12 +348,10 @@ impl Kagan {
             return;
         };
         let key = question::answer_focus(&format!("chat-{}", id.0), &option.id);
-        // The card is drawn later in this frame; the frame after places the keyboard on it.
         self.focus_card_on_paint = Some(key);
         cx.notify();
     }
 
-    // A question drawn for the page closes with Escape; it keeps waiting, so the page stays.
     pub(super) fn close_question_drawer(
         &mut self,
         window: &mut Window,

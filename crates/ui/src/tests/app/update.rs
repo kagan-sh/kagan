@@ -2,7 +2,6 @@ use crate::updater::Updater;
 use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext};
 use kg_core::Workspace;
 use kg_domain::{InstallKind, Op, OpError, OpResult, UI_PERSON_ONLY, UiOp, UpdateState};
-use kg_kit::component::WindowExt as _;
 use serde_json::json;
 
 use crate::tests::kagan::{
@@ -43,8 +42,10 @@ fn ui_click(cx: &mut TestAppContext, name: &str) -> Result<OpResult, OpError> {
 }
 
 fn dialog_open(cx: &mut TestAppContext, window: AnyWindowHandle) -> bool {
-    cx.update_window(window, |_, window, cx| window.has_active_dialog(cx))
-        .unwrap()
+    cx.update_window(window, |_, window, cx| {
+        crate::design::modal::is_open(window, cx)
+    })
+    .unwrap()
 }
 
 fn open_update(cx: &mut TestAppContext, window: AnyWindowHandle) {

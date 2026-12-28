@@ -20,22 +20,12 @@ pub(crate) enum EditIntent {
 struct UndoTransaction {
     intent: EditIntent,
     changes: Vec<Change>,
-    /// How many changes the most recently appended batch contributed. A batch
-    /// is one logical edit with one change per cursor. Only a following batch
-    /// of the same length can coalesce into this transaction.
     last_batch_len: usize,
-    /// How many changes were recorded into this transaction. A run of
-    /// single-cursor keystrokes is merged into one change, so this, not
-    /// `changes.len()`, decides when the transaction is full.
     recorded_changes: usize,
-    /// The cursors as they stood before this transaction, restored on undo.
     selections_before: Option<Vec<CursorSelection>>,
-    /// The cursors as they stood after it, restored on redo.
     selections_after: Option<Vec<CursorSelection>>,
 }
 
-/// A batch of changes being collected between `begin_transaction` and the
-/// matching `commit_transaction`.
 #[derive(Debug)]
 struct PendingTransaction {
     intent: EditIntent,
@@ -44,21 +34,11 @@ struct PendingTransaction {
     selections_after: Option<Vec<CursorSelection>>,
 }
 
-/// One transaction handed back to be replayed, with the cursors to restore
-/// once the changes have been applied.
 pub(crate) struct Replay {
     pub(super) changes: Vec<Change>,
     pub(super) selections: Option<Vec<CursorSelection>>,
 }
 
-/// Coordinates undo and redo as explicit editing transactions.
-///
-/// Each edit first creates a transaction. Compatible adjacent transactions
-/// may then coalesce until an explicit boundary is encountered. Callers that
-/// perform one logical edit through several changes (IME composition, and any
-/// multi-cursor edit) bracket those changes with `begin_transaction` and
-/// `commit_transaction`. The bracket nests, so an outer caller can group
-/// several already-bracketed edits into one undo entry.
 #[derive(Debug)]
 pub(crate) struct UndoManager {
     undo_transactions: Vec<UndoTransaction>,
@@ -93,13 +73,10 @@ impl UndoManager {
         self.group_interval = Some(interval);
     }
 
-    /// The intent requested for the next recorded change, taken by the edit
-    /// that records it.
     pub(super) fn take_pending_intent(&mut self) -> Option<EditIntent> {
         self.pending_intent.take()
     }
 
-    /// Request the intent to record the next change with.
     pub(super) fn set_pending_intent(&mut self, intent: EditIntent) {
         self.pending_intent = Some(intent);
     }
@@ -120,17 +97,10 @@ impl UndoManager {
         true
     }
 
-    /// Open a transaction whose changes commit as one atomic undo entry.
     pub(super) fn begin_transaction(&mut self) {
         self.begin_transaction_with(EditIntent::Atomic);
     }
 
-    /// Open a transaction that commits with `intent`, so a following batch of
-    /// the same intent and shape can coalesce into it. Multi-cursor typing uses
-    /// this to group a burst of keystrokes the way single-cursor typing does.
-    ///
-    /// Only the outermost bracket decides the intent. A nested
-    /// `begin_transaction` merely keeps the batch open.
     pub(super) fn begin_transaction_with(&mut self, intent: EditIntent) {
         self.transaction_depth += 1;
         if self.transaction_depth == 1 {
@@ -156,8 +126,6 @@ impl UndoManager {
         let Some(pending) = self.pending.take() else {
             return;
         };
-        // A composition that ends where it started (typed then canceled) leaves
-        // the document untouched and must not become an undo entry.
         if pending.changes.is_empty() || is_noop_batch(&pending.changes) {
             return;
         }
@@ -168,12 +136,8 @@ impl UndoManager {
         if let Some(after) = pending.selections_after {
             self.record_selections_after(after);
         }
-        // These snapshots were recorded with the edits. Commit them even when
-        // replay has just enabled ignoring to flush an open IME transaction.
     }
 
-    /// Push one logical edit, which is one or more changes in application
-    /// order, onto the undo stack.
     fn push_batch(&mut self, changes: Vec<Change>, intent: EditIntent) {
         if changes.is_empty() {
             return;
@@ -202,9 +166,6 @@ impl UndoManager {
                 .expect("coalescing requires a previous transaction");
             previous.last_batch_len = changes.len();
             previous.recorded_changes += changes.len();
-            // Adjacent single-cursor keystrokes form one contiguous insertion.
-            // Keep it as one change so undo and redo replay it as a single
-            // edit rather than once per keystroke.
             if intent == EditIntent::Typing
                 && let [change] = changes.as_slice()
                 && let Some(last) = previous.changes.last_mut()
@@ -233,11 +194,6 @@ impl UndoManager {
         self.coalescing_boundary = intent == EditIntent::Atomic;
     }
 
-    /// Record the cursors around the transaction being built, or around the
-    /// most recent one when no bracket is open.
-    ///
-    /// A transaction keeps the cursors it was entered with, so a coalescing
-    /// burst of keystrokes still undoes to where the burst began.
     pub(super) fn record_selections(
         &mut self,
         before: Vec<CursorSelection>,
@@ -271,15 +227,12 @@ impl UndoManager {
     }
 
     pub(super) fn break_transaction_coalescing(&mut self) {
-        // While a batch is open the boundary applies to that batch, so never
-        // close a bracket the caller still owns.
         if self.transaction_depth == 0 {
             self.commit_all_transactions();
         }
         self.coalescing_boundary = true;
     }
 
-    /// Close every open bracket, committing whatever they collected.
     fn commit_all_transactions(&mut self) {
         if self.transaction_depth == 0 {
             return;
@@ -292,7 +245,6 @@ impl UndoManager {
         self.ignoring || !self.enabled
     }
 
-    /// Disabling history discards both stacks and any open transaction.
     pub(super) fn set_enabled(&mut self, enabled: bool) {
         self.enabled = enabled;
         if !enabled {
@@ -345,18 +297,11 @@ impl UndoManager {
 }
 
 impl UndoTransaction {
-    /// The changes contributed by the most recent batch, which are the ones a
-    /// following batch has to be adjacent to.
     fn trailing_batch(&self) -> &[Change] {
         &self.changes[self.changes.len() - self.last_batch_len..]
     }
 }
 
-/// True when a chain of changes that each rewrite the region the previous one
-/// produced leaves the document exactly as it was found.
-///
-/// Changes that do not form such a chain (multi-cursor batches, for one) always
-/// report `false`, so this only ever collapses the single-region case.
 fn is_noop_batch(changes: &[Change]) -> bool {
     let Some(first) = changes.first() else {
         return true;
@@ -377,12 +322,6 @@ fn is_noop_batch(changes: &[Change]) -> bool {
         && first.old_text == last.new_text
 }
 
-/// True when every change in `current` continues the change at the same
-/// position in `previous`, so the two batches are one editing gesture.
-///
-/// A batch applies from the highest offset down, so each of its changes is
-/// still to be shifted by the ones that follow it before the next batch, made
-/// against the settled document, can line up with it.
 fn is_adjacent_batch(intent: EditIntent, previous: &[Change], current: &[Change]) -> bool {
     if previous.len() != current.len() {
         return false;

@@ -16,25 +16,16 @@ use crate::base::text::node::Span;
 
 static MARKDOWN_EXTENSIONS_REVISION: AtomicU64 = AtomicU64::new(1);
 
-/// Re-export of the Markdown AST types used by custom parsers.
 pub use markdown::mdast as markdown_ast;
 
-/// Type for a custom Markdown block parser.
-///
-/// Parsers run during Markdown AST conversion, often on a background task. They
-/// must not depend on [`Window`] or [`App`]; return parsed, reusable data in a
-/// [`MarkdownNode`] and render it later with a block renderer.
 pub type MarkdownBlockParserFn =
     dyn for<'a> Fn(&mdast::Node, &MarkdownParseContext<'a>) -> Option<MarkdownNode> + Send + Sync;
 
-/// Type for a custom Markdown block renderer.
 pub type MarkdownBlockRenderFn =
     dyn Fn(&MarkdownNode, &mut Window, &mut App) -> AnyElement + Send + Sync;
 
-/// Builds the container of a [block surface](MarkdownExtensions::block_surface).
 pub type BlockSurfaceRenderFn = dyn Fn(&mut Window, &mut App) -> Div + Send + Sync;
 
-/// Context passed to custom Markdown parsers.
 pub struct MarkdownParseContext<'a> {
     source: &'a str,
     offset: usize,
@@ -45,25 +36,20 @@ impl<'a> MarkdownParseContext<'a> {
         Self { source, offset }
     }
 
-    /// Source text for the Markdown fragment currently being parsed.
     pub fn source(&self) -> &'a str {
         self.source
     }
 
-    /// Byte offset of `source` in the full document when parsing an appended
-    /// fragment.
     pub fn offset(&self) -> usize {
         self.offset
     }
 
-    /// Source slice for a specific mdast node.
     pub fn node_source(&self, node: &mdast::Node) -> Option<&'a str> {
         let position = node.position()?;
         self.source.get(position.start.offset..position.end.offset)
     }
 }
 
-/// A custom Markdown node produced by [`MarkdownExtensions`].
 #[derive(Clone)]
 pub struct MarkdownNode {
     name: SharedString,
@@ -75,7 +61,6 @@ pub struct MarkdownNode {
 }
 
 impl MarkdownNode {
-    /// Create a custom Markdown node with a stable name and typed data.
     pub fn new<T>(name: impl Into<SharedString>, data: T) -> Self
     where
         T: Any + Send + Sync + 'static,
@@ -90,27 +75,22 @@ impl MarkdownNode {
         }
     }
 
-    /// Stable name for this custom node.
     pub fn name(&self) -> &str {
         &self.name
     }
 
-    /// Text representation of this custom node.
     pub fn as_text(&self) -> &str {
         &self.text
     }
 
-    /// Markdown representation of this custom node.
     pub fn as_markdown(&self) -> &str {
         &self.markdown
     }
 
-    /// Full-document UTF-8 source byte range, including syntax delimiters.
     pub fn source_range(&self) -> Option<Range<usize>> {
         self.span.map(|span| span.start..span.end)
     }
 
-    /// Name exposed to accessibility clients, defaulting to the plain text.
     pub fn accessibility_name(&self) -> &str {
         self.accessibility_label.as_deref().unwrap_or(&self.text)
     }
@@ -121,21 +101,16 @@ impl MarkdownNode {
         self
     }
 
-    /// Plain text, sharing this node's buffer.
-    ///
-    /// Set the text representation of this custom node.
     pub fn text(mut self, text: impl Into<SharedString>) -> Self {
         self.text = text.into();
         self
     }
 
-    /// Set the Markdown representation of this custom node.
     pub fn markdown(mut self, markdown: impl Into<SharedString>) -> Self {
         self.markdown = markdown.into();
         self
     }
 
-    /// Read typed data.
     pub fn data<T>(&self) -> Option<&T>
     where
         T: Any + Send + Sync + 'static,
@@ -177,7 +152,6 @@ impl PartialEq for MarkdownNode {
     }
 }
 
-/// Registry for custom Markdown parsing and rendering.
 #[derive(Clone, Default)]
 pub struct MarkdownExtensions {
     enable_mdx: bool,
@@ -192,55 +166,30 @@ pub struct MarkdownExtensions {
 }
 
 impl MarkdownExtensions {
-    /// Change this revision when parser captures or plugin configuration change.
-    /// Reusing it allows equivalent registrations rebuilt during rendering to
-    /// retain the parsed document. Renderer-only changes do not need a new value.
     pub fn parser_revision(mut self, revision: u64) -> Self {
         self.parser_revision = revision;
         self.bump_revision();
         self
     }
 
-    /// Enable YAML frontmatter parsing.
-    ///
-    /// Frontmatter is disabled by default because it is not part of CommonMark
-    /// or GFM. Register a block parser to render the resulting
-    /// [`mdast::Node::Yaml`] node.
     pub fn frontmatter(mut self) -> Self {
         self.enable_frontmatter = true;
         self.bump_revision();
         self
     }
 
-    /// Enable MDX JSX/expression constructs.
-    ///
-    /// This disables raw HTML constructs because `markdown-rs` gives HTML
-    /// priority over MDX when both are enabled.
     pub fn mdx(mut self) -> Self {
         self.enable_mdx = true;
         self.bump_revision();
         self
     }
 
-    /// Render a soft line break inside a paragraph as a line break.
-    ///
-    /// A soft break is a single line ending in a paragraph. It draws as a
-    /// space, so wrapped prose fills the width. With this on, that ending
-    /// stays a line break. Fenced code, indented code, and inline code are
-    /// other nodes, so their line breaks stay as written.
     pub fn breaks(mut self) -> Self {
         self.breaks = true;
         self.bump_revision();
         self
     }
 
-    /// Set whether raw HTML in Markdown is recognized (the default).
-    ///
-    /// When `false`, CommonMark's HTML blocks and inline tags are not
-    /// recognized, so a `<b>` or an `<img>` in the source shows as the text
-    /// it is written as, and nothing is loaded from it. Use this for Markdown
-    /// from a source that must not interpret HTML. Autolinks such as
-    /// `<https://example.com>` are not HTML and still render as links.
     pub fn raw_html(mut self, enabled: bool) -> Self {
         self.disable_raw_html = !enabled;
         self.bump_revision();
@@ -251,7 +200,6 @@ impl MarkdownExtensions {
         self.breaks
     }
 
-    /// Register a parser for block-level Markdown AST nodes.
     pub fn block_parser<F>(mut self, parser: F) -> Self
     where
         F: for<'a> Fn(&mdast::Node, &MarkdownParseContext<'a>) -> Option<MarkdownNode>
@@ -263,7 +211,6 @@ impl MarkdownExtensions {
         self
     }
 
-    /// Register a renderer for a custom block node name.
     pub fn block_renderer<F, E>(mut self, name: impl Into<SharedString>, renderer: F) -> Self
     where
         F: Fn(&MarkdownNode, &mut Window, &mut App) -> E + Send + Sync + 'static,
@@ -273,46 +220,6 @@ impl MarkdownExtensions {
         self
     }
 
-    /// Draw a top-level blockquote that opens with the marker `[!name]` inside
-    /// a container.
-    ///
-    /// ```markdown
-    /// > [!summary]
-    /// > Blocks of any kind, as many as you like.
-    /// >
-    /// > - They stay part of the document.
-    /// ```
-    ///
-    /// This is the syntax of GitHub alerts, with names of your own, and other
-    /// renderers show it as a blockquote. Names match ASCII-case-insensitively,
-    /// so `[!NOTE]` opens a surface registered as `note`. The marker is alone on
-    /// the first line, and is not document text; the lines after it are the
-    /// first paragraph.
-    ///
-    /// `render` runs each time the document renders and returns the container
-    /// with its background, shape, padding and text style, and any children to
-    /// show before the blocks, such as an icon and a title. The blocks are
-    /// appended to it and bring the view's paragraph gap, so a `gap` on the
-    /// container adds to that. Read theme colors in `render`, so a theme change
-    /// needs no new parse. What the container shows itself is not document text.
-    /// Unless the container sets a width, it takes the row's.
-    ///
-    /// The blocks remain the document's: selection and highlights go across and
-    /// inside the container. A select-all copies the source verbatim. A partial
-    /// source copy is quoted under the marker line, as a blockquote's is
-    /// quoted.
-    ///
-    /// Only a blockquote at the top level of a Markdown view, with a registered
-    /// name, is a surface. A nested one stays a blockquote, and so does one with
-    /// text after the marker on its line, such as Obsidian's `> [!note] Title`:
-    /// the container shows its own title. Surfaces do not nest. The marker is
-    /// markup, so escape text you don't control, as with any other Markdown.
-    ///
-    /// A surface is one row of a scrollable view, so keep it to what fits a few
-    /// screens. While it is the last block of a streaming view, each append
-    /// parses and measures all of it again, so streaming one costs time
-    /// quadratic in its length. Until its marker line is complete, it shows as
-    /// a blockquote.
     pub fn block_surface<F>(mut self, name: impl Into<SharedString>, render: F) -> Self
     where
         F: Fn(&mut Window, &mut App) -> Div + Send + Sync + 'static,
@@ -332,11 +239,6 @@ impl MarkdownExtensions {
         self.revision
     }
 
-    /// Whether replacing these extension handles can change the parsed tree.
-    ///
-    /// Render methods commonly rebuild equivalent plugin closures every frame.
-    /// Their globally unique revisions differ, but the parser shape remains
-    /// stable; render handles may be refreshed without reparsing the document.
     pub(crate) fn has_same_parser_configuration(&self, other: &Self) -> bool {
         self.parser_revision == other.parser_revision
             && self.enable_mdx == other.enable_mdx
@@ -383,9 +285,6 @@ impl MarkdownExtensions {
         let mut options = ParseOptions::gfm();
         options.constructs.frontmatter = self.enable_frontmatter;
         options.constructs.math_text = true;
-        // Both fences or neither: with only `math_text` on, the inline
-        // construct swallows a `$$` block, so a block plugin matching
-        // `Node::Math` never fires and the formula renders inline.
         options.constructs.math_flow = true;
         if self.disable_raw_html {
             options.constructs.html_flow = false;
@@ -406,7 +305,6 @@ impl MarkdownExtensions {
         !self.block_surfaces.is_empty()
     }
 
-    /// The registered name that `written` matches, ignoring ASCII case.
     pub(crate) fn block_surface_name(&self, written: &str) -> Option<SharedString> {
         let name = if written.bytes().any(|byte| byte.is_ascii_uppercase()) {
             self.block_surfaces

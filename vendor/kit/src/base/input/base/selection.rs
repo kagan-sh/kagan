@@ -8,7 +8,6 @@ use sum_tree::Bias;
 use super::{InputBaseState, RopeExt as _, cursor::CursorSelection};
 use crate::base::text_boundary::word_range_from_chars;
 
-/// Unique identifier for a cursor/selection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, PartialOrd, Ord)]
 pub(super) struct CursorId(usize);
 
@@ -18,15 +17,12 @@ impl CursorId {
     }
 }
 
-/// Whether a double or triple click selected a word or a line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum SelectionUnitKind {
     Word,
     Line,
 }
 
-/// The word or line a double or triple click selected. A drag from the click
-/// keeps it selected and extends the selection by whole units.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct SelectionUnit {
     pub(super) range: CursorSelection,
@@ -34,13 +30,7 @@ pub(super) struct SelectionUnit {
 }
 
 impl<M: InputModeKind> InputBaseState<M> {
-    /// Select the word at the given offset on double-click.
-    ///
-    /// The offset is the UTF-8 offset.
     pub(super) fn select_word(&mut self, offset: usize, _: &mut Window, cx: &mut Context<Self>) {
-        // A masked value renders as one unbroken run of mask characters, so it
-        // has no word boundaries to select by. Take all of it instead, rather
-        // than let the selection highlight reveal where the words are.
         let range = if self.masked {
             0..self.text.len()
         } else {
@@ -60,9 +50,6 @@ impl<M: InputModeKind> InputBaseState<M> {
         cx.notify()
     }
 
-    /// Select the line at the given offset on triple-click.
-    ///
-    /// The offset is the UTF-8 offset.
     pub(super) fn select_line(&mut self, offset: usize, _: &mut Window, cx: &mut Context<Self>) {
         let range = TextSelector::line_range(&self.text, offset);
         self.undo_manager.break_transaction_coalescing();
@@ -75,8 +62,6 @@ impl<M: InputModeKind> InputBaseState<M> {
         cx.notify()
     }
 
-    /// Moves `offset` past the unit a double or triple click selected out to
-    /// the far edge of the word or line there, so a drag extends by whole units.
     pub(super) fn snap_to_selected_unit(&self, offset: usize) -> usize {
         let Some(selected) = self.selected_unit else {
             return offset;
@@ -87,7 +72,6 @@ impl<M: InputModeKind> InputBaseState<M> {
         }
         match selected.kind {
             SelectionUnitKind::Word => {
-                // Going forward, the pointer has passed the character before it.
                 let at = if forward {
                     self.text.clip_offset(offset - 1, Bias::Left)
                 } else {
@@ -106,11 +90,6 @@ impl<M: InputModeKind> InputBaseState<M> {
 
 struct TextSelector;
 impl TextSelector {
-    /// Select a line in the given text at the specified offset.
-    ///
-    /// The offset is the UTF-8 offset.
-    ///
-    /// Returns the start and end offsets of the selected line.
     pub(crate) fn line_range(text: &Rope, offset: usize) -> Range<usize> {
         let offset = text.clip_offset(offset, Bias::Left);
         let row = text.offset_to_point(offset).row;
@@ -120,16 +99,9 @@ impl TextSelector {
         start..end
     }
 
-    /// Select a word in the given text at the specified offset.
-    ///
-    /// The offset is the UTF-8 offset.
-    ///
-    /// Returns the start and end offsets of the selected word.
     pub(crate) fn word_range(text: &Rope, offset: usize) -> Option<Range<usize>> {
         let mut offset = text.clip_offset(offset, Bias::Left);
         if offset == text.len() {
-            // A click past the last character, as on a Latin word or number that
-            // ends a right-to-left paragraph, selects the word ending there.
             let last = text
                 .chars_at(offset)
                 .reversed()

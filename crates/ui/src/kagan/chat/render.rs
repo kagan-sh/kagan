@@ -47,7 +47,6 @@ impl ChatView {
             None => self.transcript(window, cx).into_any_element(),
         };
         let below = composer::bottom(self, answering, running, window, cx);
-        // An embed names its thread: two panels can show the same agent's two transcripts.
         let title = (self.place == Place::Embedded).then(|| {
             crate::HostClient::global(cx)
                 .thread(&self.thread, cx)
@@ -85,7 +84,6 @@ impl ChatView {
 }
 
 impl ChatView {
-    // The question this thread waits on, as the one quiet line the transcript keeps for it.
     pub(super) fn awaiting(&self, cx: &App) -> Option<SharedString> {
         let attention = attention::global(cx);
         let asked = attention
@@ -101,15 +99,9 @@ impl ChatView {
         let scroller = self.scroller.clone();
         let empty = self.transcript.rows.is_empty();
         let empty_text = composer::empty_text(self, cx);
-        // The row the top cuts, so its edge dissolves like the bottom's, and whether the reader is
-        // away from the live end, which is the one time the way back is drawn.
         let top = scroller.read(cx).logical_scroll_top();
         let cut = top.item_ix > 0 || top.offset_in_item > px(0.);
         let away = scroller.read(cx).is_scrolled_up();
-        // One rhythm for the whole transcript: 8 px at its ends, then 8 px under every top-level
-        // row, so a turn, its answer and the next turn read as three blocks. The scroller fills the
-        // panel and every row carries the 16 px inset, so the bar sits at the panel's edge and the
-        // words stay in the one column the box uses.
         let list = MessageScroller::new("chat-rows", scroller.clone(), move |index, window, cx| {
             row_at(&weak, index, window, cx)
         })
@@ -123,10 +115,7 @@ impl ChatView {
                 .pt(px(space(SpaceStep::Sm, cx)))
                 .pb(px(space(SpaceStep::Sm, cx))),
         )
-        .with_bottom_fade(cx.theme().background)
-        // The way back to the live end is kagan's own control, so it is in the accessibility tree
-        // and on the Tab path; the kit's is drawn outside both.
-        .jump_button(false);
+        .with_bottom_fade(cx.theme().background);
         v_flex()
             .id("chat-transcript")
             .ui_container()
@@ -137,8 +126,6 @@ impl ChatView {
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| this.copied_release(window, cx)),
             )
-            // A release past the transcript's edge lands on a control that may swallow the
-            // bubble, so the capture phase ends the selection here.
             .on_mouse_up_out(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| this.copied_release(window, cx)),
@@ -159,8 +146,6 @@ impl ChatView {
                             .child(nothing_yet(empty_text.clone().into(), cx))
                     })
                     .when(!empty, |column| {
-                        // A row cuts its title to the width it had at the last paint, so the list
-                        // tells the view how wide it is.
                         let measured = cx.weak_entity();
                         column.child(
                             div()
@@ -178,8 +163,6 @@ impl ChatView {
                                             {
                                                 this.row_width = width;
                                                 this.track_height = height;
-                                                // A size fixed during paint is the next frame's:
-                                                // ask for that frame, once.
                                                 let view = cx.entity_id();
                                                 cx.defer(move |cx| cx.notify(view));
                                             }
@@ -190,7 +173,6 @@ impl ChatView {
                         )
                     }),
             )
-            // The top fade ends before the scroll bar's lane, so the bar's head is not painted over.
             .when(cut, |root| root.child(top_fade(cx)))
             .when(away, |root| {
                 root.child(jump_to_latest(scroller.clone(), window, cx))
@@ -208,8 +190,6 @@ impl ChatView {
     }
 }
 
-// The one word a copy says, wherever its words came from and wherever they were shown.
-
 fn nothing_yet(text: SharedString, cx: &App) -> AnyElement {
     div()
         .id("chat-empty")
@@ -220,9 +200,6 @@ fn nothing_yet(text: SharedString, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-// The row the top cuts ends on its bubble's border, which reads as a bar under the header: the
-// same fade the bottom keeps dissolves it, while the reader is away from the transcript's top. It
-// stops where the kit's bar lane begins, so a scrolled bar's head keeps its colour.
 fn top_fade(cx: &App) -> AnyElement {
     let ground = cx.theme().background;
     div()
@@ -241,8 +218,6 @@ fn top_fade(cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-// The one way back to the live end: a circle over the transcript's foot that takes the keyboard
-// and says its name, so a pointer, a key and a screen reader all reach it.
 fn jump_to_latest(
     scroller: gpui::Entity<MessageScrollerState>,
     window: &mut Window,
@@ -281,7 +256,6 @@ fn row_at(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    // The list's own 8 px closes the transcript, so the last row carries no gap of its own.
     let (row, rows, working, waiting) = weak
         .read_with(cx, |this, cx| {
             (
@@ -327,8 +301,6 @@ fn row_at(
         .into_any_element()
 }
 
-// The one column the transcript and the prompt box share: the scroller fills the panel, so every
-// row brings the column back to COLUMN wide and centres it.
 fn column() -> gpui::Div {
     div().max_w(px(composer::COLUMN)).mx_auto().w_full()
 }

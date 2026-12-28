@@ -13,7 +13,6 @@ use crate::component::{Selectable, StyledExt as _, styled::popover_ring, v_flex}
 
 pub(crate) fn init(_: &mut App) {}
 
-/// A popover element that can be triggered by a button or any other element.
 #[derive(IntoElement)]
 pub struct Popover {
     id: ElementId,
@@ -33,8 +32,6 @@ pub struct Popover {
         >,
     >,
     children: Vec<AnyElement>,
-    /// Style for the trigger container, the element laid out in the parent
-    /// and measured to anchor the popup.
     trigger_style: Option<StyleRefinement>,
     mouse_button: MouseButton,
     appearance: bool,
@@ -43,7 +40,6 @@ pub struct Popover {
 }
 
 impl Popover {
-    /// Create a new Popover with `view` mode.
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self {
             id: id.into(),
@@ -66,47 +62,31 @@ impl Popover {
         }
     }
 
-    /// Set the anchor corner of the popover, default is [`Anchor::TopLeft`].
-    ///
-    /// This names the popover's own anchor, not a corner of the trigger.
-    /// `TopLeft` opens below the trigger, left-aligned; `BottomRight` opens
-    /// above it, right-aligned. Legacy anchoring clamps without flipping.
     pub fn anchor(mut self, anchor: impl Into<Anchor>) -> Self {
         self.anchor = anchor.into();
         self
     }
 
-    /// Gap from the trigger to the surface (or arrow tip), default 0.25rem.
-    /// Preserves the anchor and does not enable automatic flipping.
     pub fn offset(mut self, offset: impl Into<Pixels>) -> Self {
         self.offset = Some(offset.into());
         self
     }
 
-    /// Keep the popover inside `boundary`, in window coordinates, instead of
-    /// the whole window, such as the pane of a split view its trigger sits in.
-    /// It is clamped against the boundary's edges like it is against the
-    /// window's; the window's margin still applies where the two meet.
     pub fn boundary(mut self, boundary: Bounds<Pixels>) -> Self {
         self.boundary = Some(boundary);
         self
     }
 
-    /// Show an arrow pointing toward the trigger. Default is `false`.
-    /// Follows the anchor, with its base inset to avoid rounded corners.
-    /// Uses the surface background, falling back to the theme's popover color.
     pub fn arrow(mut self, arrow: bool) -> Self {
         self.arrow = arrow;
         self
     }
 
-    /// Set the mouse button to trigger the popover, default is `MouseButton::Left`.
     pub fn mouse_button(mut self, mouse_button: MouseButton) -> Self {
         self.mouse_button = mouse_button;
         self
     }
 
-    /// Set the trigger element of the popover.
     pub fn trigger<T>(mut self, trigger: T) -> Self
     where
         T: Selectable + IntoElement + 'static,
@@ -118,31 +98,16 @@ impl Popover {
         self
     }
 
-    /// Set the default open state of the popover, default is `false`.
-    ///
-    /// This is only used to initialize the open state of the popover.
-    ///
-    /// And please note that if you use the `open` method, this value will be ignored.
     pub fn default_open(mut self, open: bool) -> Self {
         self.default_open = open;
         self
     }
 
-    /// Force set the open state of the popover.
-    ///
-    /// If this is set, the popover will be controlled by this value.
-    ///
-    /// NOTE: You must be used in conjunction with `on_open_change` to handle state changes.
     pub fn open(mut self, open: bool) -> Self {
         self.open = Some(open);
         self
     }
 
-    /// Add a callback to be called when the open state changes.
-    ///
-    /// The first `&bool` parameter is the **new open state**.
-    ///
-    /// This is useful when using the `open` method to control the popover state.
     pub fn on_open_change<F>(mut self, callback: F) -> Self
     where
         F: Fn(&bool, &mut Window, &mut App) + 'static,
@@ -151,26 +116,16 @@ impl Popover {
         self
     }
 
-    /// Set the style for the trigger container.
-    ///
-    /// The container is the element laid out in the parent and measured to
-    /// anchor the popup, so this is where `w_full` or `flex_1` must go for the
-    /// trigger to fill its slot.
     pub fn trigger_style(mut self, style: StyleRefinement) -> Self {
         self.trigger_style = Some(style);
         self
     }
 
-    /// Set whether clicking outside the popover will dismiss it, default is `true`.
     pub fn overlay_closable(mut self, closable: bool) -> Self {
         self.overlay_closable = closable;
         self
     }
 
-    /// Set the content builder for content of the Popover.
-    ///
-    /// This callback will called every time on render the popover.
-    /// So, you should avoid creating new elements or entities in the content closure.
     pub fn content<F, E>(mut self, content: F) -> Self
     where
         E: IntoElement,
@@ -182,21 +137,11 @@ impl Popover {
         self
     }
 
-    /// Set whether the popover no style, default is `false`.
-    ///
-    /// If no style:
-    ///
-    /// - The popover will not have a bg, border, shadow, or padding.
-    /// - The click out of the popover will not dismiss it.
     pub fn appearance(mut self, appearance: bool) -> Self {
         self.appearance = appearance;
         self
     }
 
-    /// Bind the focus handle to receive focus when the popover is opened.
-    /// If you not set this, a new focus handle will be created for the popover to
-    ///
-    /// If popover is opened, the focus will be moved to the focus handle.
     pub fn track_focus(mut self, handle: &FocusHandle) -> Self {
         self.tracked_focus_handle = Some(handle.clone());
         self
@@ -219,7 +164,6 @@ impl Popover {}
 
 impl RenderOnce for Popover {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        // The arrow points at the physical corner the popup resolved to.
         let anchor =
             crate::base::logical_anchor(self.anchor, crate::base::LayoutDirection::global(cx));
         let arrow_size = if self.arrow {
@@ -284,9 +228,6 @@ impl RenderOnce for Popover {
                                     if let Ok(path) = fill.build() {
                                         window.paint_path(path, background);
                                     }
-                                    // The triangle ends exactly at the surface edge.
-                                    // Cover the ring and the antialiased base on both
-                                    // sides of that edge before drawing its two slopes.
                                     window.paint_quad(gpui::fill(
                                         arrow_join_bounds(points, side, px(1.)),
                                         background,
@@ -321,7 +262,6 @@ impl RenderOnce for Popover {
     }
 }
 
-/// The arrow follows the named anchor instead of always aiming at trigger center.
 fn arrow_anchor(anchor: Anchor, trigger: Bounds<Pixels>) -> (Placement, Point<Pixels>) {
     match anchor {
         Anchor::TopLeft => (Placement::Bottom, trigger.bottom_left()),
@@ -335,7 +275,6 @@ fn arrow_anchor(anchor: Anchor, trigger: Bounds<Pixels>) -> (Placement, Point<Pi
     }
 }
 
-/// Clamp the arrow base clear of rounded corners while aiming at the trigger.
 fn arrow_points(
     surface: Bounds<Pixels>,
     trigger: Bounds<Pixels>,
@@ -381,8 +320,6 @@ fn arrow_join_bounds(
     side: Placement,
     stroke: Pixels,
 ) -> Bounds<Pixels> {
-    // Inset by the stroke width so the patch remains inside the triangle's
-    // slopes at the outer edge of the ring, including on very small surfaces.
     if side.is_horizontal() {
         let inset = stroke.min((points[2].y - points[0].y) * 0.5);
         Bounds::from_corners(

@@ -8,7 +8,6 @@ use gpui::{
 use super::{Input, TextareaState};
 use crate::component::{RoleOverride, Sizable, Size, StyledExt as _};
 
-/// A styled ordinary multi-line text field.
 #[derive(IntoElement)]
 pub struct Textarea {
     state: Entity<TextareaState>,
@@ -66,11 +65,6 @@ impl Textarea {
         self
     }
 
-    /// Set the textarea to read-only, default is `false`.
-    ///
-    /// Unlike [`Self::disabled`], a read-only textarea keeps the normal appearance
-    /// and still can be focused, selected and copied, it only rejects the changes
-    /// made by the user.
     pub fn readonly(mut self, readonly: bool) -> Self {
         self.readonly = readonly;
         self
@@ -86,7 +80,6 @@ impl Textarea {
         self
     }
 
-    /// Set the developer-assigned accessibility identifier.
     pub fn accessibility_id(mut self, id: impl Into<SharedString>) -> Self {
         self.accessibility_id = Some(id.into());
         self
@@ -97,12 +90,6 @@ impl Textarea {
         self
     }
 
-    /// Intercept paste payloads (images, files) before the default text insertion.
-    ///
-    /// `true` consumes the paste so nothing is inserted, `false` falls through
-    /// to `clipboard.text()`. Copied files arrive as `ExternalPaths` through
-    /// the same hook. On web the clipboard reads `None`; image paste needs
-    /// async clipboard access and is out of scope.
     pub fn on_paste(
         mut self,
         handler: impl Fn(&gpui::ClipboardItem, &mut Window, &mut App) -> bool + 'static,
@@ -126,8 +113,6 @@ impl Styled for Textarea {
 }
 
 impl Textarea {
-    /// The [`Input`] this textarea renders, for a compound control that frames
-    /// it.
     pub(crate) fn into_input(self) -> Input {
         Input::from_state(self.state.clone())
             .appearance(self.appearance)

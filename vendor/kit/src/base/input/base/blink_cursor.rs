@@ -7,9 +7,6 @@ static PAUSE_DELAY: Duration = Duration::from_millis(300);
 
 pub(super) const CURSOR_WIDTH: Pixels = px(1.);
 
-/// Application-wide caret visibility policy.
-///
-/// The default blinks every 500 ms without an idle timeout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CursorBlink {
     interval: Duration,
@@ -17,7 +14,6 @@ pub struct CursorBlink {
 }
 
 impl CursorBlink {
-    /// Keep the focused caret visible without a timer.
     pub const fn steady() -> Self {
         Self {
             interval: Duration::ZERO,
@@ -25,7 +21,6 @@ impl CursorBlink {
         }
     }
 
-    /// Alternate visible and hidden phases of `interval` each; zero means steady.
     pub const fn blinking(interval: Duration) -> Self {
         Self {
             interval,
@@ -33,30 +28,23 @@ impl CursorBlink {
         }
     }
 
-    /// Stop blinking, with the caret visible, once `timeout` has passed since
-    /// the last focus, edit or cursor movement.
     pub const fn with_idle_timeout(mut self, timeout: Duration) -> Self {
         self.idle_timeout = Some(timeout);
         self
     }
 
-    /// The duration of each visible or hidden phase, or `None` when steady.
     pub fn interval(&self) -> Option<Duration> {
         (!self.interval.is_zero()).then_some(self.interval)
     }
 
-    /// The time since the last activity after which blinking stops.
     pub fn idle_timeout(&self) -> Option<Duration> {
         self.interval().and(self.idle_timeout)
     }
 
-    /// Whether the focused caret stays visible without blinking.
     pub fn is_steady(&self) -> bool {
         self.interval.is_zero()
     }
 
-    /// Collapse every steady spelling to one value, so a change between them
-    /// is not mistaken for a policy change.
     fn normalized(self) -> Self {
         if self.is_steady() {
             Self::steady()

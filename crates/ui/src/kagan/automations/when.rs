@@ -5,7 +5,7 @@ use gpui::{
 };
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::input::Input;
-use kg_kit::component::menu::{DropdownMenu as _, PopupMenu};
+use kg_kit::component::menu::PopupMenu;
 use kg_kit::component::{FocusableExt as _, h_flex};
 
 use super::doors::{bracket, word};
@@ -187,7 +187,7 @@ fn clock_menu(edit: &Draft, cx: &mut Context<Page>, part: ClockPart) -> AnyEleme
         .h(px(control_height(cx)))
         .w(px(width))
         .tooltip(part.name())
-        .dropdown_menu(menu);
+        .menu(menu);
     div()
         .id(id)
         .ui_report_as(Facts {
@@ -233,7 +233,7 @@ fn minutes_picker(edit: &Draft, cx: &mut Context<Page>) -> AnyElement {
     let trigger = quiet(label.clone(), &focus, cx)
         .h(px(control_height(cx)))
         .tooltip("Minutes")
-        .dropdown_menu(menu);
+        .menu(menu);
     div()
         .id("automation-minutes")
         .ui_report_as(Facts {

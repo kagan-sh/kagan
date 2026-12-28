@@ -8,7 +8,7 @@ use kg_domain::{PluginId, ThreadId};
 use kg_kit::component::h_flex;
 use kg_kit::component::menu::PopupMenuItem;
 use kg_kit::component::tooltip::Tooltip;
-use kg_kit::component::{Icon, Placement, Sizable as _};
+use kg_kit::component::{Icon, Sizable as _};
 use kg_plugins::{CommandContribution, CommandKind, CommandWhen, HostUi, PluginHost};
 
 use super::controls::dispatch;
@@ -30,7 +30,7 @@ pub(super) fn prompt(window: &mut Window, cx: &mut App) -> Vec<AnyElement> {
         .take(MOST_PROMPT)
         .map(|command| {
             let id = prompt_id_for(&command.plugin, &command.id);
-            command_button(&command, id, thread.as_ref(), Placement::Right, window, cx)
+            command_button(&command, id, thread.as_ref(), window, cx)
         })
         .collect()
 }
@@ -41,7 +41,7 @@ pub(super) fn pinned(thread: &ThreadId, window: &mut Window, cx: &mut App) -> Ve
         .take(MOST_HEADER)
         .map(|command| {
             let id = header_id_for(&command.plugin, &command.id);
-            command_button(&command, id, Some(thread), Placement::Bottom, window, cx)
+            command_button(&command, id, Some(thread), window, cx)
         })
         .collect()
 }
@@ -125,7 +125,6 @@ fn command_button(
     command: &CommandContribution,
     id: ElementId,
     thread: Option<&ThreadId>,
-    placement: Placement,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
@@ -141,7 +140,6 @@ fn command_button(
     };
     let mut button = crate::design::Button::quiet(name, title.clone())
         .tooltip(tooltip)
-        .tooltip_placement(placement)
         .focus(&focus)
         .on_click(dispatch(run));
     if toggle {

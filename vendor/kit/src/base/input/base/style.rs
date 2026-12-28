@@ -2,7 +2,6 @@ use gpui::Hsla;
 
 use crate::base::SemanticThemeTokens;
 
-/// Application-owned colors consumed by input painting.
 #[derive(Clone, Default)]
 pub struct InputStyle {
     pub muted_foreground: Hsla,
@@ -13,7 +12,6 @@ pub struct InputStyle {
 }
 
 impl InputStyle {
-    /// Fills in every color that was left unset, from the active palette.
     pub fn resolved(&self, tokens: &SemanticThemeTokens) -> Self {
         let colors = &tokens.colors;
         let unset = |value: Hsla| value.a == 0.;

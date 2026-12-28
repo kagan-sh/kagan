@@ -123,8 +123,6 @@ fn skill_link(row: u64, window: &mut Window, cx: &mut App) -> AnyElement {
     })
 }
 
-// A small ghost link that goes somewhere, with the chevron that says so at its right. It sizes to
-// its words: a full-width bar would read as the row's own commit.
 fn link(
     row: u64,
     name: &'static str,
@@ -204,8 +202,6 @@ pub(super) fn thought_body(
     chat: &WeakEntity<ChatView>,
     cx: &mut App,
 ) -> impl IntoElement {
-    // The scroll area needs its own id: the kit keys one scroll handle per element id, so a
-    // shared call site would share one offset between every thought.
     div()
         .id(gpui::ElementId::Name(
             format!("chat-thought-body-{row}").into(),
@@ -390,16 +386,12 @@ struct Block<'a> {
     name: &'a str,
     word: &'static str,
     row: u64,
-    // The block's own slot in the row, so a command's lines all come before its output's.
     place: u32,
     more: bool,
     terminal: bool,
     copy: CopyChip,
 }
 
-// A block states its text as its value and copies the same text, so neither can drift from what
-// the person sees. Each line is its own selectable run, in the row's document order, so a drag
-// across a block and the rows around it copies what it crossed.
 fn output_block(block: Block<'_>, lines: Vec<Line>, text: String, cx: &mut App) -> AnyElement {
     let Block {
         name,
@@ -411,8 +403,6 @@ fn output_block(block: Block<'_>, lines: Vec<Line>, text: String, cx: &mut App) 
         copy,
     } = block;
     let id = gpui::ElementId::Name(name.to_owned().into());
-    // A body taller than the block scrolls on its own, and its thumb shows where it is. The
-    // scroll area carries its own id so two blocks never share one scroll handle.
     let block = div()
         .max_h(px(BODY_MAX))
         .overflow_y_scrollbar()
@@ -428,8 +418,6 @@ fn output_block(block: Block<'_>, lines: Vec<Line>, text: String, cx: &mut App) 
         block
             .bg(ground)
             .text_color(terminal_color(kg_domain::GridColor::Foreground, cx))
-            // A light theme's terminal ground is the page's own fill, so it borrows the page's
-            // hairline to read as one block on paper; a dark set's fill already sets it apart.
             .when(ground == terminal_ground(cx), |block| {
                 block.border_1().border_color(cx.theme().border)
             })
@@ -481,8 +469,6 @@ fn output_block(block: Block<'_>, lines: Vec<Line>, text: String, cx: &mut App) 
         .into_any_element()
 }
 
-// The block's Copy waits for the pointer, like a message's, and sits over the block's top right
-// on its own chip so it reads on the terminal's own fill in either mode.
 fn copy_block(name: &str, text: String, word: &'static str, cx: &mut App) -> AnyElement {
     let id = format!("{name}-copy");
     let label = format!("Copy the {}", word.to_lowercase());
@@ -506,8 +492,6 @@ fn copy_block(name: &str, text: String, word: &'static str, cx: &mut App) -> Any
         .into_any_element()
 }
 
-// A command reads here in full, newlines and all: the row's title is one line, so a heredoc has
-// nowhere else to be read.
 fn command_out(row: u64, tool: &ToolRow, cx: &mut App) -> Option<AnyElement> {
     let command = kind::command(&tool.call)?;
     let lines: Vec<Line> = command
@@ -560,7 +544,6 @@ fn plain_out(row: u64, output: Option<&str>, cx: &mut App) -> Option<AnyElement>
 
 fn terminal_out(row: u64, output: Option<&str>, live: bool, cx: &mut App) -> Option<AnyElement> {
     let output = kind::unfenced(output?);
-    // A running command shows its newest lines, so the body stays at the bottom as it streams.
     let mut lines: Vec<&str> = if live {
         output.lines().rev().take(OUTPUT_LINES).collect()
     } else {
@@ -598,8 +581,6 @@ fn thought_text(
     (!text.trim().is_empty()).then(|| thought_body(row, text, weak, cx).into_any_element())
 }
 
-// A diff reads as one card per file: its 28-point header names the file and copies its path, and
-// the patch under it holds only the hunks, because the header already says which file they are.
 fn diff_out(
     row: u64,
     tool: &ToolRow,
@@ -679,7 +660,6 @@ fn diff_header(
         .rsplit_once(['/', '\\'])
         .map_or(("", shown.as_str()), |(dir, name)| (dir, name));
     let full = path.to_owned();
-    // The path is one run: the folder and the name sit flush, and only their colour differs.
     h_flex()
         .id(gpui::ElementId::Name(
             format!("chat-diff-head-{row}-{index}").into(),

@@ -49,7 +49,6 @@ impl Picker {
         self.after_change(task, window, cx);
     }
 
-    // The name field becomes the only field, and Save becomes Rename, until the form closes.
     pub(super) fn begin_rename(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.set_mode(Mode::Custom, cx);
         self.editing = Some(name.to_owned());
@@ -60,8 +59,6 @@ impl Picker {
         cx.notify();
     }
 
-    // The keyboard path to the buttons: each acts on the selected row, and only a saved program has
-    // one.
     pub(crate) fn pin_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(program) = self.selected_saved() {
             self.set_pinned(program.label, !program.pinned, window, cx);
@@ -118,8 +115,6 @@ impl Picker {
         self.after_change(task, window, cx);
     }
 
-    // A change that worked reads the list again, which also closes the form. One that failed
-    // keeps the form and says why.
     fn after_change(
         &mut self,
         task: Task<Result<OpResult, OpError>>,
@@ -162,9 +157,6 @@ pub(super) fn notice(text: SharedString, cx: &gpui::App) -> impl IntoElement {
         .child(text)
 }
 
-// A saved program's seal menu: pin or unpin, rename, and delete. Other seals have none. The menu
-// sits in the cell's free top-right corner, clear of the seal's circle, so it never lands on the
-// ring and it never changes the seal's size.
 pub(super) fn card_actions(
     program: &Program,
     picker: &WeakEntity<Picker>,
@@ -177,10 +169,6 @@ pub(super) fn card_actions(
     let key = program_key(program);
     let name = program.label.clone();
     let pinned = program.pinned;
-    // The button shows on the selected card or the one under the pointer, so a grid of names is
-    // not a grid of menus.
-    // The 24-point target grows past the cell's corner by the half the 12-point mark it centres
-    // leaves, so the mark stays where it was, clear of the ring.
     let overhang = (PROGRAM_ACTION - crate::theme::fixed::PROGRAM_ROW_MARK) / 2.;
     let shown = h_flex()
         .absolute()
@@ -229,7 +217,6 @@ pub(super) fn card_actions(
             },
         ))
     });
-    // Only the selected card is a Tab stop, so Enter opens the menu without tabbing through hidden buttons.
     if !selected {
         button = button.skip_tab();
     }

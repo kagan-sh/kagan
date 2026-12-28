@@ -1,9 +1,3 @@
-//! Shared popup positioning.
-//!
-//! Every anchored surface in Base resolves its position here so that flipping,
-//! alignment, and viewport clamping cannot drift apart between popups,
-//! tooltips, and menus.
-
 use gpui::{
     Anchor, AnyElement, App, Bounds, Decorations, Display, Edges, Element, GlobalElementId,
     Half as _, HitboxBehavior, InspectorElementId, LayoutId, ParentElement, Pixels, Point,
@@ -13,30 +7,20 @@ use gpui::{
 use crate::base::{LayoutDirection, Placement, beyond_window::beyond_window_area};
 use std::{cell::Cell, rc::Rc};
 
-/// Alignment of a popup along the side it is placed on.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum Align {
-    /// Align with the trigger's leading edge.
     Start,
-    /// Center on the trigger.
     #[default]
     Center,
-    /// Align with the trigger's trailing edge.
     End,
 }
 
-/// How a popup derives its position.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Strategy {
-    /// Place `anchor`'s corner of the popup at `position`, then clamp into the
-    /// viewport. This reproduces GPUI's `anchored` corner behavior and does not
-    /// flip to the opposite side.
     Corner {
         anchor: Anchor,
         position: Point<Pixels>,
     },
-    /// Place the popup on `placement`'s side of the trigger, flipping to the
-    /// opposite side when it does not fit, then clamp into the viewport.
     Side {
         trigger_bounds: Bounds<Pixels>,
         placement: Option<Placement>,
@@ -46,8 +30,6 @@ enum Strategy {
 }
 
 impl Align {
-    /// The physical alignment along the horizontal axis: `Start` is the
-    /// left edge in LTR and the right edge in RTL.
     fn horizontal(self, direction: LayoutDirection) -> Self {
         match (self, direction) {
             (Align::Start, LayoutDirection::Rtl) => Align::End,
@@ -57,21 +39,12 @@ impl Align {
     }
 }
 
-/// The bounds a popup resolved to, and the side it ended up on.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ResolvedPosition {
-    /// Final popup bounds in window coordinates.
     pub bounds: Bounds<Pixels>,
-    /// The side the popup was placed on. `None` for corner positioning, which
-    /// has no notion of a side.
     pub placement: Option<Placement>,
 }
 
-/// An unstyled element that positions its children as an anchored popup.
-///
-/// This owns measurement, side selection, alignment, and viewport clamping. It
-/// installs no presentation of its own and adds no wrapper element around its
-/// children.
 pub struct Positioner {
     strategy: Strategy,
     corner_position: Option<Rc<Cell<Point<Pixels>>>>,
@@ -88,7 +61,6 @@ pub struct PositionerState {
 }
 
 impl Positioner {
-    /// Places the popup on a side of `trigger_bounds`, flipping when needed.
     pub fn side(trigger_bounds: Bounds<Pixels>) -> Self {
         Self {
             strategy: Strategy::Side {
@@ -106,11 +78,6 @@ impl Positioner {
         }
     }
 
-    /// Places `anchor`'s corner of the popup at `position`.
-    ///
-    /// This is the corner-anchoring path used by triggers that were written
-    /// against GPUI's `anchored` element. It clamps into the viewport without
-    /// changing the requested anchor.
     pub fn corner(anchor: Anchor, position: Point<Pixels>) -> Self {
         Self {
             strategy: Strategy::Corner { anchor, position },
@@ -123,10 +90,6 @@ impl Positioner {
         }
     }
 
-    /// Updates the requested corner position.
-    ///
-    /// This is useful when an animation moves an already-composed popup. It
-    /// has no effect on a side-positioned popup.
     pub fn position(mut self, position: Point<Pixels>) -> Self {
         if let Strategy::Corner {
             position: current, ..
@@ -137,7 +100,6 @@ impl Positioner {
         self
     }
 
-    /// Sets the preferred side. Only meaningful for [`Positioner::side`].
     pub fn placement(mut self, placement: Placement) -> Self {
         if let Strategy::Side {
             placement: slot, ..
@@ -148,8 +110,6 @@ impl Positioner {
         self
     }
 
-    /// Sets the alignment along the chosen side. Only meaningful for
-    /// [`Positioner::side`].
     pub fn align(mut self, align: Align) -> Self {
         if let Strategy::Side { align: slot, .. } = &mut self.strategy {
             *slot = align;
@@ -157,8 +117,6 @@ impl Positioner {
         self
     }
 
-    /// Sets the gap between the trigger and the popup. Only meaningful for
-    /// [`Positioner::side`].
     pub fn offset(mut self, offset: Pixels) -> Self {
         if let Strategy::Side { offset: slot, .. } = &mut self.strategy {
             *slot = offset;
@@ -166,46 +124,32 @@ impl Positioner {
         self
     }
 
-    // Read after trigger prepaint so an open popup follows a moving trigger.
     pub(crate) fn tracked_corner_position(mut self, position: Rc<Cell<Point<Pixels>>>) -> Self {
         self.corner_position = Some(position);
         self
     }
 
-    /// Observe resolved geometry before children prepaint.
     pub fn on_position(mut self, callback: impl Fn(ResolvedPosition) + 'static) -> Self {
         self.on_position = Some(Box::new(callback));
         self
     }
 
-    /// Blocks the mouse over the positioned popup.
-    ///
-    /// Off by default, because a tooltip that swallowed the pointer would
-    /// un-hover the very trigger keeping it open. An interactive surface — a
-    /// popover, a menu, a dropdown — wants it on: what the surface covers is
-    /// the surface's, not the panel underneath.
     pub fn occlude(mut self) -> Self {
         self.occlude = true;
         self
     }
 
-    /// Sets the minimum distance kept between the popup and the viewport edge.
     pub fn margin(mut self, margin: Pixels) -> Self {
         self.margin = margin;
         self
     }
 
-    /// Keeps the popup inside `boundary`, in window coordinates, instead of
-    /// the whole viewport: it flips and clamps against the boundary's edges.
-    /// The viewport's margin still applies where the boundary reaches it.
     pub fn boundary(mut self, boundary: Bounds<Pixels>) -> Self {
         self.boundary = Some(boundary);
         self
     }
 }
 
-/// `margin` grown so that it also keeps clear of what lies outside
-/// `boundary`.
 fn boundary_margin(
     margin: Edges<Pixels>,
     boundary: Bounds<Pixels>,
@@ -219,10 +163,6 @@ fn boundary_margin(
     }
 }
 
-/// `margin` kept inside `area`, a layer's room beyond its window in window
-/// coordinates, expressed as the viewport size and margin the resolver takes:
-/// a viewport that ends where `area` does, with margins that start where it
-/// starts.
 fn area_limits(area: Bounds<Pixels>, margin: Pixels) -> (Size<Pixels>, Edges<Pixels>) {
     (
         Size::new(area.right(), area.bottom()),
@@ -235,16 +175,6 @@ fn area_limits(area: Bounds<Pixels>, margin: Pixels) -> (Size<Pixels>, Edges<Pix
     )
 }
 
-/// The part of the window's viewport that is frame rather than content, per
-/// side.
-///
-/// A window drawn with client-side decorations pads its content by the client
-/// inset to make room for a shadow, except along an edge that is tiled against
-/// the screen, where the frame draws no shadow and the content runs to the
-/// viewport edge. `Window::client_inset` is the one value on every side (the
-/// platform needs it stable across tiling changes to size the window), so the
-/// tiling is what says where it actually applies. A server-decorated window
-/// has no frame of its own.
 fn frame_insets(decorations: Decorations, client_inset: Pixels) -> Edges<Pixels> {
     match decorations {
         Decorations::Server => Edges::default(),
@@ -257,8 +187,6 @@ fn frame_insets(decorations: Decorations, client_inset: Pixels) -> Edges<Pixels>
     }
 }
 
-/// [`resolve`] for a layout direction: horizontal [`Align::Start`] and
-/// [`Align::End`] follow it, while [`Placement`] sides stay physical.
 fn resolve_in(
     strategy: Strategy,
     popup_size: Size<Pixels>,
@@ -455,8 +383,6 @@ impl Element for Positioner {
         {
             *position = tracked.get();
         }
-        // A layer shown beyond the window fits the area around it instead,
-        // where the window's frame takes no room.
         let (viewport_size, margin) = match beyond_window_area(window) {
             Some(area) => area_limits(area, self.margin),
             None => (
@@ -481,8 +407,6 @@ impl Element for Positioner {
         if let Some(callback) = &self.on_position {
             callback(position);
         }
-        // Ahead of the children so it blocks what is behind the popup without
-        // blocking the popup's own content.
         if self.occlude {
             window.insert_hitbox(position.bounds, HitboxBehavior::BlockMouse);
         }

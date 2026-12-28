@@ -15,10 +15,6 @@ const WINDOW_MARGIN: Pixels = px(4.);
 type TooltipBuilder = Rc<dyn Fn(&mut Window, &mut App) -> AnyView>;
 type TooltipRenderer = Rc<dyn Fn(AnyView, TooltipTransition, &mut Window, &mut App) -> AnyElement>;
 
-/// An unstyled tooltip popup.
-///
-/// This corresponds to Base UI's `Tooltip.Popup`: it owns the accessible
-/// tooltip role and accepts application-owned content and presentation.
 #[derive(IntoElement)]
 pub struct Tooltip {
     base: Stateful<Div>,
@@ -50,10 +46,6 @@ impl RenderOnce for Tooltip {
     }
 }
 
-/// Application-wide timing for tooltips shown through [`TooltipOverlay`].
-///
-/// Read on every show and hide request, so installing new defaults takes
-/// effect in windows that are already open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TooltipDefaults {
     show_delay: Duration,
@@ -64,8 +56,6 @@ pub struct TooltipDefaults {
 impl Global for TooltipDefaults {}
 
 impl TooltipDefaults {
-    /// Creates the Base defaults: a 500 ms show delay, a 300 ms grace period
-    /// and the move transition on.
     pub fn new() -> Self {
         Self {
             show_delay: Duration::from_millis(500),
@@ -74,51 +64,37 @@ impl TooltipDefaults {
         }
     }
 
-    /// Sets how long the pointer must rest on a trigger before its tooltip shows.
     pub fn with_show_delay(mut self, delay: Duration) -> Self {
         self.show_delay = delay;
         self
     }
 
-    /// Sets how long a tooltip stays after the pointer leaves its trigger.
-    ///
-    /// Entering another trigger within this period switches to its tooltip
-    /// without waiting for the show delay.
     pub fn with_grace_period(mut self, period: Duration) -> Self {
         self.grace_period = period;
         self
     }
 
-    /// Sets whether a tooltip that takes over from another one moves and
-    /// resizes from it, or shows in its own place at once.
-    ///
-    /// A tooltip that shows on its own still plays its enter animation.
     pub fn with_move_transition(mut self, enabled: bool) -> Self {
         self.move_transition = enabled;
         self
     }
 
-    /// How long the pointer must rest on a trigger before its tooltip shows.
     pub fn show_delay(&self) -> Duration {
         self.show_delay
     }
 
-    /// How long a tooltip stays after the pointer leaves its trigger.
     pub fn grace_period(&self) -> Duration {
         self.grace_period
     }
 
-    /// Whether a tooltip that takes over from another one moves from it.
     pub fn move_transition(&self) -> bool {
         self.move_transition
     }
 
-    /// Installs these defaults for the whole application.
     pub fn install(self, cx: &mut App) {
         cx.set_global(self);
     }
 
-    /// Returns the installed defaults, or the Base ones when none were.
     pub fn global(cx: &App) -> Self {
         cx.try_global::<Self>().copied().unwrap_or_default()
     }
@@ -130,7 +106,6 @@ impl Default for TooltipDefaults {
     }
 }
 
-/// Content requested by a tooltip trigger.
 #[derive(Clone)]
 pub struct TooltipRequest {
     build: TooltipBuilder,
@@ -154,7 +129,6 @@ impl TooltipRequest {
         }
     }
 
-    /// Prefers a side for the tooltip, falling back when it does not fit.
     pub fn with_placement(mut self, placement: Placement) -> Self {
         self.preferred_placement = Some(placement);
         self
@@ -165,20 +139,17 @@ impl TooltipRequest {
         self.with_placement(placement)
     }
 
-    /// Sets the gap between the trigger and tooltip. Defaults to zero.
     pub fn with_offset(mut self, offset: Pixels) -> Self {
         self.offset = offset;
         self
     }
 
-    /// Overrides [`TooltipDefaults::show_delay`] for this trigger.
     pub fn with_show_delay(mut self, delay: Duration) -> Self {
         self.show_delay = Some(delay);
         self
     }
 }
 
-/// Presentation transition requested by the Base tooltip lifecycle.
 #[derive(Clone, Copy, Debug)]
 pub enum TooltipTransition {
     Enter {
@@ -191,10 +162,6 @@ pub enum TooltipTransition {
     },
 }
 
-/// Per-window tooltip provider and overlay.
-///
-/// Show requests are ignored on iOS and Android, where touch input must not
-/// open hover tooltips. This does not control GPUI's native `.tooltip()` API.
 pub struct TooltipOverlay {
     enabled: bool,
     content: Option<TooltipRequest>,
@@ -206,9 +173,6 @@ pub struct TooltipOverlay {
     show_task: Option<Task<()>>,
     hide_task: Option<Task<()>>,
     renderer: TooltipRenderer,
-    /// An empty GPUI tooltip that holds the window's one tooltip place while
-    /// this overlay shows one, so a native `.tooltip()` around the trigger
-    /// does not show as well.
     native_placeholder: Option<AnyView>,
 }
 
@@ -248,8 +212,6 @@ impl TooltipOverlay {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // Gate both delayed display and the immediate grace-period switch.
-        // Keep this in Base so every managed component shares the policy.
         if !self.enabled {
             return;
         }
@@ -359,8 +321,6 @@ impl Render for TooltipOverlay {
                         })
                         .child(rendered),
                 )
-                // GPUI draws only the last tooltip requested in a frame, and
-                // this layer is prepainted after the content and its popups.
                 .child(canvas(
                     move |_, window, _| {
                         window.set_tooltip(AnyTooltip {
@@ -378,10 +338,6 @@ impl Render for TooltipOverlay {
     }
 }
 
-/// An unstyled tooltip positioner with viewport-aware flipping and clamping.
-///
-/// This is a tooltip-named view of [`crate::base::Positioner`]'s side placement. It
-/// adds no element of its own; the shared positioner is what gets rendered.
 pub struct TooltipPositioner(Positioner);
 
 impl TooltipPositioner {
@@ -394,7 +350,6 @@ impl TooltipPositioner {
         self
     }
 
-    /// Sets the gap between the trigger and tooltip. Defaults to zero.
     pub fn offset(mut self, offset: Pixels) -> Self {
         self.0 = self.0.offset(offset);
         self

@@ -12,7 +12,6 @@ use kg_domain::{
     program_label,
 };
 use kg_kit::component::ActiveTheme as _;
-use kg_kit::component::WindowExt as _;
 
 use crate::tests::kagan::{
     bounds_of, chord, click, focused_name, focused_of, hover_to, label, open, present, press,
@@ -2010,8 +2009,10 @@ fn kg_ui_cannot_delete_an_automation(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(rows(cx).len(), 1, "the automation stayed");
     wait_until(cx, |cx| {
-        cx.update_window(window, |_, window, cx| !window.has_active_dialog(cx))
-            .unwrap()
+        cx.update_window(window, |_, window, cx| {
+            !crate::design::modal::is_open(window, cx)
+        })
+        .unwrap()
     });
 
     click(cx, window, &format!("automation-menu-{id}"));

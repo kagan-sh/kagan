@@ -1,13 +1,11 @@
 const BULLETS: [&str; 5] = ["•", "◦", "▪", "‣", "⁃"];
 
-/// Returns an ordered-list item's ordinal, defaulting omitted starts to one.
 pub(super) fn ordered_list_ordinal(start: Option<u32>, ix: usize) -> u32 {
     start
         .unwrap_or(1)
         .saturating_add(u32::try_from(ix).unwrap_or(u32::MAX))
 }
 
-/// Returns the prefix for a list item.
 pub(super) fn list_item_prefix(
     ix: usize,
     start: Option<u32>,

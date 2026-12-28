@@ -5,7 +5,6 @@ use crate::base::{
     ScrollbarMode, ScrollbarMotion, ScrollbarStyles, SemanticThemeTokens, input::CursorBlink,
 };
 
-/// Application-wide defaults for Base behavior modules.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ThemeAppearance {
@@ -14,8 +13,6 @@ pub enum ThemeAppearance {
     Dark,
 }
 
-/// Construct with [`Theme::default`] and assign fields; new fields may be
-/// added without a breaking change.
 #[derive(Clone, Default)]
 #[non_exhaustive]
 pub struct Theme {
@@ -23,7 +20,6 @@ pub struct Theme {
     pub tokens: SemanticThemeTokens,
     pub scrollbar: ScrollbarTheme,
     pub resizable: ResizableTheme,
-    /// Application-wide caret blink behavior.
     pub cursor_blink: CursorBlink,
 }
 
@@ -42,7 +38,6 @@ impl Theme {
     }
 }
 
-/// Access to the active base theme through an application context.
 pub(crate) trait ActiveTheme {
     fn theme(&self) -> Theme;
 }
@@ -54,10 +49,6 @@ impl ActiveTheme for App {
     }
 }
 
-/// Global defaults used by [`crate::base::Scrollbar`].
-///
-/// `motion` defaults to motionless. Styled layers project their own timing;
-/// Base never installs a fade or slide of its own.
 #[derive(Clone, Default)]
 pub struct ScrollbarTheme {
     mode: ScrollbarMode,
@@ -98,19 +89,6 @@ impl ScrollbarTheme {
     }
 }
 
-/// Global visual defaults used by resizable panel handles.
-///
-/// `None` means *unset*, not invisible: a handle with nothing projected onto it
-/// resolves from the active [`SemanticThemeTokens`] -- `border` at rest, `ring`
-/// while dragging -- which are the tokens those two states already mean
-/// everywhere else.
-///
-/// These were plain colors, so the Base default was `Hsla::default()`: fully
-/// transparent. That reads as a deliberate choice next to a styled façade,
-/// which projects its own values and never sees it, and as a missing divider
-/// to anything that does not -- and a consumer with no façade has no way to
-/// project anything. Making them optional keeps the projection exactly as it
-/// was while giving the unprojected case an answer.
 #[derive(Clone, Copy, Default)]
 #[non_exhaustive]
 pub struct ResizableTheme {

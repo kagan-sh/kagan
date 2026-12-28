@@ -4,6 +4,53 @@ pub(crate) use crate::theme::{
     palette_tokens, radius, scrim, sky, space, terminal_ground,
 };
 
+macro_rules! setters {
+    ($($name:ident($arg:ident: $ty:ty) => $field:ident = $val:expr),* $(,)?) => {
+        $(pub(crate) fn $name(mut self, $arg: $ty) -> Self {
+            self.$field = $val;
+            self
+        })*
+    };
+}
+
+macro_rules! common_button_methods {
+    () => {
+        pub(crate) fn focus(mut self, focus: &gpui::FocusHandle) -> Self {
+            self.focus = Some(focus.clone());
+            self
+        }
+
+        pub(crate) fn on_click(
+            mut self,
+            on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
+        ) -> Self {
+            self.on_click = Some(std::rc::Rc::new(on_click));
+            self
+        }
+
+        pub(crate) fn on_key_down(
+            mut self,
+            handler: impl Fn(&gpui::KeyDownEvent, &mut gpui::Window, &mut gpui::App) + 'static,
+        ) -> Self {
+            self.on_key_down = Some(std::rc::Rc::new(handler));
+            self
+        }
+
+        pub(crate) fn menu(
+            mut self,
+            menu: impl Fn(
+                kg_kit::component::menu::PopupMenu,
+                &mut gpui::Window,
+                &mut gpui::Context<kg_kit::component::menu::PopupMenu>,
+            ) -> kg_kit::component::menu::PopupMenu
+            + 'static,
+        ) -> Self {
+            self.menu = Some(std::rc::Rc::new(menu));
+            self
+        }
+    };
+}
+
 pub(crate) mod alpha;
 pub(crate) use alpha::FAINT;
 mod button;
@@ -16,6 +63,7 @@ pub(crate) mod geometry;
 mod icon_button;
 pub(crate) mod kbd;
 pub(crate) mod keycap;
+pub(crate) mod modal;
 pub(crate) mod motion;
 pub(crate) mod note;
 pub(crate) mod overlay;
@@ -34,8 +82,6 @@ pub(crate) use field::{
     FORM_LABEL, Field, FieldNote, flush_body, flush_input, inline_form, search_field,
 };
 
-/// The one serif style: the display size in the bundled Instrument Serif italic. Its product
-/// callers are the welcome title, a page-filling `Empty` title, and kagan's name in About.
 pub(crate) fn display_serif(cx: &gpui::App) -> gpui::Div {
     use crate::theme::TypeScale as _;
     use gpui::Styled as _;
@@ -60,8 +106,6 @@ pub(crate) fn activation_key(stroke: &gpui::Keystroke) -> bool {
     !stroke.modifiers.modified() && matches!(stroke.key.as_str(), "enter" | "space")
 }
 
-/// The brand's own colour: the ember a theme names, never the kit's `accent` role, which is the
-/// `raised` swatch.
 pub(crate) fn brand(cx: &gpui::App) -> gpui::Hsla {
     token_color(palette_tokens(cx).accent)
 }
@@ -83,7 +127,6 @@ pub(crate) fn drawer_shadow(cx: &gpui::App) -> gpui::Hsla {
     token_color(base).opacity(alpha::DRAWER_SHADOW)
 }
 
-/// A control's own label at body size, so a kit button never falls back to its 14 pt `text_sm`.
 pub(crate) fn control_label(text: impl Into<gpui::SharedString>, cx: &gpui::App) -> gpui::Div {
     use gpui::{ParentElement as _, Styled as _};
     gpui::div()
@@ -91,17 +134,10 @@ pub(crate) fn control_label(text: impl Into<gpui::SharedString>, cx: &gpui::App)
         .child(text.into())
 }
 
-/// A one-line row in a menu or a layer.
 pub(crate) const ROW_ONE_LINE: f32 = 28.;
-/// A row that holds a name over its description.
 pub(crate) const ROW_TWO_LINE: f32 = 44.;
-/// The powers an approval card lists before it counts the rest.
 pub(crate) const POWERS: usize = 5;
 
-/// The chat's prose: one readable measure, and headings that never outrank the page title.
-///
-/// The kit's compatibility style can pin a heading's size but not its weight or the room around
-/// it, so the prose style is built here from the same theme roles that style derives.
 pub(crate) mod prose {
     use std::cell::RefCell;
     use std::time::Duration;
@@ -122,23 +158,16 @@ pub(crate) mod prose {
     use crate::ui_observe::UiObserveExt as _;
     use crate::ui_registry::Facts;
 
-    /// The widest a line of agent prose runs inside the transcript's column: about 95 characters.
     pub(crate) const MEASURE: f32 = 640.;
 
-    /// The body's line box over its size: 20 over 13, as the design names it.
     pub(crate) const LINE_HEIGHT: f32 = 20. / 13.;
 
-    /// What a message's last block is, as far as the room beside it goes.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub(crate) enum Ending {
         Words,
-        /// A fenced code block or a table: a block that takes the whole column.
         Block,
     }
 
-    /// The last block a markdown text draws, read from the same parser the view draws with: a
-    /// fenced code block takes three backticks or three tildes, and a table is one wherever
-    /// the markdown parser reads as the row of pipes.
     pub(crate) fn ending(text: &str) -> Ending {
         if text.trim().is_empty() {
             return Ending::Words;
@@ -225,8 +254,6 @@ pub(crate) mod prose {
         }
     }
 
-    /// What the fenced blocks in the prose take: the transcript's own column, or the box they
-    /// sit in, as inside a person's bubble.
     #[derive(Clone, Copy)]
     pub(crate) enum Blocks {
         Column(f32),
@@ -243,8 +270,6 @@ pub(crate) mod prose {
         const COPIED_FOR: Duration = Duration::from_millis(1500);
         let base: ElementId = id.into();
         let prefix = base.to_string();
-        // A line break a person typed, or an agent wrote into its message, stays one: CommonMark
-        // reads a single newline as a space, which turns a pasted log into one paragraph.
         TextView::markdown(base, text)
             .markdown_breaks()
             .style(style(blocks, cx))
@@ -414,30 +439,19 @@ pub(crate) mod prose {
     }
 }
 
-/// The almanac page's own columns: page geometry, not a theme size.
 pub(crate) mod almanac {
-    /// The one measure the sentence, the engraved block, the timeline and the note share.
     pub(crate) const COLUMN: f32 = 760.;
-    /// A row of the list: two lines, the seal and the constellation.
     pub(crate) const ROW: f32 = 44.;
-    /// A schedule's own width in the sentence: a clock, an interval, a cron expression.
     pub(crate) const CLOCK: f32 = 64.;
     pub(crate) const MINUTES: f32 = 48.;
     pub(crate) const CRON: f32 = 160.;
-    /// The engraved block's least height, three lines of text.
     pub(crate) const BODY_MIN: f32 = 72.;
-    /// The timeline's height, and where its hairline runs through the marks.
     pub(crate) const TIMELINE: f32 = 48.;
     pub(crate) const TIMELINE_LINE: f32 = 23.5;
-    /// The room one run's diamond takes on the timeline, so neighbouring marks never touch.
     pub(crate) const TIMELINE_MARK: f32 = 16.;
-    /// A run's diamond in the list's constellation.
     pub(crate) const DIAMOND: f32 = 6.;
-    /// A run's diamond on the page's timeline.
     pub(crate) const TIMELINE_DIAMOND: f32 = 8.;
-    /// A program line typed in the sentence, and the options beside it.
     pub(crate) const PROGRAM: f32 = 180.;
-    /// A row's leading seal: its circle, and the agent's mark inside it.
     pub(crate) const SEAL: f32 = 16.;
     pub(crate) const SEAL_MARK: f32 = 12.;
 }

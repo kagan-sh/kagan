@@ -1,4 +1,3 @@
-//! Paint a selection using laid-out glyph extents.
 use super::{GlyphBox, aligned_row_left, glyph_boxes, range_boxes};
 use gpui::{Bounds, Pixels, TextAlign, TextLayout, WrappedLineLayout, point, size};
 use std::{ops::Range, sync::Arc};
@@ -78,7 +77,6 @@ pub(super) fn visit(
                 continue;
             }
             if data.contiguous {
-                // Most visible rows lie entirely between the moving selection endpoints.
                 let left = if selection.start <= head.text.start {
                     head.left
                 } else {
@@ -91,7 +89,6 @@ pub(super) fn visit(
                 };
                 emit(row, left, right);
             } else {
-                // A logical range can cover disjoint spans on a bidirectional row.
                 for (_, left, right) in range_boxes(glyphs, selection.clone()) {
                     emit(row, left, right);
                 }
@@ -100,7 +97,6 @@ pub(super) fn visit(
         return;
     }
 
-    // Whole paragraphs need only the existing wrap boundaries, even for bidi text.
     let mut base = 0;
     for line in lines {
         if base >= limit {

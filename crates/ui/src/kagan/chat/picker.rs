@@ -29,8 +29,6 @@ impl Trigger {
         }
     }
 
-    // What a file list says about the folder it reads, under the groups: the folder may still be
-    // read, or git may list nothing in it, and either way the person is told which.
     fn note(self, files: &Files) -> Option<&'static str> {
         match (self, files) {
             (Self::Command, _) => None,
@@ -82,7 +80,6 @@ fn keeps(choice: &Choice, needle: &str) -> bool {
     }
 }
 
-// A command matches on letters in order, so `/co` finds `compact` and `context`.
 fn fuzzy(name: &str, needle: &str) -> bool {
     let mut letters = name.chars();
     needle.chars().all(|want| letters.any(|have| have == want))
@@ -100,7 +97,6 @@ pub(super) fn token(text: &str, caret: usize) -> Option<(Trigger, Range<usize>, 
         .char_indices()
         .find(|(_, ch)| ch.is_whitespace())
         .map_or(text.len(), |(index, _)| start + index);
-    // A caret at the trigger itself is not inside the token, so there is no query to read.
     Some((trigger, start..end, text.get(start + 1..caret)?))
 }
 
@@ -125,8 +121,6 @@ impl Picker {
         picker
     }
 
-    // The rows the query leaves, with a header wherever the group changes, so the one list draws
-    // the groups in order and a group with no match keeps no header.
     fn relist(&mut self) {
         self.lines.clear();
         let mut group = None;
@@ -158,8 +152,6 @@ impl Picker {
 }
 
 impl ChatView {
-    // Every edit of the box asks the token under the caret whether it still starts a list. A
-    // dismissed token stays closed until it changes.
     pub(super) fn track_picker(&mut self, cx: &mut Context<Self>) {
         let (text, caret) = {
             let prompt = self.prompt.read(cx);
@@ -209,8 +201,6 @@ impl ChatView {
         }
     }
 
-    // A later command list replaces the rows of a list already open, so `/` never shows a stale
-    // snapshot the agent has moved past.
     pub(super) fn refresh_commands(&mut self) {
         if self
             .picker()
@@ -225,7 +215,6 @@ impl ChatView {
         }
     }
 
-    // The hint a picked command asks for, while the draft still leads with that command.
     pub(super) fn command_hint(&self, prompt: &str) -> Option<&str> {
         let (name, hint) = self.command_hint.as_ref()?;
         let command = format!("/{name}");
@@ -261,8 +250,6 @@ impl ChatView {
             .collect()
     }
 
-    // The things `@` offers, in the order the list groups them: this project's threads with the
-    // child threads first, every project, the folders the files sit in, then the files.
     fn mention_choices(&self, cx: &App) -> Vec<Choice> {
         let client = crate::HostClient::global(cx);
         let sidebar = client.sidebar(cx);
@@ -313,8 +300,6 @@ impl ChatView {
         choices
     }
 
-    // The folder's files arrive on the background executor; a list already open over them takes
-    // them, and keeps the query it was given.
     pub(super) fn load_files(&mut self, cx: &mut Context<Self>) {
         if !matches!(self.files, Files::Idle) {
             return;
@@ -363,15 +348,12 @@ impl ChatView {
         let text = self.prompt.read(cx).value().to_string();
         let caret = self.prompt.read(cx).cursor();
         if let Some((_, range, _)) = token(&text, caret) {
-            // Escape keeps the list closed until the token changes.
             self.dismissed = Some(text[range].to_owned());
         }
         self.sync_placeholder(window, cx);
         cx.notify();
     }
 
-    // One key from the box while a list is open: it moves, picks, or closes, and never reaches the
-    // text area or the window's own Escape. A key the list cannot use goes on to the box.
     pub(super) fn picker_key(
         &mut self,
         keystroke: &gpui::Keystroke,
@@ -400,7 +382,6 @@ impl ChatView {
                     .picker()
                     .is_some_and(|picker| picker.search.selected().is_none())
                 {
-                    // Nothing to pick: Enter belongs to the box, which sends the words.
                     self.close_picker(window, cx);
                     return false;
                 }
@@ -469,8 +450,6 @@ impl ChatView {
         }
         let text = self.prompt.read(cx).value().to_string();
         let caret = self.prompt.read(cx).cursor();
-        // The token is read again here, so a pick after the caret moved replaces the whole word it
-        // sits in and leaves no tail behind.
         let Some((_, range, _)) = token(&text, caret) else {
             return;
         };
@@ -490,7 +469,6 @@ impl ChatView {
             prompt.set_value(next.clone(), window, cx);
             prompt.set_selected_range(caret..caret, cx);
         });
-        // The click that picked may have taken the keyboard; the box takes it back.
         window.focus(&self.prompt.read(cx).focus_handle(cx), cx);
         draft::text(&self.thread, next, cx);
         self.command_hint = choice.hint.map(|hint| (choice.key, hint));
@@ -499,7 +477,6 @@ impl ChatView {
         cx.notify();
     }
 
-    // The one row a list draws at `index`, and whether it is the pick.
     pub(super) fn picker_line(&self, index: usize) -> Option<(Line, Option<Choice>, bool)> {
         let picker = self.picker()?;
         match *picker.lines.get(index)? {
@@ -513,7 +490,6 @@ impl ChatView {
     }
 }
 
-// A path with a space in it is quoted, so the token ends where the path does.
 fn mention(path: &str) -> String {
     if path.chars().any(char::is_whitespace) {
         format!("@\"{path}\"")

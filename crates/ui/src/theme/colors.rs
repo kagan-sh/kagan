@@ -3,14 +3,11 @@
     reason = "temporary W0-B allowlist: theme converts core colors until W2/W5 replaces the palette"
 )]
 use crate::theme::state::Families;
-use std::rc::Rc;
-use std::sync::Arc;
 use std::time::Duration;
 
-use gpui::{App, Hsla, IntoElement, ParentElement as _, SharedString, Styled as _, div, rgb};
+use gpui::{App, Hsla, IntoElement, ParentElement as _, SharedString, Styled as _, div, px, rgb};
 use kg_domain::{Color, ThemeFile};
-use kg_kit::component::theme::{HighlightTheme, HighlightThemeStyle};
-use kg_kit::component::{ActiveTheme as _, Icon, Theme, ThemeConfig, ThemeConfigColors, ThemeMode};
+use kg_kit::component::{ActiveTheme as _, Icon, Theme, ThemeMode};
 use kg_kit::icons::IconName;
 
 use super::ThemeState;
@@ -172,22 +169,6 @@ pub(crate) fn cursor_color(cx: &App) -> Hsla {
     token_color(state.read(cx).palette.terminal().cursor)
 }
 
-pub(super) fn highlight(file: &ThemeFile, mode: ThemeMode) -> Arc<HighlightTheme> {
-    let chosen = file.highlight.as_ref().and_then(|highlight| match mode {
-        ThemeMode::Light => highlight.light.as_ref(),
-        ThemeMode::Dark => highlight.dark.as_ref(),
-    });
-    chosen
-        .and_then(|value| serde_json::from_value(value.clone()).ok())
-        .map_or_else(
-            || match mode {
-                ThemeMode::Light => HighlightTheme::default_light(),
-                ThemeMode::Dark => HighlightTheme::default_dark(),
-            },
-            Arc::new,
-        )
-}
-
 impl Default for Families {
     fn default() -> Self {
         Self {
@@ -198,66 +179,72 @@ impl Default for Families {
 }
 
 pub(super) fn apply(file: &ThemeFile, mode: ThemeMode, families: &Families, cx: &mut App) {
-    let config = Rc::new(config(file, mode, families));
-    Theme::update(cx, |theme| theme.apply_config(&config));
+    Theme::install(cx, config(file, mode, families));
 }
 
-pub(super) fn config(file: &ThemeFile, mode: ThemeMode, families: &Families) -> ThemeConfig {
+pub(super) fn config(file: &ThemeFile, mode: ThemeMode, families: &Families) -> Theme {
     let p = palette(file, mode);
-    let hex = |c: Color| Some(SharedString::from(c.hex()));
-    let mut colors = ThemeConfigColors::default();
-    macro_rules! project {
-        ($color:expr => $($field:ident),+ $(,)?) => { $(colors.$field = hex($color);)+ };
-    }
-    project!(p.bg => background, list, table);
-    project!(p.surface => muted, sidebar, tab, tab_active, tab_bar, title_bar,
-        status_bar, accordion, group_box, description_list_label, list_head, table_head,
-        table_foot, scrollbar, tab_bar_segmented);
-    project!(p.raised => secondary, secondary_hover, accent, list_active, list_active_border,
-        list_even, sidebar_accent, button, button_hover, table_active,
-        table_active_border, table_even, table_hover, skeleton, popover);
-    project!(p.selection() => selection);
-    project!(p.ink => foreground, secondary_foreground, accent_foreground, sidebar_foreground,
-        sidebar_accent_foreground, popover_foreground, tab_active_foreground,
-        group_box_foreground, group_box_title_foreground, description_list_label_foreground,
-        button_foreground, table_head_foreground, table_foot_foreground);
-    project!(p.muted => muted_foreground, tab_foreground, scrollbar_thumb);
-    project!(p.line => border, secondary_active, sidebar_border, title_bar_border,
-        status_bar_border, window_border, button_active, table_row_border, chart_grid,
-        scrollbar_thumb_hover);
-    project!(p.input() => input);
-    project!(p.hover.unwrap_or(p.raised) => list_hover);
-    project!(p.muted => switch);
-    project!(p.bg => switch_thumb);
-    project!(p.ink => primary, primary_hover, primary_active);
-    project!(p.bg => primary_foreground);
-    // The one commit button per screen takes the theme's action fill and its `primaryForeground`
-    // label; the `primary` ink stays the switch's fill.
-    project!(p.action.unwrap_or(p.ink) => button_primary, button_primary_hover, button_primary_active);
-    project!(p.primary_foreground => button_primary_foreground);
-    project!(p.ink => ring, caret, link, link_hover, link_active, drag_border, drop_target,
-        progress_bar, sidebar_primary, slider_bar, slider_thumb, info, info_hover, info_active);
-    project!(p.primary_foreground => sidebar_primary_foreground, info_foreground);
-    project!(p.needs => warning, warning_hover, warning_active);
-    project!(p.failed => danger, danger_hover, danger_active, chart_bearish);
-    project!(p.working => success, success_hover, success_active, chart_bullish);
-    project!(p.bg => warning_foreground, danger_foreground, success_foreground);
-    colors.overlay = Some(format!("{}{:02x}", p.bg.hex(), super::tokens::SCRIM_ALPHA_BYTE).into());
-    let syntax = highlight(file, mode);
-    let mut highlight = HighlightThemeStyle::default();
-    highlight.status.clone_from(&syntax.style.status);
-    highlight.syntax.clone_from(&syntax.style.syntax);
-    let mut config = ThemeConfig::default();
-    config.name = file.name.clone().into();
-    config.mode = mode;
-    config.font_size = Some(REM_BASE);
-    config.mono_font_size = Some(f32::from(file.look.type_sizes.mono));
-    config.font_family = Some(families.ui.clone());
-    config.mono_font_family = Some(families.mono.clone());
-    config.radius = Some(usize::from(file.look.radius.radius));
-    config.radius_lg = Some(usize::from(file.look.radius.radius));
-    config.shadow = Some(true);
-    config.highlight = Some(highlight);
-    config.colors = colors;
-    config
+    let ink = token_color(p.ink);
+    let surface = token_color(p.surface);
+    let raised = token_color(p.raised);
+    let line = token_color(p.line);
+    let bg = token_color(p.bg);
+    let mut theme = Theme::default();
+    theme.mode = mode;
+    theme.transparent = Hsla::transparent_black();
+    theme.overlay = bg.opacity(super::tokens::SCRIM_ALPHA);
+    theme.background = bg;
+    theme.foreground = ink;
+    theme.border = line;
+    theme.muted = surface;
+    theme.muted_foreground = token_color(p.muted);
+    // The kit's accent role is the raised swatch; the brand colour lives in design::brand.
+    theme.accent = raised;
+    theme.accent_foreground = ink;
+    theme.action = token_color(p.action.unwrap_or(p.ink));
+    theme.primary = ink;
+    theme.primary_foreground = token_color(p.primary_foreground);
+    theme.secondary = raised;
+    theme.secondary_foreground = ink;
+    theme.danger = token_color(p.failed);
+    theme.danger_foreground = bg;
+    theme.warning = token_color(p.needs);
+    theme.warning_foreground = bg;
+    theme.success = token_color(p.working);
+    theme.info = ink;
+    theme.popover = raised;
+    theme.popover_foreground = ink;
+    theme.list_hover = token_color(p.hover.unwrap_or(p.raised));
+    theme.list_active = raised;
+    theme.blue = token_color(p.working);
+    theme.list_highlight_foreground = theme.blue;
+    theme.sidebar = surface;
+    theme.sidebar_foreground = ink;
+    theme.sidebar_accent = raised;
+    theme.group_box = surface;
+    theme.selection = token_color(p.selection());
+    theme.input = token_color(p.input());
+    theme.ring = ink;
+    theme.caret = ink;
+    theme.link = ink;
+    theme.link_hover = ink;
+    theme.link_active = ink;
+    theme.scrollbar = surface;
+    theme.scrollbar_thumb = token_color(p.muted);
+    theme.scrollbar_thumb_hover = line;
+    theme.tab_bar_segmented = surface;
+    theme.table = bg;
+    theme.table_head = surface;
+    theme.table_head_foreground = ink;
+    theme.table_hover = raised;
+    theme.table_row_border = line;
+    theme.font_size = px(REM_BASE);
+    theme.mono_font_size = px(f32::from(file.look.type_sizes.mono));
+    theme.font_family = families.ui.clone();
+    theme.mono_font_family = families.mono.clone();
+    theme.radius = px(f32::from(file.look.radius.radius));
+    theme.radius_lg = px(f32::from(file.look.radius.radius));
+    theme.shadow = true;
+    theme.focus_ring = true;
+    theme
 }

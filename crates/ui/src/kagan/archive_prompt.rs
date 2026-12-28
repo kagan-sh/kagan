@@ -6,7 +6,6 @@ use gpui::{
 };
 use kg_domain::{Op, PreferenceOp, Thread, prefs};
 use kg_kit::component::ActiveTheme as _;
-use kg_kit::component::WindowExt as _;
 use kg_kit::component::v_flex;
 
 use super::controls::confirm_footer;
@@ -38,39 +37,38 @@ pub(super) fn confirm_archive(
     let shown = prompt.clone();
     let id = thread.id.clone();
     let footer_focus = focus.clone();
-    window.open_alert_dialog(cx, move |dialog, _, cx| {
-        let kagan = kagan.clone();
-        let id = id.clone();
-        let prompt = prompt.clone();
-        dialog
-            .title(title.clone())
-            .description(shown.clone())
-            .footer(confirm_footer(
+    crate::design::modal::Modal::new()
+        .title(title.clone())
+        .body(move |_, _| shown.clone().into_any_element())
+        .footer(move |_, cx| {
+            confirm_footer(
                 "archive",
                 "Archive",
                 &footer_focus,
                 cx.theme().primary,
                 cx.theme().primary_foreground,
                 cx,
-            ))
-            .on_ok(move |_, _window, cx| {
-                if prompt.read(cx).dont_ask {
-                    dispatch::logged(
-                        Op::Preference(PreferenceOp::Set {
-                            key: prefs::CONFIRM_ARCHIVE.into(),
-                            value: serde_json::Value::Bool(false),
-                        }),
-                        cx,
-                    );
+            )
+            .into_any_element()
+        })
+        .on_ok(move |_, cx| {
+            if prompt.read(cx).dont_ask {
+                dispatch::logged(
+                    Op::Preference(PreferenceOp::Set {
+                        key: prefs::CONFIRM_ARCHIVE.into(),
+                        value: serde_json::Value::Bool(false),
+                    }),
+                    cx,
+                );
+            }
+            _ = kagan.update(cx, |kagan, cx| {
+                if let Some(thread) = kagan.record(&id, cx) {
+                    kagan.archive_now(&thread, from_row, cx);
                 }
-                _ = kagan.update(cx, |kagan, cx| {
-                    if let Some(thread) = kagan.record(&id, cx) {
-                        kagan.archive_now(&thread, from_row, cx);
-                    }
-                });
-                true
-            })
-    });
+            });
+            true
+        })
+        .open(window, cx);
     // The Archive button holds the keyboard so Enter archives; Tab reaches the check box.
     window.focus(&focus, cx);
 }

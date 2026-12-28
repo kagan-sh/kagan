@@ -1,17 +1,13 @@
-#![expect(
-    clippy::disallowed_methods,
-    reason = "temporary W0-B allowlist: design wraps the kit button until W2 replaces it"
-)]
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action, AnyElement, App, ElementId, FocusHandle, InteractiveElement as _, IntoElement,
     ParentElement as _, RenderOnce, SharedString, StatefulInteractiveElement as _, Styled as _,
     Window, div, px,
 };
-use kg_kit::component::button::{Button, ButtonVariants as _};
-use kg_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use kg_kit::component::{ActiveTheme as _, Icon, StyledExt as _, h_flex, v_flex};
 use kg_kit::icons::IconName;
 
+use crate::design::IconButton;
 use crate::theme::{SpaceScale as _, SpaceStep, TypeScale as _, fixed, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -110,19 +106,9 @@ impl PageClose {
                 ..Facts::button("Close")
             })
             .child(
-                Button::new(ElementId::Name(format!("{id}-button").into()))
-                    .small()
-                    .ghost()
-                    .icon(IconName::Close)
-                    .accessibility_label("Close")
+                IconButton::new(format!("{id}-button"), IconName::Close, "Close")
                     .tooltip(CLOSE_TIP)
-                    .track_focus(&focus)
-                    .tab_stop(true)
-                    // The kit's key-up activation needs the element's exact focus at prepaint,
-                    // which a page's own Tab walk moves past, so Enter and Space are taken here.
-                    // Its key-down listener has already recorded the press: what stops a second
-                    // click is the close redrawing its page away before key-up removes this
-                    // element, so a close action that does not notify would fire twice.
+                    .focus(&focus)
                     .on_key_down(move |event, window, cx| {
                         if !crate::design::activation_key(&event.keystroke) {
                             return;

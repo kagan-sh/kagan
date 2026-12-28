@@ -4,13 +4,9 @@ use crate::base::text_boundary::is_word_character;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CharType {
-    /// a-z, A-Z, 0-9, _
     Word,
-    /// '\t', ' ', '\u{00A0}' etc.
     Whitespace,
-    /// \n, \r
     Newline,
-    /// . , ; : ( ) [ ] { } ... or CJK characters: `汉`, `🎉` etc.
     Other,
 }
 

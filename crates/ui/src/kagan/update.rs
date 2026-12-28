@@ -8,9 +8,7 @@ use kg_domain::{InstallKind, InstallWhen, UpdateState};
 use kg_kit::base::TextView;
 use kg_kit::base::actions::Confirm;
 use kg_kit::component::scroll::ScrollableElement as _;
-use kg_kit::component::{
-    ActiveTheme as _, Icon, IconName, Sizable as _, WindowExt as _, h_flex, v_flex,
-};
+use kg_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::Toast;
 use crate::HostClient;
@@ -410,43 +408,42 @@ pub(super) fn open_update(window: &mut Window, cx: &mut App) {
     let running = HostClient::global(cx).running_programs(cx);
     let warning = (kind.replaces_itself() && running > 0)
         .then(|| SharedString::from(super::quit::consequence(running)));
-    window.open_alert_dialog(cx, move |dialog, _, cx| {
-        let title = title.clone();
-        let subtitle = subtitle.clone();
-        let status = status.clone();
-        let notes_markdown = notes_markdown.clone();
-        let fallback = fallback.clone();
-        let warning = warning.clone();
-        let link_url = notes_url.clone();
-        let button_url = notes_url.clone();
-        dialog
-            .width(px(geometry::update::MODAL_WIDTH))
-            .centered()
-            .title(modal_title(
+    crate::design::modal::Modal::new()
+        .width(geometry::update::MODAL_WIDTH)
+        .header(move |_, cx| {
+            modal_title(
                 "update-modal",
                 "update-title",
-                title,
+                title.clone(),
                 "update-status",
-                status,
+                status.clone(),
                 cx,
-            ))
-            .description(subtitle_line("update-subtitle", subtitle, cx))
-            .child(notes_body(
+            )
+        })
+        .description(move |_, cx| subtitle_line("update-subtitle", subtitle.clone(), cx))
+        .body(move |_, cx| {
+            notes_body(
                 "update-body",
                 "update-warning",
                 notes_markdown.as_deref(),
                 &fallback,
                 warning.as_deref(),
                 cx,
-            ))
-            .footer(modal_footer(
+            )
+        })
+        .footer(move |_, cx| {
+            modal_footer(
                 design::Button::link("update-notes", FULL_NOTES_LINK)
-                    .on_click(move |_, _, cx| cx.open_url(&link_url))
+                    .on_click({
+                        let link_url = notes_url.clone();
+                        move |_, _, cx| cx.open_url(&link_url)
+                    })
                     .into_any_element(),
-                update_buttons(kind, at_quit, button_url),
+                update_buttons(kind, at_quit, notes_url.clone()),
                 cx,
-            ))
-    });
+            )
+        })
+        .open(window, cx);
 }
 
 pub(super) fn open_whats_new(window: &mut Window, cx: &mut App) {
@@ -470,37 +467,37 @@ pub(super) fn open_whats_new(window: &mut Window, cx: &mut App) {
     let fallback = SharedString::from(format!(
         "Release notes for kagan {version} are on [GitHub]({url})."
     ));
-    window.open_alert_dialog(cx, move |dialog, _, cx| {
-        let title = title.clone();
-        let subtitle = subtitle.clone();
-        let badge = badge.clone();
-        let markdown = markdown.clone();
-        let fallback = fallback.clone();
-        let link_url = url.clone();
-        let close = updater.clone();
-        dialog
-            .width(px(geometry::update::MODAL_WIDTH))
-            .centered()
-            .title(modal_title(
+    let close = updater.clone();
+    crate::design::modal::Modal::new()
+        .width(geometry::update::MODAL_WIDTH)
+        .header(move |_, cx| {
+            modal_title(
                 "whats-new-modal",
                 "whats-new-title",
-                title,
+                title.clone(),
                 "whats-new-badge",
-                badge,
+                badge.clone(),
                 cx,
-            ))
-            .description(subtitle_line("whats-new-subtitle", subtitle, cx))
-            .child(notes_body(
+            )
+        })
+        .description(move |_, cx| subtitle_line("whats-new-subtitle", subtitle.clone(), cx))
+        .body(move |_, cx| {
+            notes_body(
                 "whats-new-body",
                 "whats-new-warning",
                 markdown.as_deref(),
                 &fallback,
                 None,
                 cx,
-            ))
-            .footer(modal_footer(
+            )
+        })
+        .footer(move |_, cx| {
+            modal_footer(
                 design::Button::link("whats-new-notes", FULL_NOTES_LINK)
-                    .on_click(move |_, _, cx| cx.open_url(&link_url))
+                    .on_click({
+                        let link_url = url.clone();
+                        move |_, _, cx| cx.open_url(&link_url)
+                    })
                     .into_any_element(),
                 vec![
                     design::Button::primary("whats-new-done", GOT_IT)
@@ -508,11 +505,12 @@ pub(super) fn open_whats_new(window: &mut Window, cx: &mut App) {
                         .into_any_element(),
                 ],
                 cx,
-            ))
-            .on_close(move |_, _, cx| {
-                close.update(cx, Updater::mark_whats_new_seen);
-            })
-    });
+            )
+        })
+        .on_close(move |_, cx| {
+            close.update(cx, Updater::mark_whats_new_seen);
+        })
+        .open(window, cx);
 }
 
 fn later(_action: &crate::kagan::PersonAction, cx: &mut App) {
