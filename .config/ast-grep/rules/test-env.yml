@@ -1,0 +1,9 @@
+id: test-env
+language: rust
+severity: hint
+message: "test reads an environment variable through the env call matched here"
+rule:
+  kind: call_expression
+  has:
+    field: function
+    regex: '(?:^|::)(?:var|var_os)$'

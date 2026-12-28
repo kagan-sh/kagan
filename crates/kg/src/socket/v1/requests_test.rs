@@ -196,10 +196,11 @@ fn snapshot_includes_standalone_approvals_and_answers_them() {
     };
     let asked_handle = workspace.handle.clone();
     let asked = std::thread::spawn(move || {
-        block_on(asked_handle.ask_for_person(
+        block_on(asked_handle.ask_for_person_detail(
             None,
             None,
             "Install?".into(),
+            None,
             Workspace::confirm_options("Install", ConfirmRole::Primary),
         ))
         .unwrap_or_else(|error| panic!("{error}"))

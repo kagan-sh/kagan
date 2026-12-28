@@ -1,3 +1,11 @@
+#![expect(
+    clippy::disallowed_types,
+    reason = "temporary W0-B allowlist: UI filesystem and process call sites are cleaned up in W5"
+)]
+#![expect(
+    clippy::disallowed_methods,
+    reason = "temporary W0-B allowlist: UI filesystem and process call sites are cleaned up in W5"
+)]
 use std::path::{Path, PathBuf};
 
 use gpui::{AppContext as _, AsyncApp, Context, Task, WeakEntity};

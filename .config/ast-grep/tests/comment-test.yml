@@ -1,7 +1,11 @@
 id: comment
 valid:
   - |
-    fn open() {}
+    /// A public item's rustdoc is not counted.
+    pub fn open() {}
+  - |
+    // SAFETY: the pointer is non-null here.
+    pub fn open() {}
 invalid:
   - |
     // A line comment is counted.

@@ -57,7 +57,7 @@ impl WorkspaceHandle {
         self.spawn(move |_| submit)
     }
 
-    #[doc = "Answers a standalone approval from native UI only; no operation exposes this method."]
+    /// Answers a standalone approval from native UI only; no operation exposes this method.
     pub fn answer_standalone(
         &self,
         interaction_id: PendingInteractionId,
@@ -85,6 +85,7 @@ impl WorkspaceHandle {
     /// Raises a question a plugin cannot answer, on the thread or standalone. Install, a
     /// provider change, and thread delete use this. [`Self::answer`] still answers it for a
     /// person. The question goes, and the task fails, when the requester goes.
+    #[cfg(any(test, feature = "test"))]
     pub fn ask_for_person(
         &self,
         thread_id: Option<&ThreadId>,

@@ -36,7 +36,7 @@ ignore = true
 
 [bans]
 multiple-versions = "warn"
-wildcards = "allow"
+wildcards = "deny"
 highlight = "all"
 # docs/architecture.md (#239): GPUI's own executors and the Runtime seam.
 # Wrappers are the third-party crates that already depend on tokio directly,

@@ -6,3 +6,7 @@ rule:
   any:
     - kind: line_comment
     - kind: block_comment
+  not:
+    any:
+      - regex: '^///'
+      - regex: '^//\s*SAFETY:'

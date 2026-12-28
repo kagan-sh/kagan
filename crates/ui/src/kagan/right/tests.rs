@@ -1,3 +1,7 @@
+#![expect(
+    clippy::disallowed_methods,
+    reason = "temporary W0-B allowlist: UI filesystem and process call sites are cleaned up in W5"
+)]
 use super::*;
 use crate::kagan::right::state::Panel;
 use gpui::{AppContext as _, TestAppContext};

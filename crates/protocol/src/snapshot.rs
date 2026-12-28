@@ -4,8 +4,6 @@ use serde::{Deserialize, Serialize};
 
 use kg_terminal::{Ansi, Cell, Color, Cursor, Grid, Motion, Mouse, Weight, ZeroWidth};
 
-type Flag = bool;
-
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GridSnapshot {
     pub lines: Vec<Vec<GridCell>>,
@@ -239,6 +237,10 @@ pub struct CompactRow {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is one independent wire style attribute"
+)]
 pub struct StyledSpan {
     pub text: String,
     #[serde(default = "foreground", skip_serializing_if = "is_foreground")]
@@ -246,17 +248,17 @@ pub struct StyledSpan {
     #[serde(default = "background", skip_serializing_if = "is_background")]
     pub bg: GridColor,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub bold: Flag,
+    pub bold: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub italic: Flag,
+    pub italic: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub underline: Flag,
+    pub underline: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub dim: Flag,
+    pub dim: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub inverse: Flag,
+    pub inverse: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub strikeout: Flag,
+    pub strikeout: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub zerowidth: Vec<(usize, Vec<char>)>,
 }
@@ -381,6 +383,7 @@ impl From<&[GridCell]> for CompactRow {
 }
 
 impl CompactRow {
+    #[cfg(test)]
     #[must_use]
     pub fn to_cells(&self) -> Vec<GridCell> {
         let mut cells = Vec::new();
@@ -446,6 +449,7 @@ impl CompactGrid {
         }
     }
 
+    #[cfg(test)]
     #[must_use]
     pub fn to_snapshot(&self) -> GridSnapshot {
         GridSnapshot {
@@ -460,6 +464,7 @@ impl CompactGrid {
         }
     }
 
+    #[cfg(test)]
     #[must_use]
     pub fn to_grid(&self) -> Grid {
         Grid::from(self.to_snapshot())

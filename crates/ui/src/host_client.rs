@@ -6,7 +6,6 @@ use crate::kagan::PersonAction;
 use gpui::{App, AppContext as _, Context, Entity, Global, Subscription, Task, Window};
 use kg_core::{Grid, UiDispatch, WorkspaceEvent, WorkspaceHandle, WorkspaceSnapshot};
 use kg_domain::{Keymap, Op, OpError, OpResult, PendingInteractionId, ProjectId, ThreadId};
-use kg_protocol::GridSnapshot;
 use serde_json::Value;
 
 mod events;
@@ -172,19 +171,6 @@ impl HostClient {
             .read(|workspace, _| workspace.grid(thread_id, terminal))
             .ok()
             .flatten()
-    }
-
-    pub fn grid_snapshot(
-        &self,
-        thread_id: &ThreadId,
-        _cx: &mut App,
-    ) -> Task<Result<Option<GridSnapshot>, OpError>> {
-        Task::ready(Ok(self
-            .workspace
-            .read(|workspace, _| workspace.grid(thread_id, None))
-            .ok()
-            .flatten()
-            .map(|grid| GridSnapshot::from(grid.as_ref()))))
     }
 
     pub fn subscribe_workspace<T, F>(&self, cx: &mut Context<T>, mut on_event: F) -> Subscription

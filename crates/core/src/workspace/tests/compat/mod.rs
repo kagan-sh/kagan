@@ -149,7 +149,9 @@ impl TestWorkspace {
         let state = kg_process::lock(&self.ctrl.handle.shared.state);
         read(&state, cx)
     }
-    #[doc = "# Panics\n\nPanics when the workspace has closed."]
+    /// # Panics
+    ///
+    /// Panics when the workspace has closed.
     pub fn update<C: ?Sized, R>(
         &self,
         _cx: &mut C,
@@ -180,7 +182,9 @@ impl WeakTestWorkspace {
     }
 }
 
-#[doc = "# Panics\n\nPanics when the workspace fails to register after opening."]
+/// # Panics
+///
+/// Panics when the workspace fails to register after opening.
 pub fn open_test(
     data_dir: std::path::PathBuf,
     cli: std::path::PathBuf,

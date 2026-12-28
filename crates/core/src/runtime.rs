@@ -226,7 +226,8 @@ impl Drop for OrderedOwner {
 }
 
 impl OrderedRuntime {
-    #[doc = "# Errors\nWhen the ordered executor thread cannot start."]
+    /// # Errors
+    /// When the ordered executor thread cannot start.
     pub fn new(runtime: &Runtime) -> std::io::Result<Self> {
         match runtime {
             Runtime::Tokio(_) => {
@@ -455,7 +456,10 @@ const _: () = {
     assert_send_unpin::<RuntimeTimer>();
 };
 
-#[doc = "A shared multi-threaded tokio runtime for desktop use.\n\n# Panics\nThis panics when the runtime cannot be created."]
+/// A shared multi-threaded tokio runtime for desktop use.
+///
+/// # Panics
+/// This panics when the runtime cannot be created.
 #[must_use]
 pub fn tokio_runtime() -> Runtime {
     static RUNTIME: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();

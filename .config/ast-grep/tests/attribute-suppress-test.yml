@@ -1,0 +1,30 @@
+id: attribute-suppress
+valid:
+  - |
+    #[expect(clippy::expect_used, reason = "poisoned lock")]
+    fn lock() {}
+  - |
+    #[expect(clippy::unused_self, reason = "only tests keep a folder")]
+    fn open() {}
+  - |
+    #[expect(clippy::unwrap_used, reason = "a reason with the word unused")]
+    fn open() {}
+invalid:
+  - |
+    #[allow(dead_code)]
+    fn open() {}
+  - |
+    #![allow(dead_code)]
+    fn open() {}
+  - |
+    #[expect(unused_variables, reason = "kept")]
+    fn open() {}
+  - |
+    #[cfg_attr(unix, allow(unused))]
+    fn open() {}
+  - |
+    #[expect(
+        dead_code,
+        reason = "multiline"
+    )]
+    fn open() {}

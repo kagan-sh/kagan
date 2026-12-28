@@ -4,8 +4,52 @@ too-many-lines-threshold = 100
 too-many-arguments-threshold = 7
 cognitive-complexity-threshold = 25
 # AGENTS.md: shared UI state lives in GPUI entities, not Arc<Mutex<T>>.
-# Clippy matches the type, so this is std::sync::Mutex. This file replaces the
-# workspace clippy.toml for kg-ui; the keys above stay in step with it.
+# This file replaces the workspace clippy.toml for kg-ui; the keys above stay in step with it.
 disallowed-types = [
     { path = "std::sync::Mutex", reason = "Shared UI state lives in GPUI entities (Entity<T>, cx.notify(), events), not Arc<Mutex<T>>" },
+    { path = "std::sync::RwLock", reason = "Shared UI state lives in GPUI entities (Entity<T>, cx.notify(), events), not Arc<RwLock<T>>" },
+    { path = "tokio::sync::Mutex", reason = "Shared UI state lives in GPUI entities, not async locks", allow-invalid = true },
+    { path = "tokio::sync::RwLock", reason = "Shared UI state lives in GPUI entities, not async locks", allow-invalid = true },
+    { path = "parking_lot::Mutex", reason = "Shared UI state lives in GPUI entities, not parking_lot locks", allow-invalid = true },
+    { path = "parking_lot::RwLock", reason = "Shared UI state lives in GPUI entities, not parking_lot locks", allow-invalid = true },
+    { path = "parking_lot::RawMutex", reason = "Shared UI state lives in GPUI entities, not parking_lot locks", allow-invalid = true },
+    { path = "parking_lot::RawRwLock", reason = "Shared UI state lives in GPUI entities, not parking_lot locks", allow-invalid = true },
+    { path = "parking_lot::ReentrantMutex", reason = "Shared UI state lives in GPUI entities, not parking_lot locks", allow-invalid = true },
+    { path = "parking_lot::Condvar", reason = "Shared UI state lives in GPUI entities, not parking_lot locks", allow-invalid = true },
+    { path = "std::fs::File", reason = "Only the host reads and writes files; the window talks to the workspace" },
+    { path = "std::fs::OpenOptions", reason = "Only the host reads and writes files; the window talks to the workspace" },
+    { path = "std::fs::Metadata", reason = "Only the host reads and writes files; the window talks to the workspace" },
+    { path = "std::fs::DirEntry", reason = "Only the host reads and writes files; the window talks to the workspace" },
+    { path = "std::fs::ReadDir", reason = "Only the host reads and writes files; the window talks to the workspace" },
+    { path = "std::fs::FileType", reason = "Only the host reads and writes files; the window talks to the workspace" },
+    { path = "std::fs::Permissions", reason = "Only the host reads and writes files; the window talks to the workspace" },
+    { path = "std::fs::DirBuilder", reason = "Only the host reads and writes files; the window talks to the workspace" },
+    { path = "std::fs::FileTimes", reason = "Only the host reads and writes files; the window talks to the workspace" },
+    { path = "std::process::Command", reason = "Only the host spawns programs; the window talks to the workspace" },
+]
+disallowed-methods = [
+    { path = "std::fs::create_dir", reason = "Only the host reads and writes files; the window talks to the workspace" },
+    { path = "std::fs::exists", reason = "Only the host reads and writes files; the window talks to the workspace" },
+    { path = "std::fs::set_times", reason = "Only the host reads and writes files; the window talks to the workspace" },
+    { path = "std::fs::create_dir_all", reason = "Only the host reads and writes files; the window talks to the workspace" },
+    { path = "std::fs::read", reason = "Only the host reads and writes files; the window talks to the workspace" },
+    { path = "std::fs::read_to_string", reason = "Only the host reads and writes files; the window talks to the workspace" },
+    { path = "std::fs::read_dir", reason = "Only the host reads and writes files; the window talks to the workspace" },
+    { path = "std::fs::write", reason = "Only the host reads and writes files; the window talks to the workspace" },
+    { path = "std::fs::remove_file", reason = "Only the host reads and writes files; the window talks to the workspace" },
+    { path = "std::fs::remove_dir", reason = "Only the host reads and writes files; the window talks to the workspace" },
+    { path = "std::fs::remove_dir_all", reason = "Only the host reads and writes files; the window talks to the workspace" },
+    { path = "std::fs::rename", reason = "Only the host reads and writes files; the window talks to the workspace" },
+    { path = "std::fs::copy", reason = "Only the host reads and writes files; the window talks to the workspace" },
+    { path = "std::fs::metadata", reason = "Only the host reads and writes files; the window talks to the workspace" },
+    { path = "std::fs::symlink_metadata", reason = "Only the host reads and writes files; the window talks to the workspace" },
+    { path = "std::fs::canonicalize", reason = "Only the host reads and writes files; the window talks to the workspace" },
+    { path = "std::fs::set_permissions", reason = "Only the host reads and writes files; the window talks to the workspace" },
+    { path = "std::fs::hard_link", reason = "Only the host reads and writes files; the window talks to the workspace" },
+    { path = "std::fs::read_link", reason = "Only the host reads and writes files; the window talks to the workspace", allow-invalid = true },
+    { path = "std::process::Command::new", reason = "Only the host spawns programs; the window talks to the workspace" },
+    { path = "kg_kit::component::button::Button::new", reason = "Build buttons through crate::design::Button" },
+    { path = "gpui::rgb", reason = "Colors come from Workbench theme tokens" },
+    { path = "gpui::rgba", reason = "Colors come from Workbench theme tokens" },
+    { path = "gpui::hsla", reason = "Colors come from Workbench theme tokens" },
 ]

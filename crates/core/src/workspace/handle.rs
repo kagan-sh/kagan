@@ -68,7 +68,9 @@ impl WorkspaceHandle {
         }
     }
 
-    #[doc = "# Errors\n\nReturns an error when the workspace has closed."]
+    /// # Errors
+    ///
+    /// Returns an error when the workspace has closed.
     pub fn update<R>(
         &self,
         update: impl FnOnce(&mut Workspace, &mut WorkspaceCx) -> R,
@@ -91,7 +93,9 @@ impl WorkspaceHandle {
         Ok(result)
     }
 
-    #[doc = "# Errors\n\nReturns an error when the workspace has closed."]
+    /// # Errors
+    ///
+    /// Returns an error when the workspace has closed.
     pub fn read<R>(&self, read: impl FnOnce(&Workspace, &WorkspaceCx) -> R) -> Result<R> {
         let state = kg_process::lock(&self.shared.state);
         if self.shared.closed.load(Ordering::Acquire) {
@@ -101,7 +105,9 @@ impl WorkspaceHandle {
         Ok(read(&state, &cx))
     }
 
-    #[doc = "# Panics\n\nPanics when the workspace has closed."]
+    /// # Panics
+    ///
+    /// Panics when the workspace has closed.
     #[must_use]
     pub fn subscribe_events(&self) -> crate::bus::CoreEventSubscription {
         match self.read(|workspace, _| workspace.subscribe_events()) {
@@ -119,7 +125,9 @@ impl WorkspaceHandle {
         let _ = self.shared.preferences.publish(event);
     }
 
-    #[doc = "# Errors\n\nReturns an error when the workspace has closed."]
+    /// # Errors
+    ///
+    /// Returns an error when the workspace has closed.
     pub async fn attention(&self, event: &WorkspaceEvent) -> Result<Option<Attention>> {
         let database = self.database()?;
         let value = database

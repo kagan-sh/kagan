@@ -1,3 +1,7 @@
+#![expect(
+    clippy::disallowed_types,
+    reason = "temporary W0-B allowlist: std::process::Command call sites are cleaned up in W1 and W2"
+)]
 // Antigravity's usage, asked of the installed `agy` CLI with `agy usage --json`. kagan never reads
 // Antigravity's sign-in or token. When `agy` is not installed, no account is shown.
 

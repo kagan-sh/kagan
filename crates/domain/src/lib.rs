@@ -1,5 +1,7 @@
 //! IDs, records, statuses, the `Op` the CLI and window share, and the theme file format. No GPUI.
 
+#![forbid(unsafe_code)]
+
 pub mod base64;
 mod cron;
 mod diff;

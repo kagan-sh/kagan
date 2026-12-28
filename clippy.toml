@@ -3,3 +3,6 @@ allow-unwrap-in-tests = true
 too-many-lines-threshold = 100
 too-many-arguments-threshold = 7
 cognitive-complexity-threshold = 25
+disallowed-types = [
+    { path = "std::process::Command", reason = "spawn programs through kg-process so every child has a timeout, output cap and owned tree" },
+]

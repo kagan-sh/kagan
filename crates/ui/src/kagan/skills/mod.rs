@@ -1,3 +1,10 @@
+#![cfg_attr(
+    test,
+    expect(
+        clippy::disallowed_methods,
+        reason = "temporary W0-B allowlist: UI filesystem and process call sites are cleaned up in W5"
+    )
+)]
 use crate::kagan::skills::state::{
     Back, Land, LeaveSkills, New, Open, OpenRow, Page, ROW_CONTEXT, Save, Shown, Sort,
 };

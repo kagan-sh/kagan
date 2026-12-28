@@ -1,6 +1,10 @@
 // Windows only: a started app must not keep the caller's stdout pipe open. Before the fix the
 // headless app inherited the pipe, so reading it to the end never finished.
 #![cfg(windows)]
+#![expect(
+    clippy::disallowed_types,
+    reason = "temporary W0-B allowlist: std::process::Command call sites are cleaned up in W1 and W2"
+)]
 
 use std::{
     io::Read,

@@ -5,8 +5,6 @@ use kg_domain::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-type Flag = bool;
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NotificationEvent {
     pub thread_id: ThreadId,
@@ -25,9 +23,9 @@ pub struct PreferenceDelta {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Capabilities {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub compact_grid: Flag,
+    pub compact_grid: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub workspace_deltas: Flag,
+    pub workspace_deltas: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -72,6 +70,7 @@ pub struct WorkspaceDelta {
     pub removed_saved_programs: Vec<String>,
 }
 
+#[cfg(test)]
 fn upsert<T, K: PartialEq>(items: &mut Vec<T>, incoming: Vec<T>, key: impl Fn(&T) -> K) {
     for item in incoming {
         let item_key = key(&item);
@@ -83,6 +82,7 @@ fn upsert<T, K: PartialEq>(items: &mut Vec<T>, incoming: Vec<T>, key: impl Fn(&T
 }
 
 impl WorkspaceDelta {
+    #[cfg(test)]
     pub fn apply_delta(&self, state: &mut WorkspaceState) {
         if self.generation < state.generation {
             return;

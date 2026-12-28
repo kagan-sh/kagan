@@ -1,0 +1,9 @@
+id: test-env
+valid:
+  - |
+    fn read() { let _ = std::env::vars_os(); }
+invalid:
+  - |
+    fn read() { let _ = std::env::var("KG_DATA_DIR"); }
+  - |
+    fn read(key: &str) { let _ = std::env::var_os(key); }

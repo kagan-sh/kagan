@@ -1,5 +1,9 @@
 //! One agent that answers over its own pipes, and the thread that talks to it. Slice 1 speaks
 //! text only: a prompt in, message chunks and a stop reason out.
+#![expect(
+    clippy::disallowed_types,
+    reason = "temporary W0-B allowlist: std::process::Command call sites are cleaned up in W1 and W2"
+)]
 
 use std::io::{BufRead as _, Write as _};
 use std::path::{Path, PathBuf};

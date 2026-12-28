@@ -358,7 +358,8 @@ impl PluginHostHandle {
         *kg_process::lock(&self.shared.clipboard_png) = Some(Arc::new(write));
     }
 
-    #[doc = "# Errors\nWhen no window is open or the clipboard hook refuses the bytes."]
+    /// # Errors
+    /// When no window is open or the clipboard hook refuses the bytes.
     pub fn write_clipboard_png(&self, plugin: &PluginId, bytes: Vec<u8>) -> Result<(), String> {
         let hook = kg_process::lock(&self.shared.clipboard_png)
             .as_ref()
@@ -399,7 +400,8 @@ impl PluginHostHandle {
         }
     }
 
-    #[doc = "# Panics\nWhen the plugin host is not initialized."]
+    /// # Panics
+    /// When the plugin host is not initialized.
     #[must_use]
     pub fn global<C: ?Sized>(_cx: &C) -> Self {
         match current() {

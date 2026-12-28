@@ -1,138 +1,92 @@
-# Product Rust per-file ceilings, allow_expect ceiling and no dead_code allow or expect.
-# Cost: HostClient cancel-question routing adds the fallback match to ui/kagan/ask_card.rs (ceiling 930).
-# Cost: moving a thread to another project refreshes its folder-bound views: thread/mod.rs keeps the checkout transfer (ceiling 646), ui/kagan/threads.rs tracks the shown thread's project and environment (ceiling 737), ui/kagan/changes.rs resets and reloads by that key (ceiling 626), and ui/kagan/chat.rs holds the chat's folder key (ceiling 172).
-# Product Rust growth against the PR base is checked by python3 -I scripts/check.py size-budget --base.
-# Cost: terminal and changes-panel idle wakeups: workspace/mod.rs carries the watch wake channel and test tick counter (ceiling 646 after H2).
-# Cost: the workspace refresh generation gate adds one touch per local mutation in thread/mod.rs (ceiling 631), thread/archive.rs (731) and thread/interaction.rs (705), plus the Refresh state and test hold signal in workspace/mod.rs (652).
-# Cost: H2 review fixes wake the watcher on turn changes (acp/mod.rs ceiling 1535) and throttle Screen link reads with a trailing timer (tabs.rs ceiling 628).
-target 35000
-crates/core/src/runtime.rs 651
-# Cost: plugin hosts run without gpui: shared host state lives in runtime.rs (ceiling 651) and shared UI host state in runtime/ui_host.rs (ceiling 433), replacing gpui entities and foreground tasks.
-# Cost: safe mode pauses plugins without touching grants or data: host/mod.rs carries safe-mode boot, preference sync and resume (ceiling 699), host/activation.rs guards activation (284), ui/kagan/settings/installed.rs carries the safe-mode banner (589), core/workspace/mod.rs adds PluginRequest::SafeMode and SafeModeActive (654), and kg/src/socket.rs passes --safe-mode to a spawned app (322).
-# Cost: vendor Rust went from epic/decouple-deps's 0 to 119185 (+119185): the vendored GPUI Kit base, component and icon subset in vendor/kit; trimmed 7,840 lines from 208,038 by dropping unreferenced description_list/frontmatter and plot/progress, then stripped all upstream #[cfg(test)] tests and test-only files. The vendor ceiling only shrinks.
-# Cost: vendor Rust fell from 119185 to 109280 (-9905) by replacing the preview table and removing the unused table, native-menu, notification, title-bar, element-ext, measure, toast and value-mapping modules, their unused deps and the test manifest build script.
-# Cost: vendor Rust grew from 109280 to 109480 (+200) to show Input and Textarea context menus through a GPUI popup overlay after deleting component/native_menu.
-# Cost: vendor Rust fell from 109480 to 93678 (-15802) by gutting the unused LSP/code-editor input machinery and highlighter stubs, stripping the HTML DOM parser, HTML view path, data-URL image decoding and HTML-only helpers, and restoring the input right-click context-menu plumbing with its named-entity regression test.
-# Cost: plugin file watches added 66 lines to host/activation.rs and 10 to host/mod.rs (ceilings 746 and 615 after H1): per-plugin Watches held in Loaded and closed on unload.
-# Cost: the Windows watch backend added crates/watch/src/windows.rs (ceiling 526) and removed the cfg(unix) watch gates (ceilings activation.rs 732 and host/mod.rs 617 at their new counts).
-# Cost: the Windows PTY safety checks and ungated quoting/environment tests added crates/terminal/src/pty.rs (ceiling 912).
-# Cost: the Windows batch launch and refused-socket fixes added crates/terminal/src/pty.rs (ceiling 1034) and crates/kg/src/socket.rs (ceiling 642).
-# Cost: vendor Rust fell from 93678 to 80085 (-13593) by removing the unreferenced widget, input sub-widget and touch-selection code required by RUST-08/09/11 and the vendor safety/upstream cleanup.
-# Cost: RUST-10/12/13 stripped unused vendor/kit text subsystems and widgets, removed the theme registry and unused deps, and replaced the kit controls in kagan: vendor Rust fell from 80085 to 67150 (-12935). Native controls add lines to kagan/controls.rs (ceiling 699) and kagan/ask_form.rs (ceiling 605).
-# Cost: review fixes delete unused theme parsing and give the font-weight parse error a typed error: vendor Rust fell from 67150 to 67123 (-27).
-# Cost: stage 5 CI hygiene inlines the kg-kit a11y text tests into a11y_text.rs so cargo shear links them: vendor Rust rose from 67123 to 67160 (+37).
-# Cost: chat file links report secondary clicks on text links to their handler: vendor Rust rose from 67160 to 67198 (+38).
+# Per-crate product Rust ceilings, allow_expect, vendor ceiling and impl-file ceilings, ratcheted with --base.
+# Raise a crate ceiling only with a Cost: line in the PR body; max_impl ceilings only go down.
+# Lower ceilings in the same PR that removes lines; new/renamed files start at 0.
+allow_expect 64
 vendor_ceiling 67198
-# Cost: the audit web panel and webview fixes added lines to crates/ui/src/kagan/web_panel/native.rs (ceiling 915, including the shared bounded deferred busy reply helper), crates/ui/src/ui_driver.rs (744), web_page.rs (587), web.rs (647), kagan/chat/prototype.rs (599, via the one pool eviction rule and one build result mapping), and crates/webview/src/macos/delegates.rs (913) plus the Linux webview (606) and GTK pump (mod.rs ceiling 398).
-# Cost: Wave R4 performance work shares the Arc grid and caches shaped glyph lines in crates/ui/src/terminal.rs (ceiling 722) and detaches plugin boot behind a readiness gate in crates/plugins/src/runtime/host/mod.rs (ceiling 763).
-# Cost: the loading page background added page_background and its builder call in crates/ui/src/web_page.rs (ceiling 611 after panel_builder/browser_builder split), painted_background and with_background_color in crates/webview/src/lib.rs, live theme repaint in web_panel/native.rs (ceiling 937), and set_background_color in each platform's webview (Linux ceiling 665, Windows ceiling 953).
-# Cost: DD2 dedup moved shared anchored-card, action-row, picked-path, and menu-item helpers into crates/ui/src/kagan/controls.rs (ceiling 641).
-# Cost: UX-04/08/10/11/12/13 polish adds menu checkmarks and choice chevrons in kagan/controls.rs (ceiling 668), focus borders and padding in sidebar/list.rs (540) and tabs.rs (630), and menu key arguments in chat/message.rs (745).
-# Cost: theme-control review wraps the checkmark and label in an inner row without the shortcut gap in kagan/controls.rs (ceiling 675).
-# Cost: kg ui page-ref drag shares the page script path with click and rigs a page drag (ceiling ui_driver.rs 811).
-# Cost: page drags share the held-drag refusal and drop-side fraction (ceiling ui_driver.rs 816).
-# Cost: H6 failed-load and dead-server notes route through the FX5 page-failure path in web_panel/native.rs (ceiling 933); kg-webview reports failed loads on macOS (delegates.rs ceiling 970), Linux (webview.rs ceiling 652) and Windows (webview.rs ceiling 933), with the supervisor drain readers at 595 lines.
-crates/plugins/src/runtime/ui_host.rs 433
-allow_expect 26
-# Cost: S3 exclusive slot indicators and openNewThread add host indicator resolution and sidebar DTO fields (ui_host.rs ceiling 319, threads.rs ceiling 342).
-crates/plugins/src/runtime/process.rs 434
-crates/plugins/src/runtime/threads.rs 345
-crates/plugins/src/runtime/host/activation.rs 284
-crates/plugins/src/runtime/host/mod.rs 763
-crates/plugins/src/runtime/sidecar/supervisor.rs 610
-crates/ui/src/kagan/sidebar/list.rs 540
-crates/ui/src/theme/catalog.rs 777
-crates/ui/src/kagan/chat.rs 172
-crates/ui/src/kagan/chat/edit.rs 787
-# Cost: approve-all mode adds the mode helpers and risk rule to crates/domain/src/event.rs (ceiling 673).
-crates/domain/src/event.rs 673
-crates/domain/src/op/thread.rs 508
-crates/store/src/store/thread.rs 720
-crates/ui/src/kagan/chat/part.rs 995
-# Cost: the row title cut cache hashes borrowed fields before cloning keys on a miss and includes the extra-small space step in its dimensions: crates/ui/src/kagan/chat/work/row.rs (ceiling 625).
-crates/ui/src/kagan/chat/work/row.rs 625
-crates/ui/src/kagan/changes.rs 671
-crates/ui/src/kagan/chat/body.rs 739
-crates/ui/src/kagan/chat/attach.rs 1058
-crates/ui/src/kagan/chat/mode.rs 540
-crates/ui/src/kagan/chat/prototype.rs 599
-# Cost: person-only work takes a PersonAction minted in the input handler, keeping a separate refusal path in crates/ui/src/kagan/threads.rs (ceiling 750).
-crates/ui/src/kagan/threads.rs 750
-crates/core/src/thread/mod.rs 646
-crates/ui/src/kagan/picker/render.rs 563
-crates/kg/src/cli.rs 650
-crates/kg/src/socket.rs 430
-crates/plugins/src/authoring/manifest/mod.rs 270
-crates/core/src/automation/mod.rs 650
-crates/core/src/environment/mod.rs 634
-crates/ui/src/kagan/archived.rs 767
-crates/ui/src/kagan/ask_card.rs 624
-crates/ui/src/kagan/shown.rs 142
-crates/ui/src/kagan/commands.rs 514
-crates/ui/src/kagan/chat/option_menu.rs 478
-crates/ui/src/kagan/commands/saved.rs 924
-crates/ui/src/kagan/design.rs 627
-crates/ui/src/kagan/settings.rs 539
-crates/ui/src/kagan/tabs.rs 628
-crates/ui/src/kagan/replace.rs 706
-crates/ui/src/kagan/sidebar.rs 616
-crates/ui/src/terminal.rs 727
-crates/ui/src/kagan/chat/composer.rs 749
-crates/ui/src/kagan/chat/message.rs 745
-crates/ui/src/kagan/controls.rs 699
-crates/ui/src/kagan/ask_form.rs 605
-crates/ui/src/kagan/settings/installed.rs 589
-crates/ui/src/kagan/automations/mod.rs 717
-crates/ui/src/kagan/automations/draft.rs 430
-crates/core/src/thread/agent.rs 434
-crates/core/src/thread/run.rs 637
-crates/core/src/workspace/mod.rs 696
-# Cost: Browser Phase 2 installs the console startup script in crates/ui/src/web_page.rs (ceiling 589 with the test-only fake page view) and dispatches hover, wait, console and eval from crates/ui/src/kagan/browser/agent.rs (ceiling 750) into separate browser modules.
-crates/ui/src/web_page.rs 589
-crates/terminal/src/pty.rs 293
-crates/ui/src/kagan/web_panel/native.rs 500
-crates/ui/src/ui_driver.rs 805
-crates/ui/src/web.rs 656
-crates/webview/src/macos/delegates.rs 499
-crates/webview/src/linux/webview.rs 618
-crates/webview/src/linux/mod.rs 398
-crates/webview/src/windows/mod.rs 361
-crates/webview/src/windows/webview.rs 509
-crates/watch/src/windows.rs 544
-# Cost: product Rust went from epic/decouple-deps's 159918 to 160064 (+146), tests not counted: `powers.sidecar` manifest parsing and refusals, grant within/intersect/lines, one install card line per entry, and the docs and skill sentences. `crates/plugins/src/authoring/manifest/mod.rs` is listed at 744 for the sidecar check and shown programs.
-# Cost: FX7 raises manifest/mod.rs to 755 for the grant agent-text hash field and its call; the hash itself and the exec-program list live in new manifest/agent_text.rs and manifest/programs.rs.
-# Cost: old non-`>=` kagan floors reach the outdated sentence: manifest/mod.rs is 757 for the shared old-floor check.
-# Cost: product Rust went from epic/decouple-deps's 160055 to 161125 (+1070), tests not counted: the sidecar supervisor and `kagan/sidecar` module and declarations, shared run env helper and helper visibility in `process.rs`, `PluginStatus.kept` and the `Plugin` list note, and the sidecar docs and skill sections. `process.rs` is listed at 712, `host/activation.rs` at 699, `host/mod.rs` at 610 and `ui/kagan/settings/installed.rs` at 553 for the runtime wiring and note.
-# Cost: S5 sender provenance adds MessageOrigin and the message origin field to crates/domain/src/event.rs (605), origin plumbing to crates/core/src/workspace/mod.rs (670) and crates/core/src/thread/mod.rs (634), and the plugin dispatch path to crates/plugins/src/runtime/threads.rs (344).
-# Cost: the native approval strip over center web panels adds the strip, pending summary and focus routing to crates/ui/src/kagan/replace.rs (ceiling 650).
-# Cost: RUST-01/02/04/06/19 add batch launch checks and their tests to crates/terminal/src/pty.rs (ceiling 293), X11 ownership and error traps to crates/webview/src/linux/webview.rs (ceiling 582), symlink checks to crates/watch/src/windows.rs (ceiling 544), MountError traits to crates/plugins/src/runtime/host/mod.rs (ceiling 704), and background port binding to crates/plugins/src/runtime/sidecar/supervisor.rs (ceiling 610).
-# Cost: multi-tab browser and passkey banner add passkey event wiring in crates/ui/src/web_page.rs (ceiling 566) and tab targeting in crates/ui/src/kagan/browser/agent.rs (ceiling 691), with the tab model, strip, passkey banner and tab operations in separate browser modules.
-# Cost: UX polish slice A adds the right overlay scrim and shadow plus overlay full screen, the separate drawer overflow and add-panel controls, the browser address overflow menu and empty state, the settings section heading, and the gallery scroll fades: crates/ui/src/kagan/browser.rs (ceiling 605, including its actions menu in `holds_focus`), crates/ui/src/kagan/design.rs (ceiling 627), crates/ui/src/kagan/settings.rs (ceiling 539) and crates/ui/src/kagan/shell.rs (ceiling 612).
-# Cost: per-thread browser sessions keep one ThreadBrowser per thread in crates/ui/src/kagan/browser.rs (ceiling 795) and move the agent ops to lookup their own thread's session in crates/ui/src/kagan/browser/agent.rs (ceiling 745), including LRU page closing and failed-open cleanup.
-crates/ui/src/kagan/browser.rs 795
-crates/ui/src/kagan/browser/agent.rs 750
-crates/ui/src/kagan/shell.rs 612
-# Cost: RUST-07/28 background attachment staging and cached chat card/agent state add 40 lines to crates/ui/src/kagan/chat/attach.rs (ceiling 994), and RUST-28 embeds the cards entity in crates/ui/src/kagan/chat/composer.rs (ceiling 749); RUST-19's held-paste assertion adds a test-only accessor in crates/ui/src/terminal.rs (ceiling 727).
-crates/core/src/http.rs 622
-crates/domain/src/op/check.rs 681
-# Cost: 35 MiB blob-handle attachments add the size field and embed cap to crates/domain/src/event.rs (ceiling 614), URI-backed image checks to crates/domain/src/op/check.rs (ceiling 620), and disk-backed image staging with the preview test to crates/ui/src/kagan/chat/attach.rs (ceiling 1022).
-# Cost: review fixes for blob-handle attachments document the embed cap and keep serde's by-reference zero check in crates/domain/src/event.rs (ceiling 618, allow_expect 26) and stage URI-backed images as resources without a UI-thread read in crates/ui/src/kagan/chat/attach.rs (ceiling 1058).
-# Cost: Wave R5 Rust maintainability adds lock/log helpers, typed errors, Debug impls, webview parity fixes, and bool-to-enum changes across crates; ceilings raised for the listed files.
-# Cost: Wave R5 review fixes keep one cast expect in the Windows pointer rounding and add the capture enum and regression tests; allow_expect rises to 25.
-# Cost: the Linux browser handoff resets the reused WebKitGTK session (cookies, storage and history) before an agent takes over: crates/webview/src/linux/webview.rs (ceiling 618) and crates/ui/src/web_page.rs (ceiling 576).
-# Cost: loopback localhost aliases and safe child-frame documents for VS Code webviews raise crates/ui/src/web.rs to 656.
-# Cost: host protocol v1 adds loopback handshake routing and legacy fallback to crates/kg/src/socket.rs (ceiling 430); server and token listener live in new crates/kg/src/socket/v1.rs, v1/transport.rs and host_listener.rs.
-# Cost: host CLI and --connect add the connect argument to crates/kg/src/cli.rs (ceiling 610) and live in crates/kg/src/host.rs, crates/kg/src/socket/client.rs and the host loopback port in app.rs.
-# Cost: host cleanup unlinks kg.sock on app quit in crates/kg/src/app.rs (ceiling 607), and the shared wire framing and topic cap live in crates/kg/src/socket/v1.rs (ceiling 603).
-# Cost: v1::accept shares the client handshake between local and loopback sockets in crates/kg/src/socket/v1.rs (ceiling 610).
-crates/kg/src/app.rs 607
-crates/kg/src/socket/v1.rs 571
-# Cost: bidirectional agent diff annotations add window diff ops and validation to crates/domain/src/op/check.rs (ceiling 675), routing and window dispatch to crates/ui/src/ui_driver.rs (ceiling 831), output formatting to crates/kg/src/cli.rs (ceiling 650), and scope/base/rev/worktree filters to crates/ui/src/kagan/changes.rs (ceiling 671).
-# Cost: fix round 1 rejects a blank clear id or path in crates/domain/src/op/check.rs (ceiling 681).
-# Cost: removing gpui from kg-core moves updater state, the pure workspace handle, and the UI host bridge into core/UI files: update.rs (ceiling 228), workspace/handle.rs (ceiling 650), ui/host_client.rs (ceiling 713).
-# Cost: synthetic kg ui refusal guards in crates/ui/src/host_client.rs (ceiling 731).
-crates/core/src/update.rs 228
-crates/core/src/workspace/handle.rs 650
-# Cost: the window wakes a shown resting thread through HostClient::wake_shown off the request queue (crates/ui/src/host_client.rs ceiling 735), with a detached WorkspaceHandle::wake_shown in crates/core/src/thread/mod.rs.
-# Cost: synthetic person-only refusals mark the blocked flag in crates/ui/src/host_client.rs (ceiling 368).
-crates/ui/src/host_client.rs 368
+crate core 39543
+crate domain 11775
+crate kg 8668
+crate plugins 21602
+crate process 753
+crate protocol 1879
+crate script 3912
+crate store 3224
+crate terminal 4054
+crate ui 95305
+crate watch 2327
+crate webview 7396
+max_impl Kagan 82
+max_impl ChatView 19
+max_impl Workspace 17
+max_impl Page 13
+max_impl PluginHost 10
+max_impl WorkspaceHandle 9
+max_impl Platform 8
+max_impl RawWebView 6
+max_impl Picker 5
+max_impl Screen 5
+max_impl Sidebar 5
+max_impl Draft 4
+max_impl Drafts 4
+max_impl Error 4
+max_impl Kind 4
+max_impl OpError 4
+max_impl Shared 4
+max_impl Slot 4
+max_impl Updater 4
+max_impl UpdaterInner 4
+max_impl Wake 4
+max_impl Active 3
+max_impl HostModule 3
+max_impl Loaded 3
+max_impl Manifest 3
+max_impl Program 3
+max_impl Request 3
+max_impl Reset 3
+max_impl Response 3
+max_impl Row 3
+max_impl Shown 3
+max_impl Source 3
+max_impl TerminalView 3
+max_impl AgentAnnotations 2
+max_impl Button 2
+max_impl Cache 2
+max_impl Card 2
+max_impl Cards 2
+max_impl Child 2
+max_impl Client 2
+max_impl CommandBuilder 2
+max_impl Cursor 2
+max_impl E 2
+max_impl Ending 2
+max_impl Facts 2
+max_impl Fence 2
+max_impl Field 2
+max_impl Folder 2
+max_impl Grid 2
+max_impl HostClient 2
+max_impl HostError 2
+max_impl HostState 2
+max_impl Inner 2
+max_impl Job 2
+max_impl Layout 2
+max_impl MasterPty 2
+max_impl Menu 2
+max_impl Meridian 2
+max_impl NativeWebViewSurface 2
+max_impl Parser 2
+max_impl Place 2
+max_impl Preview 2
+max_impl PtyPair 2
+max_impl Review 2
+max_impl Run 2
+max_impl Search 2
+max_impl Session 2
+max_impl Sidecar 2
+max_impl Store 2
+max_impl Target 2
+max_impl TextField 2
+max_impl Thread 2
+max_impl ThreadBrowser 2
+max_impl Tone 2
+max_impl Transcript 2

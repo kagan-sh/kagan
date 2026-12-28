@@ -48,7 +48,7 @@ impl super::Store {
         let ids: Vec<ThreadId> = {
             let mut statement = tx.prepare("SELECT id FROM threads WHERE project_id = ?1")?;
             statement
-                .query_map([Text(id)], |row| Ok(row.get::<_, Text<_>>(0)?.0))?
+                .query_map([Text(id)], |row| Ok(row.get::<_, Text<_>>("id")?.0))?
                 .collect::<Result<_, _>>()?
         };
         let events = append_deleted(&tx, &ids, at)?;
