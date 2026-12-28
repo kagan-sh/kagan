@@ -287,11 +287,13 @@ fn real_host() -> RealHost {
     RealHost { workspace, name }
 }
 
+#[cfg(unix)]
 struct WireClient {
     reader: std::io::BufReader<crate::local_socket::Stream>,
     writer: crate::local_socket::Stream,
 }
 
+#[cfg(unix)]
 impl WireClient {
     fn connect(
         name: &std::ffi::OsStr,

@@ -118,7 +118,9 @@ async fn write_workspace<S: WriterSession>(
         line.push('\n');
         write_or_cancel(outgoing, &line, cancel).await?;
     }
-    state.last_workspace = Some(workspace);
+    if !frames.is_empty() {
+        state.last_workspace = Some(workspace);
+    }
     Ok(())
 }
 
