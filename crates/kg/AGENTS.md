@@ -2,7 +2,7 @@
 
 Read the root `AGENTS.md` first. These rules add to it.
 
-- Most CLI commands are `Op`s, flattened into clap as `Command::Op`. The other top-level `Command`
+- Most CLI commands are `Op`s; their clap AST lives in `src/cli/op` and converts to `kg_domain::Op` as `Command::Op`. The other top-level `Command`
   variants are `Mcp` (`kg mcp`), `Host` (`kg host run|install|uninstall|start|stop|status|token|pair|devices|revoke`),
   `Connect` (`kg connect <uri-or-address>`), and `Plugin` (an external plugin command not claimed by an `Op`). A new top-level command needs a reason in review and updates the unit test
   `top_level_command_variants_stay_the_five_named_ones`, which locks the five variants.

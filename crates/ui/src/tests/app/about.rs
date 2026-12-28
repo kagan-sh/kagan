@@ -95,8 +95,8 @@ fn the_card_fits_at_the_largest_type_the_theme_allows(cx: &mut TestAppContext) {
     let (_kagan, main, _data) = open(cx);
     cx.update(|cx| {
         crate::theme::set_look_for_test(
-            kg_domain::Look {
-                type_sizes: kg_domain::TypeSizes {
+            kg_core::Look {
+                type_sizes: kg_core::TypeSizes {
                     caption: 48,
                     body: 48,
                     title: 48,

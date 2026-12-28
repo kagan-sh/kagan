@@ -90,9 +90,9 @@ impl Manifest {
     }
 
     fn check_kagan(&self) -> Result<(), Error> {
-        let requires = kg_domain::semver::VersionReq::parse(&self.kagan)
+        let requires = kg_core::semver::VersionReq::parse(&self.kagan)
             .map_err(|error| Error::Invalid(format!("kagan {:?}: {error}", self.kagan)))?;
-        let running = kg_domain::semver::Version::parse(env!("CARGO_PKG_VERSION"))?;
+        let running = kg_core::semver::Version::parse(env!("CARGO_PKG_VERSION"))?;
         if !requires.matches(&running) {
             return Err(Error::Invalid(format!(
                 "needs kagan {requires}; this is {running}"
@@ -367,7 +367,7 @@ impl Manifest {
                 .and_then(|name| name.to_str())
                 .ok_or_else(|| Error::Invalid("skill folder needs a UTF-8 name".into()))?;
             let text = std::fs::read_to_string(path.join("SKILL.md"))?;
-            kg_domain::Skill::parse(
+            kg_core::parse_skill(
                 name,
                 &text,
                 kg_domain::SkillSource::Plugin,

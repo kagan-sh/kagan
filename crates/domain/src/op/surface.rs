@@ -1,4 +1,3 @@
-use clap::Subcommand;
 use serde::{Deserialize, Serialize};
 
 use crate::PluginId;
@@ -26,62 +25,56 @@ pub struct SurfaceItem {
     pub visible: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Subcommand)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum SurfaceOp {
-    /// Declared plugin surfaces, and which are on screen
     List,
-    /// Show the threads list in the left sidebar
     Threads,
-    /// Show a declared surface. Succeeds only when it is on screen.
-    Open { plugin: PluginId, id: String },
-    /// Close a left tool, a center page, or a right tab
-    Close { plugin: PluginId, id: String },
-    /// Controls and text on a web panel's page, each control with a ref for the next command
-    Snapshot { plugin: PluginId, id: String },
-    /// Click the control with this ref
+    Open {
+        plugin: PluginId,
+        id: String,
+    },
+    Close {
+        plugin: PluginId,
+        id: String,
+    },
+    Snapshot {
+        plugin: PluginId,
+        id: String,
+    },
     Click {
         plugin: PluginId,
         id: String,
-        #[arg(value_name = "ref")]
         #[serde(rename = "ref")]
         ref_id: u32,
     },
-    /// Set a control's text
     Fill {
         plugin: PluginId,
         id: String,
-        #[arg(value_name = "ref")]
         #[serde(rename = "ref")]
         ref_id: u32,
         text: String,
     },
-    /// Insert text into the focused control
     Type {
         plugin: PluginId,
         id: String,
         text: String,
     },
-    /// Press enter, escape, tab, a letter, or an arrow
     Press {
         plugin: PluginId,
         id: String,
         key: String,
     },
-    /// Choose a <select> option by value or label
     Select {
         plugin: PluginId,
         id: String,
-        #[arg(value_name = "ref")]
         #[serde(rename = "ref")]
         ref_id: u32,
         option: String,
     },
-    /// Scroll the page by dy pixels
     Scroll {
         plugin: PluginId,
         id: String,
-        #[arg(allow_hyphen_values = true)]
         dy: f32,
     },
 }

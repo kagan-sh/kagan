@@ -1,125 +1,11 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use clap::Subcommand;
 use serde::{Deserialize, Serialize};
 
-use crate::PluginId;
-
-use super::OpError;
-
 mod context;
-mod shortcuts;
 
 pub use context::{KeyContext, KeyPlatform};
-pub use shortcuts::{
-    CommandGroup, FIXED_KEYS, FixedKey, SHORTCUTS, Shortcut, ShortcutGroup, ShortcutScope,
-    ShortcutWhen,
-};
-
-/// A shortcut as `kg keymap` names it: a built-in by its name, or a plugin's command as
-/// `<plugin-id>:<command>`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum KeymapAction {
-    BuiltIn(&'static Shortcut),
-    Plugin { plugin: PluginId, command: String },
-}
-
-impl KeymapAction {
-    /// # Errors
-    ///
-    /// Returns `Invalid` for a name that is neither a built-in shortcut nor `<plugin-id>:<command>`.
-    pub fn parse(action: &str) -> Result<Self, OpError> {
-        if let Some((plugin, command)) = action.split_once(':') {
-            if plugin.is_empty() || command.is_empty() {
-                return Err(OpError::Invalid(format!(
-                    "{action} is not <plugin-id>:<command>"
-                )));
-            }
-            return Ok(Self::Plugin {
-                plugin: PluginId(plugin.to_owned()),
-                command: command.to_owned(),
-            });
-        }
-        SHORTCUTS
-            .iter()
-            .find(|shortcut| shortcut.name == action)
-            .map(Self::BuiltIn)
-            .ok_or_else(|| OpError::Invalid(format!("unknown shortcut {action}")))
-    }
-}
-
-impl std::fmt::Display for KeymapAction {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::BuiltIn(shortcut) => f.write_str(shortcut.name),
-            Self::Plugin { plugin, command } => write!(f, "{plugin}:{command}"),
-        }
-    }
-}
-
-/// Whether two key sequences can both press: one starts with the other, so pressing the shorter one
-/// would take the first key of the longer one.
-#[must_use]
-pub fn overlaps(left: &[String], right: &[String]) -> bool {
-    left.starts_with(right) || right.starts_with(left)
-}
-
-/// What the first taken sequence that `keys` overlaps is taken by, if any.
-#[must_use]
-pub fn conflict(taken: &[(Vec<String>, String)], keys: &[String]) -> Option<String> {
-    taken
-        .iter()
-        .find(|(taken, _)| overlaps(taken, keys))
-        .map(|(_, by)| by.clone())
-}
-
-/// The chord an action answers to when the person has not saved one. Off macOS, `secondary` is
-/// Ctrl+Shift, because a bare Ctrl chord belongs to the program, and `primary` is Ctrl, which is
-/// safe on the odd key a terminal reads as nothing. A row may name a macOS chord of its own,
-/// because the two platforms disagree on a few keys.
-#[must_use]
-pub fn default_chord(name: &str, platform: KeyPlatform) -> Option<String> {
-    SHORTCUTS
-        .iter()
-        .find(|shortcut| shortcut.name == name)
-        .map(|shortcut| {
-            let chord = if platform == KeyPlatform::Mac && !shortcut.mac.is_empty() {
-                shortcut.mac
-            } else {
-                shortcut.chord
-            };
-            expand_secondary(chord, platform)
-        })
-}
-
-/// `primary(x)` is the platform key on macOS and Ctrl elsewhere; `secondary` is the platform key on
-/// macOS and Ctrl+Shift elsewhere, because a bare Ctrl chord belongs to the program. A following
-/// `shift-` is already in Ctrl+Shift.
-#[must_use]
-pub fn expand_secondary(chord: &str, platform: KeyPlatform) -> String {
-    chord
-        .split_whitespace()
-        .map(|key| expand_key(key, platform))
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-fn expand_key(chord: &str, platform: KeyPlatform) -> String {
-    if let Some(rest) = chord.strip_prefix("primary-") {
-        return match platform {
-            KeyPlatform::Mac => format!("secondary-{rest}"),
-            KeyPlatform::Windows | KeyPlatform::Linux => format!("ctrl-{rest}"),
-        };
-    }
-    if platform == KeyPlatform::Mac {
-        return chord.to_owned();
-    }
-    match chord.strip_prefix("secondary-") {
-        Some(rest) => format!("ctrl-shift-{}", rest.trim_start_matches("shift-")),
-        None => chord.to_owned(),
-    }
-}
 
 pub const KEYMAP_VERSION: u32 = 1;
 
@@ -222,62 +108,36 @@ pub enum PluginKeymap {
     },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Subcommand)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum KeymapOp {
-    /// Saved shortcut overrides in each context, and the key of each enabled plugin's commands
     Get,
-    /// Write the keymap file to this path, or print it
     Export {
-        /// File to write; omit to print the keymap
         #[serde(default)]
         path: Option<PathBuf>,
     },
-    /// Replace every saved shortcut from a keymap file, after showing what changes
     Import {
-        /// File to read, or `-` for stdin
         #[serde(default, skip_serializing_if = "Option::is_none")]
         file: Option<PathBuf>,
-        /// Save even when the file takes a key another shortcut holds
-        #[arg(long)]
         #[serde(default)]
         force: bool,
     },
-    /// Report every pair of built-in and fixed shortcuts whose keys overlap, and exit non-zero when one does
     Check {
-        /// Machine whose keys to check; defaults to this one
-        #[arg(long)]
         #[serde(default)]
         platform: Option<KeyPlatform>,
     },
-    /// Rebind a shortcut, or reset it
     Set {
-        /// Action name, such as `ToggleSidebar`, or `<plugin-id>:<command>` for a plugin's command
         action: String,
-        /// Chord to record. Empty with `--reset`.
-        #[arg(
-            required_unless_present = "reset",
-            hide_default_value = true,
-            default_value = ""
-        )]
         key: String,
-        /// Drop the saved chord and use the default key
-        #[arg(long)]
         #[serde(default)]
         reset: bool,
-        /// Give the key to this action even when another shortcut holds it
-        #[arg(long)]
         #[serde(default)]
         replace: bool,
     },
-    /// Leave a shortcut with no key, until it is set or reset
     Remove {
-        /// `<plugin-id>:<command>`
         action: String,
     },
-    /// Drop every saved shortcut, or one context's
     Reset {
-        /// Context to clear, such as `review`; omit for every context
         #[serde(default)]
         context: Option<KeyContext>,
     },

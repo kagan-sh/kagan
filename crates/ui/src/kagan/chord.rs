@@ -1,5 +1,6 @@
 use gpui::{Action, App, KeyBinding, KeyBindingContextPredicate};
-use kg_domain::{KeyPlatform, Keymap, expand_secondary};
+use kg_core::expand_secondary;
+use kg_domain::{KeyPlatform, Keymap};
 
 pub(crate) fn chord_for(action: &str, keymap: &Keymap, platform: KeyPlatform) -> String {
     // An empty saved chord is a shortcut the person took the key off. A saved chord that does not
@@ -15,7 +16,7 @@ pub(crate) fn chord_for(action: &str, keymap: &Keymap, platform: KeyPlatform) ->
     }) {
         return expand_secondary(saved, platform);
     }
-    kg_domain::default_chord(action, platform).unwrap_or_default()
+    kg_core::default_chord(action, platform).unwrap_or_default()
 }
 
 // A binding for a key known only at run time, read the way this host spells it. GPUI's

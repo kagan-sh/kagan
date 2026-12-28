@@ -254,7 +254,7 @@ fn the_page_gets_the_themes_density_and_type() {
             "row":24,"control":20
         }
     }"##;
-    let file = kg_domain::ThemeFile::parse(json.as_bytes()).unwrap();
+    let file = kg_core::ThemeFile::parse(json.as_bytes()).unwrap();
     let css = stylesheet(
         &super::tokens(&file.light, &file.look, &Families::default()),
         "light",
@@ -288,7 +288,7 @@ fn the_page_gets_the_themes_density_and_type() {
 
 #[test]
 fn a_default_look_keeps_the_numbers_the_page_had_before() {
-    let file = kg_domain::ThemeFile::parse(
+    let file = kg_core::ThemeFile::parse(
         br##"{"name":"Tight","light":{
             "bg":"#ffffff","surface":"#eeeeee","raised":"#dddddd","ink":"#111111",
             "muted":"#555555","line":"#cccccc","accent":"#aa0000",
@@ -875,7 +875,7 @@ fn a_query_and_a_hash_stay_in_the_page_path() {
 
 #[test]
 fn every_theme_token_reaches_the_page() {
-    let file = kg_domain::ThemeFile::parse(include_bytes!("../../../../docs/themes/night.json"))
+    let file = kg_core::ThemeFile::parse(include_bytes!("../../../../docs/themes/night.json"))
         .expect("night parses");
     let css = stylesheet(
         &super::tokens(&file.light, &file.look, &Families::default()),
@@ -939,7 +939,7 @@ fn the_example_panel_uses_the_theme() {
 
 #[test]
 fn the_page_fonts_end_in_a_generic_family() {
-    let file = kg_domain::ThemeFile::parse(include_bytes!("../../../../docs/themes/night.json"))
+    let file = kg_core::ThemeFile::parse(include_bytes!("../../../../docs/themes/night.json"))
         .expect("night parses");
     let css = stylesheet(
         &super::tokens(&file.light, &file.look, &Families::default()),

@@ -1,18 +1,10 @@
-use crate::ThreadId;
-
-use super::automation::valid;
-use super::browser::{browser_check, check_page_action};
-use super::env::{shell_name, variable_name, variable_value};
-use super::instructions::InstructionsOp;
-use super::text::{TEXT_MAX, carried_text, over_cap};
-use super::{
-    DiffOp, EVENTS_PAGE_MAX, EnvOp, EnvironmentOp, Op, PluginOp, PreviewOp, ProgramOp, ProjectOp,
-    SEARCH_LIMIT, SEARCH_TEXT_MAX, SavedPromptOp, SectionOp, SurfaceOp, TERMINAL_COLS,
-    TERMINAL_ROWS, TerminalOp, ThreadOp, TurnOp, UiOp, WindowOp,
-};
-use crate::{
-    ATTACHMENT_LIMIT, ATTACHMENT_MAX_BYTES, Attachment, Link, TITLE_MAX, saved_name, split_program,
-    unsafe_char,
+use crate::automation::{link_valid, time_flags};
+use kg_domain::{
+    ATTACHMENT_LIMIT, ATTACHMENT_MAX_BYTES, Attachment, AutomationOp, BrowserOp, DiffOp,
+    EVENTS_PAGE_MAX, EnvOp, EnvironmentOp, InstructionsOp, Link, Op, PageAction, PluginOp,
+    PreviewOp, ProgramOp, ProjectOp, SEARCH_LIMIT, SEARCH_TEXT_MAX, SavedPromptOp, SectionOp,
+    SurfaceOp, TERMINAL_COLS, TERMINAL_ROWS, TEXT_MAX, TITLE_MAX, TerminalOp, ThreadId, ThreadOp,
+    Timestamp, TurnOp, UiOp, WindowOp, saved_name, split_program, unsafe_char,
 };
 
 /// Rejects an op a client must not send.
@@ -155,8 +147,6 @@ fn validate(op: &Op) -> Result<(), String> {
     }
 }
 
-// Rules are text for a program to read, so a control character other than a line break (LF or
-// CRLF, as Windows editors save it) or a tab has no place in them.
 fn instructions(op: &InstructionsOp) -> Result<(), String> {
     match op {
         InstructionsOp::Set {
@@ -221,7 +211,7 @@ fn fork(op: &ThreadOp) -> Result<(), String> {
 fn thread_title(title: &str) -> Result<(), String> {
     let title: String = title
         .chars()
-        .filter(|ch| !crate::unsafe_char(*ch))
+        .filter(|ch| !kg_domain::unsafe_char(*ch))
         .collect();
     let title = title.trim();
     if title.is_empty() {
@@ -235,8 +225,6 @@ fn thread_title(title: &str) -> Result<(), String> {
     }
 }
 
-// A page action carries the same text, key and number limits the Browser tab's verbs do.
-// One read answers one page, and a caller that wants the whole log has to say so.
 fn events_page(limit: Option<u32>, all: bool) -> Result<(), String> {
     match (limit, all) {
         (Some(_), true) => Err("a read takes --all or --limit, not both".into()),
@@ -247,7 +235,6 @@ fn events_page(limit: Option<u32>, all: bool) -> Result<(), String> {
     }
 }
 
-// A steer names the text to send or the waiting message to send, never both and never neither.
 fn queue(op: &ThreadOp) -> Result<(), String> {
     match op {
         ThreadOp::Steer {
@@ -297,7 +284,6 @@ fn carries_files(op: &ThreadOp) -> bool {
     }
 }
 
-// Files ride one prompt: the count and each file's bytes are bounded before anything is read.
 fn attachments(op: &ThreadOp) -> Result<(), String> {
     let Some(files) = files_of(op) else {
         return Ok(());
@@ -352,7 +338,6 @@ fn files_of(op: &ThreadOp) -> Option<&[Attachment]> {
     }
 }
 
-// The bytes a base64 payload decodes to, so the cap counts the file and not its padding.
 fn image_bytes(data: &str) -> u64 {
     let padding = data.bytes().rev().take_while(|byte| *byte == b'=').count() as u64;
     (data.len() as u64 / 4 * 3).saturating_sub(padding)
@@ -514,10 +499,10 @@ fn diff_check(op: &DiffOp) -> Result<(), String> {
             if body.trim().is_empty() {
                 return Err("an annotation needs a body".into());
             }
-            if body.len() > crate::ANNOTATION_BODY_MAX {
+            if body.len() > kg_domain::ANNOTATION_BODY_MAX {
                 return Err(format!(
                     "an annotation body is longer than {} bytes",
-                    crate::ANNOTATION_BODY_MAX
+                    kg_domain::ANNOTATION_BODY_MAX
                 ));
             }
             if *line == 0 {
@@ -550,8 +535,6 @@ fn diff_check(op: &DiffOp) -> Result<(), String> {
     }
 }
 
-// A thread's own terminal sends its thread id, so a program kagan started cannot change what
-// later programs get. The check keys off that id; a program that drops it is not stopped here.
 fn env_check(op: &EnvOp) -> Result<(), String> {
     match op {
         EnvOp::List { .. } => Ok(()),
@@ -597,7 +580,7 @@ fn prompt_title(title: &str) -> Result<(), String> {
         Err(format!(
             "a saved prompt title is longer than {TITLE_MAX} characters"
         ))
-    } else if title.chars().any(crate::unsafe_char) {
+    } else if title.chars().any(kg_domain::unsafe_char) {
         Err("a saved prompt title cannot hold a control or bidi character".into())
     } else {
         Ok(())
@@ -614,7 +597,7 @@ fn prompt_body(body: &str) -> Result<(), String> {
     }
 }
 
-fn prompt_id(id: &crate::SavedPromptId) -> Result<(), String> {
+fn prompt_id(id: &kg_domain::SavedPromptId) -> Result<(), String> {
     if id.plain() {
         Ok(())
     } else {
@@ -660,3 +643,181 @@ fn plugin_thread(op: &PluginOp) -> Option<&ThreadId> {
         | PluginOp::Rail { .. } => None,
     }
 }
+
+const NAME_MAX: usize = 120;
+
+fn valid(op: &AutomationOp) -> Result<(), String> {
+    match op {
+        AutomationOp::Add {
+            name,
+            body,
+            program,
+            link,
+            time,
+            options,
+            ..
+        } => {
+            name_text(name)?;
+            text(body)?;
+            program_line(program)?;
+            link_valid(*link, program, options).map_err(|error| error.to_string())?;
+            time_flags(time, Timestamp(0)).map(drop)
+        }
+        AutomationOp::Update {
+            name,
+            text: body,
+            program,
+            time,
+            ..
+        } => {
+            if let Some(name) = name {
+                name_text(name)?;
+            }
+            if let Some(body) = body {
+                text(body)?;
+            }
+            if let Some(program) = program {
+                program_line(program)?;
+            }
+            match time.count() {
+                0 => Ok(()),
+                1 => time_flags(time, Timestamp(0)).map(drop),
+                _ => Err(
+                    "an update takes one time: --every, --daily, --weekdays, --cron, or --in"
+                        .into(),
+                ),
+            }
+        }
+        AutomationOp::Run { .. }
+        | AutomationOp::Pause { .. }
+        | AutomationOp::Resume { .. }
+        | AutomationOp::Delete { .. }
+        | AutomationOp::List { .. }
+        | AutomationOp::Open { .. } => Ok(()),
+    }
+}
+
+fn name_text(name: &str) -> Result<(), String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("an automation needs a name".into());
+    }
+    if name.chars().any(kg_domain::unsafe_char) {
+        return Err("an automation name cannot hold a control or bidi character".into());
+    }
+    if name.chars().count() > NAME_MAX {
+        return Err(format!("a name is over {NAME_MAX} characters"));
+    }
+    Ok(())
+}
+
+fn text(body: &str) -> Result<(), String> {
+    if body.trim().is_empty() {
+        return Err("an automation needs text".into());
+    }
+    if body.len() > TEXT_MAX {
+        return Err(over_cap());
+    }
+    Ok(())
+}
+
+fn program_line(program: &str) -> Result<(), String> {
+    kg_domain::split_program(program.trim())
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
+const ENV_VALUE_MAX_BYTES: usize = 1024;
+
+fn shell_name(name: &str) -> Result<(), String> {
+    let mut chars = name.chars();
+    let starts = matches!(chars.next(), Some(first) if first.is_ascii_alphabetic() || first == '_');
+    if starts && chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_') {
+        Ok(())
+    } else {
+        Err("a variable name is letters, digits and _, and does not start with a digit".into())
+    }
+}
+
+pub(crate) fn refused_env_name(name: &str) -> Option<String> {
+    let upper = name.to_ascii_uppercase();
+    if upper.starts_with("KG_") || upper == "PATH" {
+        return Some("kagan sets KG_* names and PATH, so those cannot be set".into());
+    }
+    if upper.starts_with("LD_") || upper.starts_with("DYLD_") {
+        return Some(format!(
+            "{name} changes what the loader runs, so kagan refuses it"
+        ));
+    }
+    if matches!(
+        upper.as_str(),
+        "BASH_ENV" | "ENV" | "GIT_EXEC_PATH" | "GIT_SSH_COMMAND"
+    ) {
+        return Some(format!(
+            "{name} runs a command before the program starts, so kagan refuses it"
+        ));
+    }
+    None
+}
+
+fn variable_name(name: &str) -> Result<(), String> {
+    shell_name(name)?;
+    refused_env_name(name).map_or(Ok(()), Err)
+}
+
+fn variable_value(value: &str) -> Result<(), String> {
+    if value.is_empty() {
+        Err("the value is empty".into())
+    } else if value.len() > ENV_VALUE_MAX_BYTES {
+        Err(format!("the value is over {ENV_VALUE_MAX_BYTES} bytes"))
+    } else if value.contains(['\n', '\r', '\0']) {
+        Err("the value must be one line".into())
+    } else {
+        Ok(())
+    }
+}
+
+fn carried_text<P>(text: Option<&String>, file: Option<&P>) -> Result<(), String> {
+    match (text, file) {
+        (Some(_), Some(_)) => Err("pass the text or --file, not both".into()),
+        (None, None) => Err("pass the text or --file".into()),
+        (None, Some(_)) => Err("send the text, not a path".into()),
+        (Some(text), None) if text.len() > TEXT_MAX => Err(over_cap()),
+        (Some(_), None) => Ok(()),
+    }
+}
+
+fn over_cap() -> String {
+    format!("text is over {} MiB", TEXT_MAX >> 20)
+}
+
+pub(super) fn check_page_action(action: &PageAction<'_>) -> Result<(), String> {
+    match action {
+        PageAction::Fill { text, .. } | PageAction::Type { text } if text.len() > TEXT_MAX => {
+            Err(over_cap())
+        }
+        PageAction::Type { text: "" } => Err("text must not be empty".into()),
+        PageAction::Press { key } if key.trim().is_empty() => Err("key must not be empty".into()),
+        PageAction::Scroll { dy } if !dy.is_finite() => Err("scroll must be a number".into()),
+        _ => Ok(()),
+    }
+}
+
+pub(super) fn browser_check(op: &BrowserOp) -> Result<(), String> {
+    match op {
+        BrowserOp::Open { url, .. }
+        | BrowserOp::Goto { url, .. }
+        | BrowserOp::TabNew { url: Some(url), .. }
+            if url.trim().is_empty() =>
+        {
+            Err("type a web address, such as example.com".into())
+        }
+        BrowserOp::Fill { text, file, .. } => carried_text(text.as_ref(), file.as_ref()),
+        BrowserOp::Eval { js, .. } if js.len() > TEXT_MAX => Err(over_cap()),
+        _ => op.action().as_ref().map_or(Ok(()), check_page_action),
+    }
+}
+
+#[cfg(test)]
+#[path = "check_env_test.rs"]
+mod env_tests;

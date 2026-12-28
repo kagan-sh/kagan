@@ -1,5 +1,5 @@
 use super::{for_window, is_known_key, parse_chord, parse_key};
-use crate::KeyPlatform;
+use kg_domain::KeyPlatform;
 
 #[test]
 fn a_chord_reads_secondary_and_primary_by_the_machines_keys() {

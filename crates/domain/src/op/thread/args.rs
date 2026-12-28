@@ -1,59 +1,33 @@
 use std::path::PathBuf;
 
-use clap::{
-    Args, ValueEnum,
-    builder::{StringValueParser, TypedValueParser},
-};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{InteractionOption, Link, PluginId, ProjectId, ThreadId, Visibility};
+use crate::op::EnvironmentSpec;
+use crate::{Link, PluginId, ProjectId, ThreadId, Visibility};
 
-use crate::op::{EnvironmentSpec, environment::environment_spec, text::json};
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Args)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Run {
-    #[arg(long, env = "KG_PROJECT_ID")]
     pub project_id: ProjectId,
-    /// The program to run, such as `claude`, `codex`, or a command the person types. Words split on spaces; single or double quotes keep spaces together
-    #[arg(long)]
     pub program: String,
-    /// What runs the program: a terminal, or the agent's own ACP connection on its stdin and stdout
-    #[arg(long, value_enum, default_value = "terminal")]
     pub link: Link,
-    #[arg(long)]
     pub title: Option<String>,
-    /// project-default, `project-on:checkout:<branch>`, `project-on:new:<base>`, personal, `worktree[:<base>[:<branch>]]`, or `reuse:<environment-id>`
-    #[arg(long, value_parser = environment_spec, default_value = "worktree")]
     pub environment: EnvironmentSpec,
-    #[arg(long, value_enum)]
     #[serde(default)]
     pub visibility: Option<Visibility>,
-    #[arg(long)]
     #[serde(default)]
     pub parent_thread_id: Option<ThreadId>,
-    /// With a parent, record no outcome for it and type no note into its terminal when this thread's turn ends, asks the person, exits or fails
-    #[arg(long)]
     #[serde(default)]
     pub quiet: bool,
-    #[arg(long)]
     #[serde(default)]
     pub lifecycle_owner_thread_id: Option<ThreadId>,
-    /// One of the agent's own options to set before its first message, as id=value such as
-    /// `model=...` or `effort=...`; repeat for each. A value the agent does not offer fails the run
-    #[arg(long = "option", value_name = "ID=VALUE", value_parser = parse_choice)]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub options: Vec<OptionChoice>,
-    /// The first prompt for a chat thread, sent after its options; a terminal thread refuses it
-    #[arg(long, conflicts_with = "prompt_file")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt: Option<String>,
-    /// Read the first prompt from this path, or `-` for stdin
-    #[arg(long, value_name = "PATH")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt_file: Option<PathBuf>,
-    #[command(flatten)]
     #[serde(default)]
     pub metadata: Option<Metadata>,
 }
@@ -66,31 +40,14 @@ pub struct OptionChoice {
     pub value: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Args)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Metadata {
-    /// The plugin whose metadata this is
-    #[arg(
-        long = "plugin-id",
-        id = "metadata_plugin",
-        value_name = "PLUGIN_ID",
-        required = false,
-        requires = "metadata_value"
-    )]
     pub plugin_id: PluginId,
-    /// The metadata as JSON
-    #[arg(
-        long = "metadata",
-        id = "metadata_value",
-        value_name = "JSON",
-        required = false,
-        requires = "metadata_plugin",
-        value_parser = StringValueParser::new().map(json)
-    )]
     pub value: Value,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ValueEnum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Order {
     Asc,
@@ -181,70 +138,3 @@ pub const EVENTS_PAGE: u32 = 200;
 pub const EVENTS_PAGE_MAX: u32 = 1000;
 /// The longest search text, in characters. Its refusal names this number.
 pub const SEARCH_TEXT_MAX: usize = 256;
-
-fn split_kv(raw: &str, trim: bool, usage: &'static str) -> Result<(String, String), &'static str> {
-    let (key, value) = raw.split_once('=').ok_or(usage)?;
-    let (key, value) = if trim {
-        (key.trim(), value.trim())
-    } else {
-        (key, value)
-    };
-    if key.is_empty() || value.is_empty() {
-        return Err(usage);
-    }
-    Ok((key.to_owned(), value.to_owned()))
-}
-
-pub(super) fn parse_option(raw: &str) -> Result<InteractionOption, &'static str> {
-    let (id, label) = split_kv(raw, false, "an option is id=label")?;
-    Ok(InteractionOption {
-        id,
-        label,
-        description: None,
-        role: None,
-    })
-}
-
-pub(super) fn parse_detail(raw: &str) -> Result<(String, String), &'static str> {
-    split_kv(raw, false, "a description is id=text")
-}
-
-pub(in crate::op) fn parse_choice(raw: &str) -> Result<OptionChoice, &'static str> {
-    let (id, value) = split_kv(raw, true, "an option is id=value")?;
-    Ok(OptionChoice { id, value })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{InteractionOption, OptionChoice, parse_choice, parse_option};
-
-    #[test]
-    fn an_option_is_a_nonempty_id_and_label() {
-        assert_eq!(
-            parse_option("allow=Allow once"),
-            Ok(InteractionOption {
-                id: "allow".into(),
-                label: "Allow once".into(),
-                description: None,
-                role: None,
-            })
-        );
-        for raw in ["allow", "=label", "id=", "="] {
-            assert_eq!(parse_option(raw), Err("an option is id=label"), "{raw:?}");
-        }
-    }
-
-    #[test]
-    fn a_run_option_is_a_nonempty_id_and_value() {
-        assert_eq!(
-            parse_choice("model = opencode-go/deepseek-v4.1-flash"),
-            Ok(OptionChoice {
-                id: "model".into(),
-                value: "opencode-go/deepseek-v4.1-flash".into(),
-            })
-        );
-        for raw in ["model", "=opus", "model=", "="] {
-            assert_eq!(parse_choice(raw), Err("an option is id=value"), "{raw:?}");
-        }
-    }
-}

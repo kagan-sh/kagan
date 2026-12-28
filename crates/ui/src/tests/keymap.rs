@@ -1,5 +1,5 @@
 use gpui::TestAppContext;
-use kg_core::Workspace;
+use kg_core::{FIXED_KEYS, SHORTCUTS, Workspace, default_chord, expand_secondary};
 use kg_domain::*;
 use serde_json::json;
 
@@ -40,9 +40,9 @@ fn reload_keymap(cx: &mut TestAppContext) {
 // A chord as the save path keeps it on this machine: `secondary` and `primary` expand first,
 // then the key is spelled the way this host does.
 fn host_chord(chord: &str) -> String {
-    kg_domain::parse_key(&expand_secondary(chord, KeyPlatform::host()))
+    kg_core::parse_key(&expand_secondary(chord, KeyPlatform::host()))
         .expect("the chord parses")
-        .unparse(kg_domain::host_os())
+        .unparse(kg_core::host_os())
 }
 
 // The key these tests save: no default and no fixed key takes it on any of the three machines.
@@ -578,7 +578,7 @@ async fn a_plain_key_or_a_bare_ctrl_is_refused_by_the_command_line_too(cx: &mut 
         .await
         .unwrap_err();
         assert!(
-            matches!(error, OpError::Invalid(ref message) if message == kg_domain::PROGRAM_KEY),
+            matches!(error, OpError::Invalid(ref message) if message == kg_core::PROGRAM_KEY),
             "{key} was not refused as a program key: {error}"
         );
     }

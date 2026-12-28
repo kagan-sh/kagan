@@ -1,7 +1,8 @@
 use std::time::Duration;
 
 use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
-use kg_domain::{FIXED_KEYS, KeyPlatform, KeymapOp, Op};
+use kg_core::FIXED_KEYS;
+use kg_domain::{KeyPlatform, KeymapOp, Op};
 
 use super::{aria_label, bound_keycap, keyboard_with_navigator, run_op, tab_to, try_op};
 use crate::tests::kagan::{

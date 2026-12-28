@@ -4,10 +4,10 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 
+use kg_core::{KeymapAction, Shortcut, expand_secondary};
 use kg_core::{Runtime, WorkspaceHandle};
 use kg_domain::{
-    KEYMAP_VERSION, KeyContext, KeyPlatform, KeymapAction, KeymapOp, OpError, OpResult,
-    PluginKeymap, Shortcut, expand_secondary,
+    KEYMAP_VERSION, KeyContext, KeyPlatform, KeymapOp, OpError, OpResult, PluginKeymap,
 };
 
 use super::{
@@ -123,7 +123,7 @@ async fn set_built_in(
             if !replace {
                 return Err(OpError::Conflict(owner));
             }
-            if kg_domain::FIXED_KEYS.iter().any(|key| key.name == owner) {
+            if kg_core::FIXED_KEYS.iter().any(|key| key.name == owner) {
                 return Err(OpError::Invalid(format!(
                     "{owner} is a fixed system key; it keeps its key"
                 )));

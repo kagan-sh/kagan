@@ -17,9 +17,9 @@ use gpui::{
     App, AppContext as _, Context, Entity, EventEmitter, FontFallbacks, Global, Hsla, Subscription,
     Task, Window, px,
 };
+use kg_core::{Look, Space, ThemeFile};
 use kg_domain::{
-    Appearance, DEFAULT_THEME, Look, Op, OpError, OpResult, PreferenceOp, Space, ThemeFile,
-    ThemeOp, ThemeSettings, prefs,
+    Appearance, DEFAULT_THEME, Op, OpError, OpResult, PreferenceOp, ThemeOp, ThemeSettings, prefs,
 };
 use kg_kit::component::ThemeMode;
 use kg_plugins::{PluginHost, PluginHostHandle};

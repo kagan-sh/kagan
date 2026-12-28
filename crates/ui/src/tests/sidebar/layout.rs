@@ -2739,9 +2739,9 @@ fn a_theme_row_height_and_body_size_reach_the_sidebar(cx: &mut TestAppContext) {
 
     cx.update(|cx| {
         crate::theme::set_look_for_test(
-            kg_domain::Look {
+            kg_core::Look {
                 row: 22,
-                type_sizes: kg_domain::TypeSizes {
+                type_sizes: kg_core::TypeSizes {
                     body: 12,
                     ..Default::default()
                 },

@@ -12,8 +12,8 @@ use crate::host::database::{Database, Result};
 use crate::thread::dispatch_thread;
 use crate::workspace::WorkspaceHandle;
 use edit::{Change, New, add, delete, load, set_paused, update};
-pub(crate) use edit::{risky_choices, risky_options};
-use time::next_run;
+pub(crate) use edit::{link_valid, risky_choices, risky_options};
+pub(crate) use time::{next_run, time_flags};
 
 const MINUTE_MS: i64 = 60_000;
 const RETRY_MINUTES: u16 = 1;

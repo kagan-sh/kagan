@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use kg_domain::{OpError, ThemeFile};
+use kg_core::ThemeFile;
+use kg_domain::OpError;
 use serde_json::Value;
 
 use crate::Result;

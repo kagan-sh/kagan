@@ -1,5 +1,6 @@
 use gpui::{App, AppContext as _, Context, Entity, Global, KeyBinding};
-use kg_domain::{PluginId, conflict};
+use kg_core::conflict;
+use kg_domain::PluginId;
 use kg_plugins::keys::Taken;
 use kg_plugins::{CommandWhen, PluginHost, PluginHostHandle};
 

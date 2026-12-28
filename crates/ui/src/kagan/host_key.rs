@@ -1,12 +1,12 @@
 use gpui::{App, KeyBinding, Keystroke, Window};
-use kg_domain::{SHORTCUTS, ShortcutScope};
+use kg_core::{SHORTCUTS, ShortcutScope};
 
 fn is_window_binding(binding: &KeyBinding) -> bool {
     let action = binding.action();
     SHORTCUTS
         .iter()
         .any(|shortcut| shortcut.action == action.name() && shortcut.scope == ShortcutScope::Window)
-        || kg_domain::FIXED_KEYS
+        || kg_core::FIXED_KEYS
             .iter()
             .any(|key| key.action == action.name())
         || action.as_any().is::<crate::run_command::RunCommand>()

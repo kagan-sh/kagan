@@ -46,7 +46,7 @@ pub(crate) fn confine(root: &Path, rel: &str) -> Result<PathBuf, String> {
 pub(crate) fn load(root: &Path, rel: &str) -> Result<Vec<u8>, String> {
     let path = confine(root, rel)
         .map_err(|_| format!("icon {rel:?} must be a relative .svg path inside the plugin"))?;
-    kg_domain::svg::load(&path).map_err(|error| format!("icon {rel:?}: {error}"))
+    kg_core::svg::load(&path).map_err(|error| format!("icon {rel:?}: {error}"))
 }
 
 pub(crate) fn assets(

@@ -1703,6 +1703,55 @@ def cmd_crate_boundaries(root, out, err):
                 "kg-plugins must not depend on GPUI crates through normal dependencies; reachable: "
                 + ", ".join(gpui_hits)
             )
+    if "kg-domain" in by_name:
+        direct_clap = any(
+            dep.get("name") == "clap"
+            for dep in by_name["kg-domain"].get("dependencies", [])
+        )
+
+        def reaches_package(name, target):
+            start = by_name[name]["id"]
+            stack = [(start, True)]
+            seen = set()
+            while stack:
+                pid, root = stack.pop()
+                if pid in seen:
+                    continue
+                seen.add(pid)
+                if id_to_name.get(pid) == target:
+                    return True
+                node = nodes.get(pid)
+                if not node:
+                    continue
+                for dep in node.get("deps", []):
+                    kinds = dep.get("dep_kinds") or [{"kind": None}]
+                    allowed = any(
+                        edge.get("kind") in (None, "normal", "build")
+                        or (root and edge.get("kind") == "dev")
+                        for edge in kinds
+                    )
+                    if allowed:
+                        stack.append((dep["pkg"], False))
+            return False
+
+        if direct_clap or reaches_package("kg-domain", "clap"):
+            errors.append(
+                "kg-domain must not depend on clap through normal, dev or build dependencies"
+            )
+        domain_src = root / "crates" / "domain" / "src"
+        if domain_src.is_dir():
+            for path in sorted(domain_src.rglob("*.rs")):
+                text = path.read_text(encoding="utf-8")
+                rel = path.relative_to(root).as_posix()
+                if "std::fs" in text:
+                    errors.append(
+                        f"{rel} uses std::fs; kg-domain owns no filesystem access"
+                    )
+                if any(
+                    re.search(r"\bclap\b", line.split("//", 1)[0])
+                    for line in text.splitlines()
+                ):
+                    errors.append(f"{rel} mentions clap in code; the CLI AST lives in crates/kg")
     for pkg in packages:
         name = pkg["name"]
         if name not in workspace:

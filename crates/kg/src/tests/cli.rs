@@ -27,7 +27,7 @@ pub(super) fn parse(args: &[&str]) -> Op {
         .unwrap()
         .command
     {
-        Some(Command::Op(op)) => *op,
+        Some(Command::Op(op)) => kg_domain::Op::from(*op),
         _ => panic!("{args:?} is not an op"),
     }
 }
@@ -555,7 +555,7 @@ fn a_missing_id_names_the_variable_that_would_fill_it() {
             };
             assert!(cli.json);
             assert_eq!(
-                *op,
+                kg_domain::Op::from(*op),
                 Op::Thread(ThreadOp::Get {
                     id: ThreadId("thr_1".into()),
                 })
@@ -632,7 +632,7 @@ fn a_missing_id_names_the_variable_that_would_fill_it() {
 #[test]
 fn a_command_that_ends_a_thread_refuses_the_id_from_the_environment() {
     let _thread = set_env("KG_THREAD_ID", std::ffi::OsStr::new("thr_self"));
-    for verb in kg_domain::OWN_THREAD {
+    for verb in crate::cli::op::OWN_THREAD {
         let mut words = vec!["thread", verb];
         if verb == "move" {
             words.extend(["--project-id", "p"]);
@@ -651,7 +651,7 @@ fn a_command_that_ends_a_thread_refuses_the_id_from_the_environment() {
 #[test]
 fn an_empty_thread_id_is_refused_by_each_command_that_changes_one() {
     let _thread = set_env("KG_THREAD_ID", std::ffi::OsStr::new(""));
-    for verb in kg_domain::OWN_THREAD {
+    for verb in crate::cli::op::OWN_THREAD {
         let mut words = vec!["thread", verb];
         if verb == "move" {
             words.extend(["--project-id", "p"]);
@@ -682,7 +682,7 @@ fn a_command_that_changes_a_thread_takes_the_id_it_is_given() {
 #[test]
 fn self_names_the_thread_that_runs_the_command() {
     let _thread = set_env("KG_THREAD_ID", std::ffi::OsStr::new("thr_self"));
-    for verb in kg_domain::OWN_THREAD {
+    for verb in crate::cli::op::OWN_THREAD {
         let mut words = vec!["thread", verb, "--self"];
         if verb == "move" {
             words.extend(["--project-id", "p"]);
@@ -696,7 +696,7 @@ fn self_names_the_thread_that_runs_the_command() {
         panic!("archive is an op");
     };
     assert_eq!(
-        *op,
+        kg_domain::Op::from(*op),
         Op::Thread(ThreadOp::Archive {
             id: ThreadId("thr_self".into())
         })
@@ -768,10 +768,11 @@ fn thread_tool_takes_its_id_and_name_positionally() {
         let Some(Command::Op(op)) = cli.command else {
             panic!("call-tool is not an op");
         };
-        let Op::Thread(ThreadOp::CallTool { id, name, .. }) = op.as_ref() else {
+        let op = kg_domain::Op::from(*op);
+        let Op::Thread(ThreadOp::CallTool { id, name, .. }) = op else {
             panic!("call-tool is not a thread tool");
         };
-        assert_eq!(*id, ThreadId("thr_1".into()));
+        assert_eq!(id, ThreadId("thr_1".into()));
         assert_eq!(name, "echo");
         return;
     }
@@ -1612,7 +1613,7 @@ fn parent_takes_a_parent_id_or_clear_but_not_both() {
         panic!("parent --clear is an op");
     };
     assert_eq!(
-        *op,
+        kg_domain::Op::from(*op),
         Op::Thread(ThreadOp::SetParent {
             id: ThreadId("thr_1".into()),
             parent_thread_id: None,

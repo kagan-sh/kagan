@@ -4,7 +4,8 @@ use gpui::{
     App, Bounds, Context, Font, FontStyle, FontWeight, Pixels, ShapedLine, SharedString,
     StrikethroughStyle, TextAlign, TextRun, UnderlineStyle, Window, point, px,
 };
-use kg_domain::{Cell, Grid, GridColor, TerminalColors, Weight};
+use kg_core::TerminalColors;
+use kg_domain::{Cell, Grid, GridColor, Weight};
 
 use super::{TerminalView, steps};
 use crate::theme::terminal_color;

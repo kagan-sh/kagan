@@ -26,10 +26,11 @@ mod update;
 
 use std::{ffi::OsString, io, process::ExitCode};
 
+use crate::cli::op::{OWN_THREAD, Op as CliOp, with_parent_clear, with_self};
 use clap::error::{ContextKind, ContextValue, ErrorKind};
 use clap::parser::ValueSource;
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
-use kg_domain::{OWN_THREAD, Op, OpError, PluginOp, ProjectId, ThreadId, invalid_json};
+use kg_domain::{Op, OpError, PluginOp, ProjectId, ThreadId, invalid_json};
 
 #[derive(Parser)]
 #[command(name = "kg", version, about = "kagan")]
@@ -96,7 +97,7 @@ enum Command {
         alias: Option<String>,
     },
     #[command(flatten)]
-    Op(Box<Op>),
+    Op(Box<CliOp>),
     /// A command a plugin declares under `cli`
     #[command(external_subcommand)]
     Plugin(Vec<OsString>),
@@ -104,7 +105,7 @@ enum Command {
 
 // The built-in command clap would suggest for a mistyped first word.
 fn suggestion(arguments: &[OsString]) -> Option<String> {
-    let error = Op::augment_subcommands(clap::Command::new("kg"))
+    let error = CliOp::augment_subcommands(clap::Command::new("kg"))
         .try_get_matches_from(
             std::iter::once(OsString::from("kg")).chain(arguments.iter().cloned()),
         )
@@ -154,7 +155,7 @@ const NO_CALLER: &str =
 // `--self` belongs to those five commands only, and `--clear` to `thread parent` only. Both
 // are on the command line, never on the op, because the op the app receives always names a thread.
 fn command() -> clap::Command {
-    kg_domain::with_parent_clear(kg_domain::with_self(Cli::command()))
+    with_parent_clear(with_self(Cli::command()))
 }
 
 // An id that only `KG_THREAD_ID` filled is refused, so an empty variable can never name the
@@ -415,7 +416,7 @@ fn main() -> ExitCode {
     }
     let connect = cli.connect.as_deref();
     let host_alias = cli.host_alias.as_deref();
-    let reply = match cli.command.unwrap_or(Command::Op(Box::new(Op::Open))) {
+    let reply = match cli.command.unwrap_or(Command::Op(Box::new(CliOp::Open))) {
         Command::Mcp { thread } => {
             let client = match (host_alias, connect) {
                 (Some(alias), _) => socket::Client::connect_host(alias),
@@ -449,7 +450,9 @@ fn main() -> ExitCode {
                 cli::connect::run(&target, alias.as_deref(), cli.json)
             }
         }
-        Command::Op(op) => cli::run_with_host(*op, cli.json, cli.safe_mode, connect, host_alias),
+        Command::Op(op) => {
+            cli::run_with_host((*op).into(), cli.json, cli.safe_mode, connect, host_alias)
+        }
         Command::Plugin(arguments) => {
             let typed = arguments.clone();
             plugin_cli(arguments)
@@ -507,7 +510,7 @@ fn opens_desktop(cli: &Cli) -> bool {
         && std::env::var_os("KG_NO_START").is_none_or(|value| value.is_empty())
         && match &cli.command {
             None => true,
-            Some(Command::Op(op)) => matches!(**op, Op::Open),
+            Some(Command::Op(op)) => matches!(**op, CliOp::Open),
             Some(_) => false,
         }
 }

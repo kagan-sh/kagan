@@ -59,8 +59,8 @@ pub(crate) fn checked_key(key: &str, platform: KeyPlatform) -> Result<String> {
     }
     key.split_whitespace()
         .map(|key| {
-            kg_domain::parse_chord(key, platform)
-                .map(|key| key.unparse(kg_domain::os(platform)))
+            kg_core::parse_chord(key, platform)
+                .map(|key| key.unparse(kg_core::os(platform)))
                 .map_err(|error| OpError::Invalid(error.to_string()))
         })
         .collect::<Result<Vec<_>>>()

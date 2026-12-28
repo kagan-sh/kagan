@@ -11,7 +11,8 @@ use gpui::{
     ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
     div, px,
 };
-use kg_domain::{FIXED_KEYS, Keymap, KeymapAction, PluginId, SHORTCUTS, ShortcutGroup};
+use kg_core::{FIXED_KEYS, KeymapAction, SHORTCUTS, ShortcutGroup};
+use kg_domain::{Keymap, PluginId};
 use kg_kit::component::menu::ContextMenuExt as _;
 use kg_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use kg_plugins::{CommandContribution, KeySource, PluginHost};
@@ -284,7 +285,7 @@ fn changed(name: &str, keymap: &Keymap) -> bool {
     let platform = kg_domain::KeyPlatform::host();
     keymap.binding(name).is_some()
         && parse(&chord_for(name, keymap, platform))
-            != parse(&kg_domain::default_chord(name, platform).unwrap_or_default())
+            != parse(&kg_core::default_chord(name, platform).unwrap_or_default())
 }
 
 fn shortcut_row(

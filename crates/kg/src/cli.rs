@@ -12,6 +12,7 @@ use crate::{folder, out};
 
 pub(crate) mod connect;
 pub(crate) mod format;
+pub(crate) mod op;
 pub(crate) mod paths;
 
 pub(crate) fn run_with_host(
@@ -348,7 +349,7 @@ pub(crate) fn take_value_with(
 ) -> Result<Op, OpError> {
     // A name or a thread the op refuses is refused before anything is read.
     if matches!(op, Op::Env(EnvOp::Set { value: None, .. })) {
-        kg_domain::check(&op).map_err(|error| OpError::Invalid(error.to_string()))?;
+        kg_core::check(&op).map_err(|error| OpError::Invalid(error.to_string()))?;
     }
     match op {
         Op::Plugin(PluginOp::Config {

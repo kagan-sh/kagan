@@ -16,12 +16,12 @@ pub(crate) fn window_keys(cx: &App) -> Vec<Taken> {
         .filter(|binding| in_window(binding.predicate()))
         .map(|binding| {
             let action = binding.action().name();
-            let name = kg_domain::SHORTCUTS
+            let name = kg_core::SHORTCUTS
                 .iter()
                 .find(|shortcut| shortcut.action == action)
                 .map(|shortcut| shortcut.name)
                 .or_else(|| {
-                    kg_domain::FIXED_KEYS
+                    kg_core::FIXED_KEYS
                         .iter()
                         .find(|key| key.action == action)
                         .map(|key| key.name)

@@ -99,7 +99,6 @@ impl Field {
         Ok(Self { values, any })
     }
 
-    // Both 0 and 7 name Sunday, so a week set with one also holds the other.
     fn with_sunday_alias(mut self) -> Self {
         if self.matches(0) {
             self.values |= 1_u64 << 7;

@@ -6,7 +6,7 @@ use crate::theme::state::Families;
 use std::time::Duration;
 
 use gpui::{App, Hsla, IntoElement, ParentElement as _, SharedString, Styled as _, div, px, rgb};
-use kg_domain::{Color, ThemeFile};
+use kg_core::{Color, ThemeFile};
 use kg_kit::component::{ActiveTheme as _, Icon, Theme, ThemeMode};
 use kg_kit::icons::IconName;
 
@@ -114,7 +114,7 @@ pub(crate) fn quiet_ink(cx: &App) -> Hsla {
 }
 
 // 65% muted and 35% ink: the step that keeps the text at 4.5:1 on the kit's 30% selection wash.
-pub(super) fn quiet_ink_of(palette: &kg_domain::Palette) -> Color {
+pub(super) fn quiet_ink_of(palette: &kg_core::Palette) -> Color {
     let channel = |shift: u32| {
         let value = |color: Color| (color.rgb() >> shift) & 0xff;
         (value(palette.muted) * 65 + value(palette.ink) * 35) / 100
@@ -128,7 +128,7 @@ pub(crate) fn terminal_selection(cx: &App) -> Hsla {
     terminal_selection_of(&ThemeState::global(cx).read(cx).palette.terminal())
 }
 
-pub(super) fn terminal_selection_of(terminal: &kg_domain::TerminalColors) -> Hsla {
+pub(super) fn terminal_selection_of(terminal: &kg_core::TerminalColors) -> Hsla {
     token_color(terminal.fg).alpha(0.28)
 }
 
@@ -154,7 +154,7 @@ pub(crate) fn terminal_ground(cx: &App) -> Hsla {
     token_color(terminal_ground_of(&state.read(cx).palette))
 }
 
-pub(super) fn terminal_ground_of(palette: &kg_domain::Palette) -> Color {
+pub(super) fn terminal_ground_of(palette: &kg_core::Palette) -> Color {
     palette.bg
 }
 

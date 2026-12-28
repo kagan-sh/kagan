@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use gpui::{AppContext as _, AsyncApp, Context, Task, WeakEntity};
-use kg_domain::ThemeFile;
+use kg_core::ThemeFile;
 
 use crate::theme::state::ThemeState;
 use crate::theme::{

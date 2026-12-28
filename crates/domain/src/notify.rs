@@ -1,20 +1,15 @@
-use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 
-/// What a person has asked for, for every thread.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ValueEnum)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum NotifyLevel {
-    /// A turn ended, a question or approval waits, or a program failed or exited
     #[default]
     All,
-    /// Only a question or approval that waits for the person
     Asks,
     Off,
 }
 
-/// One thread's own level. `Default` follows the global level.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ValueEnum)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ThreadNotify {
     #[default]

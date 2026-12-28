@@ -1,5 +1,5 @@
 use kg_core::WorkspaceHandle;
-use kg_domain::semver::Version;
+use kg_core::semver::Version;
 use serde::{Deserialize, Serialize};
 
 const NOTES_SETTING: &str = "update-notes";

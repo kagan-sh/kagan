@@ -50,7 +50,7 @@ fn add(cx: &mut TestAppContext, title: &str, body: &str) -> SavedPrompt {
 }
 
 fn default_key(name: &str) -> String {
-    kg_domain::default_chord(name, kg_domain::KeyPlatform::host()).unwrap_or_default()
+    kg_core::default_chord(name, kg_domain::KeyPlatform::host()).unwrap_or_default()
 }
 
 fn star_key() -> String {

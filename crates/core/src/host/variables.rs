@@ -78,7 +78,7 @@ pub(crate) fn for_project(
     let merged = merge_scopes(stored.global, &own, cfg!(windows));
     Ok(merged
         .into_iter()
-        .filter(|(name, _)| kg_domain::refused_env_name(name).is_none())
+        .filter(|(name, _)| crate::check::refused_env_name(name).is_none())
         .map(|(name, value)| (name.into(), value.into()))
         .collect())
 }

@@ -5,7 +5,9 @@
 use std::path::{Path, PathBuf};
 
 use gpui::{App, AppContext as _, Entity, Global};
-use kg_domain::{LayoutPreset, Op, PreferenceOp, prefs};
+use kg_domain::{Op, PreferenceOp, prefs};
+
+use super::preset::{LayoutPreset, LayoutPresetError, MAX_LAYOUT_BYTES};
 use serde_json::json;
 
 use crate::HostClient;
@@ -40,6 +42,21 @@ pub(crate) struct LayoutState {
 struct LayoutOwner(Entity<LayoutState>);
 impl Global for LayoutOwner {}
 
+pub(super) fn read_preset(path: &Path) -> Result<LayoutPreset, LayoutPresetError> {
+    let meta = std::fs::metadata(path)?;
+    if !meta.is_file() {
+        return Err(LayoutPresetError::NotAFile);
+    }
+    if meta.len() > MAX_LAYOUT_BYTES {
+        return Err(LayoutPresetError::TooBig);
+    }
+    let bytes = std::fs::read(path)?;
+    if bytes.len() as u64 > MAX_LAYOUT_BYTES {
+        return Err(LayoutPresetError::TooBig);
+    }
+    LayoutPreset::parse(&bytes)
+}
+
 fn read_presets(dir: Option<&Path>) -> (Vec<PresetEntry>, Vec<String>) {
     let mut presets = Vec::new();
     let mut skipped = Vec::new();
@@ -60,7 +77,7 @@ fn read_presets(dir: Option<&Path>) -> (Vec<PresetEntry>, Vec<String>) {
         if !kg_domain::valid_theme_id(id) {
             continue;
         }
-        match LayoutPreset::read(&path) {
+        match read_preset(&path) {
             Ok(preset) => presets.push(PresetEntry {
                 id: id.to_owned(),
                 preset,

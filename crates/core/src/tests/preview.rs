@@ -635,13 +635,13 @@ fn check_refuses_an_empty_and_a_control_character_path() {
             thread_id: None,
             path: path.into(),
         });
-        assert!(kg_domain::check(&op).is_err());
+        assert!(crate::check(&op).is_err());
     }
     let op = Op::Preview(PreviewOp::Show {
         thread_id: None,
         path: "notes.txt".into(),
     });
-    assert!(kg_domain::check(&op).is_ok());
+    assert!(crate::check(&op).is_ok());
 }
 
 #[test]

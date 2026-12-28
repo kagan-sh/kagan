@@ -9,7 +9,8 @@ use gpui::{
     ParentElement as _, Pixels, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
     Window, div, px,
 };
-use kg_domain::{Appearance, DEFAULT_THEME, Op, PreferenceOp, ThemeFile, ThemeOp};
+use kg_core::ThemeFile;
+use kg_domain::{Appearance, DEFAULT_THEME, Op, PreferenceOp, ThemeOp};
 use kg_kit::component::ThemeMode;
 use kg_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use serde_json::json;

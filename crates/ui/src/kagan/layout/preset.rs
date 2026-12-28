@@ -1,14 +1,12 @@
-use std::path::Path;
-
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::prefs;
+use kg_domain::prefs;
 
-pub const MAX_LAYOUT_BYTES: u64 = 64 * 1024;
+pub(crate) const MAX_LAYOUT_BYTES: u64 = 64 * 1024;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum LayoutDensity {
+pub(crate) enum LayoutDensity {
     Compact,
     #[default]
     Comfortable,
@@ -17,7 +15,7 @@ pub enum LayoutDensity {
 
 impl LayoutDensity {
     #[must_use]
-    pub const fn preference(self) -> &'static str {
+    pub(crate) const fn preference(self) -> &'static str {
         match self {
             Self::Compact => "compact",
             Self::Comfortable => "default",
@@ -28,10 +26,10 @@ impl LayoutDensity {
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields, default)]
-pub struct SidebarLayout {
-    pub default_open: bool,
-    pub width: f32,
-    pub compact_rows: bool,
+pub(crate) struct SidebarLayout {
+    pub(crate) default_open: bool,
+    pub(crate) width: f32,
+    pub(crate) compact_rows: bool,
 }
 
 impl Default for SidebarLayout {
@@ -46,9 +44,9 @@ impl Default for SidebarLayout {
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields, default)]
-pub struct DrawerLayout {
-    pub default_open: bool,
-    pub width: f32,
+pub(crate) struct DrawerLayout {
+    pub(crate) default_open: bool,
+    pub(crate) width: f32,
 }
 
 impl Default for DrawerLayout {
@@ -62,9 +60,9 @@ impl Default for DrawerLayout {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields, default)]
-pub struct ActivityStripLayout {
-    pub visible: bool,
-    pub plugin_status: bool,
+pub(crate) struct ActivityStripLayout {
+    pub(crate) visible: bool,
+    pub(crate) plugin_status: bool,
 }
 
 impl Default for ActivityStripLayout {
@@ -78,13 +76,13 @@ impl Default for ActivityStripLayout {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct LayoutPreset {
+pub(crate) struct LayoutPreset {
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
-    pub sidebar: SidebarLayout,
-    pub drawer: DrawerLayout,
-    pub activity_strip: ActivityStripLayout,
-    pub density: LayoutDensity,
+    pub(crate) name: Option<String>,
+    pub(crate) sidebar: SidebarLayout,
+    pub(crate) drawer: DrawerLayout,
+    pub(crate) activity_strip: ActivityStripLayout,
+    pub(crate) density: LayoutDensity,
 }
 
 #[derive(Deserialize)]
@@ -131,7 +129,7 @@ fn clamp_width(value: f32, (min, max): (f32, f32)) -> f32 {
 }
 
 #[derive(Debug, thiserror::Error)]
-pub enum LayoutPresetError {
+pub(crate) enum LayoutPresetError {
     #[error(transparent)]
     Io(#[from] std::io::Error),
     #[error("not a regular file")]
@@ -144,7 +142,7 @@ pub enum LayoutPresetError {
 
 impl LayoutPreset {
     #[must_use]
-    pub fn display_name(&self, id: &str) -> String {
+    pub(crate) fn display_name(&self, id: &str) -> String {
         self.name
             .as_deref()
             .map(str::trim)
@@ -153,39 +151,15 @@ impl LayoutPreset {
             .to_owned()
     }
 
-    /// Reads a layout preset from a path.
-    ///
-    /// # Errors
-    /// When the path is not a regular file, is too big, or is not a layout preset.
-    pub fn read(path: &Path) -> Result<Self, LayoutPresetError> {
-        use std::io::Read as _;
-
-        let meta = std::fs::metadata(path)?;
-        if !meta.is_file() {
-            return Err(LayoutPresetError::NotAFile);
-        }
-        if meta.len() > MAX_LAYOUT_BYTES {
-            return Err(LayoutPresetError::TooBig);
-        }
-        let mut bytes = Vec::new();
-        std::fs::File::open(path)?
-            .take(MAX_LAYOUT_BYTES + 1)
-            .read_to_end(&mut bytes)?;
-        if bytes.len() as u64 > MAX_LAYOUT_BYTES {
-            return Err(LayoutPresetError::TooBig);
-        }
-        Self::parse(&bytes)
-    }
-
     /// Parses a layout preset from bytes.
     ///
     /// # Errors
     /// When the bytes are not JSON, hold an unknown field, or hold an invalid value.
-    pub fn parse(bytes: &[u8]) -> Result<Self, LayoutPresetError> {
+    pub(crate) fn parse(bytes: &[u8]) -> Result<Self, LayoutPresetError> {
         Ok(serde_json::from_slice(bytes)?)
     }
 }
 
 #[cfg(test)]
-#[path = "layout_test.rs"]
+#[path = "preset_test.rs"]
 mod tests;

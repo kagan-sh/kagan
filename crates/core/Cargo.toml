@@ -39,7 +39,6 @@ workspace = true
 [dev-dependencies]
 kg-store = { workspace = true, features = ["test"] }
 kg-terminal = { workspace = true, features = ["test"] }
-clap.workspace = true
 proptest.workspace = true
 gpui-fast = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["test-util"] }

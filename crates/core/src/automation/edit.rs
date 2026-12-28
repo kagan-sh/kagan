@@ -1,10 +1,10 @@
 use jiff::tz::TimeZone;
 use kg_domain::{
     Automation, AutomationId, AutomationOp, AutomationTime, EnvironmentSpec, Link, OpError,
-    OpResult, OptionChoice, ProjectId, TimeFlags, Timestamp, link_valid,
+    OpResult, OptionChoice, ProjectId, TimeFlags, Timestamp,
 };
 
-use super::time::next_run;
+use super::time::{next_run, time_flags};
 use crate::Requester;
 use crate::common::{id, missing};
 use crate::host::database::{Database, Result};
@@ -115,7 +115,7 @@ pub(super) async fn add(
         .map_err(|error| OpError::Invalid(error.to_string()))?;
     approve_risky(handle, requester, new.name.trim(), &new.options).await?;
     let now = handle.time()?;
-    let when = new.when.time(now).map_err(OpError::Invalid)?;
+    let when = time_flags(&new.when, now).map_err(OpError::Invalid)?;
     let automation = Automation {
         id: AutomationId(id("auto")),
         project_id,
@@ -175,7 +175,7 @@ pub(super) async fn update(
     }
     if change.when.count() > 0 {
         let now = handle.time()?;
-        let when = change.when.time(now).map_err(OpError::Invalid)?;
+        let when = time_flags(&change.when, now).map_err(OpError::Invalid)?;
         automation.next_at = Some(due(&when, now)?);
         automation.time = when;
     }
@@ -210,4 +210,39 @@ pub(super) async fn set_paused(
         .await?;
     let automation = load(database, &id).await?;
     Ok(OpResult::Automation(automation))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub(crate) enum LinkError {
+    #[error("an option is id=value")]
+    OptionPair,
+    #[error("a chat thread needs an agent that speaks ACP")]
+    NeedsAgent,
+    #[error("agent options need a chat thread: add --link acp")]
+    OptionsNeedChat,
+}
+
+/// Whether a link, a program line and its options go together.
+///
+/// # Errors
+///
+/// An option is not `id=value`, options are set on a terminal thread, or a chat thread names a
+/// program that does not speak ACP.
+pub(crate) fn link_valid(
+    link: Link,
+    program: &str,
+    options: &[OptionChoice],
+) -> std::result::Result<(), LinkError> {
+    for option in options {
+        if option.id.trim().is_empty() || option.value.trim().is_empty() {
+            return Err(LinkError::OptionPair);
+        }
+    }
+    if link == Link::Acp && kg_domain::chat_command(program.trim()).is_none() {
+        return Err(LinkError::NeedsAgent);
+    }
+    if !options.is_empty() && link == Link::Terminal {
+        return Err(LinkError::OptionsNeedChat);
+    }
+    Ok(())
 }

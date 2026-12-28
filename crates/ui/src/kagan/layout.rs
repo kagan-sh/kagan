@@ -118,6 +118,7 @@ pub(super) fn save(key: &str, value: impl Serialize, cx: &mut App) {
 mod fit;
 mod layer;
 mod panels;
+pub(super) mod preset;
 pub(super) mod presets;
 
 #[cfg(test)]
@@ -136,7 +137,7 @@ mod clamp_tests {
 
     #[test]
     fn the_preset_defaults_match_the_window_defaults() {
-        let preset = kg_domain::LayoutPreset::default();
+        let preset = super::preset::LayoutPreset::default();
         let layout = Layout::default();
         assert_eq!(f32::from(layout.left_width), preset.sidebar.width);
         assert_eq!(f32::from(layout.right_width), preset.drawer.width);

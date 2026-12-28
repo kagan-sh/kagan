@@ -29,7 +29,7 @@ pub(crate) fn read_validated_icon(path: &Path) -> Result<(PathBuf, Vec<u8>)> {
     let canonical =
         dunce::canonicalize(path).map_err(|_| OpError::Invalid("icon file is missing".into()))?;
     let bytes =
-        kg_domain::svg::load(&canonical).map_err(|error| OpError::Invalid(error.to_string()))?;
+        crate::svg::load(&canonical).map_err(|error| OpError::Invalid(error.to_string()))?;
     Ok((canonical, bytes))
 }
 

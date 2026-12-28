@@ -1,5 +1,5 @@
 use gpui::{App, Hsla};
-use kg_domain::Color;
+use kg_core::Color;
 
 use super::ThemeState;
 use crate::theme::palette::token_color;
@@ -95,7 +95,7 @@ fn blend(first: Color, second: Color, first_pct: u32, second_pct: u32) -> Color 
 #[cfg(test)]
 mod tests {
     use super::{SCRIM_ALPHA, blend};
-    use kg_domain::Color;
+    use kg_core::Color;
 
     #[test]
     fn scrim_alpha_matches_its_hex_byte() {

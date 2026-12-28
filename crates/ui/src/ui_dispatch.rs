@@ -191,7 +191,7 @@ pub(crate) fn press(window: &mut Window, text: &str, cx: &mut App) -> Result<(),
         .iter()
         .map(|token| {
             let key = crate::keys::parse_key(token).map_err(OpError::Invalid)?;
-            if !kg_domain::is_known_key(&key.key) {
+            if !kg_core::is_known_key(&key.key) {
                 return Err(OpError::Invalid(format!(
                     "{token} is not a key name; use one character, or a name such as escape, enter or f5"
                 )));

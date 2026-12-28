@@ -1,13 +1,9 @@
-use clap::Subcommand;
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Subcommand)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum UpdateOp {
-    /// Look for a newer kagan on the GitHub releases page now
     Check,
-    /// The running version, how this copy was installed, and what the last check found. Only a
-    /// person installs an update, from the window
     Status,
 }
 
