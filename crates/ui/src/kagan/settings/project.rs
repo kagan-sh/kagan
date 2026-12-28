@@ -263,7 +263,6 @@ fn program_menu(
 
 impl Render for Page {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let _frame = crate::ui_observe::frame_guard(window, &self.frame);
         let groups = self.groups(window, cx);
         let header = PageHeader::new("project-settings-title", "Project settings")
             .subtitle(self.name.clone())
@@ -293,7 +292,7 @@ impl Render for Page {
             .h_full()
             .child(page)
             .vertical_scrollbar(&self.scroll);
-        v_flex()
+        let root = v_flex()
             .key_context(CONTEXT)
             .track_focus(&self.focus)
             .on_action(cx.listener(|_, _: &Close, _, cx| cx.emit(DismissEvent)))
@@ -311,7 +310,8 @@ impl Render for Page {
                     .text_color(cx.theme().danger)
                     .child(note)
             }))
-            .child(content)
+            .child(content);
+        crate::ui_observe::frame_scope(root, &self.frame)
     }
 }
 

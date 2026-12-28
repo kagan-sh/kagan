@@ -576,7 +576,6 @@ impl Page {
 
 impl Render for Page {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let _frame = crate::ui_observe::frame_guard(window, &self.frame);
         let note = self.note.clone();
         let head = match &self.open {
             Some(open) => {
@@ -594,7 +593,7 @@ impl Render for Page {
         };
         let head = div().w_full().max_w(px(column)).mx_auto().child(head);
         let body = self.body(window, cx);
-        v_flex()
+        let root = v_flex()
             .key_context(CONTEXT)
             .track_focus(&self.focus)
             .on_action(cx.listener(|_, _: &Close, _, cx| cx.emit(gpui::DismissEvent)))
@@ -621,7 +620,8 @@ impl Render for Page {
                     .ui_observe_as(Facts::label("Automation note", note.clone()))
                     .child(note)
             }))
-            .child(body)
+            .child(body);
+        crate::ui_observe::frame_scope(root, &self.frame)
     }
 }
 

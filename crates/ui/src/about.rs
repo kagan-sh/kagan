@@ -12,7 +12,7 @@ use kg_kit::component::{ActiveTheme as _, h_flex, v_flex};
 
 use crate::kagan::actions::Close;
 use crate::theme::{SpaceStep, TypeScale as _, fixed, space};
-use crate::ui_observe::{FrameBounds, UiObserveExt as _, frame_anchor};
+use crate::ui_observe::{FrameBounds, UiObserveExt as _, frame_scope};
 use crate::ui_registry::Facts;
 
 const CONTEXT: &str = "About";
@@ -345,12 +345,11 @@ impl AboutWindow {
 
 impl Render for AboutWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        frame_anchor(window, &self.frame);
         self.fit(window, cx);
         let build = self.build(cx);
         let theme = cx.theme();
         let separator = || div().text_color(theme.muted_foreground).child("·");
-        v_flex()
+        let root = v_flex()
             .id("about")
             .key_context(CONTEXT)
             .track_focus(&self.focus)
@@ -425,6 +424,7 @@ impl Render for AboutWindow {
                     .children(FOOTER_LINES.map(|line| div().text_center().child(line)))
                     .ui_observe_as(label(FOOTER)),
             )
-            .ui_container()
+            .ui_container();
+        frame_scope(root, &self.frame)
     }
 }

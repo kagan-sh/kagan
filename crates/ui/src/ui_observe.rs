@@ -4,7 +4,10 @@ use std::{
     rc::{Rc, Weak},
 };
 
-use gpui::{Bounds, Element, ElementId, FocusHandle, Hitbox, InteractiveElement, Pixels, Window};
+use gpui::{
+    App, Bounds, Element, ElementId, FocusHandle, GlobalElementId, Hitbox, InspectorElementId,
+    InteractiveElement, IntoElement, LayoutId, Pixels, Window,
+};
 
 use crate::ui_registry::{Facts, Observed, WindowKey, window_key};
 
@@ -110,7 +113,7 @@ thread_local! {
     static ACTIVE_FRAMES: RefCell<HashMap<WindowKey, ActiveFrame>> = RefCell::new(HashMap::new());
 }
 
-pub(crate) struct FrameGuard {
+struct FrameGuard {
     window: WindowKey,
     previous: Option<FrameBounds>,
 }
@@ -131,7 +134,7 @@ impl Drop for FrameGuard {
     }
 }
 
-pub(crate) fn frame_guard(window: &Window, bounds: &FrameBounds) -> FrameGuard {
+fn frame_guard(window: &Window, bounds: &FrameBounds) -> FrameGuard {
     let window = window_key(window);
     let previous = ACTIVE_FRAMES.with(|slot| {
         slot.borrow_mut()
@@ -142,11 +145,77 @@ pub(crate) fn frame_guard(window: &Window, bounds: &FrameBounds) -> FrameGuard {
     FrameGuard { window, previous }
 }
 
-pub(crate) fn frame_anchor(window: &Window, bounds: &FrameBounds) {
-    let window = window_key(window);
-    ACTIVE_FRAMES.with(|slot| {
-        slot.borrow_mut().insert(window, bounds.downgrade());
-    });
+pub(crate) struct FrameScope<E> {
+    inner: E,
+    bounds: FrameBounds,
+}
+
+pub(crate) fn frame_scope<E: IntoElement>(
+    element: E,
+    bounds: &FrameBounds,
+) -> FrameScope<E::Element> {
+    FrameScope {
+        inner: element.into_element(),
+        bounds: bounds.clone(),
+    }
+}
+
+impl<E: Element> Element for FrameScope<E> {
+    type RequestLayoutState = E::RequestLayoutState;
+    type PrepaintState = E::PrepaintState;
+
+    fn id(&self) -> Option<ElementId> {
+        self.inner.id()
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        self.inner.source_location()
+    }
+
+    fn request_layout(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        self.inner.request_layout(id, inspector_id, window, cx)
+    }
+
+    fn prepaint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        request_layout: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self::PrepaintState {
+        let _guard = frame_guard(window, &self.bounds);
+        self.inner
+            .prepaint(id, inspector_id, bounds, request_layout, window, cx)
+    }
+
+    fn paint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        request_layout: &mut Self::RequestLayoutState,
+        prepaint: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.inner.paint(
+            id,
+            inspector_id,
+            bounds,
+            request_layout,
+            prepaint,
+            window,
+            cx,
+        );
+    }
 }
 
 pub(crate) fn active_frame(window: &Window) -> Option<FrameBounds> {

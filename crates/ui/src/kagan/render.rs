@@ -145,7 +145,6 @@ impl Render for Kagan {
         reason = "the window's one element tree with its whole key list"
     )]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        crate::ui_observe::frame_anchor(window, &self.frame);
         super::update::offer_whats_new(window, cx);
         let covered = self.commands.is_some() || crate::design::modal::is_open(window, cx);
         #[cfg(feature = "desktop")]
@@ -173,7 +172,7 @@ impl Render for Kagan {
         #[cfg(feature = "desktop")]
         web_panel::make_room(window.window_handle().window_id(), cx);
         self.focus_first_row(window, cx);
-        v_flex()
+        let root = v_flex()
             .id("kagan")
             .type_body(cx)
             .key_context(window_context(self, cx).as_str())
@@ -295,7 +294,8 @@ impl Render for Kagan {
                     .then(|| self.render_toasts(window, cx, Anchor::Window))
                     .flatten(),
             )
-            .children(crate::design::modal::layer(window, cx))
+            .children(crate::design::modal::layer(window, cx));
+        crate::ui_observe::frame_scope(root, &self.frame)
     }
 }
 

@@ -473,12 +473,11 @@ impl Picker {
 
 impl Render for Picker {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let _frame = crate::ui_observe::frame_guard(window, &self.frame);
         // The seals' own focus draws their ring; a click into the search keeps it off.
         let focused = self.grid.is_focused(window);
         let custom = self.mode == Mode::Custom;
         let card = (!custom && self.open).then(|| self.card(window, cx));
-        v_flex()
+        let root = v_flex()
             .key_context(CONTEXT)
             .gap(px(space(SpaceStep::Md, cx)))
             .child(
@@ -529,7 +528,8 @@ impl Render for Picker {
                     return;
                 }
                 this.pick_cursor(window, cx);
-            }))
+            }));
+        crate::ui_observe::frame_scope(root, &self.frame)
     }
 }
 

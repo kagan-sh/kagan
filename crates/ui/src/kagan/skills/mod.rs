@@ -403,18 +403,18 @@ pub(in crate::kagan) fn source_rank(source: SkillSource) -> u8 {
 
 impl Render for Page {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let _frame = crate::ui_observe::frame_guard(window, &self.frame);
         let content = if self.selected.is_some() {
             detail::render(self, window, cx)
         } else {
             list::render(self, window, cx)
         };
-        div()
+        let root = div()
             .key_context(CONTEXT)
             .size_full()
             .min_h_0()
             .on_action(cx.listener(|this, _: &Back, window, cx| this.back(window, cx)))
-            .child(content)
+            .child(content);
+        crate::ui_observe::frame_scope(root, &self.frame)
     }
 }
 
