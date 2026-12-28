@@ -217,7 +217,10 @@ fn adding_a_project_runs_git_off_the_sqlite_worker() {
     let git = script(
         dir.path(),
         "slow-git",
-        &format!("touch '{}'\nsleep 1\nexit 0", entered.display()),
+        &format!(
+            "#!/bin/sh\ntouch '{}'\nsleep 1\nexit 0\n",
+            entered.display()
+        ),
     );
     crate::host::git::set_program(&folder, "git", Some(git.into()));
     let adding = handle.dispatch(Op::Project(kg_domain::ProjectOp::Add {
