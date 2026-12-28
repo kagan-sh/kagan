@@ -6,8 +6,7 @@ use super::{
     run_in, set_project_program,
 };
 #[cfg(unix)]
-use crate::tests::test_support::TestAppContext;
-use crate::tests::test_support::kg_test;
+use crate::tests::test_support::{TestAppContext, kg_test};
 #[cfg(unix)]
 use kg_domain::{EventKind, Op, OpError, OpResult, ProgramOp, ProjectId};
 
