@@ -26,6 +26,7 @@ pub use tree::{kill_leader, kill_tree, pid_of};
 
 /// Free bytes on the file system holding `path`.
 #[cfg(windows)]
+#[must_use]
 pub fn free_bytes(path: &std::path::Path) -> Option<u64> {
     use std::os::windows::ffi::OsStrExt as _;
     use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
