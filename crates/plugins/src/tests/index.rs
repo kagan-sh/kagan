@@ -614,7 +614,11 @@ fn share_prints_an_entry_that_pins_the_pushed_commit_and_installs_through_approv
 
     let unpushed = run(cx, share(&folder)).unwrap_err();
     assert!(unpushed.to_string().contains("push commit"), "{unpushed}");
-    git(work.path(), &["push", "--quiet", "origin", "main"]);
+    git(
+        work.path(),
+        &["push", "--quiet", &remote.path().to_string_lossy(), "main"],
+    );
+    git(work.path(), &["fetch", "--quiet", "origin"]);
     std::fs::write(folder.join("notes.txt"), "draft").unwrap();
     let changed = run(cx, share(&folder)).unwrap_err();
     assert!(
