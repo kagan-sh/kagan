@@ -20,7 +20,7 @@ pub(crate) use host::{EventSnapshot, Host, HostSnapshot};
 use replies::{WINDOW_ONLY, allow_person, error_reply};
 use session::{Session, SessionOptions, SessionPeer, spawn_job};
 pub(crate) use transport::Transport;
-use transport::{Incoming, NoiseInfo, Outgoing};
+use transport::{Incoming, NoiseInfo, Outgoing, spawn_blocking};
 
 const MAX_TOPICS: usize = 1024;
 
@@ -140,11 +140,16 @@ async fn serve(
     let Some(access) = authorize(&mut outgoing, noise, hello, auth, exposure).await? else {
         return Ok(());
     };
-    let events = host
-        .subscribe()
-        .map_err(|error| io::Error::other(error.to_string()))?;
-    let preferences = host.subscribe_preferences();
-    outgoing.write_frame(&host.hello()).await?;
+    let subscriber = Arc::clone(host);
+    let (events, preferences, hello_frame) = spawn_blocking(move || {
+        let events = subscriber.subscribe().map_err(|error| error.to_string())?;
+        let preferences = subscriber.subscribe_preferences();
+        let hello = subscriber.hello();
+        Ok::<_, String>((events, preferences, hello))
+    })
+    .await
+    .map_err(io::Error::other)?;
+    outgoing.write_frame(&hello_frame).await?;
     let mut frames = FrameReader::new(MAX_FRAME_BYTES);
     let (session, event_stopped) = Session::open(
         outgoing,
@@ -191,18 +196,21 @@ async fn handle_pair_redeem(
     auth: Option<&Arc<HostAuth>>,
     redeem: PairRedeem<'_>,
 ) -> io::Result<()> {
-    let frame = match redeem_result(
-        noise,
-        auth,
-        redeem.id,
-        redeem.ticket,
-        redeem.device_id,
-        redeem.label,
-        redeem.signature,
-    ) {
+    let noise = noise.copied();
+    let auth = auth.cloned();
+    let id = redeem.id;
+    let ticket = redeem.ticket.to_owned();
+    let device_id = redeem.device_id.to_owned();
+    let label = redeem.label.to_owned();
+    let signature = redeem.signature.to_owned();
+    let result = spawn_blocking(move || {
+        redeem_result(noise, auth, id, &ticket, &device_id, &label, &signature)
+    })
+    .await;
+    let frame = match result {
         Ok(frame) => frame,
         Err(message) => HostFrame::Reply {
-            id: redeem.id,
+            id,
             result: FrameResult::Err(OpError::Invalid(message)),
         },
     };
@@ -210,8 +218,8 @@ async fn handle_pair_redeem(
 }
 
 fn redeem_result(
-    noise: Option<&NoiseInfo>,
-    auth: Option<&Arc<HostAuth>>,
+    noise: Option<NoiseInfo>,
+    auth: Option<Arc<HostAuth>>,
     id: u64,
     ticket: &str,
     device_id: &str,
@@ -245,10 +253,16 @@ async fn authorize(
     let Some(auth) = auth else {
         return authorize_without_auth(outgoing, hello, exposure).await;
     };
-    let by_noise = noise
+    let by_noise = match noise
         .filter(|info| info.ik)
         .and_then(|info| info.remote_static)
-        .and_then(|key| auth.paired_device_for_x25519(&key));
+    {
+        Some(key) => {
+            let auth = Arc::clone(auth);
+            spawn_blocking(move || auth.paired_device_for_x25519(&key)).await
+        }
+        None => None,
+    };
     let handshake_hash = noise.map(|info| info.handshake_hash);
     if exposure == Exposure::Remote && (noise.is_none_or(|info| !info.ik) || by_noise.is_none()) {
         refuse(
@@ -271,7 +285,14 @@ async fn authorize(
                 }));
             }
             let local = noise.is_none();
-            let token_ok = auth.host_token()?.matches(hello.token.as_deref());
+            let token_auth = Arc::clone(auth);
+            let token = hello.token.clone();
+            let token_ok = spawn_blocking(move || {
+                token_auth
+                    .host_token()
+                    .map(|host_token| host_token.matches(token.as_deref()))
+            })
+            .await?;
             if !local && by_noise.is_none() && !token_ok {
                 refuse(outgoing, "invalid host token".into()).await?;
                 return Ok(None);
@@ -304,7 +325,7 @@ async fn authorize(
 
 async fn authorize_ui(
     outgoing: &mut Outgoing,
-    auth: &HostAuth,
+    auth: &Arc<HostAuth>,
     hello: &ClientHello,
     noise: Option<NoiseInfo>,
     by_noise: Option<&super::pairing::PairedDevice>,
@@ -322,7 +343,9 @@ async fn authorize_ui(
     let token = hello.token.as_deref().unwrap_or_default();
     let local = noise.is_none();
     let paired = if local {
-        auth.paired_device_for_token(token)
+        let auth = Arc::clone(auth);
+        let token = token.to_owned();
+        spawn_blocking(move || auth.paired_device_for_token(&token)).await
     } else {
         by_noise.cloned()
     };
@@ -424,11 +447,11 @@ async fn read_frames(
         if session.is_closed() {
             return Ok(());
         }
-        handle_frame(session, host, auth, frame);
+        handle_frame(session, host, auth, frame).await;
     }
 }
 
-fn handle_frame(
+async fn handle_frame(
     session: &Arc<Session>,
     host: &Arc<dyn Host>,
     auth: Option<&Arc<HostAuth>>,
@@ -465,7 +488,7 @@ fn handle_frame(
                 | AnswerTarget::Standalone { interaction_id } => interaction_id.0.as_str(),
             };
             if let Err(error) =
-                check_receipt(session, auth, receipt.as_ref(), interaction_id, &option_id)
+                check_receipt(session, auth, receipt.as_ref(), interaction_id, &option_id).await
             {
                 let _ = session.send(&error_reply(id, error));
                 return;
@@ -507,7 +530,7 @@ fn handle_frame(
             let interaction_id = format!("setup:{}:{hash}", project_id.0);
             let option_id = if run { "approve" } else { "decline" };
             if let Err(error) =
-                check_receipt(session, auth, receipt.as_ref(), &interaction_id, option_id)
+                check_receipt(session, auth, receipt.as_ref(), &interaction_id, option_id).await
             {
                 let _ = session.send(&error_reply(id, error));
                 return;
@@ -530,18 +553,41 @@ fn handle_frame(
         | ClientFrame::PairConfirm { .. }
         | ClientFrame::PairRevoke { .. }
         | ClientFrame::PairList { .. }) => pairing_frame(session, auth, frame),
-        frame => control_frame(session, host, frame),
+        frame => control_frame(session, host, frame).await,
     }
 }
 
-fn check_receipt(
+async fn check_receipt(
     session: &Session,
     auth: Option<&Arc<HostAuth>>,
     receipt: Option<&ApprovalReceipt>,
     interaction_id: &str,
     option_id: &str,
 ) -> Result<(), OpError> {
-    let peer = session.peer();
+    let peer = session.peer().clone();
+    let auth = auth.cloned();
+    let receipt = receipt.cloned();
+    let interaction_id = interaction_id.to_owned();
+    let option_id = option_id.to_owned();
+    spawn_blocking(move || {
+        verify_receipt(
+            &peer,
+            auth.as_ref(),
+            receipt.as_ref(),
+            &interaction_id,
+            &option_id,
+        )
+    })
+    .await
+}
+
+fn verify_receipt(
+    peer: &SessionPeer,
+    auth: Option<&Arc<HostAuth>>,
+    receipt: Option<&ApprovalReceipt>,
+    interaction_id: &str,
+    option_id: &str,
+) -> Result<(), OpError> {
     if peer.device_id.is_some() && peer.handshake_hash.is_some() && receipt.is_none() {
         return Err(OpError::Invalid(
             "a remote paired session requires an approval receipt".into(),
@@ -586,7 +632,7 @@ fn check_receipt(
         .map_err(|error| OpError::Invalid(format!("approval receipt rejected: {error}")))
 }
 
-fn control_frame(session: &Arc<Session>, host: &Arc<dyn Host>, frame: ClientFrame) {
+async fn control_frame(session: &Arc<Session>, host: &Arc<dyn Host>, frame: ClientFrame) {
     match frame {
         ClientFrame::Subscribe { topics, .. } => {
             let non_empty = !topics.is_empty();
@@ -607,7 +653,7 @@ fn control_frame(session: &Arc<Session>, host: &Arc<dyn Host>, frame: ClientFram
                 return;
             }
             if non_empty {
-                events::send_snapshot(session, &**host);
+                events::send_snapshot(session, host).await;
             }
         }
         ClientFrame::Unsubscribe { topics } => {

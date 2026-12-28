@@ -1862,6 +1862,13 @@ fn os_thread_count() -> usize {
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
+#[derive(Clone)]
+struct SessionGate {
+    ready: Arc<tokio::sync::Barrier>,
+    release: tokio::sync::watch::Receiver<bool>,
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn twenty_concurrent_socket_sessions_add_at_most_one_os_thread() {
     let host: Arc<dyn Host> = Arc::new(TestHost::new(7));
@@ -1869,32 +1876,62 @@ fn twenty_concurrent_socket_sessions_add_at_most_one_os_thread() {
     let runtime = kg_core::tokio_runtime();
     let warmup = token.clone();
     futures::executor::block_on(runtime.spawn(async move {
-        connect_noise_session(addr, &warmup)
+        connect_noise_session(addr, &warmup, None)
             .await
             .expect("warmup session");
     }));
+    let pool = Arc::new(std::sync::Barrier::new(20));
+    let mut workers = Vec::new();
+    for _ in 0..20 {
+        let pool = Arc::clone(&pool);
+        workers.push(runtime.spawn_blocking(move || {
+            pool.wait();
+        }));
+    }
+    futures::executor::block_on(async move {
+        for worker in workers {
+            worker.await;
+        }
+    });
     let before = os_thread_count();
     let clients = token.clone();
     futures::executor::block_on(runtime.spawn(async move {
+        let ready = Arc::new(tokio::sync::Barrier::new(21));
+        let (release, released) = tokio::sync::watch::channel(false);
+        let gate = SessionGate {
+            ready: Arc::clone(&ready),
+            release: released,
+        };
         let mut tasks = Vec::new();
         for _ in 0..20 {
             let token = clients.clone();
+            let gate = gate.clone();
             tasks.push(tokio::spawn(async move {
-                connect_noise_session(addr, &token).await
+                connect_noise_session(addr, &token, Some(&gate)).await
             }));
         }
+        tokio::time::timeout(std::time::Duration::from_secs(10), ready.wait())
+            .await
+            .expect("all 20 sessions became ready");
+        let after = os_thread_count();
+        let threads_ok = after <= before.saturating_add(1);
+        let _ = release.send(true);
+        assert!(
+            threads_ok,
+            "20 concurrent socket sessions changed OS threads from {before} to {after}"
+        );
         for task in tasks {
             task.await.expect("client task").expect("session");
         }
     }));
-    let after = os_thread_count();
-    assert!(
-        after <= before.saturating_add(1),
-        "20 concurrent socket sessions changed OS threads from {before} to {after}"
-    );
 }
 
-async fn connect_noise_session(addr: std::net::SocketAddr, token: &str) -> std::io::Result<()> {
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+async fn connect_noise_session(
+    addr: std::net::SocketAddr,
+    token: &str,
+    gate: Option<&SessionGate>,
+) -> std::io::Result<()> {
     let mut stream = tokio::net::TcpStream::connect(addr).await?;
     stream.set_nodelay(true)?;
     let device = SigningKeypair::generate();
@@ -1927,6 +1964,15 @@ async fn connect_noise_session(addr: std::net::SocketAddr, token: &str) -> std::
         .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "closed"))?;
     let _hello: ServerHello = kg_protocol::decode_line(&line)
         .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error.to_string()))?;
+    if let Some(gate) = gate {
+        gate.ready.wait().await;
+        let mut release = gate.release.clone();
+        while !*release.borrow() {
+            if release.changed().await.is_err() {
+                break;
+            }
+        }
+    }
     transport
         .outgoing
         .write_frame(&ClientFrame::Ping { seq: 1 })

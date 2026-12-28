@@ -1,6 +1,7 @@
 use std::io;
 
 use chacha20poly1305::{ChaCha20Poly1305, KeyInit as _, aead::Aead as _};
+use zeroize::Zeroize as _;
 
 const CIPHER_KEY_BYTES: usize = 32;
 
@@ -56,6 +57,12 @@ impl CipherState {
             .ok_or_else(|| invalid("noise rekey produced a short key"))?;
         self.key.copy_from_slice(key);
         Ok(())
+    }
+}
+
+impl Drop for CipherState {
+    fn drop(&mut self) {
+        self.key.zeroize();
     }
 }
 

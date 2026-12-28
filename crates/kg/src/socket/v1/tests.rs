@@ -17,8 +17,9 @@ use kg_domain::{
 };
 use kg_protocol::{
     AnswerTarget, ApprovalReceipt, Capabilities, ClientFrame, ClientHello, ClientRole, DeviceScope,
-    Domain, GridSnapshot, HostEvent, HostFrame, HostId, NoiseStream, NotificationEvent,
-    PROTOCOL_VERSION, ServerHello, SigningKeypair, Topic, decode_line, encode_line,
+    Domain, GridSnapshot, HostEvent, HostFrame, HostId, NoiseHandshake, NoiseStream,
+    NotificationEvent, PROTOCOL_VERSION, ServerHello, SigningKeypair, Topic, decode_line,
+    encode_line,
 };
 
 use super::*;
@@ -1048,6 +1049,35 @@ fn pair_revoke_disconnects_a_live_paired_session() {
             .is_none()
     );
     drop(dir);
+}
+
+#[test]
+fn preauth_noise_message_over_the_limit_is_rejected_before_accumulating() {
+    let client_key = SigningKeypair::from_seed([61; 32]);
+    let server_key = SigningKeypair::from_seed([62; 32]);
+    let mut client = NoiseHandshake::connect_xx(&client_key).unwrap();
+    let mut server = NoiseHandshake::accept_xx(&server_key).unwrap();
+    let first = client.write_message().unwrap();
+    server.read_message(&first).unwrap();
+    let second = server.write_message().unwrap();
+    client.read_message(&second).unwrap();
+    let third = client.write_message().unwrap();
+    server.read_message(&third).unwrap();
+    let (_, mut writer) = client.into_session().unwrap().split();
+    let session = server.into_session().unwrap();
+    let wire = writer.encrypt_message(&vec![0u8; 70_000]).unwrap();
+    let first_len = usize::from(u16::from_be_bytes([wire[0], wire[1]])) + 2;
+    let first_frame = wire[..first_len].to_vec();
+    let (mut client_stream, server_stream) = tokio::io::duplex(256 * 1024);
+    let mut transport = super::transport::Transport::noise(server_stream, session, false);
+    futures::executor::block_on(async move {
+        use tokio::io::AsyncWriteExt as _;
+        client_stream.write_all(&first_frame).await.unwrap();
+        drop(client_stream);
+        let mut frames = kg_protocol::FrameReader::new(kg_protocol::MAX_PREAUTH_FRAME_BYTES);
+        let error = transport.incoming.read_line(&mut frames).await.unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+    });
 }
 
 #[test]

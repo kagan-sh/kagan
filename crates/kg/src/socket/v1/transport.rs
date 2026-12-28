@@ -1,8 +1,6 @@
 use std::{io, pin::Pin};
 
-use kg_protocol::{
-    FrameReader, MAX_FRAME_BYTES, NoiseReader, NoiseSession, NoiseWriter, encode_line,
-};
+use kg_protocol::{FrameReader, NoiseReader, NoiseSession, NoiseWriter, encode_line};
 use serde::Serialize;
 use tokio::io::{
     AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader,
@@ -13,6 +11,13 @@ where
     F: Future<Output = ()> + Send + 'static,
 {
     kg_core::tokio_runtime().spawn(future).detach();
+}
+
+pub(crate) async fn spawn_blocking<T>(work: impl FnOnce() -> T + Send + 'static) -> T
+where
+    T: Send + Unpin + 'static,
+{
+    kg_core::tokio_runtime().spawn_blocking(work).await
 }
 
 pub(crate) type BoxRead = Pin<Box<dyn AsyncRead + Send>>;
@@ -143,7 +148,8 @@ impl NoiseIncoming {
                 }
                 continue;
             }
-            if let Some(message) = self.read_message().await? {
+            let limit = frames.max_frame_bytes().saturating_add(2);
+            if let Some(message) = self.read_message(limit).await? {
                 if message.is_empty() {
                     continue;
                 }
@@ -160,15 +166,12 @@ impl NoiseIncoming {
         }
     }
 
-    async fn read_message(&mut self) -> io::Result<Option<Vec<u8>>> {
+    async fn read_message(&mut self, max_bytes: usize) -> io::Result<Option<Vec<u8>>> {
         loop {
             let Some(frame) = read_frame_async(&mut self.inner).await? else {
                 return self.reader.eof();
             };
-            if let Some(message) = self
-                .reader
-                .accept_frame(&frame, MAX_FRAME_BYTES.saturating_add(2))?
-            {
+            if let Some(message) = self.reader.accept_frame(&frame, max_bytes)? {
                 return Ok(Some(message));
             }
         }

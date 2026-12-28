@@ -13,6 +13,7 @@ use kg_protocol::{
 
 use super::host::Host;
 use super::session::{CoalesceKey, Session};
+use super::transport::spawn_blocking;
 
 #[derive(Default)]
 struct EventState {
@@ -48,13 +49,13 @@ pub(super) fn spawn_events(
             }
             match item {
                 CoreEventItem::Event(event) => {
-                    on_event(&session, &*host, &event, &mut state);
+                    on_event(&session, &host, &event, &mut state).await;
                 }
                 CoreEventItem::Lagged(_) => {
                     if session.subscribed(&Topic::Workspace)
                         || session.subscribed(&Topic::Interactions)
                     {
-                        send_snapshot(&session, &*host);
+                        send_snapshot(&session, &host).await;
                     }
                 }
                 CoreEventItem::Closed => return,
@@ -63,10 +64,15 @@ pub(super) fn spawn_events(
     });
 }
 
-fn on_event(session: &Session, host: &dyn Host, event: &CoreEvent, state: &mut EventState) {
+async fn on_event(
+    session: &Session,
+    host: &Arc<dyn Host>,
+    event: &CoreEvent,
+    state: &mut EventState,
+) {
     match event {
         CoreEvent::WorkspaceChanged { .. } => {
-            workspace_changed(session, host, state);
+            workspace_changed(session, host, state).await;
         }
         CoreEvent::ThreadEvent { event, .. } => {
             let topic = Topic::ThreadEvents {
@@ -80,33 +86,38 @@ fn on_event(session: &Session, host: &dyn Host, event: &CoreEvent, state: &mut E
             }
         }
         CoreEvent::ScreenDirty { thread_id, extra } => {
-            screen_dirty(session, host, thread_id, *extra, state);
+            screen_dirty(session, host, thread_id, *extra, state).await;
         }
         CoreEvent::Workspace(event) => {
-            if session.subscribed(&Topic::Notifications)
-                && let Ok(Some(notification)) = host.notification(event)
-            {
-                let _ = session.send(&HostFrame::Event(HostEvent::Notification(
-                    NotificationEvent {
-                        thread_id: notification.thread_id,
-                        kind: notification.kind,
-                        title: notification.title,
-                        body: notification.body,
-                        at: notification.at,
-                    },
-                )));
+            if session.subscribed(&Topic::Notifications) {
+                let host = Arc::clone(host);
+                let event = event.clone();
+                let notification = spawn_blocking(move || host.notification(&event)).await;
+                if let Ok(Some(notification)) = notification {
+                    let _ = session.send(&HostFrame::Event(HostEvent::Notification(
+                        NotificationEvent {
+                            thread_id: notification.thread_id,
+                            kind: notification.kind,
+                            title: notification.title,
+                            body: notification.body,
+                            at: notification.at,
+                        },
+                    )));
+                }
             }
         }
     }
 }
 
-fn workspace_changed(session: &Session, host: &dyn Host, state: &mut EventState) {
+async fn workspace_changed(session: &Session, host: &Arc<dyn Host>, state: &mut EventState) {
     let workspace = session.subscribed(&Topic::Workspace);
     let interactions = session.subscribed(&Topic::Interactions);
     if !workspace && !interactions {
         return;
     }
-    let Ok(snapshot) = host.snapshot_for(workspace, interactions) else {
+    let host = Arc::clone(host);
+    let Ok(snapshot) = spawn_blocking(move || host.snapshot_for(workspace, interactions)).await
+    else {
         return;
     };
     if interactions
@@ -145,9 +156,9 @@ fn workspace_changed(session: &Session, host: &dyn Host, state: &mut EventState)
     }
 }
 
-fn screen_dirty(
+async fn screen_dirty(
     session: &Session,
-    host: &dyn Host,
+    host: &Arc<dyn Host>,
     thread_id: &ThreadId,
     extra: Option<u32>,
     state: &mut EventState,
@@ -162,7 +173,9 @@ fn screen_dirty(
     if !session.subscribed(&topic) {
         return;
     }
-    let Some(snapshot) = host.grid_terminal(thread_id, extra) else {
+    let host = Arc::clone(host);
+    let requested = thread_id.clone();
+    let Some(snapshot) = spawn_blocking(move || host.grid_terminal(&requested, extra)).await else {
         return;
     };
     let mut current = CompactGrid::from_snapshot(&snapshot);
@@ -261,8 +274,9 @@ async fn preference_events(
     }
 }
 
-pub(super) fn send_snapshot(session: &Session, host: &dyn Host) {
-    let Ok(snapshot) = host.snapshot() else {
+pub(super) async fn send_snapshot(session: &Session, host: &Arc<dyn Host>) {
+    let host = Arc::clone(host);
+    let Ok(snapshot) = spawn_blocking(move || host.snapshot()).await else {
         return;
     };
     let _ = session.send(&HostFrame::Snapshot {

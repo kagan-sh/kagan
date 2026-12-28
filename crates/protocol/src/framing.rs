@@ -15,6 +15,11 @@ impl FrameReader {
         }
     }
 
+    #[must_use]
+    pub const fn max_frame_bytes(&self) -> usize {
+        self.max_frame_bytes
+    }
+
     #[cfg(test)]
     pub fn set_max_frame_bytes(&mut self, limit: usize) {
         self.max_frame_bytes = limit;
