@@ -1,0 +1,43 @@
+use gpui::{AnyElement, App, IntoElement, ParentElement as _, Styled as _, div, px, svg};
+use kg_kit::component::ActiveTheme as _;
+
+/// What one diamond says about a run, as a shape so it reads without the colour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Diamond {
+    /// A run that started and has not failed.
+    Ran,
+    /// A run whose thread ended in an error.
+    Failed,
+    /// The run that has not happened yet.
+    Next,
+}
+
+impl Diamond {
+    /// A `size`-point diamond in the ink of its state.
+    pub fn mark(self, size: f32, cx: &App) -> AnyElement {
+        let (path, color) = match self {
+            Self::Ran => ("marks/run.svg", cx.theme().muted_foreground),
+            Self::Failed => ("marks/run-failed.svg", cx.theme().danger),
+            Self::Next => ("marks/next.svg", cx.theme().muted_foreground),
+        };
+        div()
+            .flex_shrink_0()
+            .size(px(size))
+            .child(svg().path(path).size(px(size)).text_color(color))
+            .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn every_diamond_is_bundled() {
+        use gpui::AssetSource as _;
+        for name in ["marks/run.svg", "marks/run-failed.svg", "marks/next.svg"] {
+            assert!(
+                crate::brand::Assets.load(name).unwrap().is_some(),
+                "the diamond {name} is not bundled"
+            );
+        }
+    }
+}

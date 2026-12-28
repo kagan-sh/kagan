@@ -1,4 +1,5 @@
-use gpui::TestAppContext;
+use crate::tests::test_support::TestAppContext;
+use crate::tests::test_support::kg_test;
 use kg_domain::*;
 
 use crate::Workspace;
@@ -9,7 +10,7 @@ use super::{
     thread_list, unarchive, wait_until_gone, wait_until_settled,
 };
 
-#[gpui::test]
+#[kg_test]
 async fn archived_personal_files_survive_the_grace_and_a_restart(cx: &mut TestAppContext) {
     let fixture = Fixture::personal(cx).await;
     let (thread, environment_id, _folder, note) = started_personal_note(&fixture, cx).await;
@@ -30,7 +31,7 @@ async fn archived_personal_files_survive_the_grace_and_a_restart(cx: &mut TestAp
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn an_old_destroyed_personal_folder_stays_while_its_thread_is_archived(
     cx: &mut TestAppContext,
 ) {
@@ -54,7 +55,7 @@ async fn an_old_destroyed_personal_folder_stays_while_its_thread_is_archived(
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn deleting_a_personal_thread_names_its_folder_and_removes_it_on_approval(
     cx: &mut TestAppContext,
 ) {
@@ -88,7 +89,20 @@ async fn deleting_a_personal_thread_names_its_folder_and_removes_it_on_approval(
     );
 }
 
-#[gpui::test]
+async fn assert_personal_thread_kept(
+    thread: &ThreadId,
+    note: &std::path::Path,
+    cx: &mut TestAppContext,
+) {
+    assert_eq!(std::fs::read_to_string(note).unwrap(), "keep me");
+    assert!(
+        op(Op::Thread(ThreadOp::Get { id: thread.clone() }), cx)
+            .await
+            .is_ok()
+    );
+}
+
+#[kg_test]
 async fn declining_a_personal_delete_keeps_the_folder(cx: &mut TestAppContext) {
     let fixture = Fixture::personal(cx).await;
     let (thread, _environment_id, _folder, note) = started_personal_note(&fixture, cx).await;
@@ -100,15 +114,10 @@ async fn declining_a_personal_delete_keeps_the_folder(cx: &mut TestAppContext) {
         .unwrap();
     let error = deleting.await.unwrap_err();
     assert!(error.to_string().contains("declined"), "{error}");
-    assert_eq!(std::fs::read_to_string(&note).unwrap(), "keep me");
-    assert!(
-        op(Op::Thread(ThreadOp::Get { id: thread }), cx)
-            .await
-            .is_ok()
-    );
+    assert_personal_thread_kept(&thread, &note, cx).await;
 }
 
-#[gpui::test]
+#[kg_test]
 async fn deleting_a_thread_keeps_a_personal_folder_another_thread_uses(cx: &mut TestAppContext) {
     let fixture = Fixture::personal(cx).await;
     let (thread, environment_id, _folder, note) = started_personal_note(&fixture, cx).await;
@@ -141,7 +150,7 @@ async fn deleting_a_thread_keeps_a_personal_folder_another_thread_uses(cx: &mut 
     assert_eq!(std::fs::read_to_string(&note).unwrap(), "keep me");
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_run_that_read_a_folder_before_its_delete_cannot_attach_to_it(cx: &mut TestAppContext) {
     let fixture = Fixture::personal(cx).await;
     let (thread, environment_id) = started_personal(&fixture, cx).await;
@@ -197,7 +206,7 @@ async fn a_run_that_read_a_folder_before_its_delete_cannot_attach_to_it(cx: &mut
     assert!(threads.iter().all(|thread| thread.title != "late"));
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_thread_that_reuses_the_folder_during_the_approval_keeps_it(cx: &mut TestAppContext) {
     let fixture = Fixture::personal(cx).await;
     let (thread, environment_id, _folder, note) = started_personal_note(&fixture, cx).await;
@@ -219,15 +228,10 @@ async fn a_thread_that_reuses_the_folder_during_the_approval_keeps_it(cx: &mut T
     answer_approve(approval, cx).await;
     let error = deleting.await.unwrap_err();
     assert!(error.to_string().contains("delete again"), "{error}");
-    assert_eq!(std::fs::read_to_string(&note).unwrap(), "keep me");
-    assert!(
-        op(Op::Thread(ThreadOp::Get { id: thread }), cx)
-            .await
-            .is_ok()
-    );
+    assert_personal_thread_kept(&thread, &note, cx).await;
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_delete_interrupted_before_its_folder_is_removed_finishes_at_restart(
     cx: &mut TestAppContext,
 ) {

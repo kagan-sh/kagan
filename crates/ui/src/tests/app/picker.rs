@@ -471,7 +471,7 @@ fn the_chosen_seal_wears_the_ember_ring_and_says_so_in_words(cx: &mut TestAppCon
     let (kagan, window, data) = open(cx);
     let bin = fixture_programs(cx, data.path(), &["codex"]);
     start_in_plain_folder(cx, window, data.path());
-    let brand = cx.update(|cx| crate::theme::brand_color(cx));
+    let brand = cx.update(|cx| kg_ui_shared::theme::colors::brand_color(cx));
     let line = cx.update(|cx| {
         use kg_kit::component::ActiveTheme as _;
         cx.theme().border

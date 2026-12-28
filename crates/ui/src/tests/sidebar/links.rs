@@ -3,7 +3,6 @@ use std::time::Duration;
 use gpui::{Modifiers, TestAppContext};
 use kg_core::{Workspace, WorkspaceEvent};
 
-use crate::kagan::changes::POLL;
 use crate::kagan::{NewTerminal, OpenLocalLink, screen_read};
 use crate::tests::kagan::{
     cell_point, click, grid_text, host_dimensions, label, open, present, press, release, run_shell,
@@ -37,7 +36,7 @@ fn the_row_over_the_terminal_offers_the_newest_local_link(cx: &mut TestAppContex
         "printf 'Local: http%s\\nDocs: https://example.com\\n' '://localhost:3000/'\n",
     );
     wait_for_output(cx, &kagan, |cx| {
-        cx.executor().advance_clock(POLL);
+        crate::tests::kagan::refresh_open(cx);
         present(cx, window, "open-local-link")
     });
     assert_eq!(label(cx, window, "open-local-link"), "Open localhost:3000");
@@ -48,7 +47,7 @@ fn the_row_over_the_terminal_offers_the_newest_local_link(cx: &mut TestAppContex
     wait_for_output(cx, &kagan, |cx| present(cx, window, "right-tab-terminal-1"));
     cx.simulate_input(window, "printf 'http%s\\n' '://127.0.0.1:5173'\n");
     wait_for_output(cx, &kagan, |cx| {
-        cx.executor().advance_clock(POLL);
+        crate::tests::kagan::refresh_open(cx);
         label(cx, window, "open-local-link") == "Open 127.0.0.1:5173"
     });
     cx.dispatch_action(window, OpenLocalLink);
@@ -183,7 +182,7 @@ fn a_local_link_bar_tells_the_program_it_has_fewer_rows(cx: &mut TestAppContext)
     let before = host_dimensions(cx, &id);
     cx.simulate_input(window, "printf 'Local: http%s\\n' '://localhost:3000/'\n");
     wait_for_output(cx, &kagan, |cx| {
-        cx.executor().advance_clock(POLL);
+        crate::tests::kagan::refresh_open(cx);
         present(cx, window, "open-local-link")
     });
     wait_until(cx, |cx| {

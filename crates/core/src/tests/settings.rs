@@ -1,4 +1,5 @@
-use gpui::TestAppContext;
+use crate::tests::test_support::TestAppContext;
+use crate::tests::test_support::kg_test;
 use kg_domain::*;
 use serde_json::json;
 
@@ -37,12 +38,12 @@ async fn boolean_preference(key: &str, accepted: serde_json::Value, cx: &mut Tes
     assert_eq!(value, accepted);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn preference_set_stores_a_boolean(cx: &mut TestAppContext) {
     boolean_preference("confirm-archive", json!(true), cx).await;
 }
 
-#[gpui::test]
+#[kg_test]
 async fn the_preference_keys_named_in_help_are_accepted(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     for key in [
@@ -66,17 +67,17 @@ async fn the_preference_keys_named_in_help_are_accepted(cx: &mut TestAppContext)
     }
 }
 
-#[gpui::test]
+#[kg_test]
 async fn plugin_status_is_a_boolean(cx: &mut TestAppContext) {
     boolean_preference("plugin-status", json!(false), cx).await;
 }
 
-#[gpui::test]
+#[kg_test]
 async fn plugin_safe_mode_is_a_boolean(cx: &mut TestAppContext) {
     boolean_preference("plugin-safe-mode", json!(true), cx).await;
 }
 
-#[gpui::test]
+#[kg_test]
 async fn terminal_font_size_accepts_only_whole_points_in_range(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     for value in [json!(8), json!(25), json!(12.5), json!("12")] {
@@ -106,7 +107,7 @@ async fn terminal_font_size_accepts_only_whole_points_in_range(cx: &mut TestAppC
     }
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_theme_set_after_the_migration_stays(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     op(
@@ -124,7 +125,7 @@ async fn a_theme_set_after_the_migration_stays(cx: &mut TestAppContext) {
     assert_eq!(settings.theme, "ember");
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_saved_fjord_choice_survives_a_restart(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     op(
@@ -149,7 +150,7 @@ async fn a_saved_fjord_choice_survives_a_restart(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui::test]
+#[kg_test]
 async fn notify_is_all_asks_or_off(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     for refused in [json!(true), json!(false), json!("yes")] {
@@ -180,7 +181,7 @@ async fn notify_is_all_asks_or_off(cx: &mut TestAppContext) {
     }
 }
 
-#[gpui::test]
+#[kg_test]
 async fn branch_prefix_must_start_a_git_branch(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     for good in ["", "feat/", "feat-", "a-b/c-"] {
@@ -238,7 +239,7 @@ async fn branch_prefix_must_start_a_git_branch(cx: &mut TestAppContext) {
     assert_eq!(value, json!("a-b/c-"));
 }
 
-#[gpui::test]
+#[kg_test]
 async fn setting_a_preference_emits_a_typed_change_event(cx: &mut TestAppContext) {
     async fn next_preference(
         changes: &mut crate::CoreEventSubscription,
@@ -286,7 +287,7 @@ async fn setting_a_preference_emits_a_typed_change_event(cx: &mut TestAppContext
     );
 }
 
-#[gpui::test]
+#[kg_test]
 async fn font_names_are_family_names_or_empty(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     for good in ["", "Helvetica Neue", "JetBrains Mono"] {

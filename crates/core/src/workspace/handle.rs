@@ -89,7 +89,7 @@ impl WorkspaceHandle {
         drop(state);
         self.shared.publish_pending();
         #[cfg(any(test, feature = "test"))]
-        crate::workspace::compat::pump_events();
+        crate::workspace::test_support::pump_events();
         Ok(result)
     }
 

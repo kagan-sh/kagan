@@ -3,6 +3,8 @@ use crate::kagan::chat::view::ComposerMenu;
 use gpui::App;
 use kg_domain::ThreadId;
 
+pub(crate) use kg_ui_shared::chat::{kind, part};
+
 mod above;
 mod actions;
 mod attach;
@@ -18,13 +20,11 @@ mod embed;
 mod fence;
 mod handoff;
 mod ids;
-mod kind;
 mod log;
 mod message;
 mod mode;
 mod mode_switch;
 mod option_menu;
-mod part;
 mod picker;
 pub(crate) mod project;
 #[cfg(feature = "desktop")]

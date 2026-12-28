@@ -1,8 +1,11 @@
 use std::path::{Path, PathBuf};
 
 use gpui::{AnyWindowHandle, TestAppContext};
-use kg_core::Workspace;
-use kg_domain::{Op, Project, RepoNote, ThreadId, ThreadOp};
+use kg_core::{Workspace, WorkspaceEvent};
+use kg_domain::{
+    Event, EventKind, Op, Project, ProjectId, RepoNote, ThreadId, ThreadOp, Timestamp, ToolOutcome,
+    TurnOutcome,
+};
 use kg_kit::component::ActiveTheme as _;
 
 use super::{
@@ -75,7 +78,7 @@ fn sections_render_with_counts_fold_and_pick_a_worktree(cx: &mut TestAppContext)
     std::fs::write(root.join("api").join("api.txt"), "one\ntwo\n").unwrap();
     std::fs::write(root.join("web").join("web.txt"), "two\n").unwrap();
     std::fs::write(wt.join("wt.txt"), "worktree\n").unwrap();
-    cx.executor().advance_clock(crate::kagan::changes::POLL);
+    crate::tests::kagan::refresh_open(cx);
     cx.run_until_parked();
     wait_until(cx, |cx| {
         shows(cx, window, "change-api/api.txt") && shows(cx, window, "change-web/web.txt")
@@ -114,6 +117,46 @@ fn sections_render_with_counts_fold_and_pick_a_worktree(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
+fn acp_tool_and_turn_events_refresh_the_open_changes(cx: &mut TestAppContext) {
+    let (_kagan, window, data) = open(cx);
+    let (id, repo) = repo_thread(cx, window, data.path());
+    wait_until(cx, |cx| shows(cx, window, "change-notes.txt"));
+    let emit = |cx: &mut TestAppContext, kind: EventKind| {
+        cx.update(|cx| {
+            Workspace::global(cx).update(cx, |_, cx| {
+                cx.emit(WorkspaceEvent::Event {
+                    event: Box::new(Event {
+                        thread_id: id.clone(),
+                        seq: 1,
+                        at: Timestamp(1),
+                        kind,
+                    }),
+                    project_id: ProjectId("prj_kagan".into()),
+                });
+            });
+        });
+    };
+    std::fs::write(repo.join("added.txt"), "new\n").unwrap();
+    emit(
+        cx,
+        EventKind::ToolEnded {
+            id: "tool-1".into(),
+            status: ToolOutcome::Ok,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "change-added.txt"));
+    std::fs::write(repo.join("second.txt"), "new\n").unwrap();
+    emit(
+        cx,
+        EventKind::TurnEnded {
+            outcome: TurnOutcome::Completed,
+            error: None,
+        },
+    );
+    wait_until(cx, |cx| shows(cx, window, "change-second.txt"));
+}
+
+#[gpui::test]
 fn the_fold_chevron_is_a_tab_stop_and_enter_and_space_fold_a_section(cx: &mut TestAppContext) {
     let (window, _data, root) = folder(cx);
     init_repo(&root.join("api"), &[("api.txt", "one\n")]);
@@ -121,7 +164,7 @@ fn the_fold_chevron_is_a_tab_stop_and_enter_and_space_fold_a_section(cx: &mut Te
     let (_project, _id) = thread_in(cx, window, &root);
     std::fs::write(root.join("api").join("api.txt"), "one\ntwo\n").unwrap();
     std::fs::write(root.join("web").join("web.txt"), "two\n").unwrap();
-    cx.executor().advance_clock(crate::kagan::changes::POLL);
+    crate::tests::kagan::refresh_open(cx);
     cx.run_until_parked();
     wait_until(cx, |cx| {
         shows(cx, window, "change-api/api.txt") && shows(cx, window, "change-web/web.txt")
@@ -204,7 +247,7 @@ fn clean_repositories_fold_into_one_line(cx: &mut TestAppContext) {
     init_repo(&root.join("docs"), &[("docs.txt", "one\n")]);
     let (_project, _id) = thread_in(cx, window, &root);
     std::fs::write(root.join("api").join("api.txt"), "one\ntwo\n").unwrap();
-    cx.executor().advance_clock(crate::kagan::changes::POLL);
+    crate::tests::kagan::refresh_open(cx);
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "change-api/api.txt"));
     assert_eq!(
@@ -226,7 +269,7 @@ fn a_chosen_worktree_belongs_to_its_thread(cx: &mut TestAppContext) {
     std::fs::write(root.join("api").join("api.txt"), "one\ntwo\n").unwrap();
     std::fs::write(root.join("web").join("web.txt"), "two\n").unwrap();
     std::fs::write(wt.join("wt.txt"), "worktree\n").unwrap();
-    cx.executor().advance_clock(crate::kagan::changes::POLL);
+    crate::tests::kagan::refresh_open(cx);
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "change-api/api.txt"));
     click(cx, window, "changes-worktree-api");

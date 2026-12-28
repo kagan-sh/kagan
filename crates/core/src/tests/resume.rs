@@ -1,7 +1,8 @@
 #[cfg(unix)]
 use std::path::Path;
 
-use gpui::TestAppContext;
+use crate::tests::test_support::TestAppContext;
+use crate::tests::test_support::kg_test;
 use kg_domain::*;
 #[cfg(unix)]
 use serde_json::json;
@@ -58,7 +59,7 @@ async fn integration(on: bool, cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn start_again_resumes_the_conversation_the_first_start_named(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let run = fixture.dir.path().join("claude-run");
@@ -75,7 +76,7 @@ async fn start_again_resumes_the_conversation_the_first_start_named(cx: &mut Tes
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_thread_without_a_saved_conversation_starts_a_new_one_and_says_so(
     cx: &mut TestAppContext,
 ) {
@@ -97,7 +98,7 @@ async fn a_thread_without_a_saved_conversation_starts_a_new_one_and_says_so(
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn threads_in_one_folder_resume_their_own_conversations(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (one, two) = (
@@ -126,7 +127,7 @@ async fn threads_in_one_folder_resume_their_own_conversations(cx: &mut TestAppCo
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn agent_integration_off_adds_no_conversation_on_start_again(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let run = fixture.dir.path().join("claude-run");
@@ -138,7 +139,7 @@ async fn agent_integration_off_adds_no_conversation_on_start_again(cx: &mut Test
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_restart_resumes_the_conversation_without_start_again(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let run = fixture.dir.path().join("claude-run");
@@ -156,7 +157,7 @@ async fn a_restart_resumes_the_conversation_without_start_again(cx: &mut TestApp
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_killed_open_keeps_resting_threads_for_the_next_open(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (first, _first_reap) = started(&fixture, super::program(), cx).await;
@@ -168,7 +169,7 @@ async fn a_killed_open_keeps_resting_threads_for_the_next_open(cx: &mut TestAppC
         project,
         workspace,
     } = fixture;
-    crate::workspace::compat::reset();
+    crate::workspace::test_support::reset();
     drop(workspace);
     cx.run_until_parked();
     let (release, held) = async_channel::bounded(1);
@@ -189,7 +190,7 @@ async fn a_killed_open_keeps_resting_threads_for_the_next_open(cx: &mut TestAppC
         "{saved:?}"
     );
     drop(workspace);
-    crate::workspace::compat::reset();
+    crate::workspace::test_support::reset();
     cx.run_until_parked();
     let workspace = open_at(&dir, cx, |_| {}).await.unwrap();
     for id in [&first, &second] {
@@ -204,7 +205,7 @@ async fn a_killed_open_keeps_resting_threads_for_the_next_open(cx: &mut TestAppC
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_line_that_picks_its_conversation_gets_none_from_kagan(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let lines = [
@@ -255,7 +256,7 @@ fn remembered(fixture: &Fixture, id: &ThreadId) -> Option<String> {
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn an_opencode_session_passes_the_ses_prefix_on_every_start(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let run = fixture.dir.path().join("opencode-ses");
@@ -274,7 +275,7 @@ async fn an_opencode_session_passes_the_ses_prefix_on_every_start(cx: &mut TestA
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn start_again_keeps_the_opencode_and_pi_session_it_named(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let open = fixture.dir.path().join("opencode-run");
@@ -311,7 +312,7 @@ async fn start_again_keeps_the_opencode_and_pi_session_it_named(cx: &mut TestApp
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn start_again_on_codex_and_kimi_starts_fresh_with_a_notice(cx: &mut TestAppContext) {
     for (agent, label) in [("codex", "Codex"), ("kimi", "Kimi")] {
         let fixture = Fixture::new(cx).await;
@@ -377,7 +378,7 @@ fn a_resume_list_reads_back_what_was_set_and_remembered() {
     );
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_remembered_thread_that_cannot_resume_is_forgotten_at_open(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let gone = ThreadId("thr_gone".into());
@@ -391,7 +392,7 @@ async fn a_remembered_thread_that_cannot_resume_is_forgotten_at_open(cx: &mut Te
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn an_idle_thread_whose_folder_is_gone_stays_idle_when_it_cannot_resume(
     cx: &mut TestAppContext,
 ) {
@@ -413,7 +414,7 @@ async fn an_idle_thread_whose_folder_is_gone_stays_idle_when_it_cannot_resume(
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_codex_or_kimi_line_that_picks_its_conversation_keeps_no_file_of_kagan(
     cx: &mut TestAppContext,
 ) {
@@ -429,7 +430,7 @@ async fn a_codex_or_kimi_line_that_picks_its_conversation_keeps_no_file_of_kagan
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_first_start_of_opencode_says_nothing_about_a_conversation(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let run = fixture.dir.path().join("opencode-first");

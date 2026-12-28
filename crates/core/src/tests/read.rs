@@ -1,4 +1,5 @@
-use gpui::TestAppContext;
+use crate::tests::test_support::TestAppContext;
+use crate::tests::test_support::kg_test;
 use kg_domain::*;
 
 use crate::host::database::Result;
@@ -24,7 +25,7 @@ async fn wait_event(
     .await
 }
 
-#[gpui::test]
+#[kg_test]
 async fn an_unknown_event_kind_is_refused(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
@@ -35,7 +36,7 @@ async fn an_unknown_event_kind_is_refused(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui::test]
+#[kg_test]
 async fn wait_event_takes_the_prefix_and_skips_events_at_or_before_after_seq(
     cx: &mut TestAppContext,
 ) {
@@ -56,7 +57,7 @@ async fn wait_event_takes_the_prefix_and_skips_events_at_or_before_after_seq(
     };
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_timeout_returns_no_event(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
@@ -65,7 +66,7 @@ async fn a_timeout_returns_no_event(cx: &mut TestAppContext) {
     };
 }
 
-#[gpui::test]
+#[kg_test]
 async fn events_read_takes_one_kind_and_the_thread_prefix(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let project = fixture.project.clone();
@@ -119,7 +120,7 @@ async fn events_read_takes_one_kind_and_the_thread_prefix(cx: &mut TestAppContex
     );
 }
 
-#[gpui::test]
+#[kg_test]
 async fn wait_event_for_a_missing_thread_is_not_found(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let error = wait_event(&ThreadId("thr_missing".into()), "started", None, 0, cx)
@@ -151,7 +152,7 @@ async fn read_events(
     .await
 }
 
-#[gpui::test]
+#[kg_test]
 async fn an_events_read_answers_one_page_and_all_when_it_asks(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let project = fixture.project.clone();

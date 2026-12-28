@@ -928,3 +928,15 @@ pub(in crate::tests) fn reload_keymap(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
 }
+
+/// Simulates the workspace change event a file edit or focus refresh delivers.
+pub(crate) fn refresh_open(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        Workspace::global(cx).update(cx, |_, cx| {
+            cx.emit(kg_core::WorkspaceEvent::Changed);
+        });
+    });
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(2));
+    cx.run_until_parked();
+}

@@ -36,24 +36,29 @@ mod settings;
 mod skill;
 mod skill_names;
 mod terminal;
+#[cfg(test)]
+pub(crate) mod test_support;
 mod thread;
 mod tokio_runtime;
 mod turn;
 mod variables;
 mod workspace;
+mod workspace_support;
 mod worktree;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use gpui::TestAppContext;
+use crate::tests::test_support::TestAppContext;
+use crate::tests::test_support::gpui;
+use crate::tests::test_support::kg_test;
 
 use kg_domain::*;
 
 use serde_json::json;
 
 use crate::Workspace;
-use crate::workspace::compat::TestWorkspace;
+use crate::workspace::test_support::TestWorkspace;
 
 use crate::host::database::Result;
 use kg_store::SeqRange;
@@ -140,7 +145,7 @@ impl Fixture {
             project,
             workspace,
         } = self;
-        crate::workspace::compat::reset();
+        crate::workspace::test_support::reset();
         drop(workspace);
         cx.run_until_parked();
         let mut store = kg_store::Store::open(dir.path().join("kagan.sqlite3")).unwrap();
@@ -194,7 +199,7 @@ fn open_at(
     dir: &tempfile::TempDir,
     cx: &mut TestAppContext,
     prepare: impl FnOnce(&mut Workspace) + Send + 'static,
-) -> crate::RuntimeTask<Result<crate::workspace::compat::TestWorkspace>> {
+) -> crate::RuntimeTask<Result<crate::workspace::test_support::TestWorkspace>> {
     // A terminal's reader and exit threads wake the workspace from outside the test thread.
     cx.executor().allow_parking();
     let home = dir.path().to_path_buf();
@@ -203,16 +208,7 @@ fn open_at(
         cx.background_executor.clone(),
         cx.foreground_executor.to_send()
     );
-    cx.update(|cx| {
-        cx.on_app_quit(|_| {
-            if let Some(workspace) = crate::workspace::compat::current() {
-                workspace.handle().end_programs();
-            }
-            async {}
-        })
-        .detach();
-    });
-    crate::workspace::compat::open_test(
+    crate::workspace::test_support::open_test(
         dir.path().into(),
         std::env::current_exe().unwrap(),
         Some("/tmp/kagan-test.sock".into()),
@@ -1215,7 +1211,7 @@ async fn sleeping(cx: &mut TestAppContext) -> (Fixture, ThreadId) {
     (fixture, id)
 }
 
-#[gpui::test]
+#[kg_test]
 #[cfg(unix)]
 async fn an_ask_that_offers_other_stores_it(cx: &mut TestAppContext) {
     let (_fixture, id) = sleeping(cx).await;
@@ -1242,7 +1238,7 @@ async fn an_ask_that_offers_other_stores_it(cx: &mut TestAppContext) {
     assert!(pending(&id, cx).await.is_empty());
 }
 
-#[gpui::test]
+#[kg_test]
 #[cfg(unix)]
 async fn an_other_answer_returns_the_text_that_was_typed(cx: &mut TestAppContext) {
     let (_fixture, id) = sleeping(cx).await;
@@ -1256,7 +1252,7 @@ async fn an_other_answer_returns_the_text_that_was_typed(cx: &mut TestAppContext
     answer_ask(ask, "other", "Something else entirely").await;
 }
 
-#[gpui::test]
+#[kg_test]
 #[cfg(unix)]
 async fn an_ask_refuses_an_option_named_other(cx: &mut TestAppContext) {
     let (_fixture, id) = sleeping(cx).await;
@@ -1292,7 +1288,7 @@ async fn an_ask_refuses_an_option_named_other(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui::test]
+#[kg_test]
 #[cfg(unix)]
 async fn an_ask_refuses_an_option_named_cancel(cx: &mut TestAppContext) {
     let (_fixture, id) = sleeping(cx).await;
@@ -1328,7 +1324,7 @@ async fn an_ask_refuses_an_option_named_cancel(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui::test]
+#[kg_test]
 #[cfg(unix)]
 async fn a_cancel_for_another_thread_is_refused(cx: &mut TestAppContext) {
     let (fixture, id) = sleeping(cx).await;
@@ -1356,7 +1352,7 @@ async fn a_cancel_for_another_thread_is_refused(cx: &mut TestAppContext) {
     answer_ask(ask, "yes", "Yes").await;
 }
 
-#[gpui::test]
+#[kg_test]
 #[cfg(unix)]
 async fn an_answered_permission_leaves_no_answered_line(cx: &mut TestAppContext) {
     let (_fixture, id) = sleeping(cx).await;
@@ -1378,7 +1374,7 @@ async fn an_answered_permission_leaves_no_answered_line(cx: &mut TestAppContext)
     );
 }
 
-#[gpui::test]
+#[kg_test]
 #[cfg(unix)]
 async fn ask_with_fields_stores_them_and_answered_carries_values(cx: &mut TestAppContext) {
     let (fixture, id) = sleeping(cx).await;
@@ -1409,18 +1405,10 @@ async fn ask_with_fields_stores_them_and_answered_carries_values(cx: &mut TestAp
     .unwrap();
     assert!(pending(&id, cx).await.is_empty());
     answer_ask(ask, "yes", "Yes").await;
-    assert_eq!(
-        answered_event(&id, cx).await,
-        EventKind::Answered {
-            title: "Ship it?".into(),
-            option: "yes".into(),
-            fields: values,
-            text: "Yes".into(),
-        }
-    );
+    assert_answered(&id, &values, cx).await;
 }
 
-#[gpui::test]
+#[kg_test]
 #[cfg(unix)]
 async fn ask_rejects_duplicate_select_choice_ids(cx: &mut TestAppContext) {
     let (_fixture, id) = sleeping(cx).await;
@@ -1501,7 +1489,7 @@ fn select_field(choices: Vec<InteractionOption>, default: Option<&str>) -> AskFi
     }
 }
 
-#[gpui::test]
+#[kg_test]
 #[cfg(unix)]
 async fn ask_refuses_repeated_field_ids_text_over_its_caps_and_a_default_outside_the_choices(
     cx: &mut TestAppContext,
@@ -1560,7 +1548,7 @@ async fn ask_refuses_repeated_field_ids_text_over_its_caps_and_a_default_outside
     }
 }
 
-#[gpui::test]
+#[kg_test]
 #[cfg(unix)]
 async fn ask_refuses_more_fields_or_choices_than_the_caps_and_takes_a_full_form(
     cx: &mut TestAppContext,
@@ -1610,7 +1598,7 @@ async fn ask_refuses_more_fields_or_choices_than_the_caps_and_takes_a_full_form(
     answer_fields_yes(ask, &id, &open, values, cx).await;
 }
 
-#[gpui::test]
+#[kg_test]
 #[cfg(unix)]
 async fn ask_answer_refuses_a_missing_unknown_or_wrong_kind_field(cx: &mut TestAppContext) {
     let (_fixture, id) = sleeping(cx).await;
@@ -1665,7 +1653,7 @@ async fn ask_answer_refuses_a_missing_unknown_or_wrong_kind_field(cx: &mut TestA
     answer_fields_yes(ask, &id, &open, values, cx).await;
 }
 
-#[gpui::test]
+#[kg_test]
 #[cfg(unix)]
 async fn ask_answer_requires_a_whole_number(cx: &mut TestAppContext) {
     let (_fixture, id) = sleeping(cx).await;
@@ -1697,7 +1685,7 @@ async fn ask_answer_requires_a_whole_number(cx: &mut TestAppContext) {
     answer_fields_yes(ask, &id, &open, values, cx).await;
 }
 
-#[gpui::test]
+#[kg_test]
 #[cfg(unix)]
 async fn a_required_select_refuses_none_and_takes_a_choice(cx: &mut TestAppContext) {
     let (_fixture, id) = sleeping(cx).await;
@@ -1728,7 +1716,7 @@ async fn a_required_select_refuses_none_and_takes_a_choice(cx: &mut TestAppConte
     answer_fields_yes(ask, &id, &open, values, cx).await;
 }
 
-#[gpui::test]
+#[kg_test]
 #[cfg(unix)]
 async fn ask_answer_accepts_none_for_a_select(cx: &mut TestAppContext) {
     let (_fixture, id) = sleeping(cx).await;
@@ -1754,12 +1742,21 @@ async fn ask_answer_accepts_none_for_a_select(cx: &mut TestAppContext) {
     let mut values = std::collections::BTreeMap::new();
     values.insert("mode".into(), serde_json::Value::Null);
     answer_fields_yes(ask, &id, &open, values.clone(), cx).await;
+    assert_answered(&id, &values, cx).await;
+}
+
+#[cfg(unix)]
+async fn assert_answered(
+    id: &ThreadId,
+    values: &std::collections::BTreeMap<String, serde_json::Value>,
+    cx: &mut TestAppContext,
+) {
     assert_eq!(
-        answered_event(&id, cx).await,
+        answered_event(id, cx).await,
         EventKind::Answered {
             title: "Ship it?".into(),
             option: "yes".into(),
-            fields: values,
+            fields: values.clone(),
             text: "Yes".into(),
         }
     );
@@ -2417,7 +2414,7 @@ fn assert_folder_write_absent(fixture: &Fixture) {
     assert!(row.approved["paths"]["notes"].is_null());
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_surface_page_verb_reaches_the_window_driver(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let plugin = PluginId("dev.example".into());
@@ -2441,7 +2438,7 @@ async fn a_surface_page_verb_reaches_the_window_driver(cx: &mut TestAppContext) 
     );
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_browser_command_needs_a_window(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let status = Op::Browser(kg_domain::BrowserOp::Status {
@@ -2572,7 +2569,7 @@ async fn tool_pair(id: &ThreadId, cx: &mut TestAppContext) -> (String, String, T
     (name.clone(), started.clone(), *status)
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_plugin_tool_call_writes_started_then_ended_ok(cx: &mut TestAppContext) {
     let (fixture, id) = tool_thread(cx).await;
     set_tool_host(&fixture, cx, |name| {
@@ -2596,7 +2593,7 @@ async fn a_plugin_tool_call_writes_started_then_ended_ok(cx: &mut TestAppContext
     assert!(started.starts_with("tool_"), "{started}");
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_failing_tool_call_writes_ended_error(cx: &mut TestAppContext) {
     let (fixture, id) = tool_thread(cx).await;
     set_tool_host(&fixture, cx, |_| {
@@ -2611,7 +2608,7 @@ async fn a_failing_tool_call_writes_ended_error(cx: &mut TestAppContext) {
     assert_eq!(status, ToolOutcome::Error);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_plugin_error_reply_writes_ended_error(cx: &mut TestAppContext) {
     let (fixture, id) = tool_thread(cx).await;
     set_tool_host(&fixture, cx, |_| {
@@ -2633,7 +2630,7 @@ async fn a_plugin_error_reply_writes_ended_error(cx: &mut TestAppContext) {
     assert_eq!(status, ToolOutcome::Error);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn two_tool_calls_get_distinct_paired_ids(cx: &mut TestAppContext) {
     let (fixture, id) = tool_thread(cx).await;
     set_tool_host(&fixture, cx, |_| {
@@ -2667,7 +2664,7 @@ async fn two_tool_calls_get_distinct_paired_ids(cx: &mut TestAppContext) {
     assert_ne!(first_start, second_start);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_tool_with_no_host_writes_both_rows_with_error(cx: &mut TestAppContext) {
     let (_fixture, id) = tool_thread(cx).await;
     let error = call_tool(&id, "editor_open", json!({}), cx)
@@ -2679,7 +2676,7 @@ async fn a_tool_with_no_host_writes_both_rows_with_error(cx: &mut TestAppContext
     assert_eq!(status, ToolOutcome::Error);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_missing_thread_writes_no_tool_events(cx: &mut TestAppContext) {
     let (fixture, _) = tool_thread(cx).await;
     let missing = ThreadId("thr_missing".into());
@@ -2696,7 +2693,7 @@ async fn a_missing_thread_writes_no_tool_events(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui::test]
+#[kg_test]
 async fn skill_load_writes_tool_events(cx: &mut TestAppContext) {
     let (fixture, id) = tool_thread(cx).await;
     let folder = fixture.dir.path().join("skills").join("probe");
@@ -2721,7 +2718,7 @@ async fn skill_load_writes_tool_events(cx: &mut TestAppContext) {
     assert_eq!(status, ToolOutcome::Ok);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_failing_skill_load_writes_ended_error(cx: &mut TestAppContext) {
     let (_fixture, id) = tool_thread(cx).await;
     let error = call_tool(&id, "skill_load", json!({ "name": "missing" }), cx)
@@ -2733,7 +2730,7 @@ async fn a_failing_skill_load_writes_ended_error(cx: &mut TestAppContext) {
     assert_eq!(status, ToolOutcome::Error);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_missing_thread_skill_load_with_invalid_input_is_not_found(cx: &mut TestAppContext) {
     let (_fixture, _) = tool_thread(cx).await;
     let missing = ThreadId("thr_missing".into());

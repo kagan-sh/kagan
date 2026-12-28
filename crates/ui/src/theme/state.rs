@@ -86,7 +86,33 @@ pub(crate) struct FontPrefs {
     pub(crate) terminal: String,
 }
 
-pub(crate) fn look(cx: &App) -> Look {
-    cx.try_global::<ThemeOwner>()
-        .map_or_else(Look::default, |owner| owner.0.read(cx).look())
+/// Bridges the desktop theme state into the portable UI theme source.
+pub(crate) struct UiThemeSource(pub(crate) gpui::WeakEntity<ThemeState>);
+
+impl kg_ui_shared::theme::ThemeSource for UiThemeSource {
+    fn palette(&self, cx: &App) -> Palette {
+        self.0
+            .upgrade()
+            .map_or_else(kg_ui_shared::theme::palette::fallback, |state| {
+                state.read(cx).palette.clone()
+            })
+    }
+
+    fn look(&self, cx: &App) -> Look {
+        self.0
+            .upgrade()
+            .map_or_else(Look::default, |state| state.read(cx).look())
+    }
+
+    fn mode(&self, cx: &App) -> ThemeMode {
+        self.0
+            .upgrade()
+            .map_or(ThemeMode::Dark, |state| state.read(cx).mode)
+    }
+
+    fn icon_fonts(&self, cx: &App) -> Option<FontFallbacks> {
+        self.0
+            .upgrade()
+            .and_then(|state| state.read(cx).icon_fonts().cloned())
+    }
 }

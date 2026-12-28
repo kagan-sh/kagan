@@ -465,8 +465,8 @@ fn a_terminal_selection_changes_the_terminal_fill() {
 fn a_custom_look_projects_its_numbers() {
     let mut file = fjord();
     file.look = kg_core::Look {
-        radius: kg_core::Radius { radius: 4 },
-        type_sizes: kg_core::TypeSizes {
+        radius: kg_domain::Radius { radius: 4 },
+        type_sizes: kg_domain::TypeSizes {
             caption: 10,
             body: 12,
             title: 14,

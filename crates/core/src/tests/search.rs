@@ -1,6 +1,7 @@
 use std::fmt::Write as _;
 
-use gpui::TestAppContext;
+use crate::tests::test_support::TestAppContext;
+use crate::tests::test_support::kg_test;
 use kg_domain::*;
 
 use super::{Fixture, idle_thread, op};
@@ -82,7 +83,7 @@ fn ids(found: &[Found]) -> Vec<&str> {
         .collect()
 }
 
-#[gpui::test]
+#[kg_test]
 async fn search_finds_a_title_and_leaves_out_hidden_and_archived_threads(cx: &mut TestAppContext) {
     let fixture = seeded(cx).await;
     let found = search("DEPLOY", false, cx).await;
@@ -93,7 +94,7 @@ async fn search_finds_a_title_and_leaves_out_hidden_and_archived_threads(cx: &mu
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn archived_threads_come_after_the_others_and_say_so(cx: &mut TestAppContext) {
     let fixture = seeded(cx).await;
     let found = search("deploy", true, cx).await;
@@ -105,7 +106,7 @@ async fn archived_threads_come_after_the_others_and_say_so(cx: &mut TestAppConte
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn search_reads_kept_lines_without_escape_codes(cx: &mut TestAppContext) {
     let fixture = seeded(cx).await;
     let found = search("needle-RED", false, cx).await;
@@ -121,7 +122,7 @@ async fn search_reads_kept_lines_without_escape_codes(cx: &mut TestAppContext) {
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn search_refuses_a_limit_out_of_range_and_lists_the_threads_for_no_text(
     cx: &mut TestAppContext,
 ) {
@@ -185,7 +186,7 @@ fn filler(replay: &mut String, from: usize) {
     }
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_match_across_a_wrapped_row_is_found_and_scrolled_to_its_first_row(
     cx: &mut TestAppContext,
 ) {
@@ -232,7 +233,7 @@ async fn a_match_across_a_wrapped_row_is_found_and_scrolled_to_its_first_row(
     );
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_snippet_cuts_a_long_wide_line_on_characters(cx: &mut TestAppContext) {
     let mut replay = format!("{}NEEDLE{}\r\n", "中".repeat(100), "文".repeat(100));
     filler(&mut replay, 0);

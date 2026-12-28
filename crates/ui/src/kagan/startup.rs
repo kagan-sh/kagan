@@ -2,7 +2,7 @@
 use super::Plugins;
 use super::{Changes, Kagan, Layout, window::release_window};
 use super::{
-    activity, attention, changes, chat, details, layout, picker, review, settings, sidebar, surface,
+    activity, attention, chat, details, layout, picker, review, settings, sidebar, surface,
 };
 use crate::kagan::actions::TITLE;
 use crate::kagan::activity::state::Strip;
@@ -48,6 +48,11 @@ fn subscribe(
             cx.notify();
         }),
         cx.observe(archived, |_, _, cx| cx.notify()),
+        cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() {
+                this.refresh_open_views(cx);
+            }
+        }),
         crate::theme::watch_system(window, cx),
         Kagan::theme_paint(cx),
         Kagan::theme_notice(cx),
@@ -136,7 +141,6 @@ impl Kagan {
             agent_scan: None,
             toasts: Toasts::new(cx.focus_handle()),
             activity: Strip::new(cx),
-            _poll: changes::poll_open_changes(cx),
             commands: None,
             focus_row_on_paint: None,
             return_row: None,
@@ -319,10 +323,17 @@ fn listen(
                 WorkspaceEvent::Changed => {
                     this.refresh(window, cx);
                     this.load_settings(cx);
+                    this.refresh_open_views(cx);
                 }
                 WorkspaceEvent::Event { event, .. } => {
                     this.sidebar
                         .update(cx, |sidebar, _| sidebar.invalidate_indicators());
+                    if this.shown_thread(cx).as_ref() == Some(&event.thread_id)
+                        && crate::kagan::changes::event_refreshes_views(&event.kind)
+                    {
+                        this.refresh_closed_changes(cx);
+                        this.refresh_event_views(cx);
+                    }
                     if this.saw_turn(event, cx) {
                         cx.notify();
                     }
@@ -336,6 +347,10 @@ fn listen(
                 WorkspaceEvent::Finished(id) => {
                     this.sidebar
                         .update(cx, |sidebar, _| sidebar.invalidate_indicators());
+                    if this.shown_thread(cx).as_ref() == Some(id) {
+                        this.refresh_open_views(cx);
+                        this.refresh_closed_changes(cx);
+                    }
                     this.waited(id, window, cx);
                 }
                 WorkspaceEvent::AutomationPaused(name, reason) => {
@@ -346,6 +361,7 @@ fn listen(
                     if this.shown_thread(cx).as_ref() == Some(id) {
                         this.refresh_local_link(cx);
                         this.refresh_closed_changes(cx);
+                        this.refresh_event_views(cx);
                     }
                 }
                 WorkspaceEvent::Open

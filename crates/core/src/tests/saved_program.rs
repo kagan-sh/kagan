@@ -1,7 +1,8 @@
 use super::{Fixture, approve_pending, op};
 #[cfg(unix)]
 use super::{discovered_programs, programs_bin, run_in, set_project_program};
-use gpui::TestAppContext;
+use crate::tests::test_support::TestAppContext;
+use crate::tests::test_support::kg_test;
 use kg_domain::{Op, OpError, OpResult, Program, ProgramOp, ProgramSource};
 
 const CAREFUL: &str = "claude --model claude-opus-5-5 --effort high";
@@ -28,7 +29,7 @@ async fn saved_list(cx: &mut TestAppContext) -> Vec<Program> {
         .collect()
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_saved_program_is_listed_by_name_with_its_whole_line(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     op(save("Claude, careful", CAREFUL), cx).await.unwrap();
@@ -39,7 +40,7 @@ async fn a_saved_program_is_listed_by_name_with_its_whole_line(cx: &mut TestAppC
     assert!(!saved[0].pinned);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn saving_a_taken_name_takes_the_new_line_and_keeps_the_pin(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     op(save("Careful", CAREFUL), cx).await.unwrap();
@@ -59,7 +60,7 @@ async fn saving_a_taken_name_takes_the_new_line_and_keeps_the_pin(cx: &mut TestA
     assert!(saved[0].pinned);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn pinned_programs_are_listed_first_and_rename_keeps_the_line(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     op(save("Zulu", "codex"), cx).await.unwrap();
@@ -94,7 +95,7 @@ async fn pinned_programs_are_listed_first_and_rename_keeps_the_line(cx: &mut Tes
     assert_eq!(renamed[1].command, CAREFUL);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_rename_onto_another_saved_name_is_refused(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     op(save("Alpha", CAREFUL), cx).await.unwrap();
@@ -117,7 +118,7 @@ async fn a_rename_onto_another_saved_name_is_refused(cx: &mut TestAppContext) {
     assert_eq!(names, ["Alpha", "Beta"], "a refused rename changes nothing");
 }
 
-#[gpui::test]
+#[kg_test]
 async fn remove_deletes_the_name_and_a_missing_name_is_not_found(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     op(save("Alpha", CAREFUL), cx).await.unwrap();
@@ -144,7 +145,7 @@ async fn remove_deletes_the_name_and_a_missing_name_is_not_found(cx: &mut TestAp
     assert!(matches!(missing, OpError::NotFound(_)), "{missing}");
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_bad_name_or_line_is_refused_before_it_is_saved(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let blank = op(save("   ", CAREFUL), cx).await.unwrap_err();
@@ -158,7 +159,7 @@ async fn a_bad_name_or_line_is_refused_before_it_is_saved(cx: &mut TestAppContex
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_project_can_default_to_a_saved_program(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     programs_bin(&fixture, &["tool", "claude"], cx);
@@ -176,7 +177,7 @@ async fn a_project_can_default_to_a_saved_program(cx: &mut TestAppContext) {
     assert!(rows[0].installed());
 }
 
-#[gpui::test]
+#[kg_test]
 async fn renaming_a_missing_name_is_not_found_even_when_the_new_name_is_taken(
     cx: &mut TestAppContext,
 ) {
@@ -194,7 +195,7 @@ async fn renaming_a_missing_name_is_not_found_even_when_the_new_name_is_taken(
     assert!(matches!(missing, OpError::NotFound(_)), "{missing}");
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_saved_line_is_stored_trimmed(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     op(save("Padded", "  claude  "), cx).await.unwrap();
@@ -203,7 +204,7 @@ async fn a_saved_line_is_stored_trimmed(cx: &mut TestAppContext) {
     assert_eq!(saved[0].command, "claude");
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_rename_onto_a_taken_name_says_so(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     op(save("alpha", "/bin/echo a"), cx).await.unwrap();
@@ -450,7 +451,7 @@ fn an_icon_xml_parser_refuses_entities_malformed_documents_and_deep_nesting() {
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_saved_acp_program_runs_over_acp_and_a_plain_unknown_line_does_not(
     cx: &mut TestAppContext,
 ) {

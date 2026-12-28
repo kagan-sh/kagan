@@ -118,15 +118,23 @@ fn only_an_approval_or_a_question_without_fields_asks_permission() {
         other: false,
         created_at: kg_domain::Timestamp(1),
     };
-    assert!(!Question::thread(&asked(Some(Vec::new()))).asks_permission());
-    assert!(Question::thread(&asked(None)).asks_permission());
+    assert!(!Question::from_thread(&asked(Some(Vec::new()))).asks_permission());
+    assert!(Question::from_thread(&asked(None)).asks_permission());
     let approval = Approval {
         id: PendingInteractionId("pn_2".into()),
         title: "Install this plugin?".into(),
         detail: None,
         options: vec![option("install", Some(OptionRole::Primary))],
     };
-    assert!(Question::standalone(&approval).asks_permission());
+    assert!(
+        Question::from_parts(
+            approval.id,
+            approval.title,
+            approval.detail,
+            approval.options
+        )
+        .asks_permission()
+    );
 }
 
 #[test]

@@ -7,7 +7,8 @@
 )]
 use std::time::{Duration, Instant};
 
-use gpui::TestAppContext;
+use crate::tests::test_support::TestAppContext;
+use crate::tests::test_support::kg_test;
 use kg_domain::*;
 
 use super::{Fixture, archive, op, started, thread, wait_for_status};
@@ -89,7 +90,7 @@ async fn until(cx: &mut TestAppContext, mut done: impl AsyncFnMut(&mut TestAppCo
     }
 }
 
-#[gpui::test]
+#[kg_test]
 async fn an_extra_terminal_runs_a_shell_in_the_threads_folder(cx: &mut TestAppContext) {
     let fixture = shell_fixture(cx).await;
     let (id, _reap) = started(&fixture, "/bin/sh", cx).await;
@@ -126,7 +127,7 @@ async fn an_extra_terminal_runs_a_shell_in_the_threads_folder(cx: &mut TestAppCo
     }));
 }
 
-#[gpui::test]
+#[kg_test]
 async fn live_containments_names_each_terminal_and_what_ends_it(cx: &mut TestAppContext) {
     let fixture = shell_fixture(cx).await;
     let (id, _reap) = started(&fixture, "/bin/sh", cx).await;
@@ -145,7 +146,7 @@ async fn live_containments_names_each_terminal_and_what_ends_it(cx: &mut TestApp
     );
 }
 
-#[gpui::test]
+#[kg_test]
 async fn numbers_are_not_reused_and_close_ends_one(cx: &mut TestAppContext) {
     let fixture = shell_fixture(cx).await;
     let (id, _reap) = started(&fixture, "/bin/sh", cx).await;
@@ -208,7 +209,7 @@ async fn numbers_are_not_reused_and_close_ends_one(cx: &mut TestAppContext) {
     ));
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_shell_that_exits_closes_its_tab_and_leaves_the_thread_alone(cx: &mut TestAppContext) {
     let fixture = shell_fixture(cx).await;
     let (id, _reap) = started(&fixture, "/bin/sh", cx).await;
@@ -222,7 +223,7 @@ async fn a_shell_that_exits_closes_its_tab_and_leaves_the_thread_alone(cx: &mut 
     assert_eq!(after.latest_attention_at, before.latest_attention_at);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn archiving_ends_extra_terminals_and_refuses_new_ones(cx: &mut TestAppContext) {
     let fixture = shell_fixture(cx).await;
     let (id, _reap) = started(&fixture, "/bin/sh", cx).await;
@@ -243,7 +244,7 @@ async fn archiving_ends_extra_terminals_and_refuses_new_ones(cx: &mut TestAppCon
     ));
 }
 
-#[gpui::test]
+#[kg_test]
 async fn quitting_ends_extra_terminals(cx: &mut TestAppContext) {
     let fixture = shell_fixture(cx).await;
     let (id, _reap) = started(&fixture, "/bin/sh", cx).await;
@@ -264,7 +265,7 @@ async fn links(id: &ThreadId, cx: &mut TestAppContext) -> Vec<String> {
     }
 }
 
-#[gpui::test]
+#[kg_test]
 async fn links_lists_what_every_terminal_printed_newest_last(cx: &mut TestAppContext) {
     let fixture = shell_fixture(cx).await;
     let (id, _reap) = started(&fixture, "/bin/sh", cx).await;
@@ -290,7 +291,7 @@ async fn links_lists_what_every_terminal_printed_newest_last(cx: &mut TestAppCon
     );
 }
 
-#[gpui::test]
+#[kg_test]
 async fn archive_ends_extra_terminals_of_a_program_that_already_stopped(cx: &mut TestAppContext) {
     let fixture = shell_fixture(cx).await;
     let (id, _reap) = started(&fixture, "/bin/sh", cx).await;
@@ -304,7 +305,7 @@ async fn archive_ends_extra_terminals_of_a_program_that_already_stopped(cx: &mut
     assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn extra_terminals_are_capped_at_max_extra_terminals(cx: &mut TestAppContext) {
     let fixture = shell_fixture(cx).await;
     let (id, _reap) = started(&fixture, "/bin/sh", cx).await;
@@ -342,7 +343,7 @@ impl Drop for Detached {
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn an_extra_program_that_exits_while_the_pty_stays_open_closes_its_tab(
     cx: &mut TestAppContext,
 ) {

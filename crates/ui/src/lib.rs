@@ -2,7 +2,7 @@
 
 mod about;
 mod brand;
-mod design;
+pub(crate) use kg_ui_shared::{design, ui_observe, ui_registry};
 mod failed;
 mod hooks;
 mod host_client;
@@ -23,8 +23,6 @@ mod theme;
 mod ui_dispatch;
 #[cfg(feature = "desktop")]
 mod ui_driver;
-mod ui_observe;
-mod ui_registry;
 pub(crate) mod updater;
 #[cfg(feature = "desktop")]
 mod web;

@@ -1,5 +1,5 @@
 use crate::terminal::events::{TerminalEvent, share_copy};
-use crate::theme::{SpaceStep, TypeScale as _, space, terminal_color};
+use crate::theme::{SpaceStep, TypeScale as _, space};
 mod glyphs;
 mod keys;
 mod mouse;
@@ -11,16 +11,19 @@ use gpui::{
     App, AppContext as _, BorderStyle, Bounds, Context, CursorStyle, ElementId, Entity,
     EventEmitter, FocusHandle, Focusable, Font, InteractiveElement as _, IntoElement, KeyDownEvent,
     MouseButton, ParentElement as _, Pixels, Render, Role, Styled as _, Subscription, Task, Window,
-    actions, canvas, div, fill, outline, point, px, size,
+    actions, canvas, div, fill, outline, point, px,
 };
 use kg_core::WorkspaceEvent;
-use kg_domain::{Grid, Op, TERMINAL_COLS, TERMINAL_ROWS, ThreadId, ThreadOp};
+use kg_domain::{Grid, Op, ThreadId, ThreadOp};
 use kg_kit::component::ActiveTheme as _;
 
-use crate::terminal::glyphs::{Glyphs, background_spans};
+use crate::terminal::glyphs::Glyphs;
 use crate::terminal::pointer::state::{Geometry, Pointer};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
+use kg_ui_shared::terminal::{
+    cell_size_from, dimensions, draws_cursor, paint_grid, scoped_id, steps,
+};
 
 actions!(
     terminal,
@@ -39,13 +42,6 @@ fn fits_program(cols: u16, rows: u16) -> bool {
 
 fn is_new_fit(sent: Option<(u16, u16)>, cols: u16, rows: u16) -> bool {
     fits_program(cols, rows) && sent != Some((cols, rows))
-}
-
-fn scoped_id(terminal: Option<u32>, name: &'static str) -> ElementId {
-    match terminal {
-        None => ElementId::Name(name.into()),
-        Some(number) => ElementId::NamedInteger(name.into(), u64::from(number) + 1),
-    }
 }
 
 pub(crate) struct TerminalView {
@@ -352,7 +348,7 @@ impl TerminalView {
                                 (font, cell)
                             },
                             move |bounds, (font, cell), window, cx| {
-                                paint(&grid, bounds, cell, window, cx);
+                                paint_grid(&grid, bounds, cell, cx.theme().selection, window, cx);
                                 if paint_view.read(cx).hover_link.is_some() {
                                     window.set_window_cursor_style(CursorStyle::PointingHand);
                                 }
@@ -383,6 +379,25 @@ impl TerminalView {
                         .size_full(),
                     ),
             )
+    }
+}
+
+impl TerminalView {
+    fn paint_glyphs(
+        &mut self,
+        grid: &Arc<Grid>,
+        bounds: Bounds<Pixels>,
+        font: &Font,
+        cell: gpui::Size<Pixels>,
+        window: &mut Window,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        let font_size = px(f32::from(self.font_size));
+        let terminal = kg_ui_shared::theme::palette(cx).terminal();
+        let glyphs = self
+            .glyphs
+            .get_or_insert_with(|| Glyphs::new(grid, font, font_size, terminal, cell.width));
+        glyphs.paint(grid, bounds, font, cell, window, cx);
     }
 }
 
@@ -466,62 +481,6 @@ fn cell_size(font: &Font, font_size: Pixels, window: &Window) -> gpui::Size<Pixe
         .map(|advance| advance.width)
         .ok(); // No width: the font measures nothing, so the caller uses 0.6 em.
     cell_size_from(advance, font_size)
-}
-
-// A cell is one measured `m` wide. A font that measures nothing gets 0.6 em.
-fn cell_size_from(advance: Option<Pixels>, font_size: Pixels) -> gpui::Size<Pixels> {
-    let width = advance
-        .filter(|width| *width > px(0.))
-        .unwrap_or(font_size * 0.6);
-    size(
-        width,
-        font_size * crate::design::geometry::shell::TERMINAL_LINE_HEIGHT,
-    )
-}
-
-fn dimensions(area: gpui::Size<Pixels>, cell: gpui::Size<Pixels>) -> (u16, u16) {
-    let fits = |length: Pixels, step: Pixels, max: u16| {
-        (1..=max)
-            .take_while(|count| step * f32::from(*count) <= length)
-            .last()
-            .unwrap_or(0)
-    };
-    (
-        fits(area.width, cell.width, *TERMINAL_COLS.end()).max(*TERMINAL_COLS.start()),
-        fits(area.height, cell.height, *TERMINAL_ROWS.end()).max(*TERMINAL_ROWS.start()),
-    )
-}
-
-pub(super) fn steps(count: usize) -> f32 {
-    f32::from(u16::try_from(count).unwrap_or(u16::MAX))
-}
-
-pub(crate) fn draws_cursor(live: bool, has_cursor: bool) -> bool {
-    live && has_cursor
-}
-
-fn paint(
-    grid: &Grid,
-    bounds: Bounds<Pixels>,
-    cell: gpui::Size<Pixels>,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let at = |line: usize, column: usize| {
-        bounds.origin + point(cell.width * steps(column), cell.height * steps(line))
-    };
-    for (index, line) in grid.lines.iter().enumerate() {
-        background_spans(line, |column, columns, color| {
-            let width = cell.width * steps(columns);
-            let area = Bounds::new(at(index, column), size(width, cell.height));
-            window.paint_quad(fill(area, terminal_color(color, cx)));
-        });
-    }
-    for (index, columns) in &grid.selection {
-        let width = cell.width * steps(columns.len());
-        let area = Bounds::new(at(*index, columns.start), size(width, cell.height));
-        window.paint_quad(fill(area, cx.theme().selection));
-    }
 }
 
 pub(super) mod events;

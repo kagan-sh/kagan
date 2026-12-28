@@ -78,6 +78,7 @@ pub(in crate::tests) use start::{choice_focused, press_key};
 #[cfg(unix)]
 pub(in crate::tests) use support::app_then;
 pub(in crate::tests) use support::open_workspace;
+pub(crate) use support::refresh_open;
 pub(in crate::tests) use support::reload_keymap;
 pub(in crate::tests) use support::setup_with;
 pub(in crate::tests) use support::{

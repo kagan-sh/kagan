@@ -1,4 +1,5 @@
-use gpui::TestAppContext;
+use crate::tests::test_support::TestAppContext;
+use crate::tests::test_support::kg_test;
 use kg_domain::*;
 
 use super::{Fixture, commit, git_in, op, started};
@@ -13,7 +14,7 @@ async fn details(id: &ThreadId, cx: &mut TestAppContext) -> ThreadDetails {
     }
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_folder_without_git_shows_only_the_folder_and_program(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, "/bin/sh", cx).await;
@@ -27,7 +28,7 @@ async fn a_folder_without_git_shows_only_the_folder_and_program(cx: &mut TestApp
     assert_eq!(read.git, None);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_branch_shows_its_base_counts_and_last_commits(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let path = fixture.dir.path();
@@ -56,7 +57,7 @@ async fn a_branch_shows_its_base_counts_and_last_commits(cx: &mut TestAppContext
     assert!(git.commits.iter().all(|c| c.rev.len() < 40));
 }
 
-#[gpui::test]
+#[kg_test]
 async fn repository_branches_come_from_the_cached_worktree_list(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let project = fixture.dir.path();
@@ -113,7 +114,7 @@ async fn repository_branches_come_from_the_cached_worktree_list(cx: &mut TestApp
     );
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_missing_thread_is_not_found(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let missing = op(

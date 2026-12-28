@@ -12,7 +12,7 @@ use kg_domain::{
 use crate::workspace::Hold;
 #[cfg(unix)]
 use crate::workspace::Request;
-use crate::workspace::compat::{TestWorkspace, reset};
+use crate::workspace::test_support::{TestWorkspace, reset};
 use crate::{Runtime, UiDispatch, WorkspaceEvent, WorkspaceHandle};
 
 fn seed_project(dir: &Path) -> ProjectId {

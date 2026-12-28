@@ -23,6 +23,7 @@ be held on one page and debugged without an agent.
 | `kg-webview` | macOS/Linux/Windows webview backends | webview surface |
 | `kg` | CLI parser, sockets, host service commands, MCP bridge | `kg` binary |
 | `kg-kit` | Vendored GPUI kit subset (`vendor/kit`) | base, components, icons |
+| `kg-test-macro` | Dev-only `#[kg_test]` attribute for `kg-core` async tests | proc-macro |
 
 The authoritative crate graph is the diagram in `docs/architecture.md`, checked against
 `scripts/check.py crate-boundaries`.

@@ -76,6 +76,7 @@ impl Kagan {
             self.select_right_tab(crate::kagan::right::Tab::Questions, cx);
         }
         self.load_changes(cx);
+        self.load_details(cx);
         if self.screen.review().is_none() && self.drawer_fits() {
             self.force_sidebar(false, true, window, cx);
             return;

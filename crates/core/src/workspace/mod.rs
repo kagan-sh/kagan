@@ -1,8 +1,5 @@
 mod approval;
 mod clock;
-#[cfg(any(test, feature = "test"))]
-#[path = "tests/compat/mod.rs"]
-pub(crate) mod compat;
 mod data;
 mod drivers;
 pub(crate) mod entity;
@@ -17,6 +14,8 @@ pub(crate) mod refresh;
 pub(crate) mod reload;
 mod screens;
 mod state;
+#[cfg(any(test, feature = "test"))]
+pub(crate) mod test_support;
 pub(crate) mod waiting;
 
 pub(crate) use crate::Requester;

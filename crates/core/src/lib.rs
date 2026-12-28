@@ -59,15 +59,15 @@ pub use preview::{grouped, human_size, preview_note, preview_supports};
 pub use private_data_folder::private_data_folder;
 pub use runtime::{OrderedRuntime, Runtime, RuntimeTask, RuntimeTimer, tokio_runtime};
 #[cfg(any(test, feature = "test"))]
-pub use runtime::{RuntimeExecutor, RuntimeHandle, RuntimeOutcome};
+pub use runtime::{TestExecutor, TestHandle, TestOutcome};
 #[cfg(any(test, feature = "test"))]
 pub use settings::preference_help_keys;
 #[cfg(any(test, feature = "test"))]
 pub use skill::bundled_skills;
 pub use skill::{hash_tree, parse_skill};
 pub use theme::{
-    Color, Highlight, Look, MAX_THEME_BYTES, Palette, Radius, Space, TerminalColors, ThemeFile,
-    ThemeFileError, TypeSizes,
+    Color, Highlight, Look, MAX_THEME_BYTES, Palette, Space, TerminalColors, ThemeFile,
+    ThemeFileError,
 };
 pub use workspace::entity::{Environment, Project, Thread};
 pub use workspace::waiting::{Approval, Requester};
@@ -77,7 +77,7 @@ pub use workspace::{ConfirmRole, Permit, PluginDispatch, PluginRequest, UiDispat
 
 pub use lifecycle::open_workspace;
 #[cfg(any(test, feature = "test"))]
-pub use workspace::compat::{
+pub use workspace::test_support::{
     TestWorkspace, WeakTestWorkspace, open_test as open_test_workspace,
     register as register_test_workspace, reset as reset_test_workspace, set_event_pump,
 };

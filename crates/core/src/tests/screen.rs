@@ -1,6 +1,7 @@
 use std::path::Path;
 
-use gpui::TestAppContext;
+use crate::tests::test_support::TestAppContext;
+use crate::tests::test_support::kg_test;
 use kg_domain::*;
 use kg_store::{ScreenRow, Store};
 
@@ -20,7 +21,7 @@ fn the_saved_screen_uses_the_same_limits_as_a_resize() {
     assert_eq!(kg_terminal::SNAPSHOT_MAX, SCREEN_MAX_BYTES);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn confirmed_quit_stops_and_saves_the_screen(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
@@ -52,7 +53,7 @@ async fn confirmed_quit_stops_and_saves_the_screen(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_crash_while_a_program_runs_keeps_no_screen(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
@@ -102,7 +103,7 @@ async fn a_crash_while_a_program_runs_keeps_no_screen(cx: &mut TestAppContext) {
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_quit_returns_once_the_screen_is_saved(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
@@ -127,7 +128,7 @@ async fn a_quit_returns_once_the_screen_is_saved(cx: &mut TestAppContext) {
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_held_screen_save_keeps_the_quit_waiting(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
@@ -162,7 +163,7 @@ async fn a_held_screen_save_keeps_the_quit_waiting(cx: &mut TestAppContext) {
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_finished_program_keeps_its_screen_and_its_cause(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let started = finished_thread(&fixture, cx).await;
@@ -197,7 +198,7 @@ async fn a_finished_program_keeps_its_screen_and_its_cause(cx: &mut TestAppConte
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_failed_exit_keeps_the_screen_and_names_the_code(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let line = if cfg!(windows) {
@@ -225,7 +226,7 @@ async fn a_failed_exit_keeps_the_screen_and_names_the_code(cx: &mut TestAppConte
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_stopped_program_keeps_its_screen_across_a_restart(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
@@ -253,7 +254,7 @@ async fn a_stopped_program_keeps_its_screen_across_a_restart(cx: &mut TestAppCon
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_screen_limit_is_still_told_after_reopening(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let project = fixture.project.clone();
@@ -332,7 +333,7 @@ async fn a_screen_limit_is_still_told_after_reopening(cx: &mut TestAppContext) {
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn an_omission_is_announced_when_the_screen_settles(cx: &mut TestAppContext) {
     let note = "The screen was outside the geometry or the 4 MiB bound.";
     let fixture = Fixture::new(cx).await;
@@ -413,7 +414,7 @@ async fn an_omission_is_announced_when_the_screen_settles(cx: &mut TestAppContex
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_thread_left_starting_says_so_and_has_no_screen(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let project = fixture.project.clone();
@@ -441,7 +442,7 @@ async fn a_thread_left_starting_says_so_and_has_no_screen(cx: &mut TestAppContex
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_late_save_after_start_again_cannot_replace_the_new_run(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let line = if cfg!(windows) {
@@ -520,7 +521,7 @@ async fn a_late_save_after_start_again_cannot_replace_the_new_run(cx: &mut TestA
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn an_unsafe_screen_is_a_limit_after_reopening(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let project = fixture.project.clone();
@@ -640,7 +641,7 @@ fn saved_screen(dir: &Path, id: &ThreadId) -> Option<ScreenRow> {
         .find(|row| &row.thread_id == id)
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_sweep_deletes_saved_screens_only_when_it_releases_one(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let started = finished_thread(&fixture, cx).await;
@@ -657,7 +658,7 @@ async fn a_sweep_deletes_saved_screens_only_when_it_releases_one(cx: &mut TestAp
     assert!(saved_screen(fixture.dir.path(), &started.id).is_some());
 }
 
-#[gpui::test]
+#[kg_test]
 async fn starting_a_thread_does_not_delete_an_old_saved_screen(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let started = finished_thread(&fixture, cx).await;
@@ -672,7 +673,7 @@ async fn starting_a_thread_does_not_delete_an_old_saved_screen(cx: &mut TestAppC
     assert!(saved_screen(fixture.dir.path(), &started.id).is_some());
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_screen_of_a_long_archived_thread_is_dropped_at_start(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let project = fixture.project.clone();
@@ -713,7 +714,7 @@ async fn a_screen_of_a_long_archived_thread_is_dropped_at_start(cx: &mut TestApp
     drop(fixture);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_failed_screen_save_backs_off_instead_of_spinning(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let path = fixture.dir.path().join("kagan.sqlite3");

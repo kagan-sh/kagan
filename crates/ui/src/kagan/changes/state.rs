@@ -60,6 +60,7 @@ pub(in crate::kagan) struct Changes {
     pub(super) load: Task<()>,
     pub(super) badge_thread: Option<ThreadId>,
     pub(super) badge: Throttle,
+    pub(super) views: Throttle,
 }
 
 actions!(changes, [ActivateChange]);

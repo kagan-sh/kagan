@@ -1,8 +1,9 @@
 use super::{Fixture, op};
-use gpui::TestAppContext;
+use crate::tests::test_support::TestAppContext;
+use crate::tests::test_support::kg_test;
 use kg_domain::*;
 
-#[gpui::test]
+#[kg_test]
 async fn the_guide_contains_its_map(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let OpResult::Text(guide) = op(Op::Guide { chapter: None }, cx).await.unwrap() else {
@@ -11,7 +12,7 @@ async fn the_guide_contains_its_map(cx: &mut TestAppContext) {
     assert!(guide.contains(include_str!("../guide-map.md")));
 }
 
-#[gpui::test]
+#[kg_test]
 async fn the_customize_chapter_says_which_agents_get_instructions_and_how_to_reset_a_key(
     cx: &mut TestAppContext,
 ) {

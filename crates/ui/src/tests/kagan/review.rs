@@ -8,8 +8,6 @@ use kg_core::Workspace;
 use kg_domain::Op;
 use kg_kit::component::{ActiveTheme as _, ThemeMode};
 
-use crate::kagan::changes::POLL;
-
 use super::{
     click, committed_repo, git, label, open, open_lines, painted, repo_thread, run_in_project,
     run_shell, selected_of, show_panels, shows, value_of, wait_until,
@@ -76,7 +74,7 @@ pub(in crate::tests) fn two_changes(cx: &mut TestAppContext, window: AnyWindowHa
         .replace("line 2\n", "two changed\n")
         .replace("line 28\n", "twenty-eight changed\n");
     std::fs::write(repo.join("notes.txt"), edited).unwrap();
-    cx.executor().advance_clock(POLL);
+    crate::tests::kagan::refresh_open(cx);
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "change-notes.txt"));
 }
@@ -159,7 +157,7 @@ fn a_binary_file_says_so_and_shows_no_text(cx: &mut TestAppContext) {
     let (_kagan, window, data) = open(cx);
     let (_thread, repo) = repo_thread(cx, window, data.path());
     std::fs::write(repo.join("data.bin"), [0u8, 159, 146, 150]).unwrap();
-    cx.executor().advance_clock(POLL);
+    crate::tests::kagan::refresh_open(cx);
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "change-data.bin"));
     click(cx, window, "change-data.bin");
@@ -278,7 +276,7 @@ fn the_selected_scope_stays_filled_and_a_zero_count_is_blank(cx: &mut TestAppCon
     let (_kagan, window, data) = open(cx);
     let (_id, repo) = repo_thread(cx, window, data.path());
     std::fs::write(repo.join("fresh.txt"), "one\n").unwrap();
-    cx.executor().advance_clock(POLL);
+    crate::tests::kagan::refresh_open(cx);
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "change-fresh.txt"));
     assert_eq!(
@@ -293,7 +291,7 @@ fn the_selected_scope_stays_filled_and_a_zero_count_is_blank(cx: &mut TestAppCon
     assert!(!fresh.contains('0'), "{fresh}");
     assert!(!fresh.contains('−'), "{fresh}");
     click(cx, window, "changes-scope-branch");
-    cx.executor().advance_clock(POLL);
+    crate::tests::kagan::refresh_open(cx);
     cx.run_until_parked();
     assert_eq!(selected_of(cx, window, "changes-scope-branch"), Some(true));
     assert_eq!(
@@ -336,19 +334,19 @@ fn a_delayed_list_for_the_old_scope_does_not_replace_the_branch_list(cx: &mut Te
     show_panels(cx, window);
     click(cx, window, "changes-header");
     click(cx, window, "changes-scope-branch");
-    cx.executor().advance_clock(POLL);
+    crate::tests::kagan::refresh_open(cx);
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "change-notes.txt"));
     click(cx, window, "changes-scope-uncommitted");
-    cx.executor().advance_clock(POLL);
+    crate::tests::kagan::refresh_open(cx);
     cx.run_until_parked();
     std::fs::write(repo.join("other.txt"), "only uncommitted\n").unwrap();
-    cx.executor().advance_clock(POLL);
+    crate::tests::kagan::refresh_open(cx);
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "change-other.txt"));
     click(cx, window, "changes-scope-branch");
     let _ = std::fs::remove_file(repo.join("other.txt"));
-    cx.executor().advance_clock(POLL);
+    crate::tests::kagan::refresh_open(cx);
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "change-notes.txt"));
     assert!(!shows(cx, window, "change-other.txt"));
@@ -391,7 +389,7 @@ fn open_review_after_a_scope_switch_opens_a_listed_file(cx: &mut TestAppContext)
     wait_until(cx, |cx| shows(cx, window, "review"));
 
     click(cx, window, "review-scope-Branch");
-    cx.executor().advance_clock(POLL);
+    crate::tests::kagan::refresh_open(cx);
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "review-file-notes.txt"));
     assert!(shows(cx, window, "review"));
@@ -428,7 +426,7 @@ fn a_live_disk_update_resets_the_change_position(cx: &mut TestAppContext) {
         .unwrap()
         .replace("twenty-eight changed", "twenty-eight touched");
     std::fs::write(repo.join("notes.txt"), edited).unwrap();
-    cx.executor().advance_clock(POLL);
+    crate::tests::kagan::refresh_open(cx);
     cx.run_until_parked();
     wait_until(cx, |cx| {
         open_lines(cx, &kagan)
@@ -446,7 +444,7 @@ fn search_finds_multibyte_text_in_review_rows(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_thread, repo) = repo_thread(cx, window, data.path());
     std::fs::write(repo.join("notes.txt"), "one\n🔥 changed\n").unwrap();
-    cx.executor().advance_clock(POLL);
+    crate::tests::kagan::refresh_open(cx);
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "change-notes.txt"));
     click(cx, window, "change-notes.txt");
@@ -491,7 +489,7 @@ fn a_stale_file_read_does_not_replace_the_open_review(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let (_thread, repo) = repo_thread(cx, window, data.path());
     std::fs::write(repo.join("other.txt"), "only in other\n").unwrap();
-    cx.executor().advance_clock(POLL);
+    crate::tests::kagan::refresh_open(cx);
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "change-other.txt"));
 
@@ -550,7 +548,7 @@ fn a_long_diff_line_scrolls_horizontally(cx: &mut TestAppContext) {
     let tail = "x".repeat(40);
     let long = format!("{}{tail}", "x".repeat(760));
     std::fs::write(repo.join("notes.txt"), format!("one\n{long}\n")).unwrap();
-    cx.executor().advance_clock(POLL);
+    crate::tests::kagan::refresh_open(cx);
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "change-notes.txt"));
     click(cx, window, "change-notes.txt");
@@ -574,7 +572,7 @@ fn the_branch_scope_says_what_to_do_with_no_changes(cx: &mut TestAppContext) {
     let (_thread, repo) = repo_thread(cx, window, data.path());
     click(cx, window, "changes-header");
     std::fs::write(repo.join("notes.txt"), "one\n").unwrap();
-    cx.executor().advance_clock(POLL);
+    crate::tests::kagan::refresh_open(cx);
     cx.run_until_parked();
     wait_until(cx, |cx| shows(cx, window, "changes-empty"));
     click(cx, window, "changes-scope-branch");

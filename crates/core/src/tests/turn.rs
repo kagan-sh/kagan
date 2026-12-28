@@ -1,4 +1,5 @@
-use gpui::TestAppContext;
+use crate::tests::test_support::TestAppContext;
+use crate::tests::test_support::kg_test;
 use kg_domain::*;
 
 #[cfg(unix)]
@@ -18,7 +19,7 @@ use super::{
 };
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_natural_exit_cancels_the_questions_and_clears_busy(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let program = script(
@@ -74,7 +75,7 @@ async fn a_natural_exit_cancels_the_questions_and_clears_busy(cx: &mut TestAppCo
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_plain_title_after_a_spinner_records_waiting_once_per_reply(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let program = script(
@@ -159,7 +160,7 @@ async fn a_plain_title_after_a_spinner_records_waiting_once_per_reply(cx: &mut T
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_stop_during_a_spinner_ends_the_turn_as_interrupted(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let program = script(
@@ -197,7 +198,7 @@ async fn a_stop_during_a_spinner_ends_the_turn_as_interrupted(cx: &mut TestAppCo
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_quit_during_a_spinner_does_not_end_the_turn(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let program = script(
@@ -213,7 +214,7 @@ async fn a_quit_during_a_spinner_does_not_end_the_turn(cx: &mut TestAppContext) 
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_quit_while_a_plain_title_settles_does_not_end_the_turn(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let program = script(
@@ -256,7 +257,7 @@ async fn a_quit_while_a_plain_title_settles_does_not_end_the_turn(cx: &mut TestA
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn an_exit_during_a_spinner_ends_the_turn_as_failed(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let program = script(
@@ -284,7 +285,7 @@ async fn an_exit_during_a_spinner_ends_the_turn_as_failed(cx: &mut TestAppContex
     );
 }
 
-#[gpui::test]
+#[kg_test]
 async fn wait_for_a_missing_thread_is_not_found(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let error = op(
@@ -300,7 +301,7 @@ async fn wait_for_a_missing_thread_is_not_found(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn wait_on_an_ended_program_returns_at_once(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let started = expect_thread(fixture.run("/bin/sh -c \"printf done\""), cx).await;
@@ -315,7 +316,7 @@ async fn wait_on_an_ended_program_returns_at_once(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_quiet_program_is_not_busy_only_after_the_arm(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, "/bin/sh -c \"sleep 30\"", cx).await;
@@ -334,7 +335,7 @@ async fn a_quiet_program_is_not_busy_only_after_the_arm(cx: &mut TestAppContext)
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_timeout_leaves_the_thread_alone(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, "/bin/sh -c \"sleep 30\"", cx).await;
@@ -350,7 +351,7 @@ async fn a_timeout_leaves_the_thread_alone(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn an_exit_during_the_wait_names_exited_or_failed(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, "/bin/sh -c \"sleep 0.2; exit 0\"", cx).await;
@@ -367,7 +368,7 @@ async fn an_exit_during_the_wait_names_exited_or_failed(cx: &mut TestAppContext)
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn stop_during_the_wait_returns_exited(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, "/bin/sh -c \"sleep 30\"", cx).await;
@@ -380,7 +381,7 @@ async fn stop_during_the_wait_returns_exited(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn stop_while_starting_returns_exited(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, "/bin/sh -c \"sleep 30\"", cx).await;
@@ -398,7 +399,7 @@ async fn stop_while_starting_returns_exited(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn an_end_logged_before_the_wait_returns_when_the_row_changes(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     row_end_after_its_event(
@@ -420,7 +421,7 @@ async fn an_end_logged_before_the_wait_returns_when_the_row_changes(cx: &mut Tes
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_spinner_returns_waiting_only_after_the_quiet(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let program = script(
@@ -484,7 +485,7 @@ async fn a_spinner_returns_waiting_only_after_the_quiet(cx: &mut TestAppContext)
     assert_eq!(waiting_count(&id, cx).await, 1);
 }
 
-#[gpui::test]
+#[kg_test]
 async fn ask_for_a_missing_thread_is_not_found(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let error = op(
@@ -496,7 +497,7 @@ async fn ask_for_a_missing_thread_is_not_found(cx: &mut TestAppContext) {
     assert!(matches!(error, OpError::NotFound(_)), "{error}");
 }
 
-#[gpui::test]
+#[kg_test]
 #[cfg(unix)]
 async fn ask_with_a_blank_title_or_one_option_stores_nothing(cx: &mut TestAppContext) {
     let (_fixture, id) = sleeping(cx).await;
@@ -526,7 +527,7 @@ async fn ask_with_a_blank_title_or_one_option_stores_nothing(cx: &mut TestAppCon
     assert!(pending(&id, cx).await.is_empty());
 }
 
-#[gpui::test]
+#[kg_test]
 #[cfg(unix)]
 async fn ask_returns_the_answer_and_refuses_a_second_ask(cx: &mut TestAppContext) {
     let (fixture, id) = sleeping(cx).await;
@@ -583,7 +584,7 @@ async fn ask_returns_the_answer_and_refuses_a_second_ask(cx: &mut TestAppContext
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_busy_thread_that_goes_plain_is_done(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let dir = fixture.dir.path().join("titles");
@@ -615,7 +616,7 @@ async fn a_busy_thread_that_goes_plain_is_done(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_program_that_sets_no_spinner_title_is_never_busy(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let dir = fixture.dir.path().join("plain");
@@ -637,7 +638,7 @@ async fn a_program_that_sets_no_spinner_title_is_never_busy(cx: &mut TestAppCont
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn an_unknown_answer_option_leaves_the_question_open(cx: &mut TestAppContext) {
     let (fixture, id) = sleeping(cx).await;
     let ask = begin_ask(&id, "Ship it?", None, false, cx);
@@ -663,7 +664,7 @@ async fn an_unknown_answer_option_leaves_the_question_open(cx: &mut TestAppConte
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_plugin_question_is_not_one_for_a_person(cx: &mut TestAppContext) {
     let (fixture, id) = sleeping(cx).await;
     let _asked = cx.update(|cx| Workspace::ask(&id, "Ship it?".into(), ask_options(), cx));
@@ -674,7 +675,7 @@ async fn a_plugin_question_is_not_one_for_a_person(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn answering_the_same_question_twice_is_not_found(cx: &mut TestAppContext) {
     let (_fixture, id) = sleeping(cx).await;
     let ask = begin_ask(&id, "Ship it?", None, false, cx);
@@ -691,7 +692,7 @@ async fn answering_the_same_question_twice_is_not_found(cx: &mut TestAppContext)
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_claude_hook_opens_and_closes_the_turn_while_the_title_stays_quiet(
     cx: &mut TestAppContext,
 ) {
@@ -765,7 +766,7 @@ async fn a_claude_hook_opens_and_closes_the_turn_while_the_title_stays_quiet(
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_hook_turn_with_no_output_ends_after_the_silence_deadline(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let run = fixture.dir.path().join("hook-silence");
@@ -815,7 +816,7 @@ async fn run_clock(
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_quiet_agent_that_only_repaints_the_same_screen_ends_its_turn(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let dir = fixture.dir.path().join("repaint");
@@ -840,7 +841,7 @@ async fn a_quiet_agent_that_only_repaints_the_same_screen_ends_its_turn(cx: &mut
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_quiet_agent_turn_ends_after_its_output_stops(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let dir = fixture.dir.path().join("quiet");
@@ -856,7 +857,7 @@ async fn a_quiet_agent_turn_ends_after_its_output_stops(cx: &mut TestAppContext)
 }
 
 #[cfg(unix)]
-#[gpui::test]
+#[kg_test]
 async fn a_shell_that_takes_a_line_opens_no_turn(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let dir = fixture.dir.path().join("shell-line");

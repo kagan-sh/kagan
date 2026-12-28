@@ -9,11 +9,11 @@ use crate::tests::kagan::{
 // The serif face is one design-layer style: five product callers.
 #[test]
 fn the_serif_style_has_its_five_callers() {
-    fn scan(dir: &Path, root: &Path, users: &mut Vec<String>) {
+    fn scan(dir: &Path, root: &Path, prefix: &str, users: &mut Vec<String>) {
         for entry in std::fs::read_dir(dir).expect("the UI source tree reads") {
             let path = entry.expect("a source entry").path();
             if path.is_dir() {
-                scan(&path, root, users);
+                scan(&path, root, prefix, users);
                 continue;
             }
             if path.extension().is_none_or(|ext| ext != "rs") {
@@ -24,9 +24,11 @@ fn the_serif_style_has_its_five_callers() {
                 .expect("a file under the UI source")
                 .to_string_lossy()
                 .replace('\\', "/");
+            let relative = format!("{prefix}{relative}");
             if relative.starts_with("tests/")
                 || relative == "theme/mod.rs"
                 || relative == "design/mod.rs"
+                || relative == "ui-shared/design/mod.rs"
             {
                 continue;
             }
@@ -38,17 +40,19 @@ fn the_serif_style_has_its_five_callers() {
     }
 
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let shared = Path::new(env!("CARGO_MANIFEST_DIR")).join("../ui-shared/src");
     let mut users = Vec::new();
-    scan(&root, &root, &mut users);
+    scan(&root, &root, "", &mut users);
+    scan(&shared, &shared, "ui-shared/", &mut users);
     users.sort();
     assert_eq!(
         users,
         [
             "about.rs",
-            "design/page.rs",
             "kagan/shown/view.rs",
             "kagan/start/project.rs",
-            "kagan/start/render.rs"
+            "kagan/start/render.rs",
+            "ui-shared/design/page.rs"
         ],
         "the serif style is drawn outside its callers"
     );

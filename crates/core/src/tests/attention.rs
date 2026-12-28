@@ -1,4 +1,5 @@
-use gpui::TestAppContext;
+use crate::tests::test_support::TestAppContext;
+use crate::tests::test_support::kg_test;
 use kg_domain::{NotifyLevel, NotifyReason, ProjectId, ThreadId, ThreadNotify};
 
 use super::{Fixture, idle_thread};
@@ -64,7 +65,7 @@ fn only_notices_and_paused_automations_warrant_attention() {
     );
 }
 
-#[gpui::test]
+#[kg_test]
 async fn a_workspace_event_attention_reads_the_thread_and_global_level(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let id = ThreadId("thr_attention".into());
