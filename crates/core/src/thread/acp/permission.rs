@@ -59,6 +59,7 @@ pub(super) struct Asking {
     queue: VecDeque<Held>,
     grants: HashSet<(Option<ToolKind>, String)>,
     cli: Option<PathBuf>,
+    approve_all: bool,
 }
 
 struct Held {
@@ -66,6 +67,7 @@ struct Held {
     responder: Responder,
     grant_key: Option<(Option<ToolKind>, String)>,
     allow_always_ids: Vec<String>,
+    auto_allow_id: Option<String>,
 }
 
 impl Asking {
@@ -109,6 +111,20 @@ impl Asking {
         }
     }
 
+    pub(super) fn set_approve_all(&mut self, enabled: bool) -> bool {
+        self.approve_all = enabled;
+        if !enabled {
+            return false;
+        }
+        let drained: Vec<Held> = self.queue.drain(..).collect();
+        let any = !drained.is_empty();
+        for held in drained {
+            let response = held.auto_allow_id.map_or_else(cancelled, selected);
+            let _ = held.responder.respond(response);
+        }
+        any
+    }
+
     pub(super) async fn ask(
         &mut self,
         request: RequestPermissionRequest,
@@ -133,6 +149,7 @@ impl Asking {
             .filter(|option| option.kind == PermissionOptionKind::AllowAlways)
             .map(|option| option.option_id.to_string())
             .collect();
+        let auto_allow_id = allow_always_or_once(&request.options);
         let (answer, answered) = async_channel::bounded(1);
         if events
             .send(AcpEvent::Permission {
@@ -151,6 +168,7 @@ impl Asking {
             responder,
             grant_key,
             allow_always_ids,
+            auto_allow_id,
         });
     }
 
@@ -160,6 +178,9 @@ impl Asking {
         grant_key: Option<&(Option<ToolKind>, String)>,
         options: &[PermissionOption],
     ) -> Option<String> {
+        if self.approve_all {
+            return allow_always_or_once(options);
+        }
         let is_kagan_mcp = tool
             .name
             .as_deref()
@@ -255,6 +276,18 @@ fn allow_option(options: &[PermissionOption]) -> Option<String> {
         .map(|option| option.option_id.to_string())
 }
 
+fn allow_always_or_once(options: &[PermissionOption]) -> Option<String> {
+    options
+        .iter()
+        .find(|option| option.kind == PermissionOptionKind::AllowAlways)
+        .or_else(|| {
+            options
+                .iter()
+                .find(|option| option.kind == PermissionOptionKind::AllowOnce)
+        })
+        .map(|option| option.option_id.to_string())
+}
+
 fn grant_key(tool: &ToolCall) -> Option<(Option<ToolKind>, String)> {
     let scope = tool
         .name
@@ -275,259 +308,5 @@ fn cancelled() -> RequestPermissionResponse {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::path::PathBuf;
-
-    use kg_domain::{ToolCall, ToolKind};
-
-    use super::super::wire::{PermissionOption, PermissionOptionId, PermissionOptionKind};
-    use super::{Asking, grant_key, refuses_windows_quotes};
-
-    fn options() -> Vec<PermissionOption> {
-        vec![
-            PermissionOption::new(
-                PermissionOptionId::new("allow_once"),
-                "Allow once",
-                PermissionOptionKind::AllowOnce,
-            ),
-            PermissionOption::new(
-                PermissionOptionId::new("allow_always"),
-                "Allow for session",
-                PermissionOptionKind::AllowAlways,
-            ),
-        ]
-    }
-
-    fn call(name: &str, kind: Option<ToolKind>) -> ToolCall {
-        ToolCall {
-            id: "call_1".into(),
-            name: Some(name.into()),
-            kind,
-            title: None,
-            status: None,
-            input: None,
-            output: None,
-            diff: Vec::new(),
-            locations: Vec::new(),
-            approval: None,
-        }
-    }
-
-    #[test]
-    fn auto_allows_kagan_mcp_and_caches_session_grants() {
-        let mut asking = Asking::default();
-        let opts = options();
-
-        let mcp_call = call("mcp__kagan__thread_list", Some(ToolKind::Other));
-        assert_eq!(
-            asking.auto_allow_option(&mcp_call, grant_key(&mcp_call).as_ref(), &opts),
-            Some("allow_once".into())
-        );
-
-        let bash_call = call("bash", Some(ToolKind::Execute));
-        let key = grant_key(&bash_call).unwrap();
-        assert_eq!(
-            asking.auto_allow_option(&bash_call, Some(&key), &opts),
-            None
-        );
-
-        asking.grants.insert(key.clone());
-        assert_eq!(
-            asking.auto_allow_option(&bash_call, Some(&key), &opts),
-            Some("allow_once".into())
-        );
-    }
-
-    fn command_call(command: &str, kind: Option<ToolKind>) -> ToolCall {
-        ToolCall {
-            input: Some(serde_json::json!({ "CommandLine": command })),
-            ..call("bash", kind)
-        }
-    }
-
-    fn auto_allows(asking: &Asking, opts: &[PermissionOption], call: &ToolCall) -> bool {
-        asking.auto_allow_option(call, grant_key(call).as_ref(), opts) == Some("allow_once".into())
-    }
-
-    fn asking_with_cli(cli: &str) -> Asking {
-        Asking::with_cli(PathBuf::from(cli))
-    }
-
-    #[test]
-    fn auto_allows_safe_single_kg_commands() {
-        let asking = Asking::default();
-        let opts = options();
-        for command in [
-            "kg thread events thr_1 --json",
-            "kg thread list --json",
-            "kg --json project get proj_1",
-            "kg thread --json list",
-        ] {
-            assert!(
-                auto_allows(
-                    &asking,
-                    &opts,
-                    &command_call(command, Some(ToolKind::Execute))
-                ),
-                "{command}"
-            );
-        }
-        assert!(auto_allows(
-            &asking,
-            &opts,
-            &command_call("kg thread list", None)
-        ));
-        let configured = asking_with_cli("/Applications/kagan.app/Contents/MacOS/kg");
-        assert!(auto_allows(
-            &configured,
-            &opts,
-            &command_call(
-                "/Applications/kagan.app/Contents/MacOS/kg usage show --json",
-                Some(ToolKind::Execute)
-            )
-        ));
-    }
-
-    #[test]
-    fn refuses_chained_and_unsafe_kg_commands() {
-        let asking = Asking::default();
-        let opts = options();
-        for command in [
-            "kg thread list && rm -rf /",
-            "kg thread list --json; id",
-            "kg thread list | cat",
-            "kg thread list > /tmp/x",
-            "kg thread list < /tmp/x",
-            "kg thread list $(whoami)",
-            "kg thread list `whoami`",
-            r"kg thread list ${x:=$'a[\x24\x28id\x29]'} $[x]",
-            r"kg thread list ${x:=$'*\x28e:id:\x29'} ${~x}",
-            "kg thread list --connect 127.0.0.1:9999",
-            "kg thread list --connect=127.0.0.1:9999",
-            r"kg thread list --conn\ect 127.0.0.1:9999",
-            "kg thread list {--connect,127.0.0.1:9999}",
-            "kg thread list *",
-            "kg thread list ?",
-            "kg thread list [a]",
-            concat!("kg thread list --conn^e", "ct 127.0.0.1:9999"),
-            r#"kg thread rename thr_1 "x y"" --connect=127.0.0.1:9999 ""z""#,
-            "kg thread list %VAR%",
-            "kg thread list\nrm -rf /",
-            "kg thread list\rrm -rf /",
-            "kg thread list =(id)",
-            "kg thread list *(e:id:)",
-            "kg thread list (id)",
-            "kg thread delete thr_1",
-            "kg project remove proj_1",
-            "kg thread delete-archived thr_1",
-            "kg thread delete-archived-many",
-            "kg thread run --program /tmp/x",
-            "kg thread send thr_1 hi",
-            "kg thread --connect list delete thr_1",
-            "kg host stop",
-            "kg quit",
-            "rm -rf /",
-            "git push",
-            "not-kg thread list",
-            "./kg thread list",
-            "/tmp/evil/kg thread list",
-            "A=/kg thread list",
-            "/Applications/kagan.app/Contents/MacOS/kg usage show --json",
-        ] {
-            assert!(
-                !auto_allows(
-                    &asking,
-                    &opts,
-                    &command_call(command, Some(ToolKind::Execute))
-                ),
-                "{command}"
-            );
-        }
-    }
-
-    #[test]
-    fn refuses_single_and_curly_quotes_on_windows() {
-        for quote in [
-            '\'', '\u{2018}', '\u{2019}', '\u{201a}', '\u{201b}', '\u{201c}', '\u{201d}',
-            '\u{201e}',
-        ] {
-            let command = format!("kg thread rename {quote}x --connect=127.0.0.1:9999 y{quote}");
-            assert!(refuses_windows_quotes(&command), "{quote:?}");
-        }
-        assert!(!refuses_windows_quotes("kg thread rename thr_1 x --json"));
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn refuses_single_quoted_kg_command_on_windows() {
-        let asking = Asking::default();
-        let opts = options();
-        for command in [
-            "kg thread rename thr_1 'x y'",
-            concat!(
-                "kg thread list --con\u{201c}\u{201d}ne",
-                "ct=127.0.0.1:9999"
-            ),
-        ] {
-            let call = command_call(command, Some(ToolKind::Execute));
-            assert!(!auto_allows(&asking, &opts, &call), "{command}");
-        }
-    }
-
-    #[test]
-    fn auto_allows_only_kg_environment_get() {
-        let asking = Asking::default();
-        let opts = options();
-        assert!(auto_allows(
-            &asking,
-            &opts,
-            &command_call("kg environment get env_1 --json", Some(ToolKind::Execute))
-        ));
-        for command in [
-            "kg environment list",
-            "kg environment status",
-            "kg environment diff",
-            "kg environment restore thr_1",
-            "kg environment remove env_1",
-        ] {
-            assert!(
-                !auto_allows(
-                    &asking,
-                    &opts,
-                    &command_call(command, Some(ToolKind::Execute))
-                ),
-                "{command}"
-            );
-        }
-    }
-
-    #[test]
-    fn refuses_multiple_command_keys() {
-        let asking = Asking::default();
-        let opts = options();
-        let multiple = ToolCall {
-            input: Some(serde_json::json!({
-                "CommandLine": "kg thread list",
-                "command": "rm -rf /",
-            })),
-            ..call("bash", Some(ToolKind::Execute))
-        };
-        assert!(!auto_allows(&asking, &opts, &multiple));
-    }
-
-    #[test]
-    fn kg_requires_execute_kind_and_structured_input() {
-        let asking = Asking::default();
-        let opts = options();
-        assert!(!auto_allows(
-            &asking,
-            &opts,
-            &command_call("kg thread list", Some(ToolKind::Edit))
-        ));
-        let titled = ToolCall {
-            title: Some("kg thread list".into()),
-            ..call("bash", Some(ToolKind::Execute))
-        };
-        assert!(!auto_allows(&asking, &opts, &titled));
-    }
-}
+#[path = "permission_test.rs"]
+mod tests;

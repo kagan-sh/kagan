@@ -7,7 +7,7 @@ use gpui::{
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::tooltip::Tooltip;
 
-use super::{SpaceStep, TypeScale as _, space};
+use super::{SpaceStep, TypeScale as _, alpha, space};
 
 /// What a composer note tells the person.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,6 +37,13 @@ impl Tone {
             Self::Failed => cx.theme().danger,
         }
     }
+}
+
+pub(crate) fn warning_surface(cx: &App) -> (Hsla, Hsla) {
+    (
+        cx.theme().warning.opacity(alpha::BANNER_FILL),
+        cx.theme().warning.opacity(alpha::BANNER_EDGE),
+    )
 }
 
 /// One line under the composer, in one tone.

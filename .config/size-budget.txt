@@ -44,7 +44,8 @@ crates/ui/src/kagan/sidebar/list.rs 540
 crates/ui/src/theme/catalog.rs 777
 crates/ui/src/kagan/chat.rs 172
 crates/ui/src/kagan/chat/edit.rs 787
-crates/domain/src/event.rs 618
+# Cost: approve-all mode adds the mode helpers and risk rule to crates/domain/src/event.rs (ceiling 673).
+crates/domain/src/event.rs 673
 crates/domain/src/op/thread.rs 508
 crates/store/src/store/thread.rs 720
 crates/ui/src/kagan/chat/part.rs 995

@@ -2672,6 +2672,89 @@ fn a_mode_that_asks_nothing_is_risky() {
 }
 
 #[test]
+fn approve_all_is_recognised_in_its_forms_and_is_risky() {
+    for value in ["approve_all", "approve-all", "approve all", "APPROVE_ALL"] {
+        assert!(crate::is_approve_all_mode(value), "{value}");
+    }
+    for value in ["approval all", "approve", "approved_all", ""] {
+        assert!(!crate::is_approve_all_mode(value), "{value}");
+    }
+    for value in ["approve_all", "approve-all", "approve all", "Approve all"] {
+        assert!(crate::ModeRisk::of(value, ""), "{value}");
+        assert!(crate::ModeRisk::of("", value), "{value}");
+    }
+    assert!(crate::ModeRisk::of(crate::APPROVE_ALL_MODE, "Approve all"));
+}
+
+#[test]
+fn ensure_approve_all_mode_appends_to_a_native_mode_list_once() {
+    let mut options = vec![crate::ThreadOption {
+        id: crate::MODE_CATEGORY.into(),
+        name: "Mode".into(),
+        category: Some(crate::MODE_CATEGORY.into()),
+        description: None,
+        value: "default".into(),
+        values: vec![crate::ThreadOptionValue {
+            value: "default".into(),
+            name: "Default".into(),
+            description: None,
+        }],
+    }];
+    crate::ensure_approve_all_mode(&mut options);
+    crate::ensure_approve_all_mode(&mut options);
+    assert_eq!(options.len(), 1);
+    let values = &options[0].values;
+    assert_eq!(values.len(), 2);
+    assert_eq!(values[1].value, crate::APPROVE_ALL_MODE);
+    assert_eq!(values[1].name, "Approve all");
+    assert_eq!(
+        values[1].description.as_deref(),
+        Some("Force-bypass all approvals and sandbox prompts for this agent.")
+    );
+}
+
+#[test]
+fn ensure_approve_all_mode_adds_a_synthetic_mode_without_one() {
+    let mut options = vec![crate::ThreadOption {
+        id: "model".into(),
+        name: "Model".into(),
+        category: Some("model".into()),
+        description: None,
+        value: "sonnet".into(),
+        values: vec![crate::ThreadOptionValue {
+            value: "sonnet".into(),
+            name: "Sonnet".into(),
+            description: None,
+        }],
+    }];
+    crate::ensure_approve_all_mode(&mut options);
+    assert_eq!(options.len(), 2);
+    let mode = &options[0];
+    assert_eq!(mode.id, crate::MODE_CATEGORY);
+    assert_eq!(mode.name, "Mode");
+    assert_eq!(mode.category.as_deref(), Some(crate::MODE_CATEGORY));
+    assert_eq!(
+        mode.description.as_deref(),
+        Some("Permission mode for this agent.")
+    );
+    assert_eq!(mode.value, "default");
+    let values: Vec<(&str, &str)> = mode
+        .values
+        .iter()
+        .map(|value| (value.value.as_str(), value.name.as_str()))
+        .collect();
+    assert_eq!(
+        values,
+        [("default", "Default"), ("approve_all", "Approve all")]
+    );
+    assert_eq!(
+        mode.values[0].description.as_deref(),
+        Some("Ask before edits and commands, per your permission settings.")
+    );
+    assert_eq!(mode.values[1], crate::approve_all_option_value());
+}
+
+#[test]
 fn cursor_ids_are_short_plain_text() {
     assert_eq!(
         "c_1".parse::<Cursor>().unwrap().as_str(),

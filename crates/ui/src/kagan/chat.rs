@@ -23,6 +23,7 @@ mod meridian;
 mod mermaid;
 mod message;
 mod mode;
+mod mode_switch;
 mod option_menu;
 mod part;
 mod picker;

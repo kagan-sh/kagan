@@ -4,6 +4,7 @@ use kg_domain::{EventKind, NoticeSeverity, OpError, Role, ThreadId};
 use kg_terminal::Exit;
 
 use super::EditOutcome;
+use super::control::withdraw_questions;
 use super::cursor::cursor_event;
 use super::end::turn_done;
 use super::event::AcpEvent;
@@ -281,6 +282,7 @@ async fn record(
             options,
             answer,
         } => permission(handle, id, tool, options, answer).await,
+        AcpEvent::PermissionsCleared => withdraw_questions(handle, id).await,
         AcpEvent::TurnDone { outcome, error } => turn_done(handle, id, outcome, error).await,
         AcpEvent::Cursor(cursor) => cursor_event(handle, id, cursor).await,
         AcpEvent::Ended { exit, error } => agent_ended(handle, id, exit, error).await,

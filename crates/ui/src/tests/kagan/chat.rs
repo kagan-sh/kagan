@@ -4584,6 +4584,134 @@ fn the_chip_names_the_mode_the_agent_runs_in(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn approve_all_sits_below_a_divider_with_a_no_prompts_pill(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(
+        cx,
+        vec![mode(
+            "default",
+            &[("default", "Manual"), ("approve_all", "Approve all")],
+        )],
+    );
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode"));
+    click(cx, window, "chat-option-mode");
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode-approve_all"));
+    assert!(shows(cx, window, "chat-option-mode-divider"));
+    assert!(shows(cx, window, "chat-option-mode-approve_all-risk"));
+    assert_eq!(
+        value_of(cx, window, "chat-option-mode-approve_all-risk-pill").as_deref(),
+        Some("No prompts")
+    );
+    assert!(
+        row_top(cx, window, "chat-option-mode-default")
+            < row_top(cx, window, "chat-option-mode-divider")
+    );
+    assert!(
+        row_top(cx, window, "chat-option-mode-divider")
+            < row_top(cx, window, "chat-option-mode-approve_all")
+    );
+}
+
+fn pick_mode_while_working(cx: &mut TestAppContext, window: AnyWindowHandle, row: &str) {
+    wait_until(cx, |cx| shows(cx, window, "chat-option-mode"));
+    click(cx, window, "chat-option-mode");
+    wait_until(cx, |cx| shows(cx, window, row));
+    click(cx, window, row);
+    wait_until(cx, |cx| shows(cx, window, "chat-mode-switch"));
+}
+
+fn show_busy_mode_chat(cx: &mut TestAppContext) -> (AnyWindowHandle, tempfile::TempDir) {
+    let (_kagan, window, data) = show_busy_chat(
+        cx,
+        vec![mode(
+            "default",
+            &[
+                ("default", "Manual"),
+                ("plan", "Plan"),
+                ("approve_all", "Approve all"),
+            ],
+        )],
+    );
+    (window, data)
+}
+
+#[gpui::test]
+fn a_mode_changed_while_working_offers_apply_now_or_next_message(cx: &mut TestAppContext) {
+    let (window, _data) = show_busy_mode_chat(cx);
+    let id = ThreadId("thr_chat".into());
+    pick_mode_while_working(cx, window, "chat-option-mode-plan");
+    assert_eq!(
+        value_of(cx, window, "chat-mode-switch").as_deref(),
+        Some("Switch to Plan while agent is running?")
+    );
+    assert!(!shows(cx, window, "chat-note"));
+    assert_eq!(
+        value_of(cx, window, "chat-option-mode").as_deref(),
+        Some("Manual")
+    );
+    click(cx, window, "chat-mode-switch-next");
+    wait_until(cx, |cx| !shows(cx, window, "chat-mode-switch"));
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-option-mode").as_deref() == Some("Manual → Plan (next)")
+    });
+    cx.update(|cx| {
+        kg_core::Workspace::global(cx)
+            .update(cx, |workspace, cx| workspace.pretend_idle_chat(&id, cx));
+    });
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-option-mode").as_deref() == Some("Manual")
+    });
+}
+
+#[gpui::test]
+fn a_busy_mode_banner_applies_now_or_cancels_and_risky_uses_no_dialog(cx: &mut TestAppContext) {
+    let (window, _data) = show_busy_mode_chat(cx);
+    pick_mode_while_working(cx, window, "chat-option-mode-approve_all");
+    assert!(!dialog(cx, window));
+    assert_eq!(
+        value_of(cx, window, "chat-mode-switch").as_deref(),
+        Some("Switch to Approve all while agent is running?")
+    );
+    click(cx, window, "chat-mode-switch-cancel");
+    wait_until(cx, |cx| !shows(cx, window, "chat-mode-switch"));
+    assert_eq!(
+        value_of(cx, window, "chat-option-mode").as_deref(),
+        Some("Manual")
+    );
+
+    pick_mode_while_working(cx, window, "chat-option-mode-plan");
+    cx.simulate_keystrokes(window, "escape");
+    cx.run_until_parked();
+    wait_until(cx, |cx| !shows(cx, window, "chat-mode-switch"));
+
+    pick_mode_while_working(cx, window, "chat-option-mode-plan");
+    click(cx, window, "chat-mode-switch-now");
+    wait_until(cx, |cx| !shows(cx, window, "chat-mode-switch"));
+}
+
+#[gpui::test]
+fn a_queued_mode_applies_before_the_next_message(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = show_busy_chat(
+        cx,
+        vec![mode("default", &[("default", "Manual"), ("plan", "Plan")])],
+    );
+    pick_mode_while_working(cx, window, "chat-option-mode-plan");
+    click(cx, window, "chat-mode-switch-next");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-option-mode").as_deref() == Some("Manual → Plan (next)")
+    });
+    let chat = chat_view(cx, &kagan);
+    cx.update_window(window, |_, window, cx| {
+        chat.update(cx, |chat, cx| chat.set_draft("next".into(), window, cx));
+    })
+    .unwrap();
+    wait_until(cx, |cx| disabled(cx, window, "chat-send") == Some(false));
+    click(cx, window, "chat-send");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-option-mode").as_deref() == Some("Manual")
+    });
+}
+
+#[gpui::test]
 fn a_stopped_chat_offers_no_mode_chip(cx: &mut TestAppContext) {
     let (_kagan, window, _data) =
         show_chat_with(cx, vec![mode("default", &[("default", "Manual")])]);

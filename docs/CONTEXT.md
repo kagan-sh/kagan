@@ -282,6 +282,8 @@ Backend	Provider
 # term	path_contains	line_contains	reason
 Backend	usage/codex	backend-api	ChatGPT's own usage endpoint path
 Sandbox	picker.rs	sandbox	Provider permission sandbox wording
+Sandbox	crates/domain/src/event.rs	Force-bypass all approvals and sandbox prompts	The Approve all mode's description names the agent's permission prompts
+Sandbox	crates/domain/src/tests.rs	Force-bypass all approvals and sandbox prompts	The Approve all mode's description test copy
 Sandbox	tests/app/commands.rs	sandbox	Provider permission test copy
 Sandbox	plugins/src/runtime/files.rs	sandbox	tempdir variable in path tests
 Scratch	kagan/browser	*	Browser session kept for the window when no thread is shown

@@ -21,6 +21,7 @@ type Menu = dyn Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu
 #[derive(Clone, Copy)]
 enum Kind {
     Primary,
+    Warning,
     Secondary,
     Quiet,
     Link,
@@ -30,6 +31,7 @@ impl Kind {
     fn kit(self) -> fn(KitButton) -> KitButton {
         match self {
             Self::Primary => KitButton::primary,
+            Self::Warning => KitButton::warning,
             Self::Secondary => KitButton::outline,
             Self::Quiet => KitButton::ghost,
             Self::Link => KitButton::link,
@@ -105,6 +107,10 @@ impl Button {
 
     pub(crate) fn primary(id: impl Into<SharedString>, label: impl Into<SharedString>) -> Self {
         Self::with_kind(Kind::Primary, id, label)
+    }
+
+    pub(crate) fn warning(id: impl Into<SharedString>, label: impl Into<SharedString>) -> Self {
+        Self::with_kind(Kind::Warning, id, label)
     }
 
     pub(crate) fn secondary(id: impl Into<SharedString>, label: impl Into<SharedString>) -> Self {

@@ -578,6 +578,58 @@ pub struct ThreadCommand {
 /// The category, and the option id, ACP gives a session's modes.
 pub const MODE_CATEGORY: &str = "mode";
 
+pub const APPROVE_ALL_MODE: &str = "approve_all";
+
+#[must_use]
+pub fn is_approve_all_mode(value: &str) -> bool {
+    matches!(
+        value.to_ascii_lowercase().as_str(),
+        "approve_all" | "approve-all" | "approve all"
+    )
+}
+
+#[must_use]
+pub fn approve_all_option_value() -> ThreadOptionValue {
+    ThreadOptionValue {
+        value: APPROVE_ALL_MODE.into(),
+        name: "Approve all".into(),
+        description: Some("Force-bypass all approvals and sandbox prompts for this agent.".into()),
+    }
+}
+
+pub fn ensure_approve_all_mode(options: &mut Vec<ThreadOption>) {
+    if let Some(mode) = options.iter_mut().find(|option| option.is_mode()) {
+        if !mode
+            .values
+            .iter()
+            .any(|value| is_approve_all_mode(&value.value))
+        {
+            mode.values.push(approve_all_option_value());
+        }
+        return;
+    }
+    options.insert(
+        0,
+        ThreadOption {
+            id: MODE_CATEGORY.into(),
+            name: "Mode".into(),
+            description: Some("Permission mode for this agent.".into()),
+            category: Some(MODE_CATEGORY.into()),
+            value: "default".into(),
+            values: vec![
+                ThreadOptionValue {
+                    value: "default".into(),
+                    name: "Default".into(),
+                    description: Some(
+                        "Ask before edits and commands, per your permission settings.".into(),
+                    ),
+                },
+                approve_all_option_value(),
+            ],
+        },
+    );
+}
+
 /// The one rule that decides whether an option lets the agent act without asking. ACP carries no
 /// risk flag, so a word in the option's id or name decides, for every agent alike.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -588,6 +640,9 @@ impl ModeRisk {
     /// so `full-access` and `full access` agree.
     #[must_use]
     pub fn of(id: &str, name: &str) -> bool {
+        if is_approve_all_mode(id) || is_approve_all_mode(name) {
+            return true;
+        }
         let read = |text: &str| {
             text.to_lowercase()
                 .replace(['-', '_'], " ")

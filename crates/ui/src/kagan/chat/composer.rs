@@ -155,6 +155,7 @@ pub(super) fn composer(
     let queued = super::queue::rows(view, cx);
     let place = place(view, &shown, &hint, window, cx);
     let picker = super::picker::card(view, &cx.weak_entity(), cx);
+    let switch = super::mode_switch::banner(view, cx);
     // Column width is measured at paint, so defer a notify to rewrap the prompt on the next frame.
     let prompt = view.prompt.clone();
     let measured = cx.weak_entity();
@@ -187,6 +188,7 @@ pub(super) fn composer(
                 .children(cards)
                 .children(queued)
                 .children(picker)
+                .children(switch)
                 .child(place)
                 .children(context_row(view, window, cx)),
         )

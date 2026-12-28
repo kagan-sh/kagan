@@ -67,6 +67,12 @@ pub(crate) fn brand(cx: &gpui::App) -> gpui::Hsla {
     token_color(palette_tokens(cx).accent)
 }
 
+pub(crate) fn hairline(cx: &gpui::App) -> gpui::Div {
+    use gpui::Styled as _;
+    use kg_kit::component::ActiveTheme as _;
+    gpui::div().w_full().h(gpui::px(1.)).bg(cx.theme().border)
+}
+
 pub(crate) fn drawer_shadow(cx: &gpui::App) -> gpui::Hsla {
     let state = crate::theme::ThemeState::global(cx);
     let state = state.read(cx);
