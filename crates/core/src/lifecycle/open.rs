@@ -9,7 +9,6 @@ use crate::bus::CoreEventBus;
 use crate::common::now;
 use crate::host::database::{Database, Result};
 use crate::runtime::{OrderedRuntime, Runtime, RuntimeTask};
-use crate::update::Updater;
 use crate::workspace::{
     Envelope, News, Request, WeakWorkspace, WorkspaceCx, WorkspaceHandle, open_data,
 };
@@ -73,7 +72,6 @@ fn open_inner(
         database
             .call(crate::lifecycle::recovery::interrupted)
             .await?;
-        let updater = Updater::install(&database, &runtime);
         let (requests, incoming) = async_channel::unbounded::<Envelope>();
         let bus = CoreEventBus::default();
         let preferences = crate::bus::PreferenceBus::default();
@@ -100,12 +98,12 @@ fn open_inner(
             freeing_space: false,
             archived_delete_questions: BTreeSet::new(),
             diffs: crate::diff::Cache::new(),
-            updater,
             saved_programs: Vec::new(),
             saved_icons: BTreeMap::new(),
             saved_icon_stamps: BTreeMap::new(),
             keymap: kg_domain::Keymap::default(),
             keymap_error: None,
+            keymap_handler: None,
             plugins: None,
             #[cfg(any(test, feature = "test"))]
             program_environment: None,
@@ -220,7 +218,6 @@ async fn sweep_each_second(weak: WeakWorkspace, runtime: &Runtime) {
 async fn resume(workspace: &WorkspaceHandle) -> Result<()> {
     workspace.refresh().await?;
     crate::environment::drop_expired_screens(workspace).await?;
-    crate::settings::remember_keymap(workspace).await?;
     workspace.submit(Request::Leftovers).await?;
     crate::thread::queue::recover(workspace).await?;
     crate::lifecycle::recovery::resume_programs(workspace).await

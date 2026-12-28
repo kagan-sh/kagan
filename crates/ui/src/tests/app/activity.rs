@@ -1,6 +1,7 @@
 use crate::updater::Updater;
 use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
-use kg_core::{Target, Workspace, WorkspaceEvent};
+use kg_core::{Workspace, WorkspaceEvent};
+use kg_domain::InstallKind;
 use kg_domain::{
     Event, EventKind, Op, PluginId, PluginOp, ProjectId, ThreadId, ThreadOp, Timestamp,
     TurnOutcome, UpdateState,
@@ -190,7 +191,7 @@ fn open_log(cx: &mut TestAppContext, window: AnyWindowHandle) {
     wait_until(cx, |cx| shows(cx, window, "activity-log"));
 }
 
-fn offer_update(cx: &mut TestAppContext, dir: &std::path::Path) {
+fn offer_update(cx: &mut TestAppContext, _dir: &std::path::Path) {
     cx.update(|cx| {
         Updater::global(cx).update(cx, |updater, cx| {
             updater.use_state(
@@ -199,7 +200,7 @@ fn offer_update(cx: &mut TestAppContext, dir: &std::path::Path) {
                     notes: String::new(),
                     notes_markdown: None,
                 },
-                Target::find("macos", &dir.join("kagan"), None, None, &[]),
+                InstallKind::Other,
                 cx,
             );
         });

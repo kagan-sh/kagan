@@ -1,5 +1,5 @@
-use std::io::{BufRead, BufReader, Cursor, Read as _, Seek};
-use std::path::Path;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
 
 use kg_domain::{
     OpError, OpResult, PreviewCut, PreviewFile, PreviewImageFormat, PreviewKind, PreviewOp,
@@ -20,17 +20,23 @@ const PNG: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
 const JPEG: [u8; 3] = [0xff, 0xd8, 0xff];
 
 pub(crate) async fn run(database: Database, op: PreviewOp, runtime: &Runtime) -> Result<OpResult> {
-    let PreviewOp::Show { thread_id, path } = op;
-    let root = match &thread_id {
-        Some(id) => Some(database.ready_environment(id).await?.path),
+    let thread_id = match &op {
+        PreviewOp::Show { thread_id, .. } | PreviewOp::Image { thread_id, .. } => thread_id.clone(),
+    };
+    let root = match thread_id {
+        Some(id) => Some(database.ready_environment(&id).await?.path),
         None => None,
     };
     runtime
-        .spawn_blocking(move || read(root.as_deref(), &path).map(OpResult::Preview))
+        .spawn_blocking(move || match op {
+            PreviewOp::Show { path, .. } => read(root.as_deref(), &path).map(OpResult::Preview),
+            PreviewOp::Image { path, .. } => read_image(root.as_deref(), &path)
+                .map(|(format, bytes)| OpResult::PreviewImage { format, bytes }),
+        })
         .await
 }
 
-fn read(root: Option<&Path>, named: &str) -> Result<PreviewFile> {
+fn resolve(root: Option<&Path>, named: &str) -> Result<(PathBuf, String)> {
     let root = root
         .map(dunce::canonicalize)
         .transpose()
@@ -67,15 +73,50 @@ fn read(root: Option<&Path>, named: &str) -> Result<PreviewFile> {
     if !metadata.is_file() {
         return Err(OpError::Invalid(format!("{named} is not a regular file")));
     }
-    let size = metadata.len();
     let shown = shown(root.as_deref(), &absolute, named);
+    Ok((absolute, shown))
+}
+
+fn read(root: Option<&Path>, named: &str) -> Result<PreviewFile> {
+    let (absolute, path) = resolve(root, named)?;
+    let metadata = std::fs::metadata(&absolute)?;
+    let size = metadata.len();
     let kind = kind(&absolute, size)?;
     Ok(PreviewFile {
-        path: shown,
+        path,
         absolute,
         bytes: size,
         kind,
     })
+}
+
+fn read_image(root: Option<&Path>, named: &str) -> Result<(PreviewImageFormat, Vec<u8>)> {
+    let (absolute, _) = resolve(root, named)?;
+    let metadata = std::fs::metadata(&absolute)?;
+    let size = metadata.len();
+    if size > IMAGE_LIMIT {
+        return Err(OpError::Invalid(format!(
+            "{named} is larger than {} MiB",
+            IMAGE_LIMIT >> 20
+        )));
+    }
+    let bytes = head(&absolute, IMAGE_LIMIT + 1)?;
+    if bytes.len() as u64 > IMAGE_LIMIT {
+        return Err(OpError::Invalid(format!(
+            "{named} is larger than {} MiB",
+            IMAGE_LIMIT >> 20
+        )));
+    }
+    let format = image_format(&bytes)
+        .ok_or_else(|| OpError::Invalid(format!("{named} is not a PNG or JPEG image")))?;
+    let (width, height) = image_size(&bytes)
+        .ok_or_else(|| OpError::Invalid(format!("{named} could not be read as an image")))?;
+    if u64::from(width) * u64::from(height) > PIXEL_LIMIT {
+        return Err(OpError::Invalid(format!(
+            "{width}×{height} is too many pixels to preview."
+        )));
+    }
+    Ok((format, bytes))
 }
 
 fn shown(root: Option<&Path>, absolute: &Path, named: &str) -> String {
@@ -238,27 +279,6 @@ fn head(path: &Path, limit: u64) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// The bytes of an image the window draws, under `PreviewOp::Show`'s caps and `root`'s boundary.
-#[must_use]
-pub fn preview_image(root: Option<&Path>, absolute: &Path) -> Option<Vec<u8>> {
-    let absolute = dunce::canonicalize(absolute).ok()?;
-    if let Some(root) = root {
-        let root = dunce::canonicalize(root).ok()?;
-        if !absolute.starts_with(root) {
-            return None;
-        }
-    }
-    if !std::fs::metadata(&absolute).ok()?.is_file() {
-        return None;
-    }
-    let bytes = head(&absolute, IMAGE_LIMIT + 1).ok()?;
-    if bytes.len() as u64 > IMAGE_LIMIT {
-        return None;
-    }
-    let (width, height) = image_size(&bytes)?;
-    (u64::from(width) * u64::from(height) <= PIXEL_LIMIT).then_some(bytes)
-}
-
 /// Whether Preview can show `path` as text, Markdown, CSV or an image, without a full read.
 #[must_use]
 pub fn preview_supports(path: &Path) -> bool {
@@ -276,7 +296,6 @@ fn supports(absolute: &Path, size: u64) -> bool {
         return size <= IMAGE_LIMIT
             && std::fs::File::open(absolute)
                 .ok()
-                .map(BufReader::new)
                 .and_then(dimensions)
                 .is_some_and(|(width, height)| {
                     u64::from(width) * u64::from(height) <= PIXEL_LIMIT
@@ -375,16 +394,61 @@ pub fn human_size(bytes: u64) -> String {
     }
 }
 
-/// The pixel size a PNG or JPEG header names, for the caps check.
-#[must_use]
-pub fn image_size(bytes: &[u8]) -> Option<(u32, u32)> {
-    dimensions(Cursor::new(bytes))
+fn image_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    dimensions(std::io::Cursor::new(bytes))
 }
 
-fn dimensions<R: BufRead + Seek>(reader: R) -> Option<(u32, u32)> {
-    image::ImageReader::new(reader)
-        .with_guessed_format()
-        .ok()?
-        .into_dimensions()
-        .ok()
+fn dimensions<R: Read + Seek>(mut reader: R) -> Option<(u32, u32)> {
+    let mut png = [0u8; 24];
+    reader.read_exact(&mut png[..8]).ok()?;
+    if png[..8] == PNG {
+        reader.read_exact(&mut png[8..24]).ok()?;
+        if &png[12..16] != b"IHDR" {
+            return None;
+        }
+        let width = u32::from_be_bytes(png[16..20].try_into().ok()?);
+        let height = u32::from_be_bytes(png[20..24].try_into().ok()?);
+        return (width > 0 && height > 0).then_some((width, height));
+    }
+    if png[..3] != JPEG {
+        return None;
+    }
+    reader.seek(SeekFrom::Start(2)).ok()?;
+    loop {
+        let mut byte = [0u8; 1];
+        loop {
+            reader.read_exact(&mut byte).ok()?;
+            if byte[0] == 0xff {
+                break;
+            }
+        }
+        loop {
+            reader.read_exact(&mut byte).ok()?;
+            if byte[0] != 0xff {
+                break;
+            }
+        }
+        let marker = byte[0];
+        if marker == 0xd9 || marker == 0xda {
+            return None;
+        }
+        if marker == 0x01 || (0xd0..=0xd8).contains(&marker) {
+            continue;
+        }
+        let mut length = [0u8; 2];
+        reader.read_exact(&mut length).ok()?;
+        let length = usize::from(u16::from_be_bytes(length));
+        if length < 2 {
+            return None;
+        }
+        if matches!(marker, 0xc0..=0xc3 | 0xc5..=0xc7 | 0xc9..=0xcb | 0xcd..=0xcf) {
+            let mut sof = [0u8; 5];
+            reader.read_exact(&mut sof).ok()?;
+            let height = u32::from(u16::from_be_bytes([sof[1], sof[2]]));
+            let width = u32::from(u16::from_be_bytes([sof[3], sof[4]]));
+            return (width > 0 && height > 0).then_some((width, height));
+        }
+        let skip = i64::try_from(length - 2).ok()?;
+        reader.seek(SeekFrom::Current(skip)).ok()?;
+    }
 }

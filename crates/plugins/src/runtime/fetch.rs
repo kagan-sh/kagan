@@ -184,7 +184,7 @@ fn authorize(grants: &[Fetch], url: &Url, method: &str) -> Result<(), String> {
 fn execute(
     grants: &[Fetch],
     request: &Request,
-    cancel: &AtomicBool,
+    cancel: Arc<AtomicBool>,
 ) -> Result<kg_script::Response, HostError> {
     if cancel.load(Ordering::Acquire) {
         return Err(HostError::new("fetch cancelled").with_kind("cancelled"));

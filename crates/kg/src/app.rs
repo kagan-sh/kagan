@@ -288,6 +288,8 @@ pub(crate) fn run_headless(safe_mode: bool, host_port: Option<u16>) -> Result<()
         Some(location),
         runtime.clone(),
     ))?;
+    kg_ui::keymap::install(&workspace);
+    let updater = crate::update::Updater::install(&workspace)?;
     let plugins = if safe_mode {
         kg_plugins::init_safe_mode(workspace.clone(), runtime.clone())
     } else {
@@ -300,12 +302,22 @@ pub(crate) fn run_headless(safe_mode: bool, host_port: Option<u16>) -> Result<()
             }
         })
         .detach();
-    serve_requests(&incoming, &workspace, &runtime, true);
+    serve_requests(&incoming, &workspace, &runtime, true, Some(&updater));
     if let Some(host) = kg_plugins::PluginHost::try_global(&()) {
         futures::executor::block_on(host.quit());
     }
     workspace.end_programs();
     Ok(())
+}
+
+fn install_updater(workspace: &kg_core::WorkspaceHandle) -> Option<crate::update::Updater> {
+    match crate::update::Updater::install(workspace) {
+        Ok(updater) => Some(updater),
+        Err(error) => {
+            eprintln!("kg: updater: {error}");
+            None
+        }
+    }
 }
 
 async fn run_session(
@@ -343,12 +355,17 @@ async fn run_session(
             return;
         }
     };
+    let Some(updater) = install_updater(&workspace) else {
+        return;
+    };
     let request_workspace = workspace.clone();
     let request_runtime = runtime.clone();
+    let ui_updater = updater.clone();
     let plugins = cx.update(|cx| {
         kg_kit::init(cx);
         kg_ui::HostClient::install_in_process(cx, workspace.clone());
         kg_ui::init(cx);
+        kg_ui::install_updates(cx, std::sync::Arc::new(ui_updater));
         let subscription =
             kg_ui::HostClient::global(cx).subscribe_workspace_app(cx, |event, cx| {
                 if matches!(event, kg_core::WorkspaceEvent::Open) {
@@ -397,7 +414,13 @@ async fn run_session(
     })
     .detach();
     std::thread::spawn(move || {
-        serve_requests(&incoming, &request_workspace, &request_runtime, false);
+        serve_requests(
+            &incoming,
+            &request_workspace,
+            &request_runtime,
+            false,
+            Some(&updater),
+        );
     });
 }
 

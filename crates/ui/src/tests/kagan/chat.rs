@@ -3777,7 +3777,7 @@ fn a_held_synthetic_key_does_not_answer_on_the_replay_timer(cx: &mut TestAppCont
         .to_string(),
     )
     .unwrap();
-    cx.update(|cx| Workspace::global(cx).update(cx, Workspace::reload_keymap));
+    crate::tests::kagan::reload_keymap(cx);
     cx.run_until_parked();
 
     assert_enter_dropped(cx);

@@ -21,7 +21,7 @@ pub(crate) const MAX_CONCURRENT_NETWORK: usize = 4;
 const MAX_REDIRECTS: usize = 10;
 
 pub(crate) struct Network {
-    cancel: AtomicBool,
+    cancel: Arc<AtomicBool>,
     tokens: async_channel::Sender<()>,
     wait: async_channel::Receiver<()>,
 }
@@ -37,14 +37,14 @@ impl Network {
             let _ = tokens.try_send(());
         }
         Arc::new(Self {
-            cancel: AtomicBool::new(false),
+            cancel: Arc::new(AtomicBool::new(false)),
             tokens,
             wait,
         })
     }
 
-    pub(crate) fn cancel(&self) -> &AtomicBool {
-        &self.cancel
+    pub(crate) fn cancel(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.cancel)
     }
 
     pub(crate) fn close(&self) {
@@ -151,8 +151,6 @@ pub(crate) fn http_error(
         HttpError::InvalidHeader | HttpError::InvalidMethod | HttpError::UnsupportedUrl => {
             Some("invalid")
         }
-        HttpError::Curl(_) => Some("curl"),
-        HttpError::MissingCurl => Some("curl-missing"),
         HttpError::Io(_) | HttpError::NotListening(_) => Some("io"),
         HttpError::Malformed(_) | HttpError::Body(_) => Some("malformed"),
         HttpError::Sink(_) => Some("sink"),
@@ -279,7 +277,7 @@ fn authorize(url: &Url, grants: &[Download]) -> Result<u64, HostError> {
 fn request<'a>(
     grants: &[Download],
     limit: u64,
-    cancel: &'a AtomicBool,
+    cancel: Arc<AtomicBool>,
     resolve: &'a Resolver<'a>,
 ) -> HttpRequest<'a> {
     let allowed = grants.to_vec();
@@ -308,7 +306,7 @@ fn execute(
     relative: &Path,
     expected: [u8; 32],
     limit: u64,
-    cancel: &AtomicBool,
+    cancel: Arc<AtomicBool>,
 ) -> Result<HostValue, HostError> {
     let parent = relative
         .parent()

@@ -9,6 +9,7 @@
 mod app;
 mod automations;
 pub(crate) mod kagan;
+mod keymap;
 mod plugin;
 mod presentation;
 mod settings;

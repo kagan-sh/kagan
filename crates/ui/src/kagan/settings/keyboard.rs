@@ -99,7 +99,7 @@ fn built_in_groups(
     window: &mut Window,
     cx: &mut Context<Kagan>,
 ) -> Vec<Group> {
-    let warnings = kg_core::keymap_warnings(keymap, kg_domain::KeyPlatform::host());
+    let warnings = crate::keymap::keymap_warnings(keymap, kg_domain::KeyPlatform::host());
     let mut built_in: [Vec<Shortcut>; 5] = std::array::from_fn(|_| Vec::new());
     // Every built-in is listed, even one with no key, so a removed key can be bound again.
     for shortcut in SHORTCUTS {
@@ -269,7 +269,7 @@ fn labels_with(commands: &[(PluginId, String, Vec<CommandContribution>)]) -> Lab
 
 fn fixed_note(action: &str, keymap: &Keymap) -> Option<String> {
     let platform = kg_domain::KeyPlatform::host();
-    let owner = kg_core::fixed_owner(keymap.binding(action)?, platform)?;
+    let owner = crate::keymap::fixed_owner(keymap.binding(action)?, platform)?;
     let chord = FIXED_KEYS
         .iter()
         .find(|key| key.name == owner)

@@ -11,8 +11,8 @@ pub(crate) use requests::{contained, handle, spawn_remove_project};
 use std::path::PathBuf;
 
 use kg_domain::{
-    AutomationOp, EnvironmentOp, KeymapOp, MessageOrigin, NotifyOp, Op, OpResult, PreferenceOp,
-    ProgramOp, ProjectOp, SettingsOp, Sidebar, TerminalOp, ThemeOp, ThreadOp, UpdateOp,
+    AutomationOp, EnvironmentOp, KeymapOp, MessageOrigin, NotifyOp, Op, OpError, OpResult,
+    PreferenceOp, ProgramOp, ProjectOp, SettingsOp, Sidebar, TerminalOp, ThemeOp, ThreadOp,
     order_sidebar_projects,
 };
 
@@ -22,7 +22,7 @@ use crate::host::program::ProgramEnvironment;
 use crate::project::section::section;
 use crate::project::{add_project, remove as remove_project};
 use crate::runtime::Runtime;
-use crate::settings::{keymap, preference, theme};
+use crate::settings::{preference, theme};
 use crate::thread::dispatch_thread;
 use crate::workspace::WorkspaceHandle;
 use crate::{PluginRequest, Requester};
@@ -118,7 +118,9 @@ pub(crate) async fn execute(
             crate::preview::run(database, op, &runtime).await
         }
         Op::Diagnostics(op) => crate::dispatch::diagnostics::export(handle, op).await,
-        Op::Update(op) => update_op(handle, op).await,
+        Op::Update(_) => Err(OpError::Failed(
+            "updates are handled by the kagan app".into(),
+        )),
         Op::Thread(op) => dispatch_thread(handle, database, op, requester, origin).await,
         Op::Automation(op) => crate::automation::run(handle, database, op, requester).await,
         Op::Section(op) => section(handle, database, op).await,
@@ -130,14 +132,11 @@ pub(crate) async fn execute(
     }
 }
 
-async fn update_op(handle: &WorkspaceHandle, op: UpdateOp) -> Result<OpResult> {
-    let database = handle.database()?;
-    let updater = handle.read(|workspace, _| workspace.updater.clone())?;
-    if op == UpdateOp::Check {
-        updater.check().await?;
-    }
-    let automatic = crate::update::automatic_on(&database).await;
-    Ok(OpResult::Update(updater.status(automatic)))
+async fn keymap(handle: &WorkspaceHandle, op: KeymapOp) -> Result<OpResult> {
+    let handler = handle
+        .read(|workspace, _| workspace.keymap_handler.clone())?
+        .ok_or_else(|| OpError::Failed("keymap operations need the desktop app".into()))?;
+    handler(handle.clone(), op).await
 }
 
 async fn program_op(

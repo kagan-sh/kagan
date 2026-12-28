@@ -84,6 +84,7 @@ fn a_daemon_quit_answers_and_stops_before_dispatching() {
         &fixture.workspace.handle,
         &fixture.workspace.runtime,
         true,
+        None,
     );
     assert_eq!(block_on(fixture.replied.recv()), Ok(Ok(OpResult::Done)));
     assert!(
@@ -105,7 +106,7 @@ fn a_socket_quit_still_dispatches_to_the_workspace() {
     let handle = workspace.handle.clone();
     let runtime = workspace.runtime.clone();
     let worker = std::thread::spawn(move || {
-        serve_requests(&incoming, &handle, &runtime, false);
+        serve_requests(&incoming, &handle, &runtime, false, None);
     });
     assert_eq!(block_on(replied.recv()), Ok(Ok(OpResult::Done)));
     let event = block_on(seen.recv()).unwrap_or_else(|error| panic!("{error}"));
@@ -189,7 +190,8 @@ fn snapshot_includes_standalone_approvals_and_answers_them() {
     let (requests, incoming) = async_channel::unbounded::<Request>();
     let handle = workspace.handle.clone();
     let runtime = workspace.runtime.clone();
-    let worker = std::thread::spawn(move || serve_requests(&incoming, &handle, &runtime, false));
+    let worker =
+        std::thread::spawn(move || serve_requests(&incoming, &handle, &runtime, false, None));
     let host = AppHost {
         requests,
         host_id: "test-host".into(),

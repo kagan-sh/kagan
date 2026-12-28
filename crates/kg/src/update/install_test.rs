@@ -120,12 +120,14 @@ fn an_appimage_stage_is_exclusive_and_private() {
     target.prepare().unwrap();
     let dest = target.staged.join("kagan.AppImage");
     std::os::unix::fs::symlink(dir.path().join("victim"), &dest).unwrap();
+    let mut first = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
+    std::io::Write::write_all(&mut first, b"new kagan").unwrap();
     assert!(
-        target.stage(b"new kagan").is_err(),
+        target.stage(first.path()).is_err(),
         "a planted link must not be followed"
     );
     std::fs::remove_file(&dest).unwrap();
-    let staged = target.stage(b"new kagan").unwrap();
+    let staged = target.stage(first.path()).unwrap();
     assert_eq!(staged, dest);
     assert_eq!(std::fs::read(&staged).unwrap(), b"new kagan");
     assert_eq!(
@@ -136,8 +138,10 @@ fn an_appimage_stage_is_exclusive_and_private() {
             & 0o777,
         0o700
     );
+    let mut second = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
+    std::io::Write::write_all(&mut second, b"newer kagan").unwrap();
     assert!(
-        target.stage(b"newer kagan").is_err(),
+        target.stage(second.path()).is_err(),
         "a second stage must not overwrite"
     );
 }
@@ -154,8 +158,12 @@ fn installer_staging_is_random_inside_a_private_dir() {
     let mut second = Target::find("windows", &exe, None, None, &[]);
     first.prepare().unwrap();
     let updates = first.staged.clone();
-    let one = first.stage(b"setup one").unwrap();
-    let two = second.stage(b"setup two").unwrap();
+    let mut one_file = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
+    std::io::Write::write_all(&mut one_file, b"setup one").unwrap();
+    let mut two_file = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
+    std::io::Write::write_all(&mut two_file, b"setup two").unwrap();
+    let one = first.stage(one_file.path()).unwrap();
+    let two = second.stage(two_file.path()).unwrap();
     assert_ne!(one, two, "each stage must pick a fresh name");
     for staged in [&one, &two] {
         assert_eq!(staged.parent().unwrap(), updates.as_path());
@@ -168,11 +176,14 @@ fn installer_staging_is_random_inside_a_private_dir() {
     first.prepare().unwrap();
     assert_eq!(first.staged, updates);
     let stale = updates.join(".kagan-update-stale.exe");
+    let stale_download = updates.join(".kagan-download-stale.exe");
     let kept = updates.join("keep-me.exe");
     std::fs::write(&stale, "stale").unwrap();
+    std::fs::write(&stale_download, "stale-download").unwrap();
     std::fs::write(&kept, "kept").unwrap();
     first.clean();
     assert!(!stale.exists(), "clean sweeps stale setups");
+    assert!(!stale_download.exists(), "clean sweeps stale downloads");
     assert!(!one.exists() && !two.exists(), "clean sweeps past stages");
     assert!(kept.exists(), "clean keeps other files");
     // SAFETY: restores the value this test replaced.
@@ -202,12 +213,16 @@ fn clean_leaves_a_planted_link_alone() {
     std::fs::write(&victim_file, "keep").unwrap();
     let file_link = dir.path().join(".kagan-update-evil-file");
     std::os::unix::fs::symlink(&victim_file, &file_link).unwrap();
+    let download_link = dir.path().join(".kagan-download-evil-file");
+    std::os::unix::fs::symlink(&victim_file, &download_link).unwrap();
     let stale = dir.path().join(".kagan-update-stale");
     std::fs::create_dir(&stale).unwrap();
+    let stale_download = dir.path().join(".kagan-download-stale");
+    std::fs::write(&stale_download, "stale").unwrap();
 
     target.clean();
 
-    for planted in [&link, &file_link] {
+    for planted in [&link, &file_link, &download_link] {
         assert!(
             std::fs::symlink_metadata(planted)
                 .unwrap()
@@ -219,6 +234,10 @@ fn clean_leaves_a_planted_link_alone() {
     assert_eq!(std::fs::read(victim.join("keep")).unwrap(), b"keep");
     assert_eq!(std::fs::read(&victim_file).unwrap(), b"keep");
     assert!(!stale.exists(), "a real leftover dir is still swept");
+    assert!(
+        !stale_download.exists(),
+        "a real leftover download is still swept"
+    );
 }
 #[test]
 fn a_windows_copy_without_an_uninstaller_is_other() {

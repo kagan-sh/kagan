@@ -15,26 +15,20 @@ url.workspace = true
 jiff = "=1.1.1"
 dunce.workspace = true
 futures.workspace = true
-image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg"] }
-minisign-verify = "=0.3.2"
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+ureq = { version = "=3.4.2", default-features = false, features = ["rustls"] }
 uuid.workspace = true
 
 [target.'cfg(unix)'.dependencies]
-libc.workspace = true
 rustix = { workspace = true, features = ["fs"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = ["Win32_Storage_FileSystem"] }
-
-[target.'cfg(target_os = "macos")'.dependencies]
-flate2 = "=1.1.11"
-tar = { version = "=0.4.47", default-features = false }
 
 [features]
 test = []
@@ -47,6 +41,5 @@ kg-store = { workspace = true, features = ["test"] }
 kg-terminal = { workspace = true, features = ["test"] }
 clap.workspace = true
 proptest.workspace = true
-minisign = "=0.11.0"
 gpui-fast = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["test-util"] }

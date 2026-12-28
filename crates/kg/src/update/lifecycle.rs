@@ -1,14 +1,11 @@
-use kg_domain::{InstallKind, OpError, UpdateState};
+use std::io::Write as _;
 
-use crate::host::database::Result;
-use crate::runtime::RuntimeTask;
+use kg_core::RuntimeTask;
+use kg_domain::{InstallKind, InstallWhen, OpError, UpdateState};
 
-#[cfg(any(test, feature = "test"))]
-use super::Target;
-use super::fetch::{UpdateError, get, verify};
-use super::{Download, DownloadContext, DownloadStart, InstallWhen, UpdaterInner};
-#[cfg(any(test, feature = "test"))]
-use crate::update::notes;
+use crate::update::Result;
+use crate::update::fetch::{UpdateError, verified_download};
+use crate::update::{Download, DownloadContext, DownloadStart, UpdaterInner};
 
 impl UpdaterInner {
     pub(super) fn begin_download(&mut self, when: InstallWhen) -> DownloadStart {
@@ -42,14 +39,20 @@ impl UpdaterInner {
         let key = self.key.clone();
         let mut target = self.target.clone();
         let task = self.runtime.spawn(async move {
-            let staged = crate::blocking::off_thread(move || {
+            let staged = crate::update::off_thread(move || {
                 target
                     .prepare()
                     .map_err(|error| UpdateError::Step(error.to_string()))?;
-                let bytes = get(&asset.url)?;
-                verify(&bytes, &asset.signature, &key)?;
+                let mut file = target
+                    .download_file()
+                    .map_err(|error| UpdateError::Step(error.to_string()))?;
+                verified_download(&asset.url, &asset.signature, &key, |chunk| {
+                    file.write_all(chunk).map_err(|error| error.to_string())
+                })?;
+                file.flush()
+                    .map_err(|error| UpdateError::Step(error.to_string()))?;
                 let staged = target
-                    .stage(&bytes)
+                    .stage(file.path())
                     .map_err(|error| UpdateError::Step(error.to_string()))?;
                 Ok::<_, UpdateError>((target, staged))
             })
@@ -99,24 +102,11 @@ impl UpdaterInner {
             if let Some(staged) = staged
                 && let Err(error) = target.replace(&staged)
             {
-                crate::log::error(format_args!("could not install the update: {error}"));
+                kg_core::log::error(format_args!("could not install the update: {error}"));
             }
             if restart && let Err(error) = target.relaunch() {
-                crate::log::error(format_args!("could not start kagan again: {error}"));
+                kg_core::log::error(format_args!("could not start kagan again: {error}"));
             }
         })
-    }
-
-    #[cfg(any(test, feature = "test"))]
-    pub(super) fn set_for_test(&mut self, state: UpdateState, target: Target) {
-        self.target = target;
-        self.state = state;
-    }
-
-    #[cfg(any(test, feature = "test"))]
-    pub(super) fn set_whats_new(&mut self, markdown: Option<String>, seen: Option<String>) {
-        let version = self.version.to_string();
-        self.notes = markdown.map(|markdown| notes::CachedNotes { version, markdown });
-        self.seen = seen;
     }
 }

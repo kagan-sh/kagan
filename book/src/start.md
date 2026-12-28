@@ -42,7 +42,6 @@ Homebrew 7 needs a tap outside `homebrew/cask` to be trusted; the first two comm
 
 The app needs WebKitGTK 4.1 and `libxkbcommon-x11.so.0` (`libwebkit2gtk-4.1-0` and `libxkbcommon-x11-0` on Debian and Ubuntu). The `.deb` asks for both; the AppImage uses system copies.
 
-kagan needs `curl` 8.4.0 or later for HTTPS requests. Older curl ignores `--max-filesize` when a reply's length is unknown, so a large download can grow until its time limit. Install a newer curl if your distribution's package is older.
 
 1. Download your architecture's file from [Releases](https://github.com/kagan-sh/kagan/releases): `kagan_<version>_amd64.deb`, `kagan_<version>_arm64.deb`, `kagan_<version>_x86_64.AppImage`, or `kagan_<version>_aarch64.AppImage`.
 2. For `.deb`, install it (package `kagan`): `sudo apt install ./kagan_<version>_amd64.deb`.

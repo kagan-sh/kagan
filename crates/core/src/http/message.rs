@@ -1,13 +1,12 @@
 use std::io;
 use std::net::SocketAddr;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use url::Url;
 
 pub(super) const MAX_HEAD: usize = 64 * 1024;
-
-pub(super) const MAX_CHUNK_LINE: usize = 1024;
 
 pub type RedirectCheck = dyn Fn(&Url, &str) -> bool;
 
@@ -89,7 +88,7 @@ pub struct Request<'a> {
     pub stall_timeout: Option<Duration>,
     pub limit: u64,
     pub redirects: Redirects,
-    pub cancel: Option<&'a AtomicBool>,
+    pub cancel: Option<Arc<AtomicBool>>,
     pub proxy: Proxy,
     pub resolve: Option<&'a Resolver<'a>>,
 }
@@ -122,11 +121,7 @@ pub enum HttpError {
     #[error("reply is too large")]
     TooBig(u64),
     #[error("{0}")]
-    Curl(String),
-    #[error("{0}")]
     Resolve(String),
-    #[error("kagan needs curl to reach HTTPS; install curl")]
-    MissingCurl,
     #[error("download cancelled")]
     Cancelled,
     #[error("download failed with HTTP {0}")]
@@ -139,15 +134,6 @@ pub enum HttpError {
     NotListening(String),
 }
 
-impl Response {
-    pub(super) fn header(&self, name: &str) -> Option<&str> {
-        self.headers
-            .iter()
-            .find(|(key, _)| key.eq_ignore_ascii_case(name))
-            .map(|(_, value)| value.as_str())
-    }
-}
-
 #[must_use]
 pub fn is_token_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte)
@@ -157,80 +143,77 @@ pub(super) fn is_forbidden_control(byte: u8) -> bool {
     byte < 0x20 || byte == 0x7f
 }
 
-pub(super) fn remaining(deadline: Instant) -> Result<Duration, HttpError> {
-    let now = Instant::now();
-    deadline
-        .checked_duration_since(now)
-        .filter(|left| !left.is_zero())
-        .ok_or(HttpError::Timeout)
+pub(super) fn validate_header(name: &str, value: &str) -> Result<(), HttpError> {
+    if name.is_empty() || !name.bytes().all(is_token_byte) {
+        return Err(HttpError::InvalidHeader);
+    }
+    if value.bytes().any(is_forbidden_control) {
+        return Err(HttpError::InvalidHeader);
+    }
+    Ok(())
 }
 
-pub(super) fn io_error(error: io::Error) -> HttpError {
-    match error.kind() {
-        io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => HttpError::Timeout,
-        _ => HttpError::Io(error),
+pub(super) fn check_redirect(
+    current: &Url,
+    next: &Url,
+    method: &str,
+    has_authorization: bool,
+    has_caller_headers: bool,
+) -> Result<(), HttpError> {
+    let from = current.to_string();
+    let to = next.to_string();
+    if current.scheme() == "https" && next.scheme() != "https" {
+        return Err(HttpError::Redirect(RedirectRefused::Downgrade { from, to }));
     }
+    let cross_origin = !same_origin(current, next);
+    if method != "GET" && cross_origin {
+        return Err(HttpError::Redirect(RedirectRefused::CrossOriginWrite {
+            from,
+            to,
+            method: method.to_owned(),
+        }));
+    }
+    if cross_origin && has_authorization {
+        return Err(HttpError::Redirect(RedirectRefused::Authorization {
+            from,
+            to,
+        }));
+    }
+    if cross_origin && has_caller_headers {
+        return Err(HttpError::Redirect(RedirectRefused::Headers { from, to }));
+    }
+    Ok(())
 }
 
-pub(super) fn parse_head(bytes: &[u8]) -> Result<(u16, Vec<(String, String)>), HttpError> {
-    let text = std::str::from_utf8(bytes)
-        .map_err(|_| HttpError::Malformed("reply head is not text".to_owned()))?;
-    let mut status = None;
-    let mut headers: Vec<(String, String)> = Vec::new();
-    for raw in text.split('\n') {
-        let line = raw.strip_suffix('\r').unwrap_or(raw);
-        if line.is_empty() {
-            continue;
-        }
-        if line.starts_with("HTTP/") {
-            let code = line
-                .split_whitespace()
-                .nth(1)
-                .and_then(|code| code.parse::<u16>().ok())
-                .ok_or_else(|| HttpError::Malformed("reply status line is not valid".to_owned()))?;
-            status = Some(code);
-            headers.clear();
-            continue;
-        }
-        if status.is_none() {
-            return Err(HttpError::Malformed("reply has no status line".to_owned()));
-        }
-        let Some((name, value)) = line.split_once(':') else {
-            return Err(HttpError::Malformed("reply header is not valid".to_owned()));
-        };
-        if name.is_empty() || !name.bytes().all(is_token_byte) {
-            return Err(HttpError::Malformed(
-                "reply header name is not valid".to_owned(),
-            ));
-        }
-        headers.push((name.to_owned(), value.trim().to_owned()));
+pub(super) fn redirect_target(
+    current: &Url,
+    status: u16,
+    location: Option<&str>,
+    policy: &Redirects,
+    hops: usize,
+) -> Result<Option<Url>, HttpError> {
+    if !matches!(status, 301 | 302 | 303 | 307 | 308) {
+        return Ok(None);
     }
-    let status =
-        status.ok_or_else(|| HttpError::Malformed("reply has no status line".to_owned()))?;
-    Ok((status, headers))
+    let Redirects::Follow { max, .. } = policy else {
+        return Ok(None);
+    };
+    let Some(location) = location else {
+        return Ok(None);
+    };
+    if hops >= *max {
+        return Err(HttpError::Redirect(RedirectRefused::TooMany));
+    }
+    let next = current
+        .join(location)
+        .map_err(|_| HttpError::Redirect(RedirectRefused::Invalid))?;
+    Ok(Some(next))
 }
 
-pub(super) fn parse_content_length(headers: &[(String, String)]) -> Result<Option<u64>, HttpError> {
-    let mut length = None;
-    for (name, value) in headers {
-        if !name.eq_ignore_ascii_case("content-length") {
-            continue;
-        }
-        for part in value.split(',') {
-            let parsed = part
-                .trim()
-                .parse::<u64>()
-                .map_err(|_| HttpError::Malformed("content length is not valid".to_owned()))?;
-            match length {
-                None => length = Some(parsed),
-                Some(previous) if previous == parsed => {}
-                Some(_) => {
-                    return Err(HttpError::Malformed("content lengths disagree".to_owned()));
-                }
-            }
-        }
-    }
-    Ok(length)
+pub(super) fn same_origin(a: &Url, b: &Url) -> bool {
+    a.scheme() == b.scheme()
+        && a.host_str() == b.host_str()
+        && a.port_or_known_default() == b.port_or_known_default()
 }
 
 pub(super) fn cancelled(cancel: Option<&AtomicBool>) -> bool {

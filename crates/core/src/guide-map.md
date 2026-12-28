@@ -52,7 +52,7 @@ browser: `kg browser open`, `kg browser status`, `kg browser snapshot`, `kg brow
 
 diff: `kg diff list`, `kg diff show`, `kg diff commits`, `kg diff open`, `kg diff annotate`, `kg diff annotations`, `kg diff clear`.
 
-preview: `kg preview show` prints one file with the same rules as the Preview tab.
+preview: `kg preview show` prints one file with the same rules as the Preview tab; `kg preview image` reads the bytes of a PNG or JPEG it can show.
 
 diagnostics: `kg diagnostics export`.
 

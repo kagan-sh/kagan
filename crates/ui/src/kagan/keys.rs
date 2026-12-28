@@ -5,11 +5,12 @@ use crate::kagan::actions::{
 use crate::kagan::chat::view::PickComposerRow;
 use crate::kagan::chord::{bind, chord_for};
 use crate::kagan::commands::state::{LayerNext, LayerPrevious, SavedPromptEnter};
+use crate::keymap::keymap_file;
 use gpui::{
     Action, App, AppContext as _, AsyncApp, Global, KeyBinding, NoAction, Subscription, Task,
     is_unbind,
 };
-use kg_core::{WorkspaceEvent, keymap_file};
+use kg_core::WorkspaceEvent;
 use kg_domain::{KeyPlatform, Keymap, SHORTCUTS, ShortcutScope};
 use std::path::{Path, PathBuf};
 use std::time::Duration;

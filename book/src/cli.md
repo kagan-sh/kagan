@@ -5492,8 +5492,9 @@ One file in the Preview tab, read-only
 Usage: kg preview [OPTIONS] <COMMAND>
 
 Commands:
-  show  Show one file in the Preview tab
-  help  Print this message or the help of the given subcommand(s)
+  show   Show one file in the Preview tab
+  image  Read the bytes of an image Preview can show
+  help   Print this message or the help of the given subcommand(s)
 
 Options:
       --json
@@ -5522,6 +5523,27 @@ Usage: kg preview show [OPTIONS] <PATH>
 Arguments:
   <PATH>
           File to show. A relative name joins the thread's folder; without a thread it must be absolute
+
+Options:
+      --thread-id <THREAD_ID>
+          Thread whose folder a relative path joins (defaults to `KG_THREAD_ID`)
+          
+          [env: KG_THREAD_ID=]
+
+  -h, --help
+          Print help
+```
+
+## `kg preview image`
+
+```text
+Read the bytes of an image Preview can show
+
+Usage: kg preview image [OPTIONS] <PATH>
+
+Arguments:
+  <PATH>
+          File to read. A relative name joins the thread's folder; without a thread it must be absolute
 
 Options:
       --thread-id <THREAD_ID>

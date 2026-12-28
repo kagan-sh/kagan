@@ -2,15 +2,14 @@
     clippy::disallowed_types,
     reason = "temporary W0-B allowlist: std::process::Command call sites are cleaned up in W1 and W2"
 )]
-use std::io::{self, Write as _};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use kg_domain::InstallKind;
 
-/// The copy of kagan that runs, and where it lives on disk. `staged` is the staging folder before `prepare`, the random file or folder after.
 #[derive(Clone, Debug, Default)]
-pub struct Target {
+pub(super) struct Target {
     pub(crate) install: InstallKind,
     path: PathBuf,
     staged: PathBuf,
@@ -18,7 +17,6 @@ pub struct Target {
 
 impl Target {
     pub(super) fn detect() -> Self {
-        // `kg` on PATH is a link into the bundle.
         let exe = std::env::current_exe()
             .and_then(dunce::canonicalize)
             .unwrap_or_default();
@@ -38,11 +36,8 @@ impl Target {
         )
     }
 
-    /// Reads how kagan was installed from where it runs. `appimage` and `appdir` are what the
-    /// `AppImage` runtime set; a child process inherits them, so they count only when `exe` is
-    /// inside `appdir`. `brew` lists Homebrew prefixes.
     #[must_use]
-    pub fn find(
+    pub(super) fn find(
         os: &str,
         exe: &Path,
         appimage: Option<PathBuf>,
@@ -144,10 +139,16 @@ impl Target {
         })
     }
 
-    pub(super) fn stage(&mut self, bytes: &[u8]) -> io::Result<PathBuf> {
+    pub(super) fn download_file(&self) -> io::Result<tempfile::NamedTempFile> {
+        tempfile::Builder::new()
+            .prefix(".kagan-download-")
+            .tempfile_in(&self.staged)
+    }
+
+    pub(super) fn stage(&mut self, downloaded: &Path) -> io::Result<PathBuf> {
         let staged = match self.install {
             InstallKind::App => {
-                unpack(bytes, &self.staged)?;
+                unpack(downloaded, &self.staged)?;
                 std::fs::read_dir(&self.staged)?
                     .filter_map(std::result::Result::ok)
                     .map(|entry| entry.path())
@@ -167,7 +168,9 @@ impl Target {
                     use std::os::unix::fs::OpenOptionsExt as _;
                     open.mode(0o700);
                 }
-                open.open(&dest)?.write_all(bytes)?;
+                let mut out = open.open(&dest)?;
+                let mut source = std::fs::File::open(downloaded)?;
+                std::io::copy(&mut source, &mut out)?;
                 dest
             }
             InstallKind::Installer => {
@@ -182,7 +185,8 @@ impl Target {
                             format!("kagan cannot write {folder} ({error})"),
                         )
                     })?;
-                file.write_all(bytes)?;
+                let mut source = std::fs::File::open(downloaded)?;
+                std::io::copy(&mut source, &mut file)?;
                 let (_, path) = file.keep().map_err(|error| error.error)?;
                 path
             }
@@ -196,8 +200,6 @@ impl Target {
         Ok(self.staged.clone())
     }
 
-    // Puts `staged` in place of this copy in one step. The copy it replaced is left where
-    // `staged` was, for the next start to remove. On Windows it starts the installer instead.
     pub(super) fn replace(&self, staged: &Path) -> io::Result<()> {
         match self.install {
             InstallKind::App => swap(staged, &self.path),
@@ -211,7 +213,6 @@ impl Target {
             InstallKind::Installer => {
                 return windows_setup(&self.staged, true).spawn().map(drop);
             }
-            // `open` starts the bundle as Finder would, and passes on only the `--env` it is given.
             InstallKind::App => reopen(&self.path),
             _ => {
                 let mut command = waiting(r#"exec "$@""#);
@@ -229,7 +230,6 @@ impl Target {
     }
 }
 
-// A shell that waits for this process to end, then runs `then` with the arguments added later.
 fn waiting(then: &str) -> Command {
     let mut command = Command::new("/bin/sh");
     command
@@ -256,9 +256,6 @@ fn reopen(bundle: &Path) -> Command {
     command
 }
 
-// The Windows setup cannot replace a kg.exe that is still running, so a waiter runs it after
-// this process has ended. The waiter gets its inputs from the environment, so no `KG_` variable
-// reaches kagan's own children.
 const WINDOWS_WAIT: &str = "Wait-Process -Id $env:KAGAN_UPDATE_PID -Timeout 120 -ErrorAction SilentlyContinue; Start-Process -FilePath $env:KAGAN_UPDATE_SETUP -ArgumentList $env:KAGAN_UPDATE_ARGS";
 
 fn windows_setup(setup: &Path, restart: bool) -> Command {
@@ -278,13 +275,11 @@ fn windows_setup(setup: &Path, restart: bool) -> Command {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    // CREATE_NO_WINDOW: the waiter needs no console window of its own.
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
     command
 }
 
-// PowerShell outside `PATH`: a writable folder early in `PATH` must not supply the waiter.
 fn powershell() -> PathBuf {
     const FALLBACK: &str = r"C:\Windows";
     let root = std::env::var_os("SystemRoot")
@@ -299,7 +294,7 @@ fn powershell() -> PathBuf {
 }
 
 #[must_use]
-pub fn bundle(exe: &Path) -> Option<PathBuf> {
+pub(crate) fn bundle(exe: &Path) -> Option<PathBuf> {
     let macos = exe.parent()?;
     let contents = macos.parent()?;
     let app = contents.parent()?;
@@ -309,7 +304,6 @@ pub fn bundle(exe: &Path) -> Option<PathBuf> {
         .then(|| app.to_path_buf())
 }
 
-// The cask moves the bundle into an Applications folder and keeps its receipt in the Caskroom.
 fn cask(app: &Path, brew: &[PathBuf]) -> bool {
     brew.iter().any(|prefix| {
         app.starts_with(prefix)
@@ -322,7 +316,6 @@ fn cask(app: &Path, brew: &[PathBuf]) -> bool {
     })
 }
 
-// The Windows installer stages in a private kagan-owned folder, never in shared `%TEMP%`.
 fn updates_dir() -> PathBuf {
     std::env::var_os("LOCALAPPDATA")
         .filter(|value| !value.is_empty())
@@ -363,11 +356,9 @@ fn sweep(dir: &Path) {
         return;
     };
     for entry in entries.filter_map(Result::ok) {
-        if !entry
-            .file_name()
-            .to_string_lossy()
-            .starts_with(".kagan-update-")
-        {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if !name.starts_with(".kagan-update-") && !name.starts_with(".kagan-download-") {
             continue;
         }
         let Ok(kind) = entry.file_type() else {
@@ -389,7 +380,6 @@ fn sweep(dir: &Path) {
     }
 }
 
-// A folder staging leftovers are swept from may be shared: never follow a planted link.
 #[cfg(unix)]
 fn owned_dir(path: &Path) -> bool {
     use std::os::unix::fs::MetadataExt as _;
@@ -401,12 +391,13 @@ fn owned_dir(path: &Path) -> bool {
 }
 
 #[cfg(target_os = "macos")]
-fn unpack(bytes: &[u8], into: &Path) -> io::Result<()> {
-    tar::Archive::new(flate2::read::GzDecoder::new(bytes)).unpack(into)
+fn unpack(file: &Path, into: &Path) -> io::Result<()> {
+    let file = std::fs::File::open(file)?;
+    tar::Archive::new(flate2::read::GzDecoder::new(file)).unpack(into)
 }
 
 #[cfg(not(target_os = "macos"))]
-fn unpack(_: &[u8], _: &Path) -> io::Result<()> {
+fn unpack(_: &Path, _: &Path) -> io::Result<()> {
     Err(io::Error::other("an .app update needs macOS"))
 }
 
@@ -416,7 +407,6 @@ fn swap(from: &Path, to: &Path) -> io::Result<()> {
     let from = std::ffi::CString::new(from.as_os_str().as_bytes())?;
     let to = std::ffi::CString::new(to.as_os_str().as_bytes())?;
     // SAFETY: both pointers are NUL-terminated paths that outlive the call, and renamex_np only
-    // reads them.
     if unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_SWAP) } == 0 {
         Ok(())
     } else {

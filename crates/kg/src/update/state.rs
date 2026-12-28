@@ -1,6 +1,9 @@
 use std::time::Instant;
 
-use super::{DAY, UpdaterInner, WhatsNew, notes};
+use kg_domain::WhatsNew;
+
+use crate::update::notes;
+use crate::update::{DAY, UpdaterInner};
 
 impl UpdaterInner {
     pub(super) fn due(&self, now: Instant) -> bool {
@@ -33,16 +36,16 @@ impl UpdaterInner {
             return false;
         }
         self.seen = Some(version.clone());
-        let database = self.database.clone();
+        let workspace = self.workspace.clone();
         let runtime = self.runtime.clone();
         runtime
             .spawn(async move {
                 let value = serde_json::Value::String(version);
-                if let Err(error) = database
-                    .call(move |store| store.set_setting(notes::SEEN_SETTING, &value))
+                if let Err(error) = workspace
+                    .set_host_setting(notes::SEEN_SETTING, &value)
                     .await
                 {
-                    crate::log::error(format_args!(
+                    kg_core::log::error(format_args!(
                         "could not save the What's New version: {error}"
                     ));
                 }

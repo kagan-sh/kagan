@@ -4,7 +4,7 @@ use gpui::{
     AnyElement, App, ClipboardItem, ElementId, FontWeight, Global, InteractiveElement as _,
     IntoElement, ParentElement as _, Role, SharedString, Styled as _, Window, actions, div, px,
 };
-use kg_domain::{InstallKind, Op, OpResult, UpdateOp, UpdateState};
+use kg_domain::{InstallKind, InstallWhen, UpdateState};
 use kg_kit::base::TextView;
 use kg_kit::base::actions::Confirm;
 use kg_kit::component::scroll::ScrollableElement as _;
@@ -42,16 +42,23 @@ pub(super) fn check(cx: &mut App) {
     if cx.has_global::<Hidden>() {
         cx.remove_global::<Hidden>();
     }
-    let task = HostClient::global(cx).dispatch(Op::Update(UpdateOp::Check), cx);
+    let task = Updater::global(cx).update(cx, Updater::check);
     cx.spawn(async move |cx| {
-        let message = match task.await {
-            Ok(OpResult::Update(status)) if status.state == UpdateState::Current => {
-                format!("kagan {} is the newest version.", status.version)
+        let result = task.await;
+        cx.update(|cx| {
+            let updater = Updater::global(cx);
+            let read = updater.read(cx);
+            let message = match &result {
+                Ok(()) if matches!(read.state(), UpdateState::Current) => {
+                    Some(format!("kagan {} is the newest version.", read.version()))
+                }
+                Err(error) => Some(format!("Could not check for updates: {error}")),
+                Ok(()) => None,
+            };
+            if let Some(message) = message {
+                say(message, cx);
             }
-            Err(error) => format!("Could not check for updates: {error}"),
-            Ok(_) => return,
-        };
-        cx.update(|cx| say(message, cx));
+        });
     })
     .detach();
 }
@@ -509,9 +516,8 @@ pub(super) fn open_whats_new(window: &mut Window, cx: &mut App) {
 }
 
 fn later(_action: &crate::kagan::PersonAction, cx: &mut App) {
-    let download = Updater::global(cx).update(cx, |updater, cx| {
-        updater.download(kg_core::InstallWhen::AtQuit, cx)
-    });
+    let download =
+        Updater::global(cx).update(cx, |updater, cx| updater.download(InstallWhen::AtQuit, cx));
     cx.spawn(async move |cx| {
         if let Err(error) = download.await {
             cx.update(|cx| say(format!("Could not install the update: {error}"), cx));
@@ -526,7 +532,7 @@ fn install(_action: &crate::kagan::PersonAction, cx: &mut App) {
         if matches!(updater.state(), UpdateState::Ready { .. }) {
             gpui::Task::ready(Ok(()))
         } else {
-            updater.download(kg_core::InstallWhen::Now, cx)
+            updater.download(InstallWhen::Now, cx)
         }
     });
     cx.spawn(async move |cx| {

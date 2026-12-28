@@ -1,33 +1,30 @@
+mod api;
+mod check;
 mod fetch;
 mod install;
+mod lifecycle;
 mod notes;
-mod whats_new;
+mod startup;
+mod state;
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use kg_core::{RuntimeTask, WorkspaceHandle};
 use kg_domain::semver::Version;
 use kg_domain::{OpError, UpdateState};
 
-use crate::host::database::{Database, Result};
-use crate::runtime::{Runtime, RuntimeTask};
 use fetch::Asset;
-pub use install::{Target, bundle};
-pub use whats_new::WhatsNew;
+pub(crate) use install::bundle;
 
-// A test build can name its own key. Nothing at runtime can replace it.
+pub(crate) type Result<T> = std::result::Result<T, OpError>;
+
 const KEY: &str = match option_env!("KG_UPDATE_KEY") {
     Some(key) => key,
     None => "RWSUEdbT8kzFInVNdQBN8fW1I4JQT5JiTj3TBCWZOlDbV7Pttvn2cEKu",
 };
 const DAY: Duration = Duration::from_hours(24);
 pub(crate) const TICK: Duration = Duration::from_hours(1);
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum InstallWhen {
-    Now,
-    AtQuit,
-}
 
 impl std::fmt::Debug for Updater {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -40,13 +37,14 @@ impl std::fmt::Debug for Updater {
 }
 
 #[derive(Clone)]
-pub struct Updater {
+pub(crate) struct Updater {
     inner: std::sync::Arc<std::sync::Mutex<UpdaterInner>>,
+    changes: async_channel::Receiver<()>,
 }
 
 struct UpdaterInner {
     version: Version,
-    target: Target,
+    target: install::Target,
     endpoint: String,
     key: String,
     state: UpdateState,
@@ -54,11 +52,11 @@ struct UpdaterInner {
     staged: Option<PathBuf>,
     restart: bool,
     checked: Option<Instant>,
-    database: Database,
-    runtime: Runtime,
+    workspace: WorkspaceHandle,
+    runtime: kg_core::Runtime,
     notes: Option<notes::CachedNotes>,
     seen: Option<String>,
-    changes: tokio::sync::broadcast::Sender<()>,
+    changes: async_channel::Sender<()>,
     automatic: Option<RuntimeTask<()>>,
     load: Option<RuntimeTask<()>>,
 }
@@ -72,24 +70,7 @@ impl Drop for UpdaterInner {
 
 impl UpdaterInner {
     fn touch(&self) {
-        let _ = self.changes.send(());
-    }
-}
-
-pub struct UpdateChanges(tokio::sync::broadcast::Receiver<()>);
-
-impl std::fmt::Debug for UpdateChanges {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("UpdateChanges")
-    }
-}
-
-impl UpdateChanges {
-    pub async fn changed(&mut self) -> bool {
-        !matches!(
-            self.0.recv().await,
-            Err(tokio::sync::broadcast::error::RecvError::Closed)
-        )
+        let _ = self.changes.try_send(());
     }
 }
 
@@ -101,7 +82,7 @@ pub(crate) enum DownloadStart {
 
 pub(crate) struct Download {
     context: DownloadContext,
-    task: RuntimeTask<std::result::Result<(Target, PathBuf), String>>,
+    task: RuntimeTask<std::result::Result<(install::Target, PathBuf), String>>,
 }
 
 struct DownloadContext {
@@ -113,7 +94,7 @@ struct DownloadContext {
 
 pub(crate) struct DownloadDone {
     context: DownloadContext,
-    staged: std::result::Result<(Target, PathBuf), String>,
+    staged: std::result::Result<(install::Target, PathBuf), String>,
 }
 
 impl Download {
@@ -165,19 +146,15 @@ pub(crate) enum CheckOutcome {
     Failed(String),
 }
 
-mod api;
-mod check;
-mod lifecycle;
-mod startup;
-mod state;
-
-pub(crate) async fn saved(database: &Database) -> (Option<notes::CachedNotes>, Option<String>) {
-    notes::saved(database).await
+pub(crate) async fn saved(
+    workspace: &WorkspaceHandle,
+) -> (Option<notes::CachedNotes>, Option<String>) {
+    notes::saved(workspace).await
 }
 
-pub(crate) async fn automatic_on(database: &Database) -> bool {
-    database
-        .call(|store| store.setting(kg_domain::prefs::UPDATE_CHECK))
+pub(crate) async fn automatic_on(workspace: &WorkspaceHandle) -> bool {
+    workspace
+        .host_setting(kg_domain::prefs::UPDATE_CHECK)
         .await
         .ok()
         .flatten()
@@ -202,27 +179,19 @@ pub(crate) fn newer(current: &Version, offered: &str) -> Option<Version> {
     (!offered.is_prerelease() && offered > *current).then_some(offered)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::UpdateChanges;
-
-    #[test]
-    fn a_lagged_watcher_keeps_watching() {
-        let (send, receive) = tokio::sync::broadcast::channel(1);
-        let mut changes = UpdateChanges(receive);
-        for _ in 0..3 {
-            let _ = send.send(());
-        }
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .build()
-            .expect("tokio runtime builds");
-        runtime.block_on(async {
-            assert!(
-                changes.changed().await,
-                "a lagged watcher must keep watching instead of stopping"
-            );
-            let _ = send.send(());
-            assert!(changes.changed().await);
+pub(crate) async fn off_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+    let (send, receive) = async_channel::bounded(1);
+    let spawned = std::thread::Builder::new()
+        .name("kg-update".into())
+        .spawn(move || {
+            let _ = send.send_blocking(work());
         });
-    }
+    assert!(spawned.is_ok(), "an update worker could not start");
+    let Ok(value) = receive.recv().await else {
+        panic!("an update worker ended without a result");
+    };
+    value
 }
+
+#[cfg(test)]
+mod tests;

@@ -1,9 +1,7 @@
-use std::path::{Path, PathBuf};
-
 use crate::updater::Updater;
 use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext};
-use kg_core::{Target, Workspace};
-use kg_domain::{Op, OpError, OpResult, UI_PERSON_ONLY, UiOp, UpdateState};
+use kg_core::Workspace;
+use kg_domain::{InstallKind, Op, OpError, OpResult, UI_PERSON_ONLY, UiOp, UpdateState};
 use kg_kit::component::WindowExt as _;
 use serde_json::json;
 
@@ -13,17 +11,11 @@ use crate::tests::kagan::{
 
 const NOTES: &str = "### New\n\n- A faster update.";
 
-fn bundle(dir: &Path) -> PathBuf {
-    let exe = dir.join("Applications/kagan.app/Contents/MacOS/kg");
-    std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
-    exe
-}
-
-fn offer(cx: &mut TestAppContext, target: Target) {
+fn offer(cx: &mut TestAppContext, target: InstallKind) {
     offer_with_notes(cx, target, Some(NOTES));
 }
 
-fn offer_with_notes(cx: &mut TestAppContext, target: Target, notes_markdown: Option<&str>) {
+fn offer_with_notes(cx: &mut TestAppContext, target: InstallKind, notes_markdown: Option<&str>) {
     cx.update(|cx| {
         Updater::global(cx).update(cx, |updater, cx| {
             updater.use_state(
@@ -84,13 +76,8 @@ fn notice(cx: &mut TestAppContext, window: AnyWindowHandle) -> Vec<&'static str>
 
 #[gpui::test]
 fn each_install_kind_offers_its_own_way_to_update(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open(cx);
-    let exe = bundle(data.path());
-    let brew = data.path().join("brew");
-    std::fs::create_dir_all(brew.join("Caskroom/kagan")).unwrap();
-    let image = data.path().join("kagan.AppImage");
-
-    offer(cx, Target::find("macos", &exe, None, None, &[]));
+    let (_kagan, window, _data) = open(cx);
+    offer(cx, InstallKind::App);
     assert!(shows(cx, window, "activity-update"));
     assert_eq!(
         notice(cx, window),
@@ -102,28 +89,16 @@ fn each_install_kind_offers_its_own_way_to_update(cx: &mut TestAppContext) {
         ]
     );
 
-    offer(
-        cx,
-        Target::find(
-            "linux",
-            Path::new("/opt/.mount_kagan/kg"),
-            Some(image),
-            Some(Path::new("/opt/.mount_kagan")),
-            &[],
-        ),
-    );
+    offer(cx, InstallKind::AppImage);
     assert!(notice(cx, window).contains(&"update-install"));
 
-    offer(cx, Target::find("macos", &exe, None, None, &[brew]));
+    offer(cx, InstallKind::Homebrew);
     assert_eq!(
         notice(cx, window),
         ["update-notes", "update-copy", "update-hide"]
     );
 
-    offer(
-        cx,
-        Target::find("linux", Path::new("/usr/bin/kg"), None, None, &[]),
-    );
+    offer(cx, InstallKind::Other);
     assert_eq!(
         notice(cx, window),
         ["update-notes", "update-notes-primary", "update-hide"]
@@ -137,12 +112,9 @@ fn each_install_kind_offers_its_own_way_to_update(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_update_card_shows_signed_notes_and_the_running_warning(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open(cx);
+    let (_kagan, window, _data) = open(cx);
     let _thread = run_shell(cx);
-    offer(
-        cx,
-        Target::find("macos", &bundle(data.path()), None, None, &[]),
-    );
+    offer(cx, InstallKind::App);
     open_update(cx, window);
     assert_eq!(
         label(cx, window, "update-title"),
@@ -168,12 +140,8 @@ fn the_update_card_shows_signed_notes_and_the_running_warning(cx: &mut TestAppCo
 
 #[gpui::test]
 fn the_update_card_falls_back_to_full_notes_when_markdown_is_absent(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open(cx);
-    offer_with_notes(
-        cx,
-        Target::find("macos", &bundle(data.path()), None, None, &[]),
-        None,
-    );
+    let (_kagan, window, _data) = open(cx);
+    offer_with_notes(cx, InstallKind::App, None);
     open_update(cx, window);
     let body = value_of(cx, window, "update-body").unwrap_or_default();
     assert!(body.contains("full release notes"), "{body}");
@@ -185,11 +153,8 @@ fn the_update_card_falls_back_to_full_notes_when_markdown_is_absent(cx: &mut Tes
 
 #[gpui::test]
 fn kg_ui_cannot_install_an_update(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open(cx);
-    offer(
-        cx,
-        Target::find("macos", &bundle(data.path()), None, None, &[]),
-    );
+    let (_kagan, window, _data) = open(cx);
+    offer(cx, InstallKind::App);
     for name in ["update-install", "update-later"] {
         open_update(cx, window);
         let clicked = ui_click(cx, name);
@@ -245,14 +210,11 @@ fn settings_shows_the_version_and_the_automatic_check_starts_off(cx: &mut TestAp
 
 #[gpui::test]
 fn settings_updates_opens_the_update_card(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open(cx);
+    let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
     click(cx, window, "settings-section-updates");
     assert!(!shows(cx, window, "update-open"));
-    offer(
-        cx,
-        Target::find("macos", &bundle(data.path()), None, None, &[]),
-    );
+    offer(cx, InstallKind::App);
     wait_until(cx, |cx| shows(cx, window, "update-open"));
     click(cx, window, "update-open");
     wait_until(cx, |cx| shows(cx, window, "update-modal"));
@@ -277,15 +239,12 @@ fn rect(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> (f32, f
 
 #[gpui::test]
 fn an_update_does_not_add_a_banner_to_the_page_or_move_it(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open(cx);
+    let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
     cx.run_until_parked();
     let close = rect(cx, window, "settings-close");
     let title = rect(cx, window, "settings-title");
-    offer(
-        cx,
-        Target::find("macos", &bundle(data.path()), None, None, &[]),
-    );
+    offer(cx, InstallKind::App);
     assert!(
         !shows(cx, window, "update-notice"),
         "the page has no banner; the strip carries the update"
@@ -304,8 +263,8 @@ fn an_update_does_not_add_a_banner_to_the_page_or_move_it(cx: &mut TestAppContex
 
 #[gpui::test]
 fn a_ready_install_keeps_the_menu_so_restart_can_still_be_chosen(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open(cx);
-    let target = Target::find("macos", &bundle(data.path()), None, None, &[]);
+    let (_kagan, window, _data) = open(cx);
+    let target = InstallKind::App;
     cx.update(|cx| {
         Updater::global(cx).update(cx, |updater, cx| {
             updater.use_state(
@@ -339,8 +298,8 @@ fn a_ready_install_keeps_the_menu_so_restart_can_still_be_chosen(cx: &mut TestAp
 
 #[gpui::test]
 fn a_ready_install_not_yet_set_for_quit_still_offers_at_quit(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open(cx);
-    let target = Target::find("macos", &bundle(data.path()), None, None, &[]);
+    let (_kagan, window, _data) = open(cx);
+    let target = InstallKind::App;
     cx.update(|cx| {
         Updater::global(cx).update(cx, |updater, cx| {
             updater.use_state(
@@ -369,11 +328,8 @@ fn a_ready_install_not_yet_set_for_quit_still_offers_at_quit(cx: &mut TestAppCon
 
 #[gpui::test]
 fn the_update_row_sits_below_rooms_and_spans_full_width(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open(cx);
-    offer(
-        cx,
-        Target::find("macos", &bundle(data.path()), None, None, &[]),
-    );
+    let (_kagan, window, _data) = open(cx);
+    offer(cx, InstallKind::App);
     let plugins = rect(cx, window, "plugins-door");
     let button = rect(cx, window, "activity-update");
     assert!(

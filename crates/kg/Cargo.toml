@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 anyhow.workspace = true
 async-channel.workspace = true
+dunce.workspace = true
 futures.workspace = true
 clap.workspace = true
 gpui-fast.workspace = true
@@ -17,6 +18,10 @@ kg-domain.workspace = true
 kg-protocol.workspace = true
 keyring-core.workspace = true
 kg-core.workspace = true
+minisign-verify = "=0.3.2"
+tempfile.workspace = true
+thiserror.workspace = true
+url.workspace = true
 getrandom = "=0.4.4"
 kg-plugins.workspace = true
 kg-process.workspace = true
@@ -29,6 +34,8 @@ sha2.workspace = true
 libc.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
+flate2 = "=1.1.11"
+tar = { version = "=0.4.47", default-features = false }
 objc2.workspace = true
 objc2-app-kit = { workspace = true, features = [
     "NSApplication",
@@ -44,7 +51,10 @@ windows-sys.workspace = true
 embed-resource = "=3.0.12"
 
 [dev-dependencies]
+gpui-fast = { workspace = true, features = ["test-support"] }
 image = { version = "=0.25.10", default-features = false, features = ["png"] }
+kg-core = { workspace = true, features = ["test"] }
+minisign = "=0.11.0"
 sha2.workspace = true
 tempfile.workspace = true
 
