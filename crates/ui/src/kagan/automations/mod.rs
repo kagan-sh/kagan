@@ -126,6 +126,7 @@ impl Page {
     ) -> Self {
         let projects = projects(cx);
         let mut page = Self {
+            frame: crate::ui_observe::FrameBounds::default(),
             rows: Vec::new(),
             projects,
             programs: Vec::new(),
@@ -592,7 +593,7 @@ impl Render for Page {
         };
         let head = div().w_full().max_w(px(column)).mx_auto().child(head);
         let body = self.body(window, cx);
-        v_flex()
+        let root = v_flex()
             .key_context(CONTEXT)
             .track_focus(&self.focus)
             .on_action(cx.listener(|_, _: &Close, _, cx| cx.emit(gpui::DismissEvent)))
@@ -619,7 +620,8 @@ impl Render for Page {
                     .ui_observe_as(Facts::label("Automation note", note.clone()))
                     .child(note)
             }))
-            .child(body)
+            .child(body);
+        crate::ui_observe::frame_scope(root, &self.frame)
     }
 }
 
@@ -637,6 +639,8 @@ impl Kagan {
         self.dismiss_thread_menus(cx);
         self.close_rename();
         let page = cx.new(|cx| Page::new(seed, window, cx));
+        let frame = self.frame.clone();
+        page.update(cx, |page, _| page.frame = frame);
         let leave = cx.subscribe_in(
             &page,
             window,

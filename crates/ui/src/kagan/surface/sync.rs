@@ -1,10 +1,15 @@
+#[cfg(feature = "desktop")]
 use gpui::{Context, Window};
+#[cfg(feature = "desktop")]
 use kg_domain::SurfacePlacement;
+#[cfg(feature = "desktop")]
 use kg_plugins::PluginHost;
 
+#[cfg(feature = "desktop")]
 use super::mount::{holds_focus, mount};
 use crate::kagan::Kagan;
 use crate::kagan::screen::state::Center;
+#[cfg(feature = "desktop")]
 use crate::kagan::surface::slot::{find_declared, panels};
 
 impl Kagan {
@@ -24,6 +29,7 @@ impl Kagan {
         }
     }
 
+    #[cfg(feature = "desktop")]
     pub(in crate::kagan) fn sync_slots(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.right.panels = panels(cx)
             .into_iter()
@@ -55,6 +61,7 @@ impl Kagan {
         }
     }
 
+    #[cfg(feature = "desktop")]
     fn sync_one(&mut self, tool: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(slot) = (if tool {
             self.slots.tool.as_ref()
@@ -85,6 +92,7 @@ impl Kagan {
         true
     }
 
+    #[cfg(feature = "desktop")]
     fn sync_right_slots(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let mut changed = false;
         let mut next = Vec::with_capacity(self.right.slots.len());

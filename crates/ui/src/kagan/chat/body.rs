@@ -217,16 +217,24 @@ pub(super) fn thought_body(
                 .type_body(cx)
                 .line_height(gpui::relative(crate::design::prose::LINE_HEIGHT))
                 .text_color(quiet_ink(cx))
-                .child(crate::kagan::browser::links::chat_links(
-                    crate::design::prose::view(
+                .child({
+                    let view = crate::design::prose::view(
                         format!("chat-thought-md-{row}"),
                         text.to_owned(),
                         ids::order(row, 0, 0),
                         crate::design::prose::Blocks::Box,
                         cx,
-                    ),
-                    chat,
-                )),
+                    );
+                    #[cfg(feature = "desktop")]
+                    {
+                        crate::kagan::browser::links::chat_links(view, chat)
+                    }
+                    #[cfg(not(feature = "desktop"))]
+                    {
+                        let _ = chat;
+                        view
+                    }
+                }),
         )
 }
 

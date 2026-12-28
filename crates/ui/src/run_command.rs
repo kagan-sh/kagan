@@ -13,11 +13,13 @@ impl RunCommand {
         Self { plugin, command }
     }
 
+    #[cfg(feature = "desktop")]
     #[must_use]
     pub(crate) fn plugin(&self) -> &PluginId {
         &self.plugin
     }
 
+    #[cfg(feature = "desktop")]
     #[must_use]
     pub(crate) fn command(&self) -> &str {
         &self.command

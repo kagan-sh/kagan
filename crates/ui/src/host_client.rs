@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use crate::kagan::PersonAction;
 use gpui::{App, AppContext as _, Context, Entity, Global, Subscription, Task, Window};
-use kg_core::{UiDispatch, WorkspaceEvent, WorkspaceHandle, WorkspaceSnapshot};
+#[cfg(feature = "desktop")]
+use kg_core::UiDispatch;
+use kg_core::{WorkspaceEvent, WorkspaceHandle, WorkspaceSnapshot};
 use kg_domain::Grid;
 use kg_domain::{Keymap, Op, OpError, OpResult, PendingInteractionId, ProjectId, ThreadId};
 use serde_json::Value;
@@ -239,6 +241,7 @@ impl HostClient {
         result
     }
 
+    #[cfg(feature = "desktop")]
     pub(crate) fn set_ui_driver(&self, dispatch: UiDispatch, _cx: &mut App) -> Result<(), OpError> {
         self.workspace
             .update(|workspace, _| workspace.set_ui_driver(dispatch))

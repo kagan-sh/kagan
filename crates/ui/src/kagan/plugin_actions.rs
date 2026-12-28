@@ -331,11 +331,12 @@ impl Kagan {
                         failed,
                         needs_approval,
                     }) => {
-                        this.plugins.note = Some(super::settings::update_outcome(
-                            updated,
-                            failed,
-                            needs_approval,
-                        ));
+                        this.plugins.note =
+                            Some(crate::kagan::plugin_actions::state::update_outcome(
+                                updated,
+                                failed,
+                                needs_approval,
+                            ));
                     }
                     Err(error) => this.plugins.note = Some(error.to_string()),
                     Ok(_) => {}

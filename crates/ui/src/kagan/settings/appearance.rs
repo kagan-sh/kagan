@@ -299,6 +299,7 @@ pub(super) fn theme_card(
     let source = match &entry.source {
         Source::Builtin => "Built in".to_owned(),
         Source::User => "Your file".to_owned(),
+        #[cfg(feature = "desktop")]
         Source::Plugin(name) => name.clone(),
     };
     let (clicked, activated) = (id.clone(), id.clone());

@@ -8,9 +8,9 @@ use super::stopped_worktree;
 #[cfg(unix)]
 use super::wait_until_settled;
 use super::{
-    Fixture, SshRewrite, answer_approve, dispatch_delete, environment_of, expect_project,
-    expect_thread, git_in, hold_removal, op, pending_delete, program, run_in, started,
-    started_personal, stop, thread, wait_until_gone,
+    Fixture, answer_approve, dispatch_delete, environment_of, expect_project, expect_thread,
+    git_in, hold_removal, op, pending_delete, program, run_in, run_self, started, started_personal,
+    stop, thread, wait_until_gone,
 };
 #[cfg(unix)]
 use super::{
@@ -45,8 +45,27 @@ async fn adding_a_folder_makes_one_project(cx: &mut TestAppContext) {
 
 #[gpui::test]
 async fn adding_a_repo_records_its_origin_url_without_credentials(cx: &mut TestAppContext) {
+    if std::env::var_os("KAGAN_SSH_REWRITE_TEST").is_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("gitconfig");
+        std::fs::write(
+            &config,
+            "[url \"https://github.com/\"]\n\tinsteadOf = git@github.com:\n",
+        )
+        .unwrap();
+        let config = config.to_string_lossy().into_owned();
+        run_self(
+            "tests::project::adding_a_repo_records_its_origin_url_without_credentials",
+            &[
+                ("KAGAN_SSH_REWRITE_TEST", "1"),
+                ("GIT_CONFIG_GLOBAL", config.as_str()),
+                ("GIT_CONFIG_NOSYSTEM", "1"),
+            ],
+            &[],
+        );
+        return;
+    }
     let fixture = Fixture::new(cx).await;
-    let _rewrite = SshRewrite::install(fixture.dir.path());
     let cases = [
         (
             "https://github.com/example/repo.git",

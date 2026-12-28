@@ -3,9 +3,6 @@
 
 use kg_domain::KeyPlatform;
 
-/// The context the window's keys are bound in. They apply while the window has focus.
-pub const WINDOW_CONTEXT: &str = "Kagan";
-
 /// A key sequence that is taken, and what takes it, by its `kg keymap` name.
 pub type Taken = (Vec<String>, String);
 

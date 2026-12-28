@@ -1,5 +1,6 @@
 use crate::kagan::screen::state::Center;
 use crate::kagan::settings::nav::state::Category;
+#[cfg(feature = "desktop")]
 use crate::kagan::settings::plugins::state::Drafts;
 use crate::kagan::{rules::RulesEditor, variables::Variables};
 use gpui::actions;
@@ -38,6 +39,7 @@ pub(in crate::kagan) struct SettingsState {
     // The row a search result jumped to, until the search or the section changes.
     pub(in crate::kagan) marked: Option<SharedString>,
     pub(in crate::kagan) approvals: usize,
+    #[cfg(feature = "desktop")]
     pub(in crate::kagan) drafts: Drafts,
     pub(in crate::kagan) keyboard: Recorder,
     pub(super) section: Category,

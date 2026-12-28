@@ -850,11 +850,13 @@ def cmd_test_env(root, out, err):
     reviewed = {
         "KG_TEST_DEFAULTS": "a test starts itself again as a child with this set",
         "KG_TEST_ID_HINT": "a test starts itself again as a child with this set",
-        "KG_FAKE_ACP_DIR": "a test starts itself again as a fake ACP agent with this set",
         "KG_FAKE_PI_DIR": "a test starts itself again as a fake Pi agent with this set",
         "KAGAN_FETCH_CASE": "a test starts itself again as a child with this set",
         "KAGAN_FETCH_SOURCE": "a test starts itself again as a child with this set",
         "KAGAN_LOCALE_TEST": "a test starts itself again as a child with this set",
+        "KAGAN_PROXY_ENV_TEST": "a test starts itself again as a child with this set",
+        "KAGAN_STALE_ENV_TEST": "a test starts itself again as a child with this set",
+        "KAGAN_SSH_REWRITE_TEST": "a test starts itself again as a child with this set",
         "KG_SOCKET": "saved before a test sets it, then restored",
         "KG_ENVIRONMENT_ID": "saved before a test sets it, then restored",
         "KG_DATA_DIR": "saved before a test sets it, then restored",
@@ -863,10 +865,6 @@ def cmd_test_env(root, out, err):
         "KG_UPDATE_KEYS": "the developer's switch that rewrites book/src/keys.md",
     }
     dynamic_reviewed = {
-        ("crates/core/src/tests/agent.rs", "std::env::var_os(key)"): (
-            1,
-            "StaleEnv saves variables it sets so it can restore them",
-        ),
         ("crates/kg/src/tests/socket.rs", "std::env::var_os(key)"): (
             2,
             "set_env and unset_env save the variable they set or remove",
@@ -886,10 +884,6 @@ def cmd_test_env(root, out, err):
         ("crates/process/src/tests.rs", "std::env::var(name)"): (
             1,
             "the seal test reads GIT_CONFIG_NOSYSTEM, TZ and TMPDIR",
-        ),
-        ("crates/core/src/thread/agent/files_test.rs", "std::env::var_os(home_var)"): (
-            1,
-            "the kimi test saves HOME or USERPROFILE",
         ),
     }
     p = subprocess.run(
@@ -1795,11 +1789,25 @@ def cmd_crate_boundaries(root, out, err):
             if missing:
                 parts.append(f"missing edges: {', '.join(missing)}")
             errors.append("; ".join(parts))
-    for crate in ("kg-domain", "kg-store"):
+    for crate in ("kg-domain", "kg-store", "kg-core", "kg-protocol"):
         path = root / "crates" / crate.removeprefix("kg-") / "src" / "lib.rs"
         text = path.read_text(encoding="utf-8") if path.is_file() else ""
         if not re.search(r"(?m)^#!\[forbid\(unsafe_code\)\]", text):
             errors.append(f"{crate} must declare #![forbid(unsafe_code)] in src/lib.rs")
+    ui = by_name.get("kg-ui")
+    if ui is not None:
+        features = ui.get("features", {})
+        if features.get("default") != ["desktop"]:
+            errors.append("kg-ui default features must be [desktop]")
+        desktop = set(features.get("desktop", []))
+        for dep in ("kg-plugins", "kg-webview"):
+            if f"dep:{dep}" not in desktop:
+                errors.append(f"kg-ui desktop feature must enable dep:{dep}")
+        for dep in ui.get("dependencies", []):
+            if dep.get("kind") not in (None, "normal"):
+                continue
+            if dep.get("name") in ("kg-plugins", "kg-webview") and not dep.get("optional"):
+                errors.append(f"kg-ui {dep['name']} dependency must be optional behind desktop")
     architecture = root / "docs" / "architecture.md"
     diagram = {}
     if architecture.is_file():

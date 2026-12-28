@@ -41,22 +41,7 @@ fn platform(path: &Path) -> Option<u64> {
 
 #[cfg(windows)]
 fn platform(path: &Path) -> Option<u64> {
-    use std::os::windows::ffi::OsStrExt as _;
-    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
-
-    let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
-    let mut free = 0_u64;
-    // SAFETY: `wide` is NUL-terminated and `free` is a live out-parameter; the two totals Windows
-    // also writes are optional and passed as null.
-    let called = unsafe {
-        GetDiskFreeSpaceExW(
-            wide.as_ptr(),
-            &raw mut free,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-        )
-    };
-    (called != 0).then_some(free)
+    kg_process::free_bytes(path)
 }
 
 #[cfg(not(any(unix, windows)))]

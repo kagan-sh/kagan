@@ -1,7 +1,6 @@
 mod label;
 pub(super) mod state;
 
-use crate::kagan::browser::address::local_host;
 use crate::kagan::main_window;
 use crate::kagan::tabs::state::Tabs;
 pub(super) use label::{CloseTab, TabLabel, tab};
@@ -56,6 +55,24 @@ pub(super) fn perform(op: WindowOp, cx: &mut App) {
 
 const LINK_REFRESH: Duration = Duration::from_millis(100);
 
+pub(in crate::kagan) fn local_host(link: &str) -> Option<&str> {
+    let (_, rest) = link.split_once("://")?;
+    let host = rest.split(['/', '?', '#']).next()?;
+    let name = match host.strip_prefix('[') {
+        Some(inner) => &host[..inner.find(']')? + 2],
+        None => host.split(':').next()?,
+    };
+    matches!(
+        name,
+        "localhost" | "127.0.0.1" | "0.0.0.0" | "[::1]" | "[::]"
+    )
+    .then_some(host)
+}
+
+pub(in crate::kagan) fn is_web(url: &str) -> bool {
+    url::Url::parse(url).is_ok_and(|url| matches!(url.scheme(), "http" | "https"))
+}
+
 impl Tabs {
     pub(super) fn new(thread: Option<ThreadId>) -> Self {
         Self {
@@ -95,11 +112,14 @@ impl Kagan {
         self.switch_panel(thread.clone(), window, cx);
         if self.tabs.thread != thread {
             self.tabs = Tabs::new(thread.clone());
-            self.browser.leave_thread(window, cx);
-            self.tabs.browser = thread
-                .as_ref()
-                .is_some_and(|id| self.browser.has_session(id));
-            self.sync_browser_address(window, cx);
+            #[cfg(feature = "desktop")]
+            {
+                self.browser.leave_thread(window, cx);
+                self.tabs.browser = thread
+                    .as_ref()
+                    .is_some_and(|id| self.browser.has_session(id));
+                self.sync_browser_address(window, cx);
+            }
             self.load_local_link(cx);
         }
         let Some(id) = thread else {
@@ -210,9 +230,17 @@ impl Kagan {
             || self.right.add_focus.is_focused(window)
             || self.right.toggle_focus.is_focused(window)
             || self.right.header_holds_focus(window, cx)
-            || self
-                .browser
-                .holds_focus(self.shown_thread(cx).as_ref(), window, cx)
+            || {
+                #[cfg(feature = "desktop")]
+                {
+                    self.browser
+                        .holds_focus(self.shown_thread(cx).as_ref(), window, cx)
+                }
+                #[cfg(not(feature = "desktop"))]
+                {
+                    false
+                }
+            }
             || self
                 .tabs
                 .preview
@@ -237,6 +265,7 @@ impl Kagan {
     // The terminal key means the program's terminal in the center; a covering page or review closes
     // first, as a window key would.
     fn focus_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(feature = "desktop")]
         if self.focus_pending_over_web_panel(window, cx) {
             return;
         }
@@ -285,13 +314,22 @@ impl Kagan {
     }
 
     pub(super) fn can_open_browser(&self, cx: &App) -> bool {
-        self.thread_visible(cx) && !self.tabs.browser
+        #[cfg(feature = "desktop")]
+        {
+            self.thread_visible(cx) && !self.tabs.browser
+        }
+        #[cfg(not(feature = "desktop"))]
+        {
+            let _ = (self.tabs.browser, cx);
+            false
+        }
     }
 
     pub(super) fn can_open_terminal(&self, cx: &App) -> bool {
         self.shown_open_thread(cx).is_some()
     }
 
+    #[cfg(feature = "desktop")]
     pub(super) fn open_browser(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.tabs.browser = true;
         self.shown_browser_mut(cx);
@@ -299,6 +337,12 @@ impl Kagan {
         self.show_right_tab(Tab::Browser, window, cx);
     }
 
+    #[cfg(not(feature = "desktop"))]
+    pub(super) fn open_browser(&mut self, _: &mut Window, _: &mut Context<Self>) {
+        self.tabs.browser = false;
+    }
+
+    #[cfg(feature = "desktop")]
     fn close_browser(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.tabs.browser = false;
         self.hide_browser(cx);
@@ -316,6 +360,7 @@ impl Kagan {
         selected: Option<&Tab>,
         cx: &mut Context<Self>,
     ) -> Vec<(Tab, SharedString, AnyElement)> {
+        #[cfg(feature = "desktop")]
         let browser = self.tabs.browser.then(|| {
             let close: CloseTab = (
                 "right-tab-close-browser".into(),
@@ -336,6 +381,8 @@ impl Kagan {
                 ),
             )
         });
+        #[cfg(not(feature = "desktop"))]
+        let browser: Option<(Tab, SharedString, AnyElement)> = None;
         let terminals: Vec<(Tab, SharedString, AnyElement)> = self
             .tabs
             .numbers()
@@ -458,5 +505,23 @@ impl Kagan {
                 .on_click(dispatch(OpenLocalLink))
                 .into_any_element(),
         )
+    }
+}
+
+#[cfg(not(feature = "desktop"))]
+impl Kagan {
+    pub(super) fn hide_browser(&mut self, _: &mut App) {
+        self.tabs.browser = false;
+    }
+
+    pub(crate) fn open_link(
+        &mut self,
+        link: &str,
+        _in_tab: bool,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let _ = self.tabs.browser;
+        cx.open_url(link);
     }
 }

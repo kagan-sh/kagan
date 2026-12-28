@@ -553,6 +553,7 @@ pub(super) fn tip(label: &str, action: &dyn Action, cx: &App) -> String {
     }
 }
 
+#[cfg(feature = "desktop")]
 pub(super) fn act<A: Action + Clone>(
     name: impl Into<String>,
     label: &'static str,
@@ -567,6 +568,7 @@ pub(super) fn act<A: Action + Clone>(
         .into_any_element()
 }
 
+#[cfg(feature = "desktop")]
 pub(super) fn send<A: Action + Clone>(
     name: impl Into<String>,
     label: &'static str,

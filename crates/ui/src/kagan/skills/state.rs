@@ -5,6 +5,7 @@ use kg_kit::component::input::{InputState, TextareaState};
 use std::path::PathBuf;
 
 pub(in crate::kagan) struct Page {
+    pub(in crate::kagan) frame: crate::ui_observe::FrameBounds,
     pub(super) project: Option<ProjectId>,
     pub(super) listing: Option<Vec<Skill>>,
     pub(super) errors: Vec<String>,

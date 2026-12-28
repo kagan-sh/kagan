@@ -3,7 +3,9 @@ use crate::kagan::commands::state::{
     NewSavedPrompt, OpenCommandList, OpenSavedPrompts, Run, SaveSavedPrompt, SavedPromptEnter,
     SearchThreads, ShortcutSheet, StarSavedPrompt,
 };
-use crate::kagan::{dispatch, main_window};
+#[cfg(feature = "desktop")]
+use crate::kagan::dispatch;
+use crate::kagan::main_window;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -229,6 +231,7 @@ impl Kagan {
             Run::Action(action) => window.defer(cx, move |window, cx| {
                 back.dispatch_action(action.as_ref(), window, cx);
             }),
+            #[cfg(feature = "desktop")]
             Run::Op(op) => dispatch::logged((*op).clone(), cx),
         }
     }
@@ -331,7 +334,7 @@ fn layer_card(id: &'static str, mode: Mode, cx: &mut Context<Kagan>) -> gpui::St
         }))
         .on_mouse_down_out(
             cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
-                if let Some(stack) = crate::ui_registry::bounds(window, "toast-stack")
+                if let Some(stack) = this.frame.bounds("toast-stack")
                     && stack.contains(&event.position)
                 {
                     return;

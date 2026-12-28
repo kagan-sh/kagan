@@ -64,7 +64,6 @@ fn spawning() -> Value {
 pub(super) struct Agent {
     dir: tempfile::TempDir,
     program: PathBuf,
-    previous: Option<std::ffi::OsString>,
 }
 
 impl Agent {
@@ -126,24 +125,15 @@ impl Agent {
             std::fs::write(
                 &npx,
                 format!(
-                    "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$KG_FAKE_ACP_DIR/args\"\nexec '{}' -q --exact tests::acp::fake_agent --nocapture\n",
+                    "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}/args'\nexec '{}' -q --exact tests::acp::fake_agent --nocapture\n",
+                    dir.path().display(),
                     program.display()
                 ),
             )
             .unwrap();
             std::fs::set_permissions(&npx, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
-        let previous = std::env::var_os("KG_FAKE_ACP_DIR");
-        // SAFETY: nextest runs each test in its own process, so this test owns the variable while
-        // the guard is alive, and the agent inherits it.
-        unsafe {
-            std::env::set_var("KG_FAKE_ACP_DIR", dir.path());
-        }
-        Self {
-            dir,
-            program,
-            previous,
-        }
+        Self { dir, program }
     }
 
     pub(super) fn program(&self) -> String {
@@ -187,18 +177,6 @@ impl Agent {
             cx.executor()
                 .advance_clock(std::time::Duration::from_millis(20));
             std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-    }
-}
-
-impl Drop for Agent {
-    fn drop(&mut self) {
-        // SAFETY: see `new`.
-        unsafe {
-            match self.previous.take() {
-                Some(value) => std::env::set_var("KG_FAKE_ACP_DIR", value),
-                None => std::env::remove_var("KG_FAKE_ACP_DIR"),
-            }
         }
     }
 }
@@ -4257,10 +4235,15 @@ async fn acp_prompt_refuses_an_image_the_agent_cannot_take(cx: &mut TestAppConte
 
 #[test]
 fn fake_agent() {
-    let Ok(dir) = std::env::var("KG_FAKE_ACP_DIR") else {
+    let Ok(program) = std::env::current_exe() else {
         return;
     };
-    let dir = PathBuf::from(dir);
+    let Some(dir) = program.parent().map(Path::to_path_buf) else {
+        return;
+    };
+    if !dir.join("turns.ndjson").is_file() {
+        return;
+    }
     std::fs::write(dir.join("pid"), std::process::id().to_string()).unwrap();
     let mut open: Option<(Value, Value)> = None;
     let mut session = String::new();
@@ -4442,7 +4425,7 @@ fn prompted(
         write(out, &reply(id, &json!({ "stopReason": stop })));
     }
     if record["shut_in"].as_bool() == Some(true) {
-        close_stdin_then_print(out);
+        close_stdin_then_print();
     }
     After {
         hold: hold.then(|| (id.clone(), record.clone())),
@@ -4453,20 +4436,21 @@ fn prompted(
 // Closes the read end kagan writes to, then prints two lines of its own. Kagan cannot answer
 // either one: the agent's stdin is gone.
 #[cfg(unix)]
-fn close_stdin_then_print(out: &mut std::io::Stdout) {
-    use std::os::fd::FromRawFd as _;
-    // SAFETY: fd 0 belongs to this process and nothing else here holds it.
-    drop(unsafe { std::fs::File::from_raw_fd(0) });
-    let _ = writeln!(out, "noise one");
-    let _ = out.flush();
-    // Long enough for kagan's write of its answer to fail and the connection to wind down.
-    std::thread::sleep(std::time::Duration::from_millis(300));
-    let _ = writeln!(out, "noise two");
-    let _ = out.flush();
+fn close_stdin_then_print() {
+    use std::os::unix::process::CommandExt as _;
+
+    let script = "exec 0<&-; printf '%s\\n' 'noise one'; sleep 0.3; printf '%s\\n' 'noise two'";
+    let error = std::process::Command::new("/bin/sh")
+        .args(["-c", script])
+        .exec();
+    crate::log::error(format_args!(
+        "could not close the fake agent's stdin: {error}"
+    ));
+    std::process::exit(1);
 }
 
 #[cfg(not(unix))]
-fn close_stdin_then_print(_out: &mut std::io::Stdout) {}
+fn close_stdin_then_print() {}
 
 fn capabilities(dir: &Path) -> Value {
     if let Ok(text) = std::fs::read_to_string(dir.join("initialize.json"))

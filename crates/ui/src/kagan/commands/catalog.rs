@@ -2,6 +2,7 @@ use crate::kagan::actions::{Close, Docs, Hide, HideOthers, Minimize, Quit, Zoom}
 use std::rc::Rc;
 
 use crate::design::Kbd;
+#[cfg(feature = "desktop")]
 use crate::run_command::RunCommand;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -9,9 +10,12 @@ use gpui::{
     SharedString, Styled as _, WeakEntity, Window, div, px, relative,
 };
 use kg_core::{SHORTCUTS, ShortcutWhen};
-use kg_domain::{Link, Op, PluginOp, SettingsOp, SurfaceOp};
+use kg_domain::Link;
+#[cfg(feature = "desktop")]
+use kg_domain::{Op, PluginOp, SettingsOp, SurfaceOp};
 use kg_kit::component::command::{Command, CommandGroup, CommandItem};
 use kg_kit::component::{ActiveTheme as _, Disableable as _, IndexPath, h_flex, v_flex};
+#[cfg(feature = "desktop")]
 use kg_plugins::CommandWhen;
 
 use super::page::{page_rows, search_row};
@@ -77,6 +81,7 @@ pub(super) fn commands(
                                     .map(|key| key.inner().clone())
                                     .collect()
                             }),
+                        #[cfg(feature = "desktop")]
                         _ => Vec::new(),
                     };
                     command_item(entry, keys)
@@ -258,7 +263,9 @@ pub(super) fn entries(
     cx: &mut Context<Kagan>,
 ) -> Vec<(String, Vec<Entry>)> {
     let query = query.to_lowercase();
+    #[cfg(feature = "desktop")]
     let thread = kagan.shown_thread(cx).is_some();
+    #[cfg(feature = "desktop")]
     let project = kagan.shown_project(cx).is_some();
     let mut groups: Vec<(String, Vec<Entry>)> = GROUPS
         .iter()
@@ -306,24 +313,29 @@ pub(super) fn entries(
             None,
         );
     }
-    add(
-        "Plugins",
-        "ManagePlugins",
-        "Manage plugins",
-        None,
-        Run::Op(Rc::new(Op::Settings(SettingsOp::Plugins))),
-        None,
-    );
-    add(
-        "Plugins",
-        "NewPlugin",
-        "New plugin…",
-        None,
-        Run::Op(Rc::new(Op::Plugin(PluginOp::Start))),
-        None,
-    );
-    push_plugin_commands(&mut groups, thread, project, cx);
-    add_doors(&mut groups, cx);
+    #[cfg(feature = "desktop")]
+    {
+        add(
+            "Plugins",
+            "ManagePlugins",
+            "Manage plugins",
+            None,
+            Run::Op(Rc::new(Op::Settings(SettingsOp::Plugins))),
+            None,
+        );
+        add(
+            "Plugins",
+            "NewPlugin",
+            "New plugin…",
+            None,
+            Run::Op(Rc::new(Op::Plugin(PluginOp::Start))),
+            None,
+        );
+        push_plugin_commands(&mut groups, thread, project, cx);
+        add_doors(&mut groups, cx);
+    }
+    #[cfg(not(feature = "desktop"))]
+    let _ = (kagan, cx);
     groups.retain_mut(|(_, entries)| {
         entries.retain(|entry| {
             holds_folded(
@@ -336,6 +348,7 @@ pub(super) fn entries(
     });
     groups
 }
+#[cfg(feature = "desktop")]
 fn push_plugin_commands(
     groups: &mut Vec<(String, Vec<Entry>)>,
     thread: bool,
@@ -371,6 +384,7 @@ fn push_plugin_commands(
 }
 
 // Every plugin door is a row under its plugin's group, so two keys find it.
+#[cfg(feature = "desktop")]
 fn add_doors(groups: &mut Vec<(String, Vec<Entry>)>, cx: &App) {
     for item in crate::kagan::surface::doors(cx) {
         let name = crate::kagan::surface::plugin_title(&item.plugin, cx);

@@ -1,14 +1,19 @@
-use crate::kagan::activity::state::{Entry, Install, Strip, Subject, What};
-use std::collections::{BTreeMap, VecDeque};
+#[cfg(feature = "desktop")]
+use crate::kagan::activity::state::Install;
+use crate::kagan::activity::state::{Entry, Strip, Subject, What};
+#[cfg(feature = "desktop")]
+use std::collections::BTreeMap;
+use std::collections::VecDeque;
 
 use crate::updater::Updater;
 use gpui::{
     AnyElement, App, Context, FocusHandle, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, ScrollHandle, SharedString, Styled as _, Subscription, Window,
 };
-use kg_domain::{Event, EventKind, PluginId, ThreadId, Timestamp, TurnOutcome, UpdateState};
+#[cfg(feature = "desktop")]
+use kg_domain::PluginId;
+use kg_domain::{Event, EventKind, ThreadId, Timestamp, TurnOutcome, UpdateState};
 use kg_kit::component::v_flex;
-use kg_plugins::{PluginStrip, StatusItem};
 
 use super::Kagan;
 use crate::HostClient;
@@ -16,6 +21,7 @@ use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 pub(super) mod log;
+#[cfg(feature = "desktop")]
 mod plugins;
 mod summary;
 
@@ -23,7 +29,6 @@ pub(super) const CONTEXT: &str = "ActivityStrip";
 // What the log keeps and how many rows it shows before it scrolls.
 const KEEP: usize = 100;
 pub(super) const VISIBLE: usize = 8;
-const PLUGIN_ITEMS: usize = 4;
 
 impl Entry {
     fn thread(&self) -> Option<&ThreadId> {
@@ -59,6 +64,7 @@ impl Strip {
             update_focus: control_focus(cx),
             install_focus: control_focus(cx),
             log_focus: control_focus(cx),
+            #[cfg(feature = "desktop")]
             plugins: BTreeMap::new(),
             next: 0,
             entries: VecDeque::new(),
@@ -78,6 +84,7 @@ impl Strip {
         .clone()
     }
 
+    #[cfg(feature = "desktop")]
     fn sync_plugins(&mut self, ids: &[PluginId], cx: &mut App) {
         self.plugins.retain(|id, _| ids.contains(id));
         for id in ids {
@@ -87,6 +94,7 @@ impl Strip {
         }
     }
 
+    #[cfg(feature = "desktop")]
     fn plugin_focus(&self, id: &PluginId) -> Option<FocusHandle> {
         self.plugins.get(id).cloned()
     }
@@ -177,6 +185,7 @@ impl Strip {
         );
     }
 
+    #[cfg(feature = "desktop")]
     pub(super) fn plugin_command(&mut self, plugin: &str, at: Timestamp) {
         self.push(Subject::Named(plugin.to_owned()), What::Command, at);
     }
@@ -194,6 +203,7 @@ impl Strip {
         self.update = Some(line.into());
     }
 
+    #[cfg(feature = "desktop")]
     pub(super) fn installing(&mut self, running: Option<&str>, at: Timestamp) {
         let next = running.map(|source| Install {
             line: format!("Waiting to install {}", install_name(source)).into(),
@@ -254,6 +264,7 @@ fn end_row(old: &What, new: &What) -> Option<What> {
     })
 }
 
+#[cfg(feature = "desktop")]
 fn install_name(source: &str) -> &str {
     if source.starts_with("git:") {
         return "a plugin";
@@ -308,6 +319,7 @@ impl Kagan {
         self.activity.needs(id, &title, now());
     }
 
+    #[cfg(feature = "desktop")]
     pub(super) fn sync_plugin_focus(&mut self, ids: &[PluginId], cx: &mut Context<Self>) {
         self.activity.sync_plugins(ids, cx);
     }
@@ -375,22 +387,10 @@ impl Kagan {
             count => Some(format!("{count} working").into()),
         };
         let open = self.activity.open();
-        let prefs = self.prefs.read(cx);
-        let mut plugins: Vec<StatusItem> = if prefs.loaded && prefs.plugin_status {
-            PluginStrip::global(cx)
-                .map_or_default(|strip| strip.read(cx).items().cloned().collect())
-        } else {
-            Vec::new()
-        };
-        let hidden: Vec<String> = plugins
-            .split_off(PLUGIN_ITEMS.min(plugins.len()))
-            .iter()
-            .map(|item| format!("{}: {}", item.title, item.text))
-            .collect();
         let pending = window
             .pending_input_keystrokes()
             .map_or_default(<[gpui::Keystroke]>::to_vec);
-        let foot = self.strip_foot(summary.as_ref(), plugins, &hidden, open, &pending, cx)?;
+        let foot = self.strip_foot(summary.as_ref(), open, &pending, cx)?;
         Some(
             v_flex()
                 .id("activity-strip")

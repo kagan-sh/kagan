@@ -206,6 +206,7 @@ pub(super) fn card(
     options: &[ThreadOption],
     handoff: Option<&Handoff>,
     weak: &WeakEntity<ChatView>,
+    column: Option<gpui::Bounds<gpui::Pixels>>,
     window: &mut Window,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
@@ -279,7 +280,7 @@ pub(super) fn card(
             content = content.child(row_el);
         }
     }
-    let column = place(window);
+    let column = place(window, column);
     design::popover::card(
         "chat-option-overlay",
         design::popover::Width::At(f32::from(column.size.width).min(design::popover::MODEL)),

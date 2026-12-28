@@ -6,7 +6,6 @@ use kg_domain::{
     Op, OpResult, PreferenceOp, ProgramOp, ProjectId, ProjectKind, SettingsOp, ThreadId,
 };
 use kg_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
-use kg_plugins::PluginHost;
 use serde_json::json;
 
 use super::Kagan;
@@ -133,7 +132,14 @@ impl Kagan {
 // Each step is done when its thing exists. The agent step is read when the window opens.
 fn done(kagan: &Kagan, cx: &App) -> [bool; STEPS] {
     let listing = &kagan.sidebar.read(cx).listing;
-    let plugins = PluginHost::try_global(cx).is_some_and(|host| !host.read(cx).status().is_empty());
+    #[cfg(feature = "desktop")]
+    let plugins = kg_plugins::PluginHost::try_global(cx)
+        .is_some_and(|host| !host.read(cx).status().is_empty());
+    #[cfg(not(feature = "desktop"))]
+    let plugins = {
+        let _ = cx;
+        true
+    };
     [
         kagan.prefs.read(cx).agent_ready == Some(true),
         listing

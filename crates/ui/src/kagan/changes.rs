@@ -164,6 +164,7 @@ pub(super) fn query(
 }
 
 impl Changes {
+    #[cfg(feature = "desktop")]
     pub(super) fn file_target(&self, path: &str) -> FileRef {
         for section in &self.sections {
             if section.files.iter().any(|file| file.path == path) {

@@ -52,8 +52,11 @@ pub(crate) mod fixed {
     pub(crate) const PROGRAM_ACTION: f32 = 24.;
     pub(crate) const MARK_FADE: f32 = 0.58;
     pub(crate) const EMPTY_LINE: f32 = 360.;
+    #[cfg(feature = "desktop")]
     pub(crate) const PROTOTYPE_HEIGHT: f32 = 360.;
+    #[cfg(feature = "desktop")]
     pub(crate) const PROTOTYPE_BYTES: usize = 64 * 1024;
+    #[cfg(feature = "desktop")]
     pub(crate) const PROTOTYPE_WARM: usize = 3;
     pub(crate) const MENU_LABEL: f32 = 476.;
     pub(crate) const QUESTION_BODY: f32 = 320.;

@@ -1,6 +1,10 @@
 use gpui::{FocusHandle, ScrollHandle, SharedString};
-use kg_domain::{PluginId, ThreadId, Timestamp};
-use std::collections::{BTreeMap, VecDeque};
+#[cfg(feature = "desktop")]
+use kg_domain::PluginId;
+use kg_domain::{ThreadId, Timestamp};
+#[cfg(feature = "desktop")]
+use std::collections::BTreeMap;
+use std::collections::VecDeque;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::kagan) enum What {
@@ -8,7 +12,9 @@ pub(in crate::kagan) enum What {
     Stopped,
     NeedsYou,
     Failed(String),
+    #[cfg(feature = "desktop")]
     Installed,
+    #[cfg(feature = "desktop")]
     Command,
     Paused(String),
 }
@@ -32,6 +38,7 @@ pub(in crate::kagan) struct Strip {
     pub(super) update_focus: FocusHandle,
     pub(super) install_focus: FocusHandle,
     pub(super) log_focus: FocusHandle,
+    #[cfg(feature = "desktop")]
     pub(super) plugins: BTreeMap<PluginId, FocusHandle>,
     pub(super) next: u64,
     pub(super) entries: VecDeque<Entry>,

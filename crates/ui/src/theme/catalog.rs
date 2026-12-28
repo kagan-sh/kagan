@@ -1,10 +1,16 @@
-#![expect(
-    clippy::disallowed_types,
-    reason = "temporary W0-B allowlist: UI filesystem and process call sites are cleaned up in W5"
+#![cfg_attr(
+    feature = "desktop",
+    expect(
+        clippy::disallowed_types,
+        reason = "temporary W0-B allowlist: UI filesystem and process call sites are cleaned up in W5"
+    )
 )]
-#![expect(
-    clippy::disallowed_methods,
-    reason = "temporary W0-B allowlist: UI filesystem and process call sites are cleaned up in W5"
+#![cfg_attr(
+    feature = "desktop",
+    expect(
+        clippy::disallowed_methods,
+        reason = "temporary W0-B allowlist: UI filesystem and process call sites are cleaned up in W5"
+    )
 )]
 use crate::theme::state::{
     CatalogEntry, Density, Families, FontPrefs, Notice, Source, ThemeOwner, ThemeState,
@@ -22,12 +28,15 @@ use kg_domain::{
     Appearance, DEFAULT_THEME, Op, OpError, OpResult, PreferenceOp, ThemeOp, ThemeSettings, prefs,
 };
 use kg_kit::component::ThemeMode;
+#[cfg(feature = "desktop")]
 use kg_plugins::{PluginHost, PluginHostHandle};
 
 use kg_core::WorkspaceEvent;
 
 use super::colors::apply;
-use super::palette::{builtins, default_theme, palette, reserved};
+#[cfg(feature = "desktop")]
+use super::palette::reserved;
+use super::palette::{builtins, default_theme, palette};
 use crate::HostClient;
 use crate::theme::palette::token_color;
 
@@ -136,6 +145,7 @@ impl ThemeState {
             mode,
             _watch: watch,
             _changed: changed,
+            #[cfg(feature = "desktop")]
             plugins_changed: None,
             load: Task::ready(()),
             fonts_load: Task::ready(()),
@@ -268,6 +278,7 @@ impl ThemeState {
         });
     }
 
+    #[cfg(feature = "desktop")]
     fn take_plugins(&mut self, host: &PluginHostHandle, cx: &mut Context<Self>) {
         let plugins: Vec<CatalogEntry> = host
             .read(cx)
@@ -367,6 +378,7 @@ impl ThemeState {
             .map_or_else(|| self.applied.clone(), |(_, file)| file.clone());
         self.palette = palette(&shown, self.mode).clone();
         apply(&shown, self.mode, &self.families(), cx);
+        #[cfg(feature = "desktop")]
         if let Some(ui) = kg_plugins::HostUi::global(cx) {
             let theme = crate::web::workbench_theme_of(self);
             ui.update(&mut (), |ui, cx| ui.set_theme(theme, cx));
@@ -454,6 +466,7 @@ impl ThemeState {
         &self.applied.name
     }
 
+    #[cfg(feature = "desktop")]
     pub(crate) fn theme_id(&self) -> &str {
         self.preview.as_ref().map_or(
             self.applied_id.as_deref().unwrap_or(DEFAULT_THEME),
@@ -461,6 +474,7 @@ impl ThemeState {
         )
     }
 
+    #[cfg(feature = "desktop")]
     fn copy(&self, id: &str, from: Option<&str>) -> Result<ThemeFile, OpError> {
         if reserved(id) {
             return Err(OpError::Invalid(format!(
@@ -565,6 +579,7 @@ pub(crate) fn follow_system(system: ThemeMode, cx: &mut App) {
     ThemeState::global(cx).update(cx, |state, cx| state.set_system(system, cx));
 }
 
+#[cfg(feature = "desktop")]
 pub(crate) fn follow_plugins(cx: &mut App) {
     let Some(owner) = cx.try_global::<ThemeOwner>().map(|owner| owner.0.clone()) else {
         return;
@@ -585,6 +600,7 @@ pub(crate) fn follow_plugins(cx: &mut App) {
     });
 }
 
+#[cfg(feature = "desktop")]
 pub(crate) fn new_theme(
     id: &str,
     from: Option<&str>,

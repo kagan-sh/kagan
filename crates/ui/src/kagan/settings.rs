@@ -10,20 +10,22 @@ mod appearance;
 mod command;
 mod fonts;
 mod general;
+#[cfg(feature = "desktop")]
 mod installed;
-mod render;
-pub(in crate::kagan) use crate::kagan::plugin_actions::state::update_outcome;
 mod keyboard;
 mod keymap_file;
 mod layout;
 mod nav;
 mod open;
+mod render;
 pub(in crate::kagan) use open::{next_control, previous_control};
 mod pages;
+#[cfg(feature = "desktop")]
 pub(super) mod plugins;
 pub(super) mod project;
 mod row;
 pub(super) mod state;
+#[cfg(feature = "desktop")]
 mod suggested;
 mod updates;
 
@@ -45,8 +47,11 @@ use super::variables::Variables;
 use crate::ui_observe::UiObserveExt as _;
 
 use crate::kagan::settings::nav::state::Category;
+#[cfg(feature = "desktop")]
 pub(super) use crate::kagan::settings::plugins::state::Drafts;
-pub(super) use keyboard::{Recorder, plugin_commands};
+pub(super) use keyboard::Recorder;
+#[cfg(feature = "desktop")]
+pub(super) use keyboard::plugin_commands;
 use render::group_block;
 
 pub(super) const CONTEXT: &str = "KaganSettings";
@@ -116,6 +121,7 @@ impl SettingsState {
             variables,
             scroll: ScrollHandle::new(),
             approvals: 0,
+            #[cfg(feature = "desktop")]
             drafts: Drafts::default(),
             keyboard: Recorder::default(),
             section: Category::default(),

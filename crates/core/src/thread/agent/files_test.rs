@@ -7,27 +7,12 @@ fn kimi_re_adds_its_user_roots() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join(".agents/skills/probe")).unwrap();
     std::fs::create_dir_all(dir.path().join(".kimi-code/skills/probe")).unwrap();
-    let home_var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
-    let previous_home = std::env::var_os(home_var);
-    let previous_kimi = std::env::var_os("KIMI_CODE_HOME");
-    // SAFETY: nextest runs each test in its own process, so this test owns these
-    // process-global variables; the unsafe block below puts them back.
-    unsafe {
-        std::env::set_var(home_var, dir.path());
-        std::env::remove_var("KIMI_CODE_HOME");
-    }
-    let args = super::files::kimi_skills(&dir.path().join("catalog"), dir.path(), None);
-    // SAFETY: see above.
-    unsafe {
-        match previous_home {
-            Some(value) => std::env::set_var(home_var, value),
-            None => std::env::remove_var(home_var),
-        }
-        match previous_kimi {
-            Some(value) => std::env::set_var("KIMI_CODE_HOME", value),
-            None => std::env::remove_var("KIMI_CODE_HOME"),
-        }
-    }
+    let args = super::files::kimi_skills(
+        &dir.path().join("catalog"),
+        dir.path(),
+        None,
+        Some(dir.path()),
+    );
     let dirs = args
         .chunks(2)
         .map(|pair| pair[1].clone())
@@ -93,6 +78,7 @@ fn allow_native_subagents_omits_subagent_blocks_only() {
         note: "note",
         skills_root: dir.path(),
         kimi_home: None,
+        home: None,
     };
     let blocked_claude = super::files::flags(super::spec::Known::Claude, &files);
     assert!(blocked_claude.iter().any(|arg| arg == "--disallowed-tools"));

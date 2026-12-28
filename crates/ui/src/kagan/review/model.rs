@@ -193,6 +193,7 @@ pub(super) struct Draft {
 #[derive(Default)]
 pub(in crate::kagan) struct AgentAnnotations {
     pub(super) by_thread: BTreeMap<ThreadId, ThreadAnnotations>,
+    #[cfg(feature = "desktop")]
     pub(super) next: u64,
 }
 

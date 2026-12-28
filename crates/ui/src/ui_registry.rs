@@ -1,3 +1,4 @@
+use crate::ui_observe::{FrameBounds, active_frame};
 use gpui::{
     App, Bounds, Element, ElementId, Entity, FocusHandle, Focusable as _, GlobalElementId, Hitbox,
     InspectorElementId, InteractiveElement, LayoutId, Pixels, Point, SharedString, Visibility,
@@ -106,9 +107,9 @@ impl Facts {
 
 // A window's id is unique within its App. The text system's address tells Apps apart, since
 // two Apps in one test can hand out equal ids. Entries never own a Window or a view.
-type WindowKey = (usize, gpui::WindowId);
+pub(crate) type WindowKey = (usize, gpui::WindowId);
 
-fn window_key(window: &Window) -> WindowKey {
+pub(crate) fn window_key(window: &Window) -> WindowKey {
     (
         std::ptr::from_ref::<gpui::WindowTextSystem>(window.text_system()) as usize,
         window.window_handle().window_id(),
@@ -122,9 +123,13 @@ pub(crate) struct Registration {
     window: WindowKey,
     global_id: GlobalElementId,
     facts: RefCell<ElementSnapshot>,
+    local: RefCell<Option<FrameBounds>>,
 }
 impl Drop for Registration {
     fn drop(&mut self) {
+        if let Some(local) = self.local.borrow_mut().take() {
+            local.remove(&self.global_id);
+        }
         let _ = REGISTRY.try_with(|registry| {
             // The thread-local is gone once its thread exits; then nothing is left to remove.
             if let Ok(mut registry) = registry.try_borrow_mut()
@@ -139,12 +144,14 @@ impl Drop for Registration {
     }
 }
 
+#[cfg(feature = "desktop")]
 pub(crate) enum Located {
     Missing,
     One(ElementSnapshot),
     Ambiguous(Vec<String>),
 }
 
+#[cfg(feature = "desktop")]
 pub(crate) fn locate(window: &Window, id: &ElementId, within: Option<&ElementId>) -> Located {
     let matches: Vec<_> = snapshots(window)
         .into_iter()
@@ -182,32 +189,8 @@ pub(crate) fn find(window: &Window, id: &ElementId) -> Option<ElementSnapshot> {
     }
 }
 
-/// The bounds of the element the keyboard is on, as the last frame drew it. Focus never changes
-/// layout, so the frame before the key landed has the same bounds; the handle it tracks is the one
-/// that says which control the keyboard reached.
-pub(crate) fn focused_bounds(window: &Window, cx: &App) -> Option<Bounds<Pixels>> {
-    let focused = window.focused(cx)?;
-    let elements = snapshots(window);
-    elements
-        .iter()
-        .find(|element| element.focus.as_ref() == Some(&focused))
-        .map(|element| element.bounds)
-}
-
-/// The bounds the last frame gave the element that reports `focus`, when one does.
-pub(crate) fn bounds_for_focus(
-    window: &Window,
-    focus: &gpui::FocusHandle,
-) -> Option<Bounds<Pixels>> {
-    snapshots(window)
-        .into_iter()
-        .filter(|element| element.focus.as_ref() == Some(focus))
-        .max_by_key(|element| element.path.len())
-        .map(|element| element.bounds)
-}
-
 /// The bounds the last frame gave the one element named `name`, when exactly one has that name.
-/// It reads only that entry, so a view can ask every frame.
+#[cfg(all(test, feature = "desktop"))]
 pub(crate) fn bounds(window: &Window, name: &str) -> Option<Bounds<Pixels>> {
     let id = ElementId::Name(name.into());
     let found: Vec<Bounds<Pixels>> = REGISTRY.with(|registry| {
@@ -232,6 +215,7 @@ pub(crate) fn bounds(window: &Window, name: &str) -> Option<Bounds<Pixels>> {
 }
 
 #[doc(hidden)]
+#[cfg(feature = "desktop")]
 pub(crate) fn snapshots(window: &Window) -> Vec<ElementSnapshot> {
     let elements: Vec<ElementSnapshot> = REGISTRY.with(|registry| {
         registry
@@ -345,9 +329,21 @@ impl<E: Element<PrepaintState = Option<Hitbox>> + InteractiveElement> Element fo
                         window: window_key(window),
                         global_id: global_id.clone(),
                         facts: RefCell::new(facts.clone()),
+                        local: RefCell::new(None),
                     })
                 });
-                *registration.facts.borrow_mut() = facts;
+                *registration.facts.borrow_mut() = facts.clone();
+                if let Some(frame) = active_frame(window) {
+                    frame.record(&facts.path, facts.focus.clone(), facts.bounds);
+                    let old = registration.local.borrow_mut().replace(frame.clone());
+                    if let Some(old) = old
+                        && !old.same(&frame)
+                    {
+                        old.remove(&facts.path);
+                    }
+                } else if let Some(old) = registration.local.borrow_mut().take() {
+                    old.remove(&facts.path);
+                }
                 REGISTRY.with(|registry| {
                     registry
                         .borrow_mut()

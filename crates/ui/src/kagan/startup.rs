@@ -1,10 +1,13 @@
-use super::{Changes, Kagan, Layout, Plugins, window::release_window};
+#[cfg(feature = "desktop")]
+use super::Plugins;
+use super::{Changes, Kagan, Layout, window::release_window};
 use super::{
     activity, attention, changes, chat, details, layout, picker, review, settings, sidebar, surface,
 };
 use crate::kagan::actions::TITLE;
 use crate::kagan::activity::state::Strip;
 use crate::kagan::archived::state::Page;
+#[cfg(feature = "desktop")]
 use crate::kagan::browser::state::Browser;
 use crate::kagan::screen::state::Shown;
 use crate::kagan::settings::state::SettingsState;
@@ -23,44 +26,61 @@ use kg_kit::component::input::{InputEvent, InputState};
 use kg_kit::component::resizable::{ResizablePanelEvent, ResizableState};
 
 use crate::HostClient;
+use crate::ui_observe::FrameBounds;
+
+fn subscribe(
+    picker: &Entity<picker::Picker>,
+    columns: &Entity<ResizableState>,
+    prefs: &Entity<settings::state::Prefs>,
+    sidebar: &Entity<sidebar::state::Sidebar>,
+    archived: &Entity<Page>,
+    window: &mut Window,
+    cx: &mut Context<Kagan>,
+) -> Vec<Subscription> {
+    // A chord's first key draws in the activity strip; redraw when pending input changes.
+    let mut last_pending: Vec<gpui::Keystroke> = Vec::new();
+    let mut subscriptions = Vec::from(listen(picker, columns, window, cx));
+    subscriptions.extend(settings::watch(prefs, cx));
+    subscriptions.extend(watch_sidebar(sidebar, window, cx));
+    subscriptions.extend([
+        cx.observe_in(&attention::global(cx), window, |this, _, window, cx| {
+            this.announce_questions(window, cx);
+            cx.notify();
+        }),
+        cx.observe(archived, |_, _, cx| cx.notify()),
+        crate::theme::watch_system(window, cx),
+        Kagan::theme_paint(cx),
+        Kagan::theme_notice(cx),
+        activity::watch(cx),
+        cx.observe_pending_input(window, move |_, window, cx| {
+            let pending = window
+                .pending_input_keystrokes()
+                .map_or_else(Vec::new, <[gpui::Keystroke]>::to_vec);
+            if pending != last_pending {
+                last_pending = pending;
+                cx.notify();
+            }
+        }),
+        cx.on_release(release_window),
+    ]);
+    subscriptions
+}
 
 impl Kagan {
     pub(super) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let picker = cx.new(|cx| picker::Picker::new(window, cx));
         let columns = cx.new(|_| ResizableState::default());
         let prefs = settings::state(cx);
+        let frame = FrameBounds::default();
+        picker.update(cx, |picker, _| picker.frame = frame.clone());
         let archived = cx.new(|cx| Page::new(window, cx));
         let sidebar = cx.new(|cx| {
             let listing = HostClient::global(cx).sidebar(cx);
             crate::kagan::sidebar::state::Sidebar::new(listing, cx)
         });
-        // A chord's first key draws in the activity strip; redraw when pending input changes.
-        let mut last_pending: Vec<gpui::Keystroke> = Vec::new();
-        let mut subscriptions = Vec::from(listen(&picker, &columns, window, cx));
-        subscriptions.extend(settings::watch(&prefs, cx));
-        subscriptions.extend(watch_sidebar(&sidebar, window, cx));
-        subscriptions.extend([
-            cx.observe_in(&attention::global(cx), window, |this, _, window, cx| {
-                this.announce_questions(window, cx);
-                cx.notify();
-            }),
-            cx.observe(&archived, |_, _, cx| cx.notify()),
-            crate::theme::watch_system(window, cx),
-            Self::theme_paint(cx),
-            Self::theme_notice(cx),
-            activity::watch(cx),
-            cx.observe_pending_input(window, move |_, window, cx| {
-                let pending = window
-                    .pending_input_keystrokes()
-                    .map_or_else(Vec::new, <[gpui::Keystroke]>::to_vec);
-                if pending != last_pending {
-                    last_pending = pending;
-                    cx.notify();
-                }
-            }),
-            cx.on_release(release_window),
-        ]);
+        let subscriptions = subscribe(&picker, &columns, &prefs, &sidebar, &archived, window, cx);
         let mut this = Self {
+            frame,
             start: StartState::default(),
             screen: crate::kagan::screen::state::Screen::new(),
             terminal_font_size: kg_domain::prefs::TERMINAL_FONT_DEFAULT,
@@ -88,6 +108,7 @@ impl Kagan {
             tabs: Tabs::new(None),
             review_drafts: review::Drafts::default(),
             agent_annotations: review::AgentAnnotations::default(),
+            #[cfg(feature = "desktop")]
             plugins: Plugins::new(window, cx),
             right: crate::kagan::right::state::Sidebar::new(cx),
             layout: Layout::default(),
@@ -106,7 +127,9 @@ impl Kagan {
             title: TitleState::default(),
             open_thread: None,
             archived,
+            #[cfg(feature = "desktop")]
             browser: Browser::new(window, cx),
+            #[cfg(feature = "desktop")]
             link_menu: None,
             _subscriptions: subscriptions,
             setup_replay: false,
@@ -213,12 +236,15 @@ impl Kagan {
         let client = HostClient::global(cx);
         let snapshot = client.snapshot(cx);
         let records = &snapshot.threads;
-        let live: BTreeSet<_> = records
-            .iter()
-            .filter(|thread| thread.archived_at.is_none())
-            .map(|thread| thread.id.clone())
-            .collect();
-        self.browser.retain_threads(&live, cx);
+        #[cfg(feature = "desktop")]
+        {
+            let live: BTreeSet<_> = records
+                .iter()
+                .filter(|thread| thread.archived_at.is_none())
+                .map(|thread| thread.id.clone())
+                .collect();
+            self.browser.retain_threads(&live, cx);
+        }
         let archived = sidebar::archived_count(records);
         let listing = kg_domain::Sidebar::new(
             snapshot.projects.clone(),
@@ -257,6 +283,7 @@ impl Kagan {
         if self.shows_archived() {
             self.load_retired(cx);
         }
+        #[cfg(feature = "desktop")]
         self.refresh_plugins(cx);
         self.shown_changed(window, cx);
         cx.notify();

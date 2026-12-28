@@ -169,11 +169,9 @@ fn seal_name(id: impl Into<gpui::ElementId>, label: &str, selected: bool, cx: &A
 
 // The card opens under its opener, or over it when the form's foot — Cancel and Start — is
 // closer than the card is tall: a popover that covers the commit button hides the way out.
-fn opens_above(window: &Window, cx: &App) -> bool {
-    let (Some(seat), Some(foot)) = (
-        crate::ui_registry::bounds(window, "program-row"),
-        crate::ui_registry::bounds(window, "start-actions"),
-    ) else {
+fn opens_above(frame: &crate::ui_observe::FrameBounds, cx: &App) -> bool {
+    let (Some(seat), Some(foot)) = (frame.bounds("program-row"), frame.bounds("start-actions"))
+    else {
         return false;
     };
     let (inset, row) = (space(SpaceStep::Sm, cx), crate::theme::row_height(cx));
@@ -191,6 +189,7 @@ fn more_seal(
     card: Option<AnyElement>,
     window: &mut Window,
     cx: &mut Context<Picker>,
+    frame: &crate::ui_observe::FrameBounds,
 ) -> AnyElement {
     let (name, caption, face): (String, &'static str, AnyElement) = if hidden == 0 {
         (
@@ -230,7 +229,7 @@ fn more_seal(
     let Some(card) = card else {
         return cell.into_any_element();
     };
-    let above = opens_above(window, cx);
+    let above = opens_above(frame, cx);
     let spot = div().absolute().right_0().w_0().h_0();
     let spot = if above { spot.top_0() } else { spot.bottom_0() };
     div()
@@ -380,7 +379,7 @@ impl Picker {
                             picker: picker.clone(),
                         })
                     }));
-                row.child(more_seal(hidden, card, window, cx))
+                row.child(more_seal(hidden, card, window, cx, &self.frame))
                     .into_any_element()
             }
         };
@@ -478,7 +477,7 @@ impl Render for Picker {
         let focused = self.grid.is_focused(window);
         let custom = self.mode == Mode::Custom;
         let card = (!custom && self.open).then(|| self.card(window, cx));
-        v_flex()
+        let root = v_flex()
             .key_context(CONTEXT)
             .gap(px(space(SpaceStep::Md, cx)))
             .child(
@@ -529,7 +528,8 @@ impl Render for Picker {
                     return;
                 }
                 this.pick_cursor(window, cx);
-            }))
+            }));
+        crate::ui_observe::frame_scope(root, &self.frame)
     }
 }
 

@@ -58,6 +58,28 @@ use crate::workspace::compat::TestWorkspace;
 use crate::host::database::Result;
 use kg_store::SeqRange;
 
+pub(crate) fn run_self(test: &str, env: &[(&str, &str)], remove: &[&str]) {
+    let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+    command.args(["--exact", test, "--nocapture"]);
+    for key in remove {
+        command.env_remove(key);
+    }
+    for (key, value) in env {
+        command.env(key, value);
+    }
+    let output = command.output().unwrap();
+    assert!(
+        output.status.success(),
+        "{test}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+        "{test}: {}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+}
+
 struct Fixture {
     dir: tempfile::TempDir,
     project: ProjectId,
@@ -284,51 +306,6 @@ fn empty_repo(path: &Path) {
             "Initial",
         ],
     );
-}
-
-struct SshRewrite {
-    previous_global: Option<std::ffi::OsString>,
-    previous_nosystem: Option<std::ffi::OsString>,
-}
-
-impl SshRewrite {
-    fn install(dir: &Path) -> Self {
-        let path = dir.join("gitconfig");
-        std::fs::write(
-            &path,
-            "[url \"https://github.com/\"]\n\tinsteadOf = git@github.com:\n",
-        )
-        .unwrap();
-        let previous_global = std::env::var_os("GIT_CONFIG_GLOBAL");
-        let previous_nosystem = std::env::var_os("GIT_CONFIG_NOSYSTEM");
-        // SAFETY: nextest runs each test in its own process, so this test owns these
-        // process-global variables while the guard is alive and restores them on drop.
-        unsafe {
-            std::env::set_var("GIT_CONFIG_GLOBAL", &path);
-            std::env::set_var("GIT_CONFIG_NOSYSTEM", "1");
-        }
-        Self {
-            previous_global,
-            previous_nosystem,
-        }
-    }
-}
-
-impl Drop for SshRewrite {
-    fn drop(&mut self) {
-        // SAFETY: nextest runs each test in its own process, so nothing else reads these
-        // variables while the guard restores them.
-        unsafe {
-            match self.previous_global.take() {
-                Some(value) => std::env::set_var("GIT_CONFIG_GLOBAL", value),
-                None => std::env::remove_var("GIT_CONFIG_GLOBAL"),
-            }
-            match self.previous_nosystem.take() {
-                Some(value) => std::env::set_var("GIT_CONFIG_NOSYSTEM", value),
-                None => std::env::remove_var("GIT_CONFIG_NOSYSTEM"),
-            }
-        }
-    }
 }
 
 async fn socket_rename(id: &ThreadId, title: &str, cx: &mut TestAppContext) -> Result<OpResult> {

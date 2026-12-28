@@ -1,8 +1,10 @@
 pub(crate) const TOAST_MAX_WIDTH: f32 = 380.;
+#[cfg(feature = "desktop")]
 pub(crate) const ACTIVITY_GAP: f32 = 6.;
 pub(crate) const ACTIVITY_INSTALL_MAX: f32 = 240.;
 pub(crate) const COMMAND_HEIGHT: f32 = 420.;
 pub(crate) const ACTIVITY_ROW: f32 = 28.;
+#[cfg(feature = "desktop")]
 pub(crate) const PLUGIN_ITEM_MAX: f32 = 200.;
 pub(crate) const ASK_MENU_WIDTH: f32 = 360.;
 pub(crate) const SKILL_BODY_MAX_HEIGHT: f32 = 420.;

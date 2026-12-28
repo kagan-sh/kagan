@@ -1,6 +1,6 @@
 use gpui::actions;
 
-pub(crate) const CONTEXT: &str = kg_plugins::keys::WINDOW_CONTEXT;
+pub(crate) const CONTEXT: &str = "Kagan";
 
 actions!(
     kagan,

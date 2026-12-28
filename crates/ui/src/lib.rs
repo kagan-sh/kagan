@@ -9,6 +9,7 @@ mod host_client;
 mod kagan;
 pub mod keymap;
 pub(crate) mod keys;
+#[cfg(feature = "desktop")]
 mod plugin_notify;
 mod plugins;
 mod presentation;
@@ -18,12 +19,16 @@ mod terminal;
 #[cfg(test)]
 mod tests;
 mod theme;
+#[cfg(feature = "desktop")]
 mod ui_dispatch;
+#[cfg(feature = "desktop")]
 mod ui_driver;
 mod ui_observe;
 mod ui_registry;
 pub(crate) mod updater;
+#[cfg(feature = "desktop")]
 mod web;
+#[cfg(feature = "desktop")]
 mod web_page;
 
 use gpui::{App, Task};
@@ -74,6 +79,7 @@ pub fn init(cx: &mut App) {
         })
         .detach();
     kagan::watch_waiting(cx);
+    #[cfg(feature = "desktop")]
     ui_driver::install(cx);
     hooks::install(cx);
 }
@@ -81,11 +87,16 @@ pub fn init(cx: &mut App) {
 /// Installs plugin command bindings. Call once `kg_plugins::init` has made the host global, so
 /// plugin commands work before the first window opens.
 pub fn plugins_ready(cx: &mut App) {
-    if let Some(ui) = kg_plugins::HostUi::global(cx) {
-        let theme = web::workbench_theme(cx);
-        ui.update(cx, |ui, cx| ui.set_theme(theme, cx));
+    #[cfg(feature = "desktop")]
+    {
+        if let Some(ui) = kg_plugins::HostUi::global(cx) {
+            let theme = web::workbench_theme(cx);
+            ui.update(cx, |ui, cx| ui.set_theme(theme, cx));
+        }
+        plugins::init(cx);
     }
-    plugins::init(cx);
+    #[cfg(not(feature = "desktop"))]
+    let _ = cx;
 }
 
 /// Shows the Kagan window. An open window comes forward and the app comes to the front; a new

@@ -1,10 +1,3 @@
-#![cfg_attr(
-    unix,
-    expect(
-        clippy::disallowed_types,
-        reason = "temporary W0-B allowlist: std::process::Command call sites are cleaned up in W1 and W2"
-    )
-)]
 #[cfg(unix)]
 use std::path::{Path, PathBuf};
 
@@ -75,33 +68,17 @@ async fn thread_programs_receive_a_utf8_locale(cx: &mut TestAppContext) {
         if case == "prompt" && !Path::new("/bin/zsh").exists() {
             continue;
         }
-        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
-        command
-            .args([
-                "--exact",
-                "tests::agent::thread_programs_receive_a_utf8_locale",
-                "--nocapture",
-            ])
-            .env("KAGAN_LOCALE_TEST", case)
-            .env_remove("LC_ALL")
-            .env_remove("LC_CTYPE")
-            .env_remove("LANG");
+        let mut env = vec![("KAGAN_LOCALE_TEST", case)];
         if case == "existing" {
-            command.env("LANG", "fr_FR.UTF-8");
+            env.push(("LANG", "fr_FR.UTF-8"));
         }
         if case == "prompt" {
-            command.env("PROMPT", "➜ demo (main) ✗ ");
+            env.push(("PROMPT", "➜ demo (main) ✗ "));
         }
-        let output = command.output().unwrap();
-        assert!(
-            output.status.success(),
-            "{case}: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert!(
-            String::from_utf8_lossy(&output.stdout).contains("1 passed"),
-            "{case}: {}",
-            String::from_utf8_lossy(&output.stdout)
+        super::run_self(
+            "tests::agent::thread_programs_receive_a_utf8_locale",
+            &env,
+            &["LC_ALL", "LC_CTYPE", "LANG"],
         );
     }
 }
@@ -230,56 +207,27 @@ async fn a_claude_thread_gets_kagan_flags_env_and_skills(cx: &mut TestAppContext
 #[cfg(unix)]
 #[gpui::test]
 async fn a_thread_scrubs_stale_kagan_variables(cx: &mut TestAppContext) {
-    let _stale = StaleEnv::with_stale(&[
-        ("KG_ENVIRONMENT_ID", "stale"),
-        ("KG_DATA_DIR", "/stale"),
-        ("KG_NO_START", "1"),
-    ]);
-    let fixture = Fixture::new(cx).await;
-    let run = fixture.dir.path().join("scrub");
-    let (id, _reap) = started(&fixture, &claude_line(&run), cx).await;
-    let (_, env) = ran(&run);
-    assert!(!env.contains_key("KG_DATA_DIR"), "stale KG_DATA_DIR leaks");
-    assert!(!env.contains_key("KG_NO_START"), "stale KG_NO_START leaks");
-    let environment = thread(&id, cx).await.environment_id.expect("environment").0;
-    assert_eq!(env["KG_ENVIRONMENT_ID"], environment);
-}
-
-#[cfg(unix)]
-struct StaleEnv(Vec<(&'static str, Option<std::ffi::OsString>)>);
-
-#[cfg(unix)]
-impl StaleEnv {
-    fn with_stale(variables: &[(&'static str, &str)]) -> Self {
-        let previous = variables
-            .iter()
-            .map(|(key, _)| (*key, std::env::var_os(key)))
-            .collect::<Vec<_>>();
-        // SAFETY: nextest runs each test in its own process, so this test owns these
-        // process-global variables while the guard is alive and restores them on drop.
-        unsafe {
-            for (key, value) in variables {
-                std::env::set_var(key, value);
-            }
-        }
-        Self(previous)
+    if std::env::var_os("KAGAN_STALE_ENV_TEST").is_some() {
+        let fixture = Fixture::new(cx).await;
+        let run = fixture.dir.path().join("scrub");
+        let (id, _reap) = started(&fixture, &claude_line(&run), cx).await;
+        let (_, env) = ran(&run);
+        assert!(!env.contains_key("KG_DATA_DIR"), "stale KG_DATA_DIR leaks");
+        assert!(!env.contains_key("KG_NO_START"), "stale KG_NO_START leaks");
+        let environment = thread(&id, cx).await.environment_id.expect("environment").0;
+        assert_eq!(env["KG_ENVIRONMENT_ID"], environment);
+        return;
     }
-}
-
-#[cfg(unix)]
-impl Drop for StaleEnv {
-    fn drop(&mut self) {
-        // SAFETY: nextest runs each test in its own process, so nothing else reads these
-        // variables while the guard restores them.
-        unsafe {
-            for (key, previous) in self.0.drain(..) {
-                match previous {
-                    Some(value) => std::env::set_var(key, value),
-                    None => std::env::remove_var(key),
-                }
-            }
-        }
-    }
+    super::run_self(
+        "tests::agent::a_thread_scrubs_stale_kagan_variables",
+        &[
+            ("KAGAN_STALE_ENV_TEST", "1"),
+            ("KG_ENVIRONMENT_ID", "stale"),
+            ("KG_DATA_DIR", "/stale"),
+            ("KG_NO_START", "1"),
+        ],
+        &[],
+    );
 }
 
 #[cfg(unix)]

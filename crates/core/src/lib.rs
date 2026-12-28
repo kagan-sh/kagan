@@ -1,5 +1,7 @@
 //! The workspace: projects, threads, environments, and the `Op` dispatch that drives them.
 
+#![forbid(unsafe_code)]
+
 mod attention;
 mod automation;
 mod blocking;

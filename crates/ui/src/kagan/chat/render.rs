@@ -52,7 +52,7 @@ impl ChatView {
                 .thread(&self.thread, cx)
                 .map_or_else(|| self.thread.0.clone(), |thread| thread.title)
         });
-        v_flex()
+        let root = v_flex()
             .size_full()
             .min_h_0()
             .key_context(CONTEXT)
@@ -78,8 +78,8 @@ impl ChatView {
                 )
             })
             .child(body)
-            .child(below)
-            .into_any_element()
+            .child(below);
+        crate::ui_observe::frame_scope(root, &self.frame_bounds).into_any_element()
     }
 }
 

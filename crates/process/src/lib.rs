@@ -24,6 +24,27 @@ pub use job::Job;
 #[cfg(unix)]
 pub use tree::{kill_leader, kill_tree, pid_of};
 
+/// Free bytes on the file system holding `path`.
+#[cfg(windows)]
+#[must_use]
+pub fn free_bytes(path: &std::path::Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt as _;
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    let mut free = 0_u64;
+    // SAFETY: wide is NUL-terminated and free is a live out-parameter; the totals are optional nulls.
+    let called = unsafe {
+        GetDiskFreeSpaceExW(
+            wide.as_ptr(),
+            &raw mut free,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    (called != 0).then_some(free)
+}
+
 /// Locks the mutex.
 ///
 /// # Panics

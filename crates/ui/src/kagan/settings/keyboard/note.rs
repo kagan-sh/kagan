@@ -4,7 +4,9 @@ use gpui::{
 };
 use kg_kit::component::ActiveTheme as _;
 
-use super::caps::{parse, taken};
+use super::caps::parse;
+#[cfg(feature = "desktop")]
+use super::caps::taken;
 use crate::kagan::controls::{action_row, keys_text};
 use crate::kagan::settings::Kagan;
 use crate::kagan::settings::keyboard::shortcut::{
@@ -88,12 +90,15 @@ pub(super) fn note_for(
         line.tone = Tone::Failed;
         said.push(fixed.clone());
     }
+    #[cfg(feature = "desktop")]
     said.extend(
         refused
             .iter()
             .filter(|refused| matches!(&refused.why, Why::Taken(by) if *by == action))
             .map(|refused| format!("{} also wants this key.", label(labels, &refused.action))),
     );
+    #[cfg(not(feature = "desktop"))]
+    let _ = &refused;
     if !shortcut.keys.is_empty() && shortcut.fixed.is_none() {
         said.extend(shortcut.shadowed.iter().map(|other| {
             format!(
@@ -117,6 +122,11 @@ pub(super) fn note_for(
 }
 
 fn say(said: &mut Vec<String>, why: &Why, key: &str, labels: &Labels) {
+    #[cfg(not(feature = "desktop"))]
+    {
+        let _ = (said, why, key, labels);
+    }
+    #[cfg(feature = "desktop")]
     said.push(match why {
         Why::Taken(by) => taken(key, &label(labels, by)),
         Why::Unreadable(error) => format!("{key} is not a key kagan can read: {error}."),

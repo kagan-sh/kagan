@@ -101,6 +101,7 @@ impl Kagan {
         }
     }
 
+    #[cfg(feature = "desktop")]
     pub(super) fn restore_surface_focus(
         &mut self,
         tool_held: bool,

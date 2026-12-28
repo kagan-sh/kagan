@@ -1,6 +1,6 @@
 #[cfg(target_os = "macos")]
 use super::dock;
-use super::{Kagan, MIN_HEIGHT, attention, layout, notify, web_panel};
+use super::{Kagan, MIN_HEIGHT, attention, layout, notify};
 use crate::kagan::actions::TITLE;
 use crate::kagan::main_window::{MainWindow, Pending, front};
 
@@ -8,7 +8,6 @@ use gpui::{
     AnyWindowHandle, App, AppContext as _, Entity, Task, WindowBounds, WindowOptions, px, size,
 };
 use kg_domain::ProjectId;
-use kg_plugins::HostUi;
 
 #[cfg(test)]
 pub(crate) fn open(cx: &mut App) -> Task<gpui::Result<Entity<Kagan>>> {
@@ -234,14 +233,19 @@ pub(crate) fn start_skill(cx: &mut App) -> Task<gpui::Result<()>> {
 }
 
 pub(crate) fn release_window(this: &mut Kagan, cx: &mut App) {
-    web_panel::clear(cx);
-    let id = crate::plugins::host_window(this.window.window_id());
     this.cancel_build_start();
     this.slots.surface_check = None;
     this.slots.surface_hold = false;
-    if let Some(host) = HostUi::global(cx) {
-        host.update(cx, |host, cx| host.remove_window(id, cx));
+    #[cfg(feature = "desktop")]
+    {
+        super::web_panel::clear(cx);
+        let id = crate::plugins::host_window(this.window.window_id());
+        if let Some(host) = kg_plugins::HostUi::global(cx) {
+            host.update(cx, |host, cx| host.remove_window(id, cx));
+        }
     }
+    #[cfg(not(feature = "desktop"))]
+    let _ = cx;
 }
 
 pub(crate) fn window_options(cx: &mut App) -> WindowOptions {

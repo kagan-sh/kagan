@@ -17,6 +17,7 @@ pub(in crate::kagan) struct Open {
 }
 
 pub(in crate::kagan) struct Page {
+    pub(in crate::kagan) frame: crate::ui_observe::FrameBounds,
     pub(in crate::kagan) rows: Vec<Automation>,
     pub(super) projects: Vec<Project>,
     pub(super) programs: Vec<String>,

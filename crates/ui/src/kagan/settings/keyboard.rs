@@ -12,9 +12,12 @@ use gpui::{
     div, px,
 };
 use kg_core::{FIXED_KEYS, KeymapAction, SHORTCUTS, ShortcutGroup};
-use kg_domain::{Keymap, PluginId};
+use kg_domain::Keymap;
+#[cfg(feature = "desktop")]
+use kg_domain::PluginId;
 use kg_kit::component::menu::ContextMenuExt as _;
 use kg_kit::component::{ActiveTheme as _, h_flex, v_flex};
+#[cfg(feature = "desktop")]
 use kg_plugins::{CommandContribution, KeySource, PluginHost};
 
 use super::Kagan;
@@ -49,8 +52,12 @@ struct Showing {
 
 pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) -> Vec<Group> {
     let refused = refused(cx);
+    #[cfg(feature = "desktop")]
     let plugin_commands = plugin_commands(cx);
+    #[cfg(feature = "desktop")]
     let labels = labels_with(&plugin_commands);
+    #[cfg(not(feature = "desktop"))]
+    let labels = built_in_labels();
     let keymap = crate::HostClient::global(cx).keymap(cx);
     let showing = Showing {
         query: kagan
@@ -63,6 +70,7 @@ pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>
         changed_only: kagan.settings.shortcuts_filter.read(cx).changed,
     };
     let mut out = built_in_groups(kagan, &keymap, &refused, &labels, &showing, window, cx);
+    #[cfg(feature = "desktop")]
     out.extend(plugin_groups(
         kagan,
         &refused,
@@ -155,6 +163,7 @@ fn built_in_groups(
     out
 }
 
+#[cfg(feature = "desktop")]
 fn plugin_groups(
     kagan: &Kagan,
     refused: &[Refused],
@@ -227,6 +236,7 @@ fn shortcut_group(mut group: Group, anchored: bool) -> Group {
     group
 }
 
+#[cfg(feature = "desktop")]
 pub(in crate::kagan) fn plugin_commands(
     cx: &App,
 ) -> Vec<(PluginId, String, Vec<CommandContribution>)> {
@@ -253,19 +263,32 @@ pub(in crate::kagan) fn plugin_commands(
 }
 
 fn labels(cx: &App) -> Labels {
-    labels_with(&plugin_commands(cx))
+    #[cfg(feature = "desktop")]
+    {
+        labels_with(&plugin_commands(cx))
+    }
+    #[cfg(not(feature = "desktop"))]
+    {
+        let _ = cx;
+        built_in_labels()
+    }
 }
 
+#[cfg(feature = "desktop")]
 fn labels_with(commands: &[(PluginId, String, Vec<CommandContribution>)]) -> Labels {
-    let built_in = SHORTCUTS
-        .iter()
-        .map(|shortcut| (shortcut.name.to_owned(), shortcut.label.to_owned()));
     let plugins = commands.iter().flat_map(|(_, name, commands)| {
         commands
             .iter()
             .map(move |command| (command.action(), format!("{} in {name}", command.title)))
     });
-    built_in.chain(plugins).collect()
+    built_in_labels().into_iter().chain(plugins).collect()
+}
+
+fn built_in_labels() -> Labels {
+    SHORTCUTS
+        .iter()
+        .map(|shortcut| (shortcut.name.to_owned(), shortcut.label.to_owned()))
+        .collect()
 }
 
 fn fixed_note(action: &str, keymap: &Keymap) -> Option<String> {

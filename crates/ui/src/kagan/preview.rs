@@ -83,6 +83,7 @@ impl Kagan {
             return;
         };
         preview.key = Some(current);
+        #[cfg(feature = "desktop")]
         if matches!(preview.content, Some(Content::Prototype(_))) {
             return;
         }
@@ -114,6 +115,7 @@ impl Kagan {
     }
 
     // The Preview tab shows a page from a reply's `prototype` fence, with no file behind it.
+    #[cfg(feature = "desktop")]
     pub(crate) fn show_prototype(
         &mut self,
         text: String,
@@ -229,10 +231,7 @@ impl Kagan {
         let Some(preview) = self.tabs.preview.as_ref() else {
             return;
         };
-        let Some(file) = preview.content.as_ref().and_then(|content| match content {
-            Content::File(file) => Some(file),
-            Content::Prototype(_) => None,
-        }) else {
+        let Some(Content::File(file)) = preview.content.as_ref() else {
             return;
         };
         let PreviewKind::Image { format, .. } = &file.kind else {

@@ -8,7 +8,9 @@ use gpui::{
     ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window,
     div, px,
 };
-use kg_domain::{PluginId, RailAction};
+use kg_domain::PluginId;
+#[cfg(feature = "desktop")]
+use kg_domain::RailAction;
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use kg_kit::component::scroll::ScrollableElement as _;
@@ -335,7 +337,10 @@ fn hide_menu(menu: PopupMenu, plugin: PluginId, sidebar: WeakEntity<Sidebar>) ->
             _ = sidebar.update(cx, |sidebar, cx| {
                 sidebar.shelf = None;
                 window.focus(sidebar.focus(), cx);
+                #[cfg(feature = "desktop")]
                 crate::kagan::plugin_actions::state::set_rail(plugin.clone(), RailAction::Hide, cx);
+                #[cfg(not(feature = "desktop"))]
+                let _ = &plugin;
                 cx.notify();
             });
         }),

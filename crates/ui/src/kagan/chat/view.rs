@@ -5,8 +5,10 @@ use crate::kagan::chat::part::Transcript;
 use crate::kagan::chat::part::model::Staged;
 use crate::kagan::chat::picker::state::Files;
 use crate::kagan::project_picker::ProjectPicker;
+#[cfg(feature = "desktop")]
+use gpui::ClickEvent;
 use gpui::actions;
-use gpui::{ClickEvent, Entity, EventEmitter};
+use gpui::{Entity, EventEmitter};
 use gpui::{FocusHandle, ScrollHandle, Subscription};
 use gpui::{SharedString, WeakEntity};
 use kg_domain::PlanEntry;
@@ -57,6 +59,7 @@ pub(crate) struct ChatView {
     pub(super) stream: Vec<Event>,
     pub(super) stream_task: Option<gpui::Task<()>>,
     pub(super) frame: FrameState,
+    pub(super) frame_bounds: crate::ui_observe::FrameBounds,
     pub(super) older_task: Option<gpui::Task<()>>,
     pub(super) prompt: gpui::Entity<TextareaState>,
     pub(super) history: crate::kagan::chat::composer::history::PromptHistory,
@@ -101,6 +104,7 @@ pub(crate) struct ChatView {
 pub(crate) enum ChatRequest {
     Select(ThreadId),
     Review(String),
+    #[cfg(feature = "desktop")]
     Link {
         url: SharedString,
         event: ClickEvent,

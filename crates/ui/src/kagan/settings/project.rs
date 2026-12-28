@@ -44,6 +44,7 @@ impl Page {
         let variables = cx.new(|cx| Variables::new(Some(scope.clone()), window, cx));
         let rules = cx.new(|cx| RulesEditor::new(Some(scope), window, cx));
         let mut page = Self {
+            frame: crate::ui_observe::FrameBounds::default(),
             project,
             covered: None,
             name: SharedString::default(),
@@ -291,7 +292,7 @@ impl Render for Page {
             .h_full()
             .child(page)
             .vertical_scrollbar(&self.scroll);
-        v_flex()
+        let root = v_flex()
             .key_context(CONTEXT)
             .track_focus(&self.focus)
             .on_action(cx.listener(|_, _: &Close, _, cx| cx.emit(DismissEvent)))
@@ -309,7 +310,8 @@ impl Render for Page {
                     .text_color(cx.theme().danger)
                     .child(note)
             }))
-            .child(content)
+            .child(content);
+        crate::ui_observe::frame_scope(root, &self.frame)
     }
 }
 
@@ -336,7 +338,11 @@ impl Kagan {
             self.screen.remember_center(window, cx);
         }
         let page = cx.new(|cx| Page::new(project, window, cx));
-        page.update(cx, |page, _| page.covered = covered);
+        let frame = self.frame.clone();
+        page.update(cx, |page, _| {
+            page.covered = covered;
+            page.frame = frame;
+        });
         let leave = cx.subscribe_in(&page, window, |this, _, _: &DismissEvent, window, cx| {
             this.leave_project_page(window, cx);
         });

@@ -1,8 +1,12 @@
-use gpui::{App, Context, Entity, Window};
+#[cfg(feature = "desktop")]
+use gpui::App;
+use gpui::{Context, Entity, Window};
 
+use crate::kagan::Kagan;
 use crate::kagan::chat::view::{ChatRequest, ChatView};
+#[cfg(feature = "desktop")]
+use crate::kagan::main_window;
 use crate::kagan::screen::state::{Center, Shown};
-use crate::kagan::{Kagan, main_window};
 
 impl Kagan {
     pub(crate) fn shown_chat(&self) -> Option<Entity<ChatView>> {
@@ -22,6 +26,7 @@ impl Kagan {
         match request {
             ChatRequest::Select(id) => self.select(id.clone(), window, cx),
             ChatRequest::Review(path) => self.open_review(path.clone().into(), window, cx),
+            #[cfg(feature = "desktop")]
             ChatRequest::Link { url, event } => self.activate_chat_link(url, event, window, cx),
             ChatRequest::NewThreadHere => {
                 let thread = chat.read(cx).thread().clone();
@@ -41,6 +46,7 @@ impl Kagan {
     }
 }
 
+#[cfg(feature = "desktop")]
 pub(crate) fn attach_file(
     path: std::path::PathBuf,
     window: &mut Window,

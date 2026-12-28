@@ -74,7 +74,7 @@ impl Page {
         let Some(id) = self.focused_id(window, cx) else {
             return;
         };
-        focus_ring::reveal_id(&self.scroll, &id, window, SpaceStep::Xl, cx);
+        focus_ring::reveal_id(&self.scroll, &id, &self.frame, SpaceStep::Xl, cx);
     }
 
     // The id the page draws the focused control under, so Tab can scroll it into view.

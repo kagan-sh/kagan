@@ -61,6 +61,7 @@ impl Page {
             }
         });
         let mut page = Self {
+            frame: crate::ui_observe::FrameBounds::default(),
             project,
             listing: None,
             errors: Vec::new(),
@@ -407,12 +408,13 @@ impl Render for Page {
         } else {
             list::render(self, window, cx)
         };
-        div()
+        let root = div()
             .key_context(CONTEXT)
             .size_full()
             .min_h_0()
             .on_action(cx.listener(|this, _: &Back, window, cx| this.back(window, cx)))
-            .child(content)
+            .child(content);
+        crate::ui_observe::frame_scope(root, &self.frame)
     }
 }
 
@@ -452,6 +454,8 @@ impl Kagan {
         self.close_rename();
         let project = self.shown_project(cx);
         let page = cx.new(|cx| Page::new(project, window, cx));
+        let frame = self.frame.clone();
+        page.update(cx, |page, _| page.frame = frame);
         let fork = cx.subscribe_in(&page, window, |this, _, request: &ForkSkill, window, cx| {
             this.fork_skill(request, window, cx);
         });

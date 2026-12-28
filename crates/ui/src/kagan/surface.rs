@@ -1,12 +1,20 @@
-use crate::kagan::surface::slot::{Declared, Slot, find_declared, panels};
+use super::Kagan;
+#[cfg(feature = "desktop")]
+use crate::kagan::surface::slot::find_declared;
+use crate::kagan::surface::slot::{Declared, Slot, panels};
 use crate::kagan::surface::state::ClosePage;
-use gpui::{App, AppContext as _, Entity, KeyBinding, Window};
+#[cfg(feature = "desktop")]
+use gpui::AppContext as _;
+use gpui::{App, Entity, KeyBinding, Window};
+#[cfg(feature = "desktop")]
 use kg_core::RuntimeTask;
-use kg_domain::{OpError, OpResult, PluginId, SurfaceOp, SurfacePlacement};
+#[cfg(feature = "desktop")]
+use kg_domain::SurfaceOp;
+use kg_domain::{OpError, OpResult, PluginId, SurfacePlacement};
+#[cfg(feature = "desktop")]
 use kg_plugins::{Follows, Placement, PluginHost};
 
-use super::Kagan;
-
+#[cfg(feature = "desktop")]
 pub(crate) fn warm_surface(
     op: &SurfaceOp,
     cx: &mut App,
@@ -53,10 +61,20 @@ impl Slot {
             _mount: None,
             web: None,
             error: None,
-            generation: PluginHost::global(cx)
-                .read(cx)
-                .generation(&declared.plugin)
-                .unwrap_or(0),
+            generation: {
+                #[cfg(feature = "desktop")]
+                {
+                    PluginHost::global(cx)
+                        .read(cx)
+                        .generation(&declared.plugin)
+                        .unwrap_or(0)
+                }
+                #[cfg(not(feature = "desktop"))]
+                {
+                    let _ = &declared.plugin;
+                    0
+                }
+            },
             focus: cx.focus_handle(),
         }
     }
@@ -72,10 +90,22 @@ pub(crate) fn paint_then_settle(
     window: &mut Window,
     cx: &mut App,
 ) -> Result<OpResult, OpError> {
+    #[cfg(feature = "desktop")]
     crate::ui_dispatch::render_frame(window, cx);
+    #[cfg(not(feature = "desktop"))]
+    {
+        window.refresh();
+        window.draw(cx).clear(cx);
+    }
     let settled = kagan.update(cx, |kagan, cx| kagan.settle(window, cx));
     if settled.is_err() {
+        #[cfg(feature = "desktop")]
         crate::ui_dispatch::render_frame(window, cx);
+        #[cfg(not(feature = "desktop"))]
+        {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        }
     }
     settled
 }
@@ -90,30 +120,36 @@ pub(crate) fn schedule_settle(
     // behind that effect. Paint only after that notification has landed.
     window.defer(cx, move |window, cx| {
         window.defer(cx, move |window, cx| {
-            let waiting = kagan.update(cx, |kagan, cx| kagan.awaiting_mount(window, cx));
-            let Some(plugin) = waiting else {
-                done(paint_then_settle(&kagan, window, cx));
-                return;
-            };
-            let handle = window.window_handle();
-            cx.spawn(async move |cx| {
-                let waiter = cx.update(|cx| {
-                    PluginHost::try_global(cx).and_then(|host| {
-                        host.update(cx, |host, cx| host.ensure_loaded(&plugin, cx))
-                    })
-                });
-                if let Some(waiter) = waiter {
-                    let _ = waiter.await;
-                }
-                let _ = cx.update_window(handle, |_, window, cx| {
+            #[cfg(feature = "desktop")]
+            {
+                let waiting = kagan.update(cx, |kagan, cx| kagan.awaiting_mount(window, cx));
+                let Some(plugin) = waiting else {
                     done(paint_then_settle(&kagan, window, cx));
-                });
-            })
-            .detach();
+                    return;
+                };
+                let handle = window.window_handle();
+                cx.spawn(async move |cx| {
+                    let waiter = cx.update(|cx| {
+                        PluginHost::try_global(cx).and_then(|host| {
+                            host.update(cx, |host, cx| host.ensure_loaded(&plugin, cx))
+                        })
+                    });
+                    if let Some(waiter) = waiter {
+                        let _ = waiter.await;
+                    }
+                    let _ = cx.update_window(handle, |_, window, cx| {
+                        done(paint_then_settle(&kagan, window, cx));
+                    });
+                })
+                .detach();
+            }
+            #[cfg(not(feature = "desktop"))]
+            done(paint_then_settle(&kagan, window, cx));
         });
     });
 }
 
+#[cfg(feature = "desktop")]
 impl Kagan {
     fn awaiting_mount(&self, window: &Window, cx: &App) -> Option<PluginId> {
         let check = self.slots.surface_check.as_ref()?;
@@ -136,6 +172,7 @@ pub(crate) fn bindings() -> Vec<KeyBinding> {
 }
 
 impl Declared {
+    #[cfg(feature = "desktop")]
     pub(super) fn from(plugin: PluginId, panel: &kg_plugins::PanelContribution) -> Option<Self> {
         Some(Self {
             plugin,
@@ -208,17 +245,26 @@ pub(super) fn doors(cx: &App) -> Vec<NavItem> {
 }
 
 pub(super) fn plugin_title(plugin: &PluginId, cx: &App) -> String {
-    kg_plugins::PluginHost::try_global(cx)
-        .and_then(|host| {
-            host.read(cx)
-                .status()
-                .iter()
-                .find(|status| status.id == *plugin)
-                .map(|status| status.name.clone())
-        })
-        .unwrap_or_else(|| plugin.0.clone())
+    #[cfg(feature = "desktop")]
+    {
+        kg_plugins::PluginHost::try_global(cx)
+            .and_then(|host| {
+                host.read(cx)
+                    .status()
+                    .iter()
+                    .find(|status| status.id == *plugin)
+                    .map(|status| status.name.clone())
+            })
+            .unwrap_or_else(|| plugin.0.clone())
+    }
+    #[cfg(not(feature = "desktop"))]
+    {
+        let _ = cx;
+        plugin.0.clone()
+    }
 }
 
+#[cfg(feature = "desktop")]
 fn drawn(placement: Placement) -> Option<SurfacePlacement> {
     match placement {
         Placement::Left => Some(SurfacePlacement::Left),
@@ -229,9 +275,17 @@ fn drawn(placement: Placement) -> Option<SurfacePlacement> {
 }
 
 fn reuse(slot: &Slot, declared: &Declared, cx: &App) -> bool {
-    let generation =
-        PluginHost::try_global(cx).and_then(|host| host.read(cx).generation(&declared.plugin));
-    slot.is(declared) && generation == Some(slot.generation)
+    #[cfg(feature = "desktop")]
+    {
+        let generation =
+            PluginHost::try_global(cx).and_then(|host| host.read(cx).generation(&declared.plugin));
+        slot.is(declared) && generation == Some(slot.generation)
+    }
+    #[cfg(not(feature = "desktop"))]
+    {
+        let _ = cx;
+        slot.is(declared)
+    }
 }
 
 mod commit;

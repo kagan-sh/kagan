@@ -41,7 +41,7 @@ impl Kagan {
         let id = thread.id.clone();
         let menu_thread = thread.id.clone();
         let focus = self.focus.clone();
-        let header_commands = crate::kagan::header::top(cx);
+        let header_commands = crate::kagan::header::top_rows(&thread.id, cx);
         let menu_commands = crate::kagan::header::menu_rows(&thread.id, cx);
         let stop = thread.status.running();
         let stop_label = if thread.link == kg_domain::Link::Acp {
@@ -84,11 +84,8 @@ impl Kagan {
             if stop && has_header {
                 rows.push(PopupMenuItem::separator());
             }
-            rows.extend(
-                header_commands
-                    .into_iter()
-                    .map(|command| crate::kagan::header::menu_item(&command, &menu_thread, cx)),
-            );
+            let _ = &menu_thread;
+            rows.extend(header_commands);
             let has_top = stop || has_header;
             let menu = rows.into_iter().fold(menu, PopupMenu::item);
             let menu = if has_top { menu.separator() } else { menu };

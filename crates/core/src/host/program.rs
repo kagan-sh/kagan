@@ -215,10 +215,6 @@ pub(crate) fn home_set(variable: &str) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-pub(crate) fn user_home() -> Option<PathBuf> {
-    std::env::var_os(home_variable()).map(PathBuf::from)
-}
-
 #[cfg(all(test, unix))]
 #[path = "program_test.rs"]
 mod tests;
