@@ -139,11 +139,17 @@ impl Kagan {
         }
     }
 
-    fn delete_archived(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+    fn delete_archived(
+        &mut self,
+        action: &crate::kagan::PersonAction,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.archived.update(cx, |page, _| page.deleting = true);
         self.screen.expect_page_question();
-        self.run_then(
+        self.run_then_person_only(
             Op::Thread(ThreadOp::DeleteArchived),
+            action,
             cx,
             |this, result, window, cx| {
                 this.archived.update(cx, |page, _| page.deleting = false);
@@ -157,13 +163,19 @@ impl Kagan {
     }
 
     // One thread's delete asks its own question, which the page raised, so it opens on Cancel.
-    fn delete_thread(&mut self, id: ThreadId, cx: &mut Context<Self>) {
+    fn delete_thread(
+        &mut self,
+        id: ThreadId,
+        action: &crate::kagan::PersonAction,
+        cx: &mut Context<Self>,
+    ) {
         self.screen.expect_page_question();
-        self.run_then(
+        self.run_then_person_only(
             Op::Thread(ThreadOp::Delete {
                 id,
                 approval_thread_id: None,
             }),
+            action,
             cx,
             |this, result, window, cx| {
                 this.finish(result, "delete the thread", window, cx);
@@ -381,7 +393,11 @@ fn delete_control(kagan: &Kagan, cx: &mut Context<Kagan>) -> AnyElement {
     };
     let mut delete = crate::design::Button::secondary("archived-delete", label)
         .focus(&focus)
-        .on_click(cx.listener(|this, _, window, cx| this.delete_archived(window, cx)));
+        .on_click(cx.listener(|this, _, window, cx| {
+            crate::kagan::person::with_person_action(|action| {
+                this.delete_archived(action, window, cx);
+            });
+        }));
     if busy {
         delete = delete.disabled("Deleting archived threads").skip_tab();
     }

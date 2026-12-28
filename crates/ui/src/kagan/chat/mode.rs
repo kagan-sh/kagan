@@ -419,7 +419,9 @@ fn switch_chip(
                 cx,
             );
         } else {
-            send(&weak, &option_id, &target_value, cx);
+            crate::kagan::person::with_person_action(|action| {
+                send(&weak, &option_id, &target_value, action, cx);
+            });
         }
     };
     let (fill, ink) = if risky {
@@ -488,7 +490,9 @@ fn pick_mode(
     if risky {
         ask(weak, &name, &option_id, &value_id, chip, window, cx);
     } else {
-        send(weak, &option_id, &value_id, cx);
+        crate::kagan::person::with_person_action(|action| {
+            send(weak, &option_id, &value_id, action, cx);
+        });
         window.focus(chip, cx);
     }
 }
@@ -503,7 +507,7 @@ pub(super) fn ask(
     window: &mut Window,
     cx: &mut App,
 ) {
-    if crate::synthetic::refuse_for_person() {
+    if crate::kagan::person::with_person_action(|_| ()).is_none() {
         return;
     }
     let weak = weak.clone();
@@ -522,11 +526,10 @@ pub(super) fn ask(
             .ok_text("Turn it on")
             .show_cancel(true)
             .on_ok(move |_, _, cx| {
-                if crate::synthetic::refuse_for_person() {
-                    return false;
-                }
-                send(&weak, &option, &value, cx);
-                true
+                crate::kagan::person::with_person_action(|action| {
+                    send(&weak, &option, &value, action, cx);
+                })
+                .is_some()
             })
             .on_close(move |_, window, cx| window.focus(&close_chip, cx))
     });

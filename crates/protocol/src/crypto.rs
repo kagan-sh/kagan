@@ -462,9 +462,3 @@ impl PairingUri {
         })
     }
 }
-
-#[must_use]
-pub fn sas_code(handshake_hash: &[u8; 32]) -> u32 {
-    let digest = sha256(&[Domain::Sas.prefix(), handshake_hash]);
-    u32::from_be_bytes([digest[0], digest[1], digest[2], digest[3]]) % 1_000_000
-}

@@ -98,9 +98,11 @@ impl Parts {
     }
 }
 
+type PersonClick = Rc<dyn Fn(&crate::kagan::PersonAction, &mut App)>;
+
 struct Moves {
-    submit: Rc<dyn Fn(&mut App)>,
-    cancel: Rc<dyn Fn(&mut App)>,
+    submit: PersonClick,
+    cancel: PersonClick,
 }
 
 type Flip = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -126,12 +128,12 @@ pub(super) fn card(
     let moves = Moves {
         submit: {
             let asked = asked.clone();
-            Rc::new(move |cx: &mut App| send(&asked, cx))
+            Rc::new(move |action, cx: &mut App| send(&asked, action, cx))
         },
         cancel: {
             let asked = asked.clone();
             let failed = host.failed();
-            Rc::new(move |cx: &mut App| dismiss(&asked, &failed, cx))
+            Rc::new(move |action, cx: &mut App| dismiss(&asked, &failed, action, cx))
         },
     };
     let ready = ready_to_send(draft, cx);
@@ -504,13 +506,15 @@ fn action(
     focus: &FocusHandle,
     kind: Kind,
     reason: Option<&str>,
-    on_click: Rc<dyn Fn(&mut App)>,
+    on_click: PersonClick,
 ) -> AnyElement {
     let mut button = match kind {
         Kind::Primary => crate::design::Button::primary(id, label),
         Kind::Secondary | Kind::Quiet => crate::design::Button::quiet(id, label),
     };
-    button = button.focus(focus).on_click(move |_, _, cx| on_click(cx));
+    button = button.focus(focus).on_click(move |_, _, cx| {
+        crate::kagan::person::with_person_action(|action| on_click(action, cx));
+    });
     if let Some(reason) = reason {
         button = button.disabled(reason);
     }
@@ -544,14 +548,14 @@ fn keyboard(
             && key == "escape"
             && let Some(cancel) = escape.as_ref()
         {
-            cancel(cx);
+            crate::kagan::person::with_person_action(|action| cancel(action, cx));
             cx.stop_propagation();
             return;
         }
         if other.as_ref().is_some_and(|focus| focus.is_focused(window)) {
             // The field takes the typing; Enter is its submit, because it holds one line.
             if plain && key == "enter" {
-                send(&asked, cx);
+                crate::kagan::person::with_person_action(|action| send(&asked, action, cx));
             }
             return;
         }
@@ -569,7 +573,9 @@ fn keyboard(
         }
         match key {
             "escape" => {}
-            "enter" => send(&asked, cx),
+            "enter" => {
+                crate::kagan::person::with_person_action(|action| send(&asked, action, cx));
+            }
             "up" | "down" => {
                 let current = picked(&asked.id, cx);
                 let at = current.and_then(|choice| choices.iter().position(|id| id == &choice));

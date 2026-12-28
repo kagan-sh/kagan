@@ -83,7 +83,11 @@ impl ChatView {
                     cx,
                 ))
                 .on_ok(move |_, window, cx| {
-                    _ = ok.update(cx, |this, cx| this.confirm_sent(window, cx));
+                    _ = ok.update(cx, |this, cx| {
+                        crate::kagan::person::with_person_action(|action| {
+                            this.confirm_sent(action, window, cx);
+                        });
+                    });
                     true
                 })
                 .on_cancel(move |_, window, cx| {
@@ -94,7 +98,12 @@ impl ChatView {
         drop(focus);
     }
 
-    fn confirm_sent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn confirm_sent(
+        &mut self,
+        action: &crate::kagan::PersonAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(seq) = self.editing_sent_seq() else {
             return;
         };
@@ -109,15 +118,23 @@ impl ChatView {
             cx.notify();
             return;
         }
-        self.run(
+        if self.sending.is_some() {
+            return;
+        }
+        let sent = crate::kagan::dispatch::send_person_only(
             Op::Thread(ThreadOp::EditSent {
                 id: self.thread.clone(),
                 seq,
                 text,
             }),
+            action,
+            cx,
+        );
+        self.await_run(
+            Some(sent),
             window,
             cx,
-            |this, result, _, cx| match result {
+            Box::new(|this, result, _, cx| match result {
                 Ok(_) => {
                     let finished = this.editing_sent_seq();
                     this.notice = None;
@@ -128,7 +145,7 @@ impl ChatView {
                     cx.notify();
                 }
                 Err(error) => this.notice = Some(ComposerNote::failed(format!("{error}"))),
-            },
+            }),
         );
     }
 }

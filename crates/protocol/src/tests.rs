@@ -2,11 +2,10 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use kg_domain::{
-    ApprovalDetail, BrowserOp, DiffOp, Environment, EnvironmentId, EnvironmentProvider,
-    EnvironmentStatus, Event, EventKind, InteractionOption, Link, Op, OpError, OpResult,
-    PendingInteraction, PendingInteractionId, PluginId, Project, ProjectId, ProjectKind,
-    SavedProgram, Section, SectionId, SurfaceOp, Thread, ThreadId, ThreadMark, ThreadNotify,
-    ThreadStatus, Timestamp, UiOp, Visibility,
+    ApprovalDetail, Environment, EnvironmentId, EnvironmentProvider, EnvironmentStatus, Event,
+    EventKind, InteractionOption, Link, Op, OpError, OpResult, PendingInteraction,
+    PendingInteractionId, Project, ProjectId, ProjectKind, SavedProgram, Section, SectionId,
+    Thread, ThreadId, ThreadMark, ThreadNotify, ThreadStatus, Timestamp, Visibility,
 };
 use kg_terminal::{Ansi, Cell, Color, Cursor, Grid, Motion, Mouse, Weight, ZeroWidth};
 use serde::{Serialize, de::DeserializeOwned};
@@ -20,9 +19,9 @@ mod wire;
 use crate::{
     AnswerTarget, Capabilities, ClientFrame, ClientHello, ClientRole, CompactGrid, CompactRow,
     FrameResult, GridAnsi, GridCell, GridColor, GridCursor, GridHyperlink, GridMotion, GridMouse,
-    GridSelection, GridSnapshot, GridWeight, HostEvent, HostFrame, HostUiJob, Keepalive,
-    MAX_FRAME_BYTES, NotificationEvent, PROTOCOL_VERSION, PreferenceDelta, ProtocolError,
-    ServerHello, StyledSpan, Topic, WorkspaceDelta, WorkspaceState, decode_line, encode_line,
+    GridSelection, GridSnapshot, GridWeight, HostEvent, HostFrame, MAX_FRAME_BYTES,
+    NotificationEvent, PROTOCOL_VERSION, PreferenceDelta, ProtocolError, ServerHello, StyledSpan,
+    Topic, WorkspaceDelta, WorkspaceState, decode_line, encode_line,
 };
 
 const SAMPLE_ANSI: [Ansi; 4] = [
@@ -203,7 +202,6 @@ fn server_hello_roundtrips() {
         host_id: "host-1".into(),
         version: "0.29.1".into(),
         capabilities: vec!["grid".into(), "persons".into()],
-        capabilities_v2: None,
     });
 }
 
@@ -277,28 +275,10 @@ fn client_frames_roundtrip() {
             fields: BTreeMap::from([("answer".into(), json!("yes")), ("count".into(), json!(2))]),
             receipt: None,
         },
-        ClientFrame::UiDriverReply {
-            job_id: 4,
-            result: FrameResult::from(Ok(json!({"ok": true}))),
-        },
-        ClientFrame::UiDriverReply {
-            job_id: 5,
-            result: FrameResult::from(Err(OpError::Failed("no window".into()))),
-        },
     ];
     for frame in &frames {
         roundtrip(frame);
     }
-    let ok = serde_json::to_value(&frames[5]).unwrap();
-    assert_eq!(
-        ok,
-        json!({"type": "ui_driver_reply", "payload": {"job_id": 4, "result": {"ok": {"ok": true}}}})
-    );
-    let err = serde_json::to_value(&frames[6]).unwrap();
-    assert_eq!(
-        err,
-        json!({"type": "ui_driver_reply", "payload": {"job_id": 5, "result": {"err": {"error": {"kind": "failed", "message": "no window"}}}}})
-    );
     let value: Value = serde_json::from_str(
         &encode_line(&ClientFrame::Grid {
             id: 9,
@@ -373,63 +353,9 @@ fn host_events_roundtrip() {
         HostEvent::PendingChanged {
             pending: vec![sample_pending()],
         },
-        HostEvent::UiJob {
-            job_id: 9,
-            job: HostUiJob::Preview {
-                thread: Some(ThreadId("t1".into())),
-                path: "/tmp/shot.png".into(),
-            },
-        },
     ];
     for event in &events {
         roundtrip(event);
-    }
-}
-
-#[test]
-fn host_ui_jobs_roundtrip() {
-    let jobs = [
-        HostUiJob::Op(UiOp::Snapshot { window: 0 }),
-        HostUiJob::Op(UiOp::Design),
-        HostUiJob::Op(UiOp::Type {
-            text: "hi".into(),
-            window: 0,
-        }),
-        HostUiJob::Surface(SurfaceOp::List),
-        HostUiJob::Surface(SurfaceOp::Open {
-            plugin: PluginId("dev.example.surface".into()),
-            id: "main".into(),
-        }),
-        HostUiJob::Browser(BrowserOp::Open {
-            url: "https://example.com".into(),
-            tab: Some(1),
-            thread_id: ThreadId("t1".into()),
-        }),
-        HostUiJob::Diff(DiffOp::Annotate {
-            thread_id: ThreadId("t1".into()),
-            scope: kg_domain::DiffScope::Uncommitted,
-            path: "notes.txt".into(),
-            line: 2,
-            end: Some(3),
-            side: kg_domain::DiffSide::New,
-            kind: kg_domain::AnnotationKind::Warn,
-            body: "Check this".into(),
-        }),
-        HostUiJob::NewTheme {
-            id: "midnight".into(),
-            from: Some("default".into()),
-        },
-        HostUiJob::Preview {
-            thread: Some(ThreadId("t1".into())),
-            path: "/tmp/shot.png".into(),
-        },
-    ];
-    for job in &jobs {
-        roundtrip(job);
-        roundtrip(&HostEvent::UiJob {
-            job_id: 1,
-            job: job.clone(),
-        });
     }
 }
 
@@ -988,21 +914,6 @@ fn workspace_delta_roundtrips_and_applies() {
 }
 
 #[test]
-fn keepalive_roundtrips() {
-    for keepalive in [
-        Keepalive::Ping { id: 7 },
-        Keepalive::Pong { id: 7 },
-        Keepalive::Ping { id: u64::MAX },
-    ] {
-        roundtrip(&keepalive);
-    }
-    let outbound = serde_json::to_value(Keepalive::Ping { id: 7 }).unwrap();
-    assert_eq!(outbound, json!({"type": "ping", "id": 7}));
-    let reply = serde_json::to_value(Keepalive::Pong { id: 8 }).unwrap();
-    assert_eq!(reply, json!({"type": "pong", "id": 8}));
-}
-
-#[test]
 fn notification_and_preference_deltas_roundtrip() {
     roundtrip(&NotificationEvent {
         thread_id: ThreadId("t1".into()),
@@ -1031,23 +942,12 @@ fn notification_and_preference_deltas_roundtrip() {
 fn capabilities_roundtrip_and_default_missing_flags() {
     roundtrip(&Capabilities::default());
     roundtrip(&Capabilities {
-        remote_approvals: true,
         compact_grid: true,
         workspace_deltas: true,
-        extra_terminals: true,
-        notifications: true,
-        screen_interval_ms: Some(33),
-    });
-    roundtrip(&Capabilities {
-        compact_grid: true,
-        screen_interval_ms: None,
-        ..Capabilities::default()
     });
     let parsed: Capabilities = decode_line(r#"{"compact_grid":true}"#).unwrap();
     assert!(parsed.compact_grid);
-    assert!(!parsed.remote_approvals);
-    assert!(!parsed.notifications);
-    assert_eq!(parsed.screen_interval_ms, None);
+    assert!(!parsed.workspace_deltas);
     let parsed: Capabilities = decode_line("{}").unwrap();
     assert_eq!(parsed, Capabilities::default());
 }

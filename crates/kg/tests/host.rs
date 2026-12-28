@@ -161,7 +161,6 @@ fn host_status_reports_stopped_and_running() {
                 host_id: "mock".into(),
                 version: "1".into(),
                 capabilities: Vec::new(),
-                capabilities_v2: None,
             };
             let mut out = encode_line(&hello).unwrap();
             out.push('\n');
@@ -342,16 +341,31 @@ fn must<T, E: std::fmt::Display>(result: Result<T, E>, what: &str) -> T {
     result.unwrap_or_else(|error| panic!("{what}: {error}"))
 }
 
-fn mock_host(
+enum MockHandshake {
+    Xx,
+    Ik(Box<SigningKeypair>),
+}
+
+fn mock_host_with(
+    handshake: MockHandshake,
     expected_token: String,
+    host_id: String,
     reply: Result<OpResult, OpError>,
 ) -> (SocketAddr, thread::JoinHandle<()>) {
     let listener = must(TcpListener::bind("127.0.0.1:0"), "bind mock host");
     let addr = must(listener.local_addr(), "mock host address");
     let server = thread::spawn(move || {
         let (stream, _) = must(listener.accept(), "accept client");
-        let key = SigningKeypair::generate();
-        let mut noise = must(NoiseStream::accept_xx(stream, &key), "noise handshake");
+        let mut noise = match handshake {
+            MockHandshake::Xx => {
+                let key = SigningKeypair::generate();
+                must(NoiseStream::accept_xx(stream, &key), "noise handshake")
+            }
+            MockHandshake::Ik(key) => match NoiseStream::accept_ik(stream, key.as_ref()) {
+                Ok(noise) => noise,
+                Err(_) => return,
+            },
+        };
         let Some(line) = must(noise.read_frame_line(), "read hello") else {
             panic!("the client closed before hello");
         };
@@ -368,10 +382,9 @@ fn mock_host(
         }
         let hello_reply = ServerHello {
             protocol: PROTOCOL_VERSION,
-            host_id: "mock".into(),
+            host_id,
             version: "1".into(),
             capabilities: Vec::new(),
-            capabilities_v2: None,
         };
         must(noise.write_frame_line(&hello_reply), "write hello");
         let Some(line) = must(noise.read_frame_line(), "read dispatch") else {
@@ -395,6 +408,76 @@ fn mock_host(
         must(noise.write_frame_line(&reply), "write reply");
     });
     (addr, server)
+}
+
+fn mock_host(
+    expected_token: String,
+    reply: Result<OpResult, OpError>,
+) -> (SocketAddr, thread::JoinHandle<()>) {
+    mock_host_with(MockHandshake::Xx, expected_token, "mock".into(), reply)
+}
+
+fn mock_ik_host(
+    expected_token: String,
+    host_key: SigningKeypair,
+    reply: Result<OpResult, OpError>,
+) -> (SocketAddr, thread::JoinHandle<()>) {
+    let host_id = host_key.verifying_key().host_id().to_string();
+    mock_host_with(
+        MockHandshake::Ik(Box::new(host_key)),
+        expected_token,
+        host_id,
+        reply,
+    )
+}
+
+fn save_host_alias(home: &Path, alias: &str, host_id: &str, addr: SocketAddr, token: &str) {
+    let data = home.join("data");
+    must(std::fs::create_dir_all(&data), "create data folder");
+    let hosts = serde_json::json!({
+        alias: {
+            "host_id": host_id,
+            "endpoint": addr.to_string(),
+            "token": token,
+        }
+    });
+    must(
+        std::fs::write(data.join("hosts.json"), hosts.to_string()),
+        "write hosts.json",
+    );
+}
+
+#[test]
+fn host_alias_token_session_pins_the_host_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let token = "a".repeat(64);
+    let good_key = SigningKeypair::from_seed([71; 32]);
+    let host_id = good_key.verifying_key().host_id().to_string();
+    for (key, succeeds) in [
+        (good_key, true),
+        (SigningKeypair::from_seed([72; 32]), false),
+    ] {
+        let (addr, server) =
+            mock_ik_host(token.clone(), key, Ok(OpResult::Text("from-host".into())));
+        save_host_alias(dir.path(), "lan", &host_id, addr, &token);
+        let output = kg(
+            &["--host", "lan", "sidebar"],
+            dir.path(),
+            Some(&dir.path().join("data")),
+        )
+        .output()
+        .unwrap();
+        server.join().unwrap();
+        assert_eq!(
+            output.status.success(),
+            succeeds,
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        if succeeds {
+            assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "from-host");
+        }
+    }
 }
 
 #[test]

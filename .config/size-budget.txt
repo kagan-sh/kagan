@@ -53,9 +53,10 @@ crates/ui/src/kagan/chat/work/row.rs 625
 crates/ui/src/kagan/changes.rs 671
 crates/ui/src/kagan/chat/body.rs 739
 crates/ui/src/kagan/chat/attach.rs 1058
-crates/ui/src/kagan/chat/mode.rs 671
+crates/ui/src/kagan/chat/mode.rs 540
 crates/ui/src/kagan/chat/prototype.rs 599
-crates/ui/src/kagan/threads.rs 737
+# Cost: person-only work takes a PersonAction minted in the input handler, keeping a separate refusal path in crates/ui/src/kagan/threads.rs (ceiling 750).
+crates/ui/src/kagan/threads.rs 750
 crates/core/src/thread/mod.rs 646
 crates/ui/src/kagan/picker/render.rs 563
 crates/kg/src/cli.rs 650
@@ -64,7 +65,7 @@ crates/plugins/src/authoring/manifest/mod.rs 270
 crates/core/src/automation/mod.rs 650
 crates/core/src/environment/mod.rs 634
 crates/ui/src/kagan/archived.rs 767
-crates/ui/src/kagan/ask_card.rs 930
+crates/ui/src/kagan/ask_card.rs 624
 crates/ui/src/kagan/shown.rs 142
 crates/ui/src/kagan/commands.rs 514
 crates/ui/src/kagan/chat/option_menu.rs 478
@@ -89,7 +90,7 @@ crates/core/src/workspace/mod.rs 696
 crates/ui/src/web_page.rs 589
 crates/terminal/src/pty.rs 293
 crates/ui/src/kagan/web_panel/native.rs 500
-crates/ui/src/ui_driver.rs 831
+crates/ui/src/ui_driver.rs 805
 crates/ui/src/web.rs 656
 crates/webview/src/macos/delegates.rs 499
 crates/webview/src/linux/webview.rs 618
@@ -124,7 +125,7 @@ crates/domain/src/op/check.rs 681
 # Cost: host cleanup unlinks kg.sock on app quit in crates/kg/src/app.rs (ceiling 607), and the shared wire framing and topic cap live in crates/kg/src/socket/v1.rs (ceiling 603).
 # Cost: v1::accept shares the client handshake between local and loopback sockets in crates/kg/src/socket/v1.rs (ceiling 610).
 crates/kg/src/app.rs 607
-crates/kg/src/socket/v1.rs 610
+crates/kg/src/socket/v1.rs 571
 # Cost: bidirectional agent diff annotations add window diff ops and validation to crates/domain/src/op/check.rs (ceiling 675), routing and window dispatch to crates/ui/src/ui_driver.rs (ceiling 831), output formatting to crates/kg/src/cli.rs (ceiling 650), and scope/base/rev/worktree filters to crates/ui/src/kagan/changes.rs (ceiling 671).
 # Cost: fix round 1 rejects a blank clear id or path in crates/domain/src/op/check.rs (ceiling 681).
 # Cost: removing gpui from kg-core moves updater state, the pure workspace handle, and the UI host bridge into core/UI files: update.rs (ceiling 228), workspace/handle.rs (ceiling 650), ui/host_client.rs (ceiling 713).
@@ -132,4 +133,5 @@ crates/kg/src/socket/v1.rs 610
 crates/core/src/update.rs 228
 crates/core/src/workspace/handle.rs 650
 # Cost: the window wakes a shown resting thread through HostClient::wake_shown off the request queue (crates/ui/src/host_client.rs ceiling 735), with a detached WorkspaceHandle::wake_shown in crates/core/src/thread/mod.rs.
-crates/ui/src/host_client.rs 735
+# Cost: synthetic person-only refusals mark the blocked flag in crates/ui/src/host_client.rs (ceiling 368).
+crates/ui/src/host_client.rs 368

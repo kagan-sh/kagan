@@ -44,15 +44,16 @@ impl Kagan {
         project: ProjectId,
         hash: String,
         run: bool,
+        action: &crate::kagan::PersonAction,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if crate::synthetic::refuse_for_person() || self.start.starting {
+        if self.start.starting {
             return;
         }
         self.start.starting = true;
         let window = window.window_handle();
-        let approve = crate::HostClient::global(cx).approve_setup(project, &hash, run, cx);
+        let approve = crate::HostClient::global(cx).approve_setup(project, &hash, run, action, cx);
         let task = cx.spawn(async move |this, cx| {
             let wrote = approve.await;
             _ = cx.update_window(window, |_, window, cx| {
@@ -123,11 +124,15 @@ impl Kagan {
             let project = project.clone();
             let hash = hash.clone();
             cx.listener(move |this, _, window, cx| {
-                this.choose_setup(project.clone(), hash.clone(), false, window, cx);
+                crate::kagan::person::with_person_action(|action| {
+                    this.choose_setup(project.clone(), hash.clone(), false, action, window, cx);
+                });
             })
         };
         let run = cx.listener(move |this, _, window, cx| {
-            this.choose_setup(project.clone(), hash.clone(), true, window, cx);
+            crate::kagan::person::with_person_action(|action| {
+                this.choose_setup(project.clone(), hash.clone(), true, action, window, cx);
+            });
         });
         v_flex()
             .gap_sm(cx)
@@ -168,7 +173,9 @@ impl Kagan {
 
     fn setup_skipped(project: ProjectId, hash: String, cx: &mut Context<Self>) -> AnyElement {
         let run = cx.listener(move |this, _, window, cx| {
-            this.choose_setup(project.clone(), hash.clone(), true, window, cx);
+            crate::kagan::person::with_person_action(|action| {
+                this.choose_setup(project.clone(), hash.clone(), true, action, window, cx);
+            });
         });
         v_flex()
             .gap_sm(cx)

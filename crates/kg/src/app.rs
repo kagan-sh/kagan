@@ -158,14 +158,6 @@ impl Drop for SocketCleanup {
 fn prepare(host_port: Option<u16>) -> Result<(HostSetup, SocketCleanup, std::fs::File)> {
     let data_dir = data_dir_from_env()?;
     let data_folder = lock_data_dir(&data_dir)?;
-    let location = socket::location()?;
-    let Some(listener) = socket::open(&location).context("cannot open the kg socket")? else {
-        anyhow::bail!(
-            "an app is already listening on {}",
-            Path::new(&location).display()
-        );
-    };
-    let cleanup = SocketCleanup::new(&location);
     let (requests, incoming) = async_channel::unbounded::<Request>();
     #[cfg(unix)]
     {
@@ -180,6 +172,14 @@ fn prepare(host_port: Option<u16>) -> Result<(HostSetup, SocketCleanup, std::fs:
         })
         .context("cannot install signal handler")?;
     }
+    let location = socket::location()?;
+    let Some(listener) = socket::open(&location).context("cannot open the kg socket")? else {
+        anyhow::bail!(
+            "an app is already listening on {}",
+            Path::new(&location).display()
+        );
+    };
+    let cleanup = SocketCleanup::new(&location);
     let auth = Arc::new(socket::v1::HostAuth::load_or_create(data_dir.clone())?);
     let host: Arc<dyn socket::v1::Host> = Arc::new(AppHost {
         requests,

@@ -28,13 +28,10 @@ mod web_page;
 use gpui::{App, Task};
 
 pub use brand::{Assets, prepare_window};
-pub use host_client::{HostClient, RemoteHostClient, RemoteTarget};
+pub use host_client::HostClient;
 pub use presentation::{Presentation, set_presentation};
 pub(crate) use updater::Updater;
 
-/// Sets up the Workbench theme. Call once after [`HostClient::install_in_process`] and
-/// `kg_kit::init`, before the first [`open_window`]; on Linux popups stay inside the window.
-#[doc = "# Panics\n\nPanics when the workspace is not open."]
 pub fn init(cx: &mut App) {
     #[cfg(target_os = "linux")]
     kg_kit::base::set_popups_beyond_window(false, cx);

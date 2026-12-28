@@ -8,9 +8,9 @@ use serde_json::json;
 
 use super::preview::within;
 use super::{
-    ID, answer, call, check_plugin, git, install, installed_at, open, open_kept, plugin_dir,
-    plugin_op, plugin_update, read_manifest, records, run, sample_manifest, thread, tool_names,
-    write_plugin,
+    ID, answer, call, check_plugin, git, git_url, install, installed_at, open, open_kept,
+    plugin_dir, plugin_op, plugin_update, read_manifest, records, run, sample_manifest, thread,
+    tool_names, write_plugin,
 };
 use crate::manifest::{Grant, OLD_UI_SENTENCE};
 use crate::migrate::migrate;
@@ -225,11 +225,10 @@ fn record_with(
     let root = crate::source::checkout(&plugins, &PluginId(ID.into()), commit).join("echo");
     write_plugin(&root, manifest);
     let manifest = crate::manifest::read(&root, &data).unwrap();
-    let repo = dunce::canonicalize(repo).unwrap();
     Plugin {
         id: PluginId(ID.into()),
         root,
-        source: format!("git:{}@{reference}", repo.display()),
+        source: format!("git:{}@{reference}", git_url(repo)),
         commit: Some(commit.to_owned()),
         enabled: true,
         approved: serde_json::to_value(Grant::of(&manifest)).unwrap(),
@@ -335,8 +334,10 @@ fn updating_an_outdated_git_plugin_finds_the_newest_matching_tag(cx: &mut TestAp
     );
     cx.foreground_executor().block_test(updating).unwrap();
     let [record] = records(cx).try_into().unwrap();
-    let repo_path = dunce::canonicalize(repo.path()).unwrap();
-    assert_eq!(record.source, format!("git:{}@v0.3.0", repo_path.display()));
+    assert_eq!(
+        record.source,
+        format!("git:{}@v0.3.0", git_url(repo.path()))
+    );
     assert_eq!(
         record.commit.as_deref(),
         Some(git(repo.path(), &["rev-parse", "v0.3.0"]).as_str())
@@ -445,10 +446,9 @@ fn updating_an_outdated_subfolder_plugin_finds_its_prefixed_tag(cx: &mut TestApp
     );
     cx.foreground_executor().block_test(updating).unwrap();
     let [record] = records(cx).try_into().unwrap();
-    let repo_path = dunce::canonicalize(repo.path()).unwrap();
     assert_eq!(
         record.source,
-        format!("git:{}@echo/v0.2.0", repo_path.display())
+        format!("git:{}@echo/v0.2.0", git_url(repo.path()))
     );
     assert_eq!(
         record.commit.as_deref(),
@@ -581,10 +581,7 @@ fn retired_fixture(enabled: bool) -> Retired {
     git(repo.path(), &["add", "."]);
     git(repo.path(), &["commit", "--quiet", "-m", "monorepo"]);
     let new_commit = git(repo.path(), &["rev-parse", "HEAD"]);
-    let monorepo = dunce::canonicalize(repo.path())
-        .unwrap()
-        .display()
-        .to_string();
+    let monorepo = git_url(repo.path());
 
     let data = tempfile::tempdir().unwrap();
     let data_path = dunce::canonicalize(data.path()).unwrap();

@@ -8,6 +8,15 @@ use crate::design::note::ComposerNote;
 use crate::kagan::Kagan;
 use crate::kagan::chat::view::{ActivePopover, ChatView, ComposerMenu};
 
+type Done = Box<
+    dyn for<'a> FnOnce(
+        &mut ChatView,
+        Result<kg_domain::OpResult, kg_domain::OpError>,
+        &mut Window,
+        &mut Context<'a, ChatView>,
+    ),
+>;
+
 impl ChatView {
     pub(super) fn picker(&self) -> Option<&crate::kagan::chat::picker::state::Picker> {
         match &self.popover {
@@ -90,10 +99,23 @@ impl ChatView {
             &mut Context<Self>,
         ) + 'static,
     ) {
-        if self.sending.is_some() {
+        let sent = self
+            .sending
+            .is_none()
+            .then(|| crate::kagan::dispatch::send(op, cx));
+        self.await_run(sent, window, cx, Box::new(done));
+    }
+
+    pub(super) fn await_run(
+        &mut self,
+        sent: Option<gpui::Task<Result<kg_domain::OpResult, kg_domain::OpError>>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        done: Done,
+    ) {
+        let Some(sent) = sent else {
             return;
-        }
-        let sent = crate::kagan::dispatch::send(op, cx);
+        };
         self.sending = Some(cx.spawn_in(window, async move |this, cx| {
             let result = sent.await;
             _ = this.update_in(cx, |this, window, cx| {

@@ -222,7 +222,6 @@ impl Host for AuthHost {
             version,
             host_id,
             protocol: PROTOCOL_VERSION,
-            capabilities_v2: None,
         }
     }
 
@@ -412,7 +411,7 @@ fn cli_and_host_token_sessions_reject_ui_and_person_answers() {
 }
 
 #[test]
-fn local_ui_and_paired_tokens_accept_ui_role_and_person_answers() {
+fn paired_tokens_accept_ui_role_and_person_answers() {
     let (dir, auth) = auth_dir();
     let host = AuthHost::new();
     let (_socket_dir, name) = test_name("ui-auth");
@@ -422,7 +421,8 @@ fn local_ui_and_paired_tokens_accept_ui_role_and_person_answers() {
         Some(Arc::clone(&auth)),
     );
 
-    let (mut ui, _) = TestClient::hello(&name, ClientRole::Ui, Some(auth.local_ui_token()));
+    let (_key, _device, ui_token) = pair_for_test(&auth, "ui");
+    let (mut ui, _) = TestClient::hello(&name, ClientRole::Ui, Some(ui_token));
     ui.send(&ClientFrame::Subscribe {
         topics: vec![Topic::Workspace, Topic::Interactions],
         since_seq: None,
@@ -490,7 +490,10 @@ fn local_ui_and_paired_tokens_accept_ui_role_and_person_answers() {
     let device_id = confirmed["id"].as_str().unwrap().to_owned();
     ui.send(&ClientFrame::PairList { id: 9 });
     let list = parse_text_reply(ui.frame());
-    assert_eq!(list[0]["id"], device_id);
+    assert!(
+        list.as_array()
+            .is_some_and(|devices| devices.iter().any(|device| device["id"] == device_id))
+    );
 
     let (mut paired, _) = TestClient::hello(&name, ClientRole::Ui, Some(paired_token.clone()));
     paired.send(&ClientFrame::PersonAnswer {
@@ -1046,7 +1049,7 @@ fn pair_revoke_disconnects_a_live_paired_session() {
         Arc::clone(&host) as Arc<dyn Host>,
         Some(Arc::clone(&auth)),
     );
-    let (mut ui, _) = TestClient::hello(&name, ClientRole::Ui, Some(auth.local_ui_token()));
+    let (mut ui, _) = TestClient::hello(&name, ClientRole::Cli, Some(host_token(&dir)));
     ui.send(&ClientFrame::PairRevoke {
         id: 4,
         device_id: device.id.to_string(),
@@ -1403,7 +1406,6 @@ fn ping_pong_and_capability_events_are_pushed() {
     let caps = Capabilities {
         workspace_deltas: true,
         compact_grid: true,
-        ..Capabilities::default()
     };
     let (mut client, _) =
         TestClient::hello_with(&name, ClientRole::Cli, Some(host_token(&dir)), caps);

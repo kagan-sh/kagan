@@ -302,13 +302,25 @@ fn check_host(source: &str, timeout: Duration, proxy: bool) -> Result<()> {
     }
 }
 
+fn git_program() -> Command {
+    let mut command = Command::new("git");
+    command.args([
+        "-c",
+        "core.fsmonitor=false",
+        "-c",
+        "protocol.ext.allow=never",
+    ]);
+    command
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_ALLOW_PROTOCOL", "https:ssh:git");
+    command
+}
+
 fn git_config(key: &str) -> bool {
-    Command::new("git")
-        .args(["config", "--get", key])
-        .output()
-        .is_ok_and(|output| {
-            output.status.success() && !output.stdout.iter().all(u8::is_ascii_whitespace)
-        })
+    let mut command = git_program();
+    command.args(["config", "--get", key]);
+    kg_process::capture(command, GIT_LIMIT, || false)
+        .is_ok_and(|output| output.code == 0 && !output.stdout.iter().all(u8::is_ascii_whitespace))
 }
 
 impl Fetched {
@@ -388,17 +400,14 @@ fn git_command_inner<'a>(
     stop: &async_channel::Receiver<()>,
     ssh_timeout: bool,
 ) -> Result<kg_process::Captured> {
-    let mut command = Command::new("git");
+    let mut command = git_program();
     if ssh_timeout {
         command.env("GIT_SSH_COMMAND", "ssh -o ConnectTimeout=15");
     }
     if let Some(cwd) = cwd {
         command.current_dir(cwd);
     }
-    command
-        .args(args)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .env("GIT_ALLOW_PROTOCOL", "https:ssh:git:file");
+    command.args(args);
     run_git(command, GIT_LIMIT, stop)
 }
 

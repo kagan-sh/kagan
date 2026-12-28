@@ -561,11 +561,9 @@ pub(super) fn answer_with_fields(
     asked: &PendingInteraction,
     option: String,
     draft: &Draft,
+    action: &crate::kagan::PersonAction,
     cx: &mut App,
 ) {
-    if crate::synthetic::refuse_for_person() {
-        return;
-    }
     let asks = global(cx);
     let ask_id = asked.id.clone();
     let fields = match collect(asked, draft, cx) {
@@ -587,7 +585,7 @@ pub(super) fn answer_with_fields(
         }
     });
     let answered =
-        crate::HostClient::global(cx).answer(thread, asked.id.clone(), option, fields, cx);
+        crate::HostClient::global(cx).answer(thread, asked.id.clone(), option, fields, action, cx);
     cx.spawn(async move |cx| {
         if let Err(error) = answered.await {
             cx.update(|cx| {

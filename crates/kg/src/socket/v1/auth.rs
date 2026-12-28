@@ -9,14 +9,12 @@ use kg_protocol::{DeviceId, HostId, VerifyingPubkey};
 
 use super::super::host_token::HostToken;
 use super::super::identity::HostIdentity;
-use super::super::local_auth::LocalUiAuth;
 use super::super::pairing::{HostTrustStore, PairedDevice, PairingChallenge};
 use super::session::ActiveSessions;
 
 pub(crate) struct HostAuth {
     data_dir: PathBuf,
     identity: Arc<HostIdentity>,
-    local_ui: Mutex<LocalUiAuth>,
     paired: Mutex<HostTrustStore>,
     sessions: Arc<ActiveSessions>,
     endpoints: Mutex<Vec<String>>,
@@ -26,17 +24,10 @@ impl HostAuth {
     pub(crate) fn load_or_create(data_dir: PathBuf) -> io::Result<Self> {
         HostToken::load_or_create(&data_dir)?;
         let identity = Arc::new(HostIdentity::load_or_create(&data_dir)?);
-        let mut local_ui = LocalUiAuth::new();
-        local_ui.rotate();
-        let token = local_ui.issue_handshake_token();
-        if !local_ui.verify(&token) {
-            return Err(io::Error::other("local ui auth nonce does not round-trip"));
-        }
         let paired = HostTrustStore::load_or_create(&data_dir, Arc::clone(&identity))?;
         Ok(Self {
             data_dir,
             identity,
-            local_ui: Mutex::new(local_ui),
             paired: Mutex::new(paired),
             sessions: Arc::new(ActiveSessions::new()),
             endpoints: Mutex::new(Vec::new()),
@@ -53,10 +44,6 @@ impl HostAuth {
 
     pub(super) fn host_token(&self) -> io::Result<HostToken> {
         HostToken::load(&self.data_dir)
-    }
-
-    pub(super) fn verify_local_ui(&self, token: &str) -> bool {
-        kg_process::lock(&self.local_ui).verify(token)
     }
 
     pub(super) fn paired_device_for_token(&self, token: &str) -> Option<PairedDevice> {
@@ -145,10 +132,5 @@ impl HostAuth {
 
     pub(super) fn endpoints(&self) -> Vec<String> {
         kg_process::lock(&self.endpoints).clone()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn local_ui_token(&self) -> String {
-        kg_process::lock(&self.local_ui).issue_handshake_token()
     }
 }

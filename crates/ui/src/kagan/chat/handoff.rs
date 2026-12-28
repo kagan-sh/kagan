@@ -128,7 +128,18 @@ impl ChatView {
             prompt: None,
             prompt_file: None,
         })));
-        let sent = crate::kagan::dispatch::send(run, cx);
+        let sent = if kg_core::asks_person(&run) {
+            crate::kagan::person::with_person_action(|action| {
+                crate::kagan::dispatch::send_person_only(run, action, cx)
+            })
+            .unwrap_or_else(|| {
+                gpui::Task::ready(Err(kg_domain::OpError::Invalid(
+                    kg_domain::UI_PERSON_ONLY.into(),
+                )))
+            })
+        } else {
+            crate::kagan::dispatch::send(run, cx)
+        };
         let source = self.thread.clone();
         self.sending = Some(cx.spawn_in(window, async move |this, cx| {
             let launched = sent.await;

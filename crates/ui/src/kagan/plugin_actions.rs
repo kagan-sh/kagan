@@ -119,8 +119,31 @@ impl Kagan {
         done: impl FnOnce(&mut Self, &Result<OpResult, OpError>, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) {
-        self.run_plugin_op(
-            op,
+        let task = crate::kagan::dispatch::send(Op::Plugin(op), cx);
+        self.plugin_op_task(task, attempt, done, cx);
+    }
+
+    pub(super) fn plugin_op_person_only(
+        &mut self,
+        op: PluginOp,
+        action: &crate::kagan::PersonAction,
+        attempt: &'static str,
+        done: impl FnOnce(&mut Self, &Result<OpResult, OpError>, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        let task = crate::kagan::dispatch::send_person_only(Op::Plugin(op), action, cx);
+        self.plugin_op_task(task, attempt, done, cx);
+    }
+
+    fn plugin_op_task(
+        &mut self,
+        task: Task<Result<OpResult, OpError>>,
+        attempt: &'static str,
+        done: impl FnOnce(&mut Self, &Result<OpResult, OpError>, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        self.after_plugin_op(
+            task,
             move |this, result, cx| {
                 done(this, &result, cx);
                 if let Err(error) = result {
@@ -137,9 +160,29 @@ impl Kagan {
         finish: impl FnOnce(&mut Self, Result<OpResult, OpError>, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) {
+        let task = crate::kagan::dispatch::send(Op::Plugin(op), cx);
+        self.after_plugin_op(task, finish, cx);
+    }
+
+    pub(super) fn run_plugin_op_person_only(
+        &mut self,
+        op: PluginOp,
+        action: &crate::kagan::PersonAction,
+        finish: impl FnOnce(&mut Self, Result<OpResult, OpError>, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        let task = crate::kagan::dispatch::send_person_only(Op::Plugin(op), action, cx);
+        self.after_plugin_op(task, finish, cx);
+    }
+
+    fn after_plugin_op(
+        &mut self,
+        task: Task<Result<OpResult, OpError>>,
+        finish: impl FnOnce(&mut Self, Result<OpResult, OpError>, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) {
         // A failure belongs to the attempt that caused it, so the next attempt starts clean.
         self.note = None;
-        let task = crate::kagan::dispatch::send(Op::Plugin(op), cx);
         let running = cx.spawn(async move |this, cx| {
             let result = task.await;
             _ = this.update(cx, |this, cx| {
@@ -152,20 +195,25 @@ impl Kagan {
         self.plugins.ops.push(running);
     }
 
-    pub(super) fn install_plugin(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn install_plugin(
+        &mut self,
+        action: &crate::kagan::PersonAction,
+        cx: &mut Context<Self>,
+    ) {
         let source = self.plugins.source.read(cx).value().trim().to_owned();
         if source.is_empty() {
             self.note = Some("Choose a plugin folder or git address first.".into());
             cx.notify();
             return;
         }
-        self.install_source(source, None, cx);
+        self.install_source(source, None, action, cx);
     }
 
     pub(super) fn install_source(
         &mut self,
         source: String,
         plugin: Option<String>,
+        action: &crate::kagan::PersonAction,
         cx: &mut Context<Self>,
     ) {
         if let Some(note) = folder_problem(&source) {
@@ -185,8 +233,9 @@ impl Kagan {
                 .map(|status| status.id)
                 .collect()
         });
-        self.run_plugin_op(
+        self.run_plugin_op_person_only(
             op,
+            action,
             move |this, result, cx| {
                 if let Err(error) = result {
                     this.note = Some(install_failure(&source, &error).into());

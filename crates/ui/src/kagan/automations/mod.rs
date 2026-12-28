@@ -21,7 +21,8 @@ use gpui::{
 };
 use kg_core::WorkspaceEvent;
 use kg_domain::{
-    Automation, AutomationId, AutomationOp, EnvironmentId, Link, Op, OpResult, Project, ProjectId,
+    Automation, AutomationId, AutomationOp, EnvironmentId, Link, Op, OpError, OpResult, Project,
+    ProjectId,
 };
 use kg_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use kg_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
@@ -321,7 +322,25 @@ impl Page {
         let Ok(op) = open.edit.op(cx) else {
             return;
         };
-        let task = crate::kagan::dispatch::send(op, cx);
+        let task = if kg_core::asks_person(&op) {
+            crate::kagan::person::with_person_action(|action| {
+                crate::kagan::dispatch::send_person_only(op, action, cx)
+            })
+            .unwrap_or_else(|| {
+                gpui::Task::ready(Err(OpError::Invalid(kg_domain::UI_PERSON_ONLY.into())))
+            })
+        } else {
+            crate::kagan::dispatch::send(op, cx)
+        };
+        self.after_change(task, window, cx);
+    }
+
+    fn after_change(
+        &mut self,
+        task: gpui::Task<Result<OpResult, OpError>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.change = Some(cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             _ = this.update_in(cx, |this, _, cx| {
@@ -397,14 +416,17 @@ impl Page {
                 ))
                 .on_ok(move |_, window, cx| {
                     _ = page.update(cx, |page, cx| {
-                        page.send(
-                            Op::Automation(AutomationOp::Delete {
-                                id: id.clone(),
-                                confirmed: true,
-                            }),
-                            window,
-                            cx,
-                        );
+                        crate::kagan::person::with_person_action(|action| {
+                            page.send_person_only(
+                                Op::Automation(AutomationOp::Delete {
+                                    id: id.clone(),
+                                    confirmed: true,
+                                }),
+                                action,
+                                window,
+                                cx,
+                            );
+                        });
                     });
                     true
                 })
@@ -414,16 +436,18 @@ impl Page {
 
     fn send(&mut self, op: Op, window: &mut Window, cx: &mut Context<Self>) {
         let task = crate::kagan::dispatch::send(op, cx);
-        self.change = Some(cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            _ = this.update_in(cx, |this, _, cx| {
-                if let Err(error) = result {
-                    this.note = Some(error.to_string().into());
-                }
-                this.reload(cx);
-                cx.notify();
-            });
-        }));
+        self.after_change(task, window, cx);
+    }
+
+    fn send_person_only(
+        &mut self,
+        op: Op,
+        action: &crate::kagan::PersonAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let task = crate::kagan::dispatch::send_person_only(op, action, cx);
+        self.after_change(task, window, cx);
     }
 
     fn scroll_to_top(&self) {

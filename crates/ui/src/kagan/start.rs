@@ -250,7 +250,9 @@ impl Kagan {
         };
         // The script has no answer yet: the default is Run.
         if let Some((project, hash)) = self.setup_pending() {
-            self.choose_setup(project, hash, true, window, cx);
+            crate::kagan::person::with_person_action(|action| {
+                self.choose_setup(project, hash, true, action, window, cx);
+            });
             return;
         }
         if self.start.ask.is_some() {
@@ -289,7 +291,9 @@ impl Kagan {
         }
         // A setup script with no answer yet: Escape says Skip and starts without it.
         if let Some((project, hash)) = self.setup_pending() {
-            self.choose_setup(project, hash, false, window, cx);
+            crate::kagan::person::with_person_action(|action| {
+                self.choose_setup(project, hash, false, action, window, cx);
+            });
             return;
         }
         self.leave_start(window, cx);

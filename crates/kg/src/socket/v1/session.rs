@@ -96,6 +96,7 @@ pub(super) struct SessionPeer {
 pub(super) struct SessionOptions {
     pub(super) can_answer: bool,
     pub(super) can_pair: bool,
+    pub(super) can_confirm_pair: bool,
     pub(super) capabilities: Capabilities,
     pub(super) peer: SessionPeer,
     pub(super) active: Option<Arc<ActiveSessions>>,
@@ -107,6 +108,7 @@ impl SessionOptions {
         Self {
             can_answer,
             can_pair: can_answer,
+            can_confirm_pair: can_answer,
             capabilities: Capabilities::default(),
             peer: SessionPeer::default(),
             active: None,
@@ -180,6 +182,7 @@ pub(super) struct Session {
     in_flight: AtomicUsize,
     can_answer: bool,
     can_pair: bool,
+    can_confirm_pair: bool,
     capabilities: Capabilities,
     peer: SessionPeer,
     active: Option<Arc<ActiveSessions>>,
@@ -208,6 +211,7 @@ impl Session {
             in_flight: AtomicUsize::new(0),
             can_answer: options.can_answer,
             can_pair: options.can_pair,
+            can_confirm_pair: options.can_confirm_pair,
             capabilities: options.capabilities,
             peer: options.peer,
             active: options.active,
@@ -226,6 +230,10 @@ impl Session {
 
     pub(super) fn can_pair(&self) -> bool {
         self.can_pair
+    }
+
+    pub(super) fn can_confirm_pair(&self) -> bool {
+        self.can_confirm_pair
     }
 
     pub(super) fn capabilities(&self) -> &Capabilities {

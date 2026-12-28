@@ -385,7 +385,7 @@ impl ChatView {
                 self.exit_handoff(window, cx);
             }
             if changed && live {
-                self.choose(option, value, cx);
+                self.choose(option, value, None, cx);
             }
             return;
         }

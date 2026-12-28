@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use crate::socket::pairing::PAIRING_TTL;
 use crate::socket::v1::auth::HostAuth;
-use crate::socket::v1::replies::{allow_pair, error_reply};
+use crate::socket::v1::replies::{allow_pair, allow_pair_confirm, error_reply};
 use crate::socket::v1::session::{Session, spawn_job};
 
 pub(super) fn run(session: &Arc<Session>, auth: Option<&Arc<HostAuth>>, frame: ClientFrame) {
@@ -38,6 +38,9 @@ pub(super) fn run(session: &Arc<Session>, auth: Option<&Arc<HostAuth>>, frame: C
             });
         }
         ClientFrame::PairConfirm { id, code } => {
+            if !allow_pair_confirm(session, id) {
+                return;
+            }
             pairing_job(session, auth, id, move |auth| {
                 let (device, token) = auth.confirm_pairing(&code)?;
                 Ok(json!({

@@ -201,17 +201,6 @@ fn noise_rejects_empty_continuation_frame() {
 }
 
 #[test]
-fn noise_rejects_consecutive_rekeys() {
-    let client_key = SigningKeypair::from_seed([18u8; 32]);
-    let server_key = SigningKeypair::from_seed([19u8; 32]);
-    let (mut client, mut server, _) = ik_pair(&client_key, &server_key);
-    client.rekey().unwrap();
-    client.rekey().unwrap();
-    let error = server.read_message(1024).unwrap_err();
-    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
-}
-
-#[test]
 fn noise_xx_roundtrips_and_learns_static_keys() {
     let client_key = SigningKeypair::from_seed([6u8; 32]);
     let server_key = SigningKeypair::from_seed([7u8; 32]);
@@ -251,32 +240,6 @@ fn noise_chunks_large_messages_and_enforces_max_bytes() {
     client.write_message(&boundary[..1]).unwrap();
     assert_eq!(server.read_message(65_000).unwrap().unwrap(), boundary);
     assert_eq!(server.read_message(10).unwrap().unwrap(), vec![1u8]);
-}
-
-#[test]
-fn noise_rekeys_in_both_directions() {
-    let client_key = SigningKeypair::from_seed([12u8; 32]);
-    let server_key = SigningKeypair::from_seed([13u8; 32]);
-    let (mut client, mut server, _) = ik_pair(&client_key, &server_key);
-    client.write_message(b"before").unwrap();
-    assert_eq!(server.read_message(64).unwrap().unwrap(), b"before");
-    client.rekey().unwrap();
-    client.write_message(b"after-client-rekey").unwrap();
-    assert_eq!(
-        server.read_message(64).unwrap().unwrap(),
-        b"after-client-rekey"
-    );
-    server.write_message(b"server-still").unwrap();
-    assert_eq!(client.read_message(64).unwrap().unwrap(), b"server-still");
-    server.rekey().unwrap();
-    server.write_message(b"after-server-rekey").unwrap();
-    assert_eq!(
-        client.read_message(64).unwrap().unwrap(),
-        b"after-server-rekey"
-    );
-    client.rekey().unwrap();
-    client.write_message(b"second-rekey").unwrap();
-    assert_eq!(server.read_message(64).unwrap().unwrap(), b"second-rekey");
 }
 
 #[test]

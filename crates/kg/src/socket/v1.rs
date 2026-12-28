@@ -30,6 +30,7 @@ const MAX_TOPICS: usize = 1024;
 struct Access {
     can_answer: bool,
     can_pair: bool,
+    can_confirm_pair: bool,
     peer: SessionPeer,
 }
 
@@ -122,6 +123,7 @@ fn serve_with_reader(
         SessionOptions {
             can_answer: access.can_answer,
             can_pair: access.can_pair,
+            can_confirm_pair: access.can_confirm_pair,
             capabilities: hello.capabilities.clone(),
             peer: access.peer,
             active: auth.map(|auth| Arc::clone(auth.active_sessions())),
@@ -230,14 +232,14 @@ fn authorize(
                 refuse(conn, "invalid host token".into())?;
                 return Ok(None);
             }
-            let can_pair = local
-                || token_ok
+            let can_pair = token_ok
                 || by_noise
                     .as_ref()
                     .is_some_and(|device| device.scope != DeviceScope::Viewer);
             Ok(Some(Access {
                 can_answer: false,
                 can_pair,
+                can_confirm_pair: false,
                 peer: peer_from(by_noise.as_ref(), handshake_hash),
             }))
         }
@@ -259,12 +261,7 @@ fn authorize_ui(
     } else {
         by_noise.cloned()
     };
-    let authenticated = if local {
-        auth.verify_local_ui(token) || paired.is_some()
-    } else {
-        paired.is_some()
-    };
-    if !authenticated {
+    if paired.is_none() {
         refuse(
             conn,
             format!("the ui role requires a local ui nonce or a paired device key; {WINDOW_ONLY}"),
@@ -277,6 +274,7 @@ fn authorize_ui(
     Ok(Some(Access {
         can_answer: allowed,
         can_pair: allowed,
+        can_confirm_pair: allowed,
         peer: peer_from(paired.as_ref(), handshake_hash),
     }))
 }
@@ -286,6 +284,7 @@ fn authorize_without_auth(conn: &Conn, hello: &ClientHello) -> io::Result<Option
         ClientRole::Cli => Ok(Some(Access {
             can_answer: false,
             can_pair: false,
+            can_confirm_pair: false,
             peer: SessionPeer::default(),
         })),
         ClientRole::Ui => {
@@ -523,9 +522,6 @@ fn control_frame(session: &Arc<Session>, host: &Arc<dyn Host>, frame: ClientFram
             for topic in topics {
                 set.remove(topic);
             }
-        }
-        ClientFrame::UiDriverReply { .. } => {
-            kg_process::log::error(format_args!("ui driver reply refused: {WINDOW_ONLY}"));
         }
         _ => {}
     }

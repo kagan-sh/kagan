@@ -5,7 +5,7 @@ use kg_kit::component::menu::PopupMenu;
 use kg_plugins::PluginHost;
 
 use super::Kagan;
-use super::row::{Row, save};
+use super::row::Row;
 use crate::kagan::controls::{choice_item, choice_trigger};
 
 pub(super) fn row(kagan: &Kagan, slot: Slot, window: &mut Window, cx: &mut App) -> Row {
@@ -78,14 +78,18 @@ fn slot_menu(
             );
             let pick = choice.clone();
             menu.item(item.on_click(move |_, _, cx| {
-                save(
-                    Op::Plugin(PluginOp::Use {
-                        slot,
-                        id: pick.clone(),
-                        thread_id: None,
-                    }),
-                    cx,
-                );
+                let op = Op::Plugin(PluginOp::Use {
+                    slot,
+                    id: pick.clone(),
+                    thread_id: None,
+                });
+                if kg_core::asks_person(&op) {
+                    crate::kagan::person::with_person_action(|action| {
+                        crate::kagan::dispatch::logged_person_only(op, action, cx);
+                    });
+                } else {
+                    crate::kagan::dispatch::logged(op, cx);
+                }
             }))
         })
 }

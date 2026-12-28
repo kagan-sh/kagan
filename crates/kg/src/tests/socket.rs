@@ -1022,7 +1022,6 @@ impl Host for TestHost {
             host_id: "test-host".into(),
             version: "test-version".into(),
             capabilities: vec!["dispatch".into(), "subscribe".into()],
-            capabilities_v2: None,
         }
     }
 
@@ -1087,7 +1086,6 @@ impl Host for WaitingHost {
             host_id: "test-host".into(),
             version: "test-version".into(),
             capabilities: Vec::new(),
-            capabilities_v2: None,
         }
     }
 
@@ -1507,10 +1505,6 @@ fn v1_refuses_answers_from_a_cli_session() {
     assert_eq!(id, 2);
     let result: Result<Box<OpResult>, OpError> = result.into();
     assert!(matches!(result, Err(OpError::Invalid(_))));
-    cli.send(&ClientFrame::UiDriverReply {
-        job_id: 7,
-        result: FrameResult::Ok(serde_json::json!({ "ok": true })),
-    });
     cli.send(&ClientFrame::Grid {
         id: 3,
         thread_id: ThreadId("t1".into()),
@@ -1532,14 +1526,10 @@ fn v1_refuses_answers_from_a_cli_session() {
 }
 
 #[test]
-fn v1_grid_is_supported_for_cli_and_ui_driver_reply_is_refused() {
+fn v1_grid_is_supported_for_cli() {
     let host = Arc::new(TestHost::new(7));
     let (_dir, name) = v1_server("v1-grid", host);
     let (mut cli, _) = V1Client::open(&name, ClientRole::Cli);
-    cli.send(&ClientFrame::UiDriverReply {
-        job_id: 8,
-        result: FrameResult::Ok(serde_json::json!({ "ok": false })),
-    });
     cli.send(&ClientFrame::Grid {
         id: 4,
         thread_id: ThreadId("t1".into()),

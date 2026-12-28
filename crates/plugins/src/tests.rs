@@ -43,6 +43,10 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 
 use crate::PluginHostGlobal;
+
+fn git_url(repo: &Path) -> String {
+    crate::git_daemon_url(repo).unwrap()
+}
 use crate::manifest::Grant;
 
 use kg_domain::{
@@ -1710,6 +1714,7 @@ struct Indexed {
     source: String,
     commit: String,
     listed: String,
+    listed_path: std::path::PathBuf,
     missing: String,
     data: std::path::PathBuf,
     _repos: [TempDir; 2],
@@ -1722,7 +1727,7 @@ fn indexed(cx: &mut TestAppContext) -> Indexed {
     git(plugin.path(), &["add", "."]);
     git(plugin.path(), &["commit", "--quiet", "-m", "one"]);
     let commit = git(plugin.path(), &["rev-parse", "HEAD"]);
-    let source = format!("git:{}@main", plugin.path().display());
+    let source = format!("git:{}@main", git_url(plugin.path()));
     let index = tempfile::tempdir().unwrap();
     git(index.path(), &["init", "--quiet", "--initial-branch=main"]);
     std::fs::create_dir(index.path().join(".kagan")).unwrap();
@@ -1738,7 +1743,8 @@ fn indexed(cx: &mut TestAppContext) -> Indexed {
     .unwrap();
     git(index.path(), &["add", "."]);
     git(index.path(), &["commit", "--quiet", "-m", "index"]);
-    let listed = format!("git:{}@main", index.path().display());
+    let listed = format!("git:{}@main", git_url(index.path()));
+    let listed_path = index.path().to_path_buf();
     let missing = format!("git:file://{}@main", index.path().join("missing").display());
     let data = tempfile::tempdir().unwrap();
     std::fs::write(
@@ -1752,6 +1758,7 @@ fn indexed(cx: &mut TestAppContext) -> Indexed {
         source,
         commit,
         listed,
+        listed_path,
         missing,
         data: path,
         _repos: [plugin, index],

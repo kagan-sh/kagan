@@ -278,6 +278,28 @@ impl Kagan {
         + 'static,
     ) {
         let task = crate::kagan::dispatch::send(op, cx);
+        self.follow(task, cx, then);
+    }
+
+    pub(super) fn run_then_person_only(
+        &self,
+        op: Op,
+        action: &crate::kagan::PersonAction,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, Result<OpResult, OpError>, &mut Window, &mut Context<Self>)
+        + 'static,
+    ) {
+        let task = crate::kagan::dispatch::send_person_only(op, action, cx);
+        self.follow(task, cx, then);
+    }
+
+    fn follow(
+        &self,
+        task: gpui::Task<Result<OpResult, OpError>>,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, Result<OpResult, OpError>, &mut Window, &mut Context<Self>)
+        + 'static,
+    ) {
         let window = self.window;
         cx.spawn(async move |this, cx| {
             let result = task.await;

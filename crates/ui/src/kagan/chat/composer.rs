@@ -28,7 +28,13 @@ use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 impl ChatView {
-    pub(super) fn choose(&mut self, option: String, value: String, cx: &mut Context<Self>) {
+    pub(super) fn choose(
+        &mut self,
+        option: String,
+        value: String,
+        action: Option<&crate::kagan::PersonAction>,
+        cx: &mut Context<Self>,
+    ) {
         let (name, picked) = self
             .transcript
             .options
@@ -45,14 +51,24 @@ impl ChatView {
                     (known.name.clone(), picked)
                 },
             );
-        let choose = crate::kagan::dispatch::send(
-            Op::Thread(ThreadOp::Option {
-                id: self.thread.clone(),
-                option,
-                value,
-            }),
-            cx,
-        );
+        let op = Op::Thread(ThreadOp::Option {
+            id: self.thread.clone(),
+            option,
+            value,
+        });
+        let choose = if kg_core::asks_person(&op) {
+            let Some(action) = action else {
+                self.notice = Some(ComposerNote::failed(format!(
+                    "Could not change {name} to {picked}: {}",
+                    kg_domain::UI_PERSON_ONLY
+                )));
+                cx.notify();
+                return;
+            };
+            crate::kagan::dispatch::send_person_only(op, action, cx)
+        } else {
+            crate::kagan::dispatch::send(op, cx)
+        };
         cx.spawn(async move |this, cx| {
             let Err(error) = choose.await else {
                 return;

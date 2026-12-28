@@ -1,16 +1,17 @@
-use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::{cell::RefCell, path::PathBuf, rc::Rc};
 
 use gpui::TestAppContext;
 use kg_domain::{
-    AutomationId, AutomationOp, EnvOp, EnvironmentSpec, Link, Op, OpError, OptionChoice,
-    PendingInteractionId, PluginId, PluginOp, PluginPreviewOp, PreferenceOp, ProgramOp, ProjectId,
-    ProjectOp, SavedPromptId, SavedPromptOp, Slot, SlotChoice, ThreadId, ThreadOp, TimeFlags,
-    UI_PERSON_ONLY, UpdateTarget,
+    AutomationId, AutomationOp, EnvOp, EnvironmentSpec, Link, Op, OpError, OpResult, OptionChoice,
+    PluginId, PluginOp, PluginPreviewOp, PreferenceOp, ProgramOp, ProjectId, ProjectOp,
+    SavedPromptId, SavedPromptOp, Slot, SlotChoice, ThreadId, ThreadOp, TimeFlags, UI_PERSON_ONLY,
+    UpdateTarget,
 };
 use serde_json::json;
 
 use super::open;
+
+type DispatchTask = gpui::Task<Result<OpResult, OpError>>;
 
 fn risky_choice() -> OptionChoice {
     OptionChoice {
@@ -139,64 +140,60 @@ fn refused<T: std::fmt::Debug + 'static>(
         matches!(result, Err(OpError::Invalid(ref message)) if message == UI_PERSON_ONLY),
         "{what}: {result:?}"
     );
-    assert!(
-        crate::synthetic::take_person_blocked(),
-        "{what}: not marked"
-    );
 }
 
 #[gpui::test]
-fn synthetic_input_refuses_every_person_only_op(cx: &mut TestAppContext) {
+fn person_only_ops_are_refused_without_a_person_action(cx: &mut TestAppContext) {
     let (_kagan, _window, _data) = open(cx);
     for op in person_only_ops() {
         assert!(
             kg_core::asks_person(&op),
             "asks_person missed a person-only op: {op:?}"
         );
-        let task = cx.update(|cx| {
-            let _armed = crate::synthetic::arm();
-            crate::HostClient::global(cx).dispatch(op.clone(), cx)
-        });
+        let task = cx.update(|cx| crate::HostClient::global(cx).dispatch(op.clone(), cx));
         refused(cx, task, &format!("{op:?}"));
     }
 }
 
 #[gpui::test]
-fn synthetic_input_refuses_person_only_client_methods(cx: &mut TestAppContext) {
+fn synthetic_input_refuses_person_only_ops_and_marks_the_dispatch(cx: &mut TestAppContext) {
     let (_kagan, _window, _data) = open(cx);
-    let project = ProjectId("prj_missing".into());
-    let thread = ThreadId("thr_missing".into());
-    let interaction = PendingInteractionId("int_missing".into());
+    for op in person_only_ops() {
+        let task = cx.update(|cx| {
+            let _synthetic = crate::synthetic::synthetic_input();
+            crate::kagan::dispatch::send(op.clone(), cx)
+        });
+        refused(cx, task, &format!("{op:?}"));
+        assert!(
+            crate::synthetic::take_person_blocked(),
+            "{op:?}: not marked"
+        );
+    }
+}
 
-    let setup = cx.update(|cx| {
-        let _armed = crate::synthetic::arm();
-        crate::HostClient::global(cx).approve_setup(project, "hash", true, cx)
+#[gpui::test]
+fn deferred_work_scheduled_under_synthetic_input_cannot_run_person_only_ops(
+    cx: &mut TestAppContext,
+) {
+    let (_kagan, _window, _data) = open(cx);
+    let op = Op::Thread(ThreadOp::DeleteArchived);
+    let deferred: Rc<RefCell<Option<DispatchTask>>> = Rc::default();
+    let slot = Rc::clone(&deferred);
+    cx.update(|cx| {
+        let _synthetic = crate::synthetic::synthetic_input();
+        let op = op.clone();
+        cx.defer(move |cx| {
+            *slot.borrow_mut() = Some(crate::kagan::dispatch::send(op, cx));
+        });
     });
-    refused(cx, setup, "approve_setup");
-
-    let answer = cx.update(|cx| {
-        let _armed = crate::synthetic::arm();
-        crate::HostClient::global(cx).answer(
-            &thread,
-            interaction.clone(),
-            "approve".into(),
-            BTreeMap::new(),
-            cx,
-        )
+    let task = deferred.borrow_mut().take().expect("deferred work ran");
+    refused(cx, task, "defer");
+    let spawned = cx.update(|cx| {
+        let _synthetic = crate::synthetic::synthetic_input();
+        let op = op.clone();
+        cx.spawn(async move |cx| cx.update(|cx| crate::kagan::dispatch::send(op, cx)).await)
     });
-    refused(cx, answer, "answer");
-
-    let standalone = cx.update(|cx| {
-        let _armed = crate::synthetic::arm();
-        crate::HostClient::global(cx).answer_standalone(interaction.clone(), "approve".into(), cx)
-    });
-    refused(cx, standalone, "answer_standalone");
-
-    let cancelled = cx.update(|cx| {
-        let _armed = crate::synthetic::arm();
-        crate::HostClient::global(cx).cancel_question(&thread, interaction, cx)
-    });
-    refused(cx, cancelled, "cancel_question");
+    refused(cx, spawned, "spawn");
 }
 
 #[gpui::test]
@@ -235,8 +232,8 @@ fn synthetic_input_still_runs_operations_that_ask_nothing(cx: &mut TestAppContex
         assert!(!kg_core::asks_person(&op), "over-refused {op:?}");
     }
     let task = cx.update(|cx| {
-        let _armed = crate::synthetic::arm();
-        crate::HostClient::global(cx).dispatch(Op::Env(EnvOp::List { project_id: None }), cx)
+        let _synthetic = crate::synthetic::synthetic_input();
+        crate::kagan::dispatch::send(Op::Env(EnvOp::List { project_id: None }), cx)
     });
     let result = cx.foreground_executor().block_test(task);
     assert!(result.is_ok(), "{result:?}");

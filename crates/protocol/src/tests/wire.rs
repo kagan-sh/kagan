@@ -5,7 +5,7 @@ use kg_domain::{ThreadId, Timestamp};
 use crate::{
     ApprovalReceipt, Capabilities, ClientFrame, ClientHello, DeviceId, DeviceScope, FrameResult,
     GridRowDiff, GridUpdate, HostEvent, HostFrame, HostId, NotificationEvent, PROTOCOL_VERSION,
-    PreferenceDelta, ServerHello, StyledSpan, WorkspaceDelta, decode_line, encode_line,
+    PreferenceDelta, StyledSpan, WorkspaceDelta, decode_line, encode_line,
 };
 
 fn sample_receipt() -> ApprovalReceipt {
@@ -38,7 +38,6 @@ fn client_hello_capabilities_roundtrip_and_default() {
         token: Some("t".into()),
         client: "kg".into(),
         capabilities: Capabilities {
-            remote_approvals: true,
             compact_grid: true,
             ..Capabilities::default()
         },
@@ -49,27 +48,6 @@ fn client_hello_capabilities_roundtrip_and_default() {
     assert_eq!(old.capabilities, Capabilities::default());
     let encoded = serde_json::to_value(&old).unwrap();
     assert_eq!(encoded["capabilities"], json!({}));
-}
-
-#[test]
-fn server_hello_capabilities_v2_is_optional() {
-    let hello = ServerHello {
-        protocol: PROTOCOL_VERSION,
-        host_id: "host".into(),
-        version: "1".into(),
-        capabilities: vec!["grid".into()],
-        capabilities_v2: Some(Capabilities {
-            notifications: true,
-            screen_interval_ms: Some(50),
-            ..Capabilities::default()
-        }),
-    };
-    roundtrip(&hello);
-    let old: ServerHello =
-        decode_line(r#"{"protocol":1,"host_id":"h","version":"1","capabilities":[]}"#).unwrap();
-    assert_eq!(old.capabilities_v2, None);
-    let encoded = serde_json::to_value(&old).unwrap();
-    assert!(encoded.get("capabilities_v2").is_none());
 }
 
 #[test]

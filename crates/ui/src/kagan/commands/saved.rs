@@ -124,11 +124,16 @@ impl Kagan {
         self.begin_edit(prompt, window, cx);
     }
 
-    pub(super) fn delete_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn delete_selected(
+        &mut self,
+        action: &crate::kagan::PersonAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(prompt) = self.selected_prompt(cx) else {
             return;
         };
-        self.delete_saved(prompt.id, window, cx);
+        self.delete_saved(prompt.id, action, window, cx);
     }
 
     fn selected_prompt(&self, cx: &App) -> Option<SavedPrompt> {
@@ -276,8 +281,18 @@ impl Kagan {
         self.after_saved(task, window, cx);
     }
 
-    fn delete_saved(&mut self, id: SavedPromptId, window: &mut Window, cx: &mut Context<Self>) {
-        let task = crate::kagan::dispatch::send(Op::SavedPrompt(SavedPromptOp::Delete { id }), cx);
+    fn delete_saved(
+        &mut self,
+        id: SavedPromptId,
+        action: &crate::kagan::PersonAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let task = crate::kagan::dispatch::send_person_only(
+            Op::SavedPrompt(SavedPromptOp::Delete { id }),
+            action,
+            cx,
+        );
         self.after_saved(task, window, cx);
         // The question about the delete is in the Questions panel, which the open list would cover.
         _ = self.close_commands(window, cx);
@@ -400,7 +415,9 @@ impl Kagan {
                 )
                 .on_click(move |_, window, cx| {
                     _ = delete_weak.update(cx, |this, cx| {
-                        this.delete_saved(delete_id.clone(), window, cx);
+                        crate::kagan::person::with_person_action(|action| {
+                            this.delete_saved(delete_id.clone(), action, window, cx);
+                        });
                     });
                 }),
             )

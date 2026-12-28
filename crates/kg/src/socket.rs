@@ -33,7 +33,6 @@ pub(crate) mod host_listener;
 pub(crate) mod host_token;
 pub(crate) mod hosts;
 pub(crate) mod identity;
-pub(crate) mod local_auth;
 mod location;
 pub(crate) mod pairing;
 pub(crate) mod start;
@@ -68,7 +67,6 @@ where
             host_id: "kagan".into(),
             version: env!("CARGO_PKG_VERSION").into(),
             capabilities: Vec::new(),
-            capabilities_v2: None,
         }
     }
 

@@ -4,11 +4,11 @@ use std::path::Path;
 use std::time::Duration;
 
 use gpui::{AnyWindowHandle, AppContext as _, TestAppContext};
-use kg_domain::{Op, OpResult, PluginId, PluginOp};
+use kg_domain::{Op, OpError, OpResult, PluginId, PluginOp, UI_PERSON_ONLY, UiOp};
 
 use super::{
     click, click_within, focused_of, label, open, pending, press_key, run_op, run_shell,
-    show_panels, shows, value_of, wait_until, wait_until_reporting,
+    show_panels, shows, ui, value_of, wait_until, wait_until_reporting,
 };
 #[cfg(unix)]
 use super::{frames_requested_by_a_draw, run_program};
@@ -167,13 +167,15 @@ fn a_synthetic_dismiss_leaves_the_question_open(cx: &mut TestAppContext) {
     wait_for_mark(cx, window, &mark, "needs you");
     let question = pending(cx, &id).into_iter().next().expect("question");
     let cancel = format!("ask-cancel-{}", question.id.0);
-    {
-        let _armed = crate::synthetic::arm();
-        click(cx, window, &cancel);
-        assert!(crate::synthetic::take_person_blocked());
-    }
-    crate::synthetic::with_active(|| click(cx, window, &cancel));
-    assert!(crate::synthetic::take_person_blocked());
+    let clicked = ui(
+        cx,
+        UiOp::Click {
+            element_id: cancel.clone(),
+            within: None,
+            window: 0,
+        },
+    );
+    assert!(matches!(clicked, Err(OpError::Invalid(ref message)) if message == UI_PERSON_ONLY));
     assert_eq!(pending(cx, &id).len(), 1);
     click(cx, window, &cancel);
     wait_until(cx, |cx| pending(cx, &id).is_empty());

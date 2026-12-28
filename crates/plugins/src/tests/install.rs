@@ -14,10 +14,11 @@ use crate::source;
 
 use super::{
     ID, activation_of, answer, answer_standalone, assert_folder_did_not_land, assert_folder_landed,
-    call, config_get, config_set, git, hold_at, install, installed, installing_now, loaded, open,
-    open_kept, plugin_dir, plugin_disable, plugin_enable, plugin_op, plugin_record, plugin_reload,
-    plugin_remove, plugin_update, queue_folder, records, run, sample_manifest, save_notes_now,
-    set_notes, standalone_approval, stored_value, thread, tool_names, unique, write_plugin,
+    call, config_get, config_set, git, git_url, hold_at, install, installed, installing_now,
+    loaded, open, open_kept, plugin_dir, plugin_disable, plugin_enable, plugin_op, plugin_record,
+    plugin_reload, plugin_remove, plugin_update, queue_folder, records, run, sample_manifest,
+    save_notes_now, set_notes, standalone_approval, stored_value, thread, tool_names, unique,
+    write_plugin,
 };
 
 fn git_plugin_repo(branch: &str) -> tempfile::TempDir {
@@ -48,7 +49,7 @@ fn commit_plugin(repo: &Path, manifest: &serde_json::Value) {
 }
 
 fn install_git_repo(cx: &mut TestAppContext, repo: &Path, reference: &str) {
-    let source = format!("git:{}@{reference}", repo.display());
+    let source = format!("git:{}@{reference}", git_url(repo));
     open(cx, &[]);
     install_approved(cx, source);
 }
@@ -107,7 +108,7 @@ fn git_fetch_respects_proxy_and_ssh_settings() {
     let dir = tempfile::tempdir().unwrap();
     let git = dir.path().join("git");
     let log = dir.path().join("git-log");
-    std::fs::write(&git, "#!/bin/sh\nif [ \"$1\" = config ]; then\n  case \"$3\" in http.proxy) printf '%s' \"$KAGAN_TEST_PROXY\";; core.sshCommand) printf '%s' \"$KAGAN_TEST_SSH\";; esac\n  exit 0\nfi\nprintf '%s' \"${GIT_SSH_COMMAND-unset}\" > \"$KAGAN_TEST_LOG\"\necho fake >&2\nexit 1\n").unwrap();
+    std::fs::write(&git, "#!/bin/sh\nif [ \"$1\" = \"-c\" ] && [ \"$5\" = config ]; then\n  case \"$7\" in http.proxy) printf '%s' \"$KAGAN_TEST_PROXY\";; core.sshCommand) printf '%s' \"$KAGAN_TEST_SSH\";; esac\n  exit 0\nfi\nprintf '%s' \"${GIT_SSH_COMMAND-unset}\" > \"$KAGAN_TEST_LOG\"\necho fake >&2\nexit 1\n").unwrap();
     std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755)).unwrap();
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -331,7 +332,7 @@ fn a_sidecar_manifest_installs_and_the_card_lists_its_program(cx: &mut TestAppCo
 fn git_installs_lock_to_a_commit_and_updates_ask_only_for_new_powers(cx: &mut TestAppContext) {
     let repo = git_plugin_repo("main");
     let first = git(repo.path(), &["rev-parse", "HEAD"]);
-    let source = format!("git:{}@main", repo.path().display());
+    let source = format!("git:{}@main", git_url(repo.path()));
     open(cx, &[]);
 
     install_approved(cx, source.clone());
@@ -383,7 +384,7 @@ fn a_kept_git_checkout_folder_is_private(cx: &mut TestAppContext) {
 
     let repo = git_plugin_repo("main");
     open(cx, &[]);
-    install_approved(cx, format!("git:{}@main", repo.path().display()));
+    install_approved(cx, format!("git:{}@main", git_url(repo.path())));
     let [record] = records(cx).try_into().unwrap();
     let kept = record.root.parent().expect("the kept checkout");
     let mode = std::fs::symlink_metadata(kept)
