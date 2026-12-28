@@ -2070,6 +2070,7 @@ def is_github_attachment_url(url):
         "user-images.githubusercontent.com",
         "private-user-images.githubusercontent.com",
         "objects.githubusercontent.com",
+        "gist.githubusercontent.com",
     }
 
 
