@@ -1591,42 +1591,6 @@ fn an_old_event_is_not_folded_twice() {
     );
 }
 
-#[test]
-fn a_mark_is_named_by_the_first_line_of_its_message() {
-    assert_eq!(
-        messages::first_line("one two three\nfour five", &[]).as_ref(),
-        "one two three"
-    );
-    assert_eq!(
-        messages::first_line("   \n\n", &[]).as_ref(),
-        "Empty message"
-    );
-}
-
-// A message that carries files and no words is named by what it carries, so the meridian's tick
-// and its ledger never read `Empty message` for a message that holds `trace.log`.
-#[test]
-fn a_mark_with_no_words_is_named_by_its_attachment() {
-    let file = |name: &str| kg_domain::Attachment::File {
-        name: name.into(),
-        uri: format!("file:///tmp/{name}"),
-        mime_type: None,
-        size: 33,
-    };
-    assert_eq!(
-        messages::first_line("\n", &[Staged::new(file("trace.log"))]).as_ref(),
-        "trace.log"
-    );
-    assert_eq!(
-        messages::first_line(
-            "",
-            &[Staged::new(file("a.log")), Staged::new(file("b.log"))]
-        )
-        .as_ref(),
-        "2 files"
-    );
-}
-
 fn model_offered(value: &str) -> ThreadOption {
     ThreadOption {
         id: "model".into(),
@@ -1884,17 +1848,12 @@ fn streaming_updates_do_not_re_trigger_settle() {
 }
 
 #[test]
-fn a_streamed_message_materializes_its_text_and_mark_once_at_flush() {
+fn a_streamed_message_materializes_its_text_once_at_flush() {
     let mut transcript = Transcript::default();
     transcript.absorb(&event(1, EventKind::TurnStarted));
     let now = Instant::now();
     transcript.absorb_live(&said_as(2, "msg_a", "one"), now);
-    let builds = transcript.mark_builds;
     transcript.absorb_live(&said_as(3, "msg_a", " two"), now);
-    assert_eq!(
-        transcript.mark_builds, builds,
-        "a buffered chunk does not rebuild the message mark"
-    );
     let RowKind::Message { text, .. } = &transcript.rows[0].kind else {
         panic!("the message");
     };
@@ -1905,11 +1864,6 @@ fn a_streamed_message_materializes_its_text_and_mark_once_at_flush() {
     );
     let range = transcript.flush_messages().expect("a dirty row");
     assert_eq!(range, 0..1);
-    assert_eq!(
-        transcript.mark_builds,
-        builds + 1,
-        "one flush rebuilds the mark once"
-    );
     let RowKind::Message { text, buffered, .. } = &transcript.rows[0].kind else {
         panic!("the message");
     };
@@ -1971,13 +1925,12 @@ fn a_tool_row_drops_diff_bodies_strips_output_and_keeps_its_counts() {
 }
 
 #[test]
-fn an_older_page_prepends_rows_and_shifts_the_existing_marks() {
+fn an_older_page_prepends_rows_and_keeps_existing_rows() {
     let mut transcript = Transcript::default();
     let boundary = event(10, EventKind::TurnStarted);
     transcript.absorb(&boundary);
     transcript.absorb(&said_as(11, "msg_new", "newest"));
-    assert_eq!(transcript.messages.len(), 1);
-    assert_eq!(transcript.messages[0].index, 0);
+    assert_eq!(transcript.messages().count(), 1);
     let added = transcript.prepend_older(
         &[
             event(1, EventKind::TurnStarted),
@@ -1989,8 +1942,6 @@ fn an_older_page_prepends_rows_and_shifts_the_existing_marks() {
     assert_eq!(transcript.rows.len(), 2);
     assert_eq!(transcript.rows[0].id, 2);
     assert_eq!(transcript.rows[1].id, 11);
-    assert_eq!(transcript.messages[0].index, 1);
-    assert_eq!(transcript.messages[0].key, 11);
     let RowKind::Turn(turn) = &transcript.rows[0].kind else {
         panic!("the older turn");
     };
@@ -2013,6 +1964,4 @@ fn a_message_carries_its_thread_refs_and_clock_when_it_arrives() {
     };
     assert_eq!(refs, &[ThreadId("thr_abc123".into())]);
     assert!(!clock.is_empty());
-    let mark = &transcript.messages[0];
-    assert_eq!(mark.clock, *clock);
 }

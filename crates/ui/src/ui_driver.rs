@@ -66,15 +66,6 @@ fn dispatch(job: UiJob, cx: &mut App) -> Task<Result<OpResult, OpError>> {
         UiJob::Browser(op) => browser(op, cx),
         UiJob::Diff(op) => diff(op, cx),
         UiJob::Op(UiOp::Screenshot { window, path }) => screenshot(window, path, cx),
-        UiJob::Op(UiOp::Design) => {
-            let shown = crate::kagan::show_design(cx);
-            cx.spawn(async move |_| {
-                shown
-                    .await
-                    .map(|()| OpResult::Done)
-                    .map_err(|error| OpError::Failed(error.to_string()))
-            })
-        }
         UiJob::Op(op) => cx.spawn(async move |cx| drive(op, cx).await),
         UiJob::Surface(op) if op.act().is_some() => {
             cx.spawn(async move |cx| crate::kagan::web_panel::agent::run(op, cx).await)
@@ -650,8 +641,6 @@ fn window_index(op: &UiOp) -> u32 {
         | UiOp::Drop { window }
         | UiOp::Screenshot { window, .. }
         | UiOp::Resize { window, .. } => *window,
-        // Design opens the front window itself, before `drive` runs.
-        UiOp::Design => 0,
     }
 }
 
@@ -760,7 +749,7 @@ fn run_op(op: UiOp, window: &mut gpui::Window, cx: &mut App) -> Result<OpResult,
         UiOp::Fill { .. } | UiOp::Press { .. } | UiOp::Select { .. } => {
             Err(OpError::Invalid("these verbs drive a web page ref".into()))
         }
-        UiOp::Screenshot { .. } | UiOp::Design => Err(OpError::Failed(UI_UNAVAILABLE.into())),
+        UiOp::Screenshot { .. } => Err(OpError::Failed(UI_UNAVAILABLE.into())),
     }
 }
 

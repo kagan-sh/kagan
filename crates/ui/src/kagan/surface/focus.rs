@@ -54,10 +54,6 @@ impl Kagan {
                 let focus = page.read(cx).close_focus();
                 window.focus(&focus, cx);
             }
-            Center::Design { page, .. } => {
-                let focus = page.read(cx).focus();
-                window.focus(&focus, cx);
-            }
             Center::Work(_) => self.focus_work(window, cx),
             Center::Settings => window.focus(&self.focus, cx),
         }

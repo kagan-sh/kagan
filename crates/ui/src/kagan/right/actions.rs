@@ -46,7 +46,6 @@ impl Kagan {
                 | Center::Skills(_)
                 | Center::Project { .. }
                 | Center::Automations { .. }
-                | Center::Design { .. }
                 | Center::Settings
         )
     }

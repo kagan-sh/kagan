@@ -19,8 +19,6 @@ mod handoff;
 mod ids;
 mod kind;
 mod log;
-mod meridian;
-mod mermaid;
 mod message;
 mod mode;
 mod mode_switch;

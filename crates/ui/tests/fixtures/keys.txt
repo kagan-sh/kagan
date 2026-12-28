@@ -13,9 +13,6 @@ automations::OpenRow
 automations::PreviousField
 changes::ActivateChange
 chat::PickComposerRow
-design::Close
-design::NextControl
-design::PreviousControl
 input::ActivateToken
 input::AddCursorAbove
 input::AddCursorBelow
