@@ -175,69 +175,70 @@ async fn write_noise_line<W: AsyncWrite + Unpin>(
 }
 
 pub(crate) async fn open_connection(config: &StoredConfig) -> Result<ConnectionParts, ClientError> {
-    let stream = tokio::time::timeout(config.connect_timeout, TcpStream::connect(&config.endpoint))
-        .await
-        .map_err(|_| ClientError::Timeout)??;
-    stream.set_nodelay(true)?;
-    let device = SigningKeypair::from_seed(config.device_seed);
-    let mut handshake = NoiseHandshake::connect_ik(&device, &config.host_key)?;
-    let first = handshake.write_message()?;
-    let mut stream = stream;
-    write_wire_frame(&mut stream, &first).await?;
-    let second = read_wire_frame(&mut stream).await?.ok_or_else(|| {
-        ClientError::Io(io::Error::new(
-            io::ErrorKind::UnexpectedEof,
-            "the host closed during the noise handshake",
-        ))
-    })?;
-    handshake.read_message(&second)?;
-    let session = handshake.into_session()?;
-    let handshake_hash = session.handshake_hash();
-    let (noise_reader, mut noise_writer) = session.split();
-    let (read_half, mut write_half) = tokio::io::split(stream);
-    let mut receiver = NoiseReceiver::new(read_half, noise_reader);
-    let hello = frame_line(&ClientHello {
-        protocol: PROTOCOL_VERSION,
-        role: ClientRole::Ui,
-        token: None,
-        client: config.client_name.clone(),
-        capabilities: Capabilities {
-            compact_grid: true,
-            workspace_deltas: true,
-        },
-    })?;
-    write_noise_line(&mut write_half, &mut noise_writer, &hello).await?;
-    let line = receiver.read_line().await?.ok_or_else(|| {
-        ClientError::Io(io::Error::new(
-            io::ErrorKind::UnexpectedEof,
-            "the host closed before hello",
-        ))
-    })?;
-    let server: ServerHello = match decode_line(&line) {
-        Ok(server) => server,
-        Err(error) => {
-            return match decode_line::<kg_domain::OpError>(&line) {
-                Ok(refused) => Err(ClientError::Host(refused)),
-                Err(_) => Err(ClientError::Protocol(error)),
-            };
+    tokio::time::timeout(config.connect_timeout, async {
+        let mut stream = TcpStream::connect(&config.endpoint).await?;
+        stream.set_nodelay(true)?;
+        let device = SigningKeypair::from_seed(config.device_seed);
+        let mut handshake = NoiseHandshake::connect_ik(&device, &config.host_key)?;
+        let first = handshake.write_message()?;
+        write_wire_frame(&mut stream, &first).await?;
+        let second = read_wire_frame(&mut stream).await?.ok_or_else(|| {
+            ClientError::Io(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "the host closed during the noise handshake",
+            ))
+        })?;
+        handshake.read_message(&second)?;
+        let session = handshake.into_session()?;
+        let handshake_hash = session.handshake_hash();
+        let (noise_reader, mut noise_writer) = session.split();
+        let (read_half, mut write_half) = tokio::io::split(stream);
+        let mut receiver = NoiseReceiver::new(read_half, noise_reader);
+        let hello = frame_line(&ClientHello {
+            protocol: PROTOCOL_VERSION,
+            role: ClientRole::Ui,
+            token: None,
+            client: config.client_name.clone(),
+            capabilities: Capabilities {
+                compact_grid: true,
+                workspace_deltas: true,
+            },
+        })?;
+        write_noise_line(&mut write_half, &mut noise_writer, &hello).await?;
+        let line = receiver.read_line().await?.ok_or_else(|| {
+            ClientError::Io(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "the host closed before hello",
+            ))
+        })?;
+        let server: ServerHello = match decode_line(&line) {
+            Ok(server) => server,
+            Err(error) => {
+                return match decode_line::<kg_domain::OpError>(&line) {
+                    Ok(refused) => Err(ClientError::Host(refused)),
+                    Err(_) => Err(ClientError::Protocol(error)),
+                };
+            }
+        };
+        if server.protocol != PROTOCOL_VERSION {
+            return Err(ClientError::ProtocolVersion {
+                found: server.protocol,
+            });
         }
-    };
-    if server.protocol != PROTOCOL_VERSION {
-        return Err(ClientError::ProtocolVersion {
-            found: server.protocol,
-        });
-    }
-    let host_id = config.host_key.host_id();
-    if server.host_id != host_id.to_string() {
-        return Err(ClientError::HostMismatch);
-    }
-    Ok(ConnectionParts {
-        receiver,
-        write: write_half,
-        writer: noise_writer,
-        handshake_hash,
-        host_id,
+        let host_id = config.host_key.host_id();
+        if server.host_id != host_id.to_string() {
+            return Err(ClientError::HostMismatch);
+        }
+        Ok(ConnectionParts {
+            receiver,
+            write: write_half,
+            writer: noise_writer,
+            handshake_hash,
+            host_id,
+        })
     })
+    .await
+    .map_err(|_| ClientError::Timeout)?
 }
 
 pub(crate) async fn reader_task(

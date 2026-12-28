@@ -399,7 +399,11 @@ async fn client_terminal_grid_updates_reconstruct_host_grid() {
         }
         let expected = host.host_grid(&thread.id, None).unwrap();
         let actual = client.terminal_compact(&thread.id, None);
-        if actual.as_ref() == Some(&expected) && client.terminal_grid(&thread.id, None).is_some() {
+        if saw_full
+            && saw_diff
+            && actual.as_ref() == Some(&expected)
+            && client.terminal_grid(&thread.id, None).is_some()
+        {
             break;
         }
     }

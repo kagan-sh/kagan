@@ -38,7 +38,6 @@ pub(crate) struct ClientInner {
     next_id: AtomicU64,
     state: Mutex<ClientState>,
     pub(crate) events: broadcast::Sender<ClientEvent>,
-    commands: mpsc::UnboundedSender<Command>,
     pub(crate) shutdown: watch::Sender<bool>,
     pub(crate) connected: AtomicBool,
     session: Mutex<Option<SessionAuth>>,
@@ -60,15 +59,12 @@ impl ClientInner {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
-
-    pub(crate) fn send_command(&self, command: Command) -> Result<(), ClientError> {
-        self.commands.send(command).map_err(|_| ClientError::Closed)
-    }
 }
 
 #[derive(Clone)]
 pub struct NoiseClient {
     inner: Arc<ClientInner>,
+    commands: mpsc::UnboundedSender<Command>,
 }
 
 impl fmt::Debug for NoiseClient {
@@ -93,7 +89,6 @@ impl NoiseClient {
             next_id: AtomicU64::new(1),
             state: Mutex::new(ClientState::default()),
             events,
-            commands,
             shutdown,
             connected: AtomicBool::new(false),
             session: Mutex::new(None),
@@ -101,7 +96,11 @@ impl NoiseClient {
         let (ready, ready_rx) = oneshot::channel();
         let _supervisor = tokio::spawn(transport::supervise(Arc::clone(&inner), incoming, ready));
         ready_rx.await.map_err(|_| ClientError::Closed)??;
-        Ok(Self { inner })
+        Ok(Self { inner, commands })
+    }
+
+    fn send_command(&self, command: Command) -> Result<(), ClientError> {
+        self.commands.send(command).map_err(|_| ClientError::Closed)
     }
 
     #[must_use]
@@ -149,7 +148,7 @@ impl NoiseClient {
     /// # Errors
     /// Returns an error when the client is already closed.
     pub fn reconnect(&self) -> Result<(), ClientError> {
-        self.inner.send_command(Command::Reconnect)
+        self.send_command(Command::Reconnect)
     }
 
     /// Subscribes to a thread's event log, replaying events after `since_seq`.
@@ -160,7 +159,7 @@ impl NoiseClient {
         thread_id: ThreadId,
         since_seq: Option<u64>,
     ) -> Result<(), ClientError> {
-        self.inner.send_command(Command::SubscribeThread {
+        self.send_command(Command::SubscribeThread {
             thread_id,
             since_seq,
         })
@@ -174,12 +173,12 @@ impl NoiseClient {
         thread_id: ThreadId,
         extra: Option<u32>,
     ) -> Result<(), ClientError> {
-        self.inner.send_command(Command::SubscribeTerminal {
+        self.send_command(Command::SubscribeTerminal {
             thread_id: thread_id.clone(),
             terminal: extra,
         })?;
         let (reply, replied) = oneshot::channel();
-        self.inner.send_command(Command::GridRequest {
+        self.send_command(Command::GridRequest {
             id: self.inner.next_id(),
             thread_id,
             terminal: extra,
@@ -358,7 +357,7 @@ impl NoiseClient {
         let id = self.inner.next_id();
         let frame = build(id);
         let (reply, replied) = oneshot::channel();
-        self.inner.send_command(Command::Request {
+        self.send_command(Command::Request {
             id,
             frame: Box::new(frame),
             reply,

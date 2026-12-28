@@ -152,10 +152,10 @@ impl ClientState {
         let thread_id = update.thread_id.clone()?;
         let terminal = update.terminal;
         let grid = self.grids.entry((thread_id.clone(), terminal)).or_default();
-        if update.version < grid.meta.version {
+        let full = update.row_count.is_some() && update.meta.is_some();
+        if !full && update.version < grid.meta.version {
             return None;
         }
-        let full = update.row_count.is_some();
         grid.apply(update);
         Some((thread_id, terminal, grid.meta.version, full))
     }

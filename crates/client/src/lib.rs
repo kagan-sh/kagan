@@ -4,6 +4,8 @@ mod client;
 mod error;
 mod noise;
 mod state;
+#[cfg(test)]
+mod tests;
 mod transport;
 
 pub use client::NoiseClient;
