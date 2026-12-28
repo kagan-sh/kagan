@@ -1441,6 +1441,56 @@ fn a_draft_waits_for_its_thread_across_a_switch(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn up_and_down_arrows_recall_sent_prompts(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = show_running_chat(cx, turns(2));
+    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
+    click(cx, window, "chat-prompt");
+    wait_until(cx, |cx| focused_of(cx, window, "chat-prompt") == Some(true));
+
+    cx.simulate_keystrokes(window, "up");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").as_deref() == Some("question 1")
+    });
+    assert_eq!(
+        value_of(cx, window, "chat-history").as_deref(),
+        Some("History 1 / 2")
+    );
+    cx.simulate_keystrokes(window, "up");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").as_deref() == Some("question 0")
+    });
+    cx.simulate_keystrokes(window, "up");
+    cx.run_until_parked();
+    assert_eq!(
+        value_of(cx, window, "chat-prompt").as_deref(),
+        Some("question 0")
+    );
+    assert_eq!(
+        value_of(cx, window, "chat-history").as_deref(),
+        Some("History 2 / 2")
+    );
+    cx.simulate_keystrokes(window, "down");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").as_deref() == Some("question 1")
+    });
+    cx.simulate_keystrokes(window, "down");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").as_deref() == Some("")
+    });
+    assert!(!shows(cx, window, "chat-history"));
+
+    cx.simulate_keystrokes(window, "up");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").as_deref() == Some("question 1")
+    });
+    cx.simulate_input(window, "!");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-prompt").as_deref() == Some("question 1!")
+    });
+    assert!(!shows(cx, window, "chat-history"));
+}
+
+#[gpui::test]
 fn deleting_a_thread_forgets_its_draft_and_keeps_another_threads(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     let first = seed_running_thread(data.path(), Vec::new());

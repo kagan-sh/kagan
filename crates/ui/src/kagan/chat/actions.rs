@@ -6,6 +6,7 @@ use kg_kit::component::input::InputEvent;
 use super::draft;
 use crate::design::note::ComposerNote;
 use crate::kagan::Kagan;
+use crate::kagan::chat::composer::history;
 use crate::kagan::chat::view::{ActivePopover, ChatView, ComposerMenu};
 
 type Done = Box<
@@ -69,6 +70,10 @@ impl ChatView {
             // as it stood before they typed.
             self.notice = None;
             let text = self.prompt.read(cx).value().to_string();
+            let entries = history::entries(&self.transcript.rows);
+            if self.history.changed(&text, &entries) {
+                cx.notify();
+            }
             draft::text(&self.thread, text, cx);
             self.track_picker(cx);
         }
@@ -144,12 +149,58 @@ impl ChatView {
 
     pub(super) fn clear_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.notice = None;
+        self.history.reset();
         self.prompt
             .update(cx, |prompt, cx| prompt.set_value("", window, cx));
         self.clear_attachments(cx);
         self.thread_refs.clear();
         draft::clear(&self.thread, cx);
         self.sync_placeholder(window, cx);
+    }
+
+    pub(super) fn history_key(
+        &mut self,
+        keystroke: &gpui::Keystroke,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let key = keystroke.key.as_str();
+        if !matches!(key, "up" | "down")
+            || !self.prompt.read(cx).focus_handle(cx).is_focused(window)
+        {
+            return false;
+        }
+        let entries = history::entries(&self.transcript.rows);
+        let (text, selection) = {
+            let prompt = self.prompt.read(cx);
+            (prompt.value().to_string(), prompt.selected_range())
+        };
+        let modifiers = keystroke.modifiers;
+        let snapshot = history::Snapshot {
+            text: &text,
+            selection,
+            entries: &entries,
+            modified: modifiers.shift || modifiers.alt || modifiers.control || modifiers.platform,
+            menu_open: self.popover.is_some(),
+        };
+        let recalled = if key == "up" {
+            self.history.up(&snapshot)
+        } else {
+            self.history.down(&snapshot)
+        };
+        let Some(recalled) = recalled else {
+            return false;
+        };
+        let end = recalled.len();
+        self.prompt.update(cx, |prompt, cx| {
+            prompt.set_value(recalled.clone(), window, cx);
+            prompt.set_selected_range(end..end, cx);
+        });
+        draft::text(&self.thread, recalled, cx);
+        self.notice = None;
+        self.sync_placeholder(window, cx);
+        cx.notify();
+        true
     }
 
     pub(super) fn take_submission(

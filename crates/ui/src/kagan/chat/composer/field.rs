@@ -1,3 +1,4 @@
+use super::history;
 use super::words::end_line;
 use crate::design::{self, SpaceStep, alpha, note::ComposerNote, space};
 use crate::kagan::actions::SaveDiagnostics;
@@ -5,12 +6,12 @@ use crate::kagan::chat::composer::state::Shown;
 use crate::kagan::chat::view::{ChatRequest, ChatView};
 use crate::kagan::controls::{control, dispatch, menu_item};
 use crate::kagan::start::state::Reuse;
-use crate::theme::SpaceScale as _;
+use crate::theme::{SpaceScale as _, TypeScale as _};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 use gpui::{
-    AnyElement, Context, Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _,
-    Role, Styled as _, Window, div, px,
+    AnyElement, App, Context, Focusable as _, InteractiveElement as _, IntoElement,
+    ParentElement as _, Role, Styled as _, Window, div, px,
 };
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::input::{Paste, Textarea};
@@ -82,6 +83,7 @@ pub(super) fn boxed(
             hint,
             cx,
         ))
+        .children(history_strip(view, cx))
         .children(crate::kagan::chat::attach::row(view, window, cx))
         .children(note.map(|note| {
             let facts = crate::ui_registry::Facts::label(note.tone().word(), note.text());
@@ -94,6 +96,25 @@ pub(super) fn boxed(
         }))
         .child(toolbar(view, shown, revealed, action, window, cx))
         .into_any_element()
+}
+
+fn history_strip(view: &ChatView, cx: &App) -> Option<AnyElement> {
+    view.history.active()?;
+    let entries = history::entries(&view.transcript.rows);
+    let text = view.history.caption(&entries)?;
+    Some(
+        div()
+            .id("chat-history")
+            .ui_observe_as(Facts::label("History", text.clone()))
+            .w_full()
+            .flex()
+            .items_center()
+            .px(px(space(SpaceStep::Sm, cx)))
+            .type_caption(cx)
+            .text_color(cx.theme().muted_foreground)
+            .child(text)
+            .into_any_element(),
+    )
 }
 
 fn area(
