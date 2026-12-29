@@ -2281,6 +2281,137 @@ fn the_transcripts_top_fade_ends_before_the_scroll_bar(cx: &mut TestAppContext) 
     );
 }
 
+fn message_bounds(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    name: &str,
+) -> Option<gpui::Bounds<gpui::Pixels>> {
+    cx.update_window(window, |_, window, _| {
+        crate::ui_registry::find(window, &ElementId::Name(name.into()))
+            .map(|element| element.bounds)
+    })
+    .unwrap()
+}
+
+fn tall_message_stays_measured(
+    cx: &mut TestAppContext,
+    kagan: &Entity<crate::kagan::Kagan>,
+    window: AnyWindowHandle,
+    message: &str,
+) {
+    let transcript = bounds_of(cx, window, "chat-transcript");
+    wait_until(cx, |cx| {
+        message_bounds(cx, window, message)
+            .is_some_and(|bounds| bounds.size.height > transcript.size.height)
+    });
+    let height = message_bounds(cx, window, message)
+        .expect("the tall message")
+        .size
+        .height;
+
+    while chat_top(cx, kagan) > 0 {
+        scroll_transcript(cx, window, 20_000.);
+        cx.run_until_parked();
+    }
+    assert!(
+        message_bounds(cx, window, message).is_none(),
+        "the tall message left the rendered rows"
+    );
+
+    for _ in 0..40 {
+        scroll_transcript(cx, window, -40.);
+        if let Some(bounds) = message_bounds(cx, window, message) {
+            assert_eq!(
+                bounds.size.height, height,
+                "the tall message kept its height"
+            );
+            break;
+        }
+    }
+    assert_eq!(
+        message_bounds(cx, window, message)
+            .expect("the tall message came back")
+            .size
+            .height,
+        height,
+        "scrolling back across the tall message does not collapse it"
+    );
+}
+
+// Scrolling away from a tall markdown message and back keeps its height and the reading
+// position: its parsed layout must not collapse to an empty row while it remounts.
+#[gpui::test]
+fn a_tall_message_keeps_its_height_when_scrolled_out_and_back(cx: &mut TestAppContext) {
+    let mut events = turns(10);
+    let mut tall = String::new();
+    for line in 0..300 {
+        use std::fmt::Write as _;
+        let _ = write!(tall, "line {line} of a tall markdown report\n\n");
+    }
+    events.push(EventKind::Message {
+        role: Role::User,
+        text: tall,
+        message_id: Some("tall".into()),
+        origin: None,
+        attachments: Vec::new(),
+    });
+    events.push(message("reply", "the reply"));
+    let (kagan, window, _data) = show_chat_with(cx, events);
+    wait_until(cx, |cx| shows(cx, window, "chat-message-22"));
+    tall_message_stays_measured(cx, &kagan, window, "chat-message-21");
+}
+
+#[gpui::test]
+fn a_streamed_tall_message_keeps_its_height_when_scrolled_out_and_back(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = show_chat_with(cx, turns(10));
+    wait_until(cx, |cx| shows(cx, window, "chat-message-20"));
+    let at = Timestamp(2);
+    emit_chat(cx, 21, at, EventKind::TurnStarted);
+    let chunks: Vec<(String, String)> = (0..12)
+        .map(|chunk| {
+            let start = chunk * 25;
+            let end = start + 25;
+            let mut text = String::new();
+            for line in start..end {
+                use std::fmt::Write as _;
+                let _ = writeln!(text, "line {line} of a streamed tall markdown report\n");
+            }
+            (text, format!("line {} of", end - 1))
+        })
+        .collect();
+    for (index, (chunk, last_line)) in chunks.iter().enumerate() {
+        emit_chat(
+            cx,
+            22 + index as u64,
+            at,
+            EventKind::Message {
+                role: Role::Agent,
+                text: chunk.clone(),
+                message_id: Some("tall-stream".into()),
+                origin: None,
+                attachments: Vec::new(),
+            },
+        );
+        wait_until(cx, |cx| {
+            value_of(cx, window, "chat-message-22")
+                .is_some_and(|text| text.contains(last_line.as_str()))
+        });
+    }
+    let ended = 22 + chunks.len() as u64;
+    emit_chat(
+        cx,
+        ended,
+        at,
+        EventKind::TurnEnded {
+            outcome: kg_domain::TurnOutcome::Completed,
+            error: None,
+        },
+    );
+    emit_chat(cx, ended + 1, at, message("reply", "the reply"));
+    wait_until(cx, |cx| shows(cx, window, "chat-message-35"));
+    tall_message_stays_measured(cx, &kagan, window, "chat-message-22");
+}
+
 // A chat opens on its newest page rather than reading its whole log: 600 events fold 200 rows,
 // and the newest answer is the one on screen.
 #[gpui::test]

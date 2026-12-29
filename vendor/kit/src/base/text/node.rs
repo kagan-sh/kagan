@@ -733,6 +733,89 @@ impl BlockNode {
             | BlockNode::Unknown { .. } => {}
         }
     }
+
+    pub(super) fn detached_states(&self) -> Self {
+        match self {
+            Self::Root {
+                children,
+                align,
+                indent,
+                span,
+            } => Self::Root {
+                children: children.iter().map(Self::detached_states).collect(),
+                align: *align,
+                indent: *indent,
+                span: *span,
+            },
+            Self::Paragraph(paragraph) => Self::Paragraph(paragraph.detached_states()),
+            Self::Heading {
+                level,
+                children,
+                span,
+            } => Self::Heading {
+                level: *level,
+                children: children.detached_states(),
+                span: *span,
+            },
+            Self::Blockquote { children, span } => Self::Blockquote {
+                children: children.iter().map(Self::detached_states).collect(),
+                span: *span,
+            },
+            Self::Surface {
+                name,
+                children,
+                span,
+            } => Self::Surface {
+                name: name.clone(),
+                children: children.iter().map(Self::detached_states).collect(),
+                span: *span,
+            },
+            Self::List {
+                children,
+                ordered,
+                start,
+                span,
+            } => Self::List {
+                children: children.iter().map(Self::detached_states).collect(),
+                ordered: *ordered,
+                start: *start,
+                span: *span,
+            },
+            Self::ListItem {
+                children,
+                spread,
+                checked,
+                task_marker,
+                span,
+            } => Self::ListItem {
+                children: children.iter().map(Self::detached_states).collect(),
+                spread: *spread,
+                checked: *checked,
+                task_marker: *task_marker,
+                span: *span,
+            },
+            Self::CodeBlock(code_block) => Self::CodeBlock(code_block.detached_states()),
+            Self::Custom { node, .. } => Self::Custom {
+                node: node.clone(),
+                state: BlockState::default(),
+            },
+            Self::Table(table) => Self::Table(table.detached_states()),
+            Self::Break { span } => Self::Break { span: *span },
+            Self::HorizontalRule { span } => Self::HorizontalRule { span: *span },
+            Self::Definition {
+                identifier,
+                url,
+                title,
+                span,
+            } => Self::Definition {
+                identifier: identifier.clone(),
+                url: url.clone(),
+                title: title.clone(),
+                span: *span,
+            },
+            Self::Unknown => Self::Unknown,
+        }
+    }
 }
 
 #[allow(unused)]
@@ -1414,6 +1497,17 @@ impl InlineNode {
         this
     }
 
+    fn detached_states(&self) -> Self {
+        Self {
+            text: self.text.clone(),
+            image: self.image.clone(),
+            marks: self.marks.clone(),
+            source_segments: self.source_segments.clone(),
+            soft_break_ranges: self.soft_break_ranges.clone(),
+            state: Arc::new(Mutex::new(InlineState::default())),
+        }
+    }
+
     pub fn marks(mut self, marks: Vec<(Range<usize>, TextMark)>) -> Self {
         self.marks = marks;
         self
@@ -1930,6 +2024,29 @@ pub struct TableData {
 }
 
 impl Table {
+    fn detached_states(&self) -> Self {
+        Self {
+            children: self
+                .children
+                .iter()
+                .map(|row| TableRow {
+                    children: row
+                        .children
+                        .iter()
+                        .map(|cell| TableCell {
+                            children: cell.children.detached_states(),
+                            width: cell.width,
+                        })
+                        .collect(),
+                })
+                .collect(),
+            column_aligns: self.column_aligns.clone(),
+            span: self.span,
+            table_data_cache: self.table_data_cache.clone(),
+            column_widths_cache: self.column_widths_cache.clone(),
+        }
+    }
+
     pub(crate) fn column_align(&self, index: usize) -> ColumnumnAlign {
         self.column_aligns.get(index).copied().unwrap_or_default()
     }
@@ -2045,6 +2162,20 @@ impl Paragraph {
         &self.children
     }
 
+    fn detached_states(&self) -> Self {
+        Self {
+            span: self.span,
+            children: self
+                .children
+                .iter()
+                .map(InlineNode::detached_states)
+                .collect(),
+            link_refs: self.link_refs.clone(),
+            state: Arc::new(Mutex::new(InlineState::default())),
+            render_cache: self.render_cache.clone(),
+        }
+    }
+
     pub(crate) fn push_image(&mut self, image: ImageNode) {
         self.children.push(InlineNode::image(image));
         self.invalidate_render_cache();
@@ -2135,6 +2266,19 @@ impl CodeBlock {
     pub(crate) fn source_segments(mut self, source_segments: Vec<SourceSegment>) -> Self {
         self.source_segments = source_segments;
         self
+    }
+
+    fn detached_states(&self) -> Self {
+        let mut state = InlineState::default();
+        state.set_text(self.code());
+        Self {
+            lang: self.lang.clone(),
+            meta: self.meta.clone(),
+            state: Arc::new(Mutex::new(state)),
+            highlight_cache: Arc::new(Mutex::new(None)),
+            source_segments: self.source_segments.clone(),
+            span: self.span,
+        }
     }
 
     pub(super) fn selected_source_range(&self) -> SourceRangeSelection {
@@ -3917,5 +4061,47 @@ impl BlockNode {
                 div().into_any_element()
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detaching_block_nodes_creates_fresh_live_states() {
+        let paragraph = Paragraph::new("text".into());
+        let paragraph_state = paragraph.state.clone();
+        let inline_state = paragraph.children[0].state.clone();
+        let code = CodeBlock::from_code("fn main() {}", Some("rust"));
+        let code_state = code.state.clone();
+        let custom = BlockNode::Custom {
+            node: MarkdownNode::new("custom", ()),
+            state: BlockState::default(),
+        };
+        let custom_state = match &custom {
+            BlockNode::Custom { state, .. } => {
+                state.set_selection(Some(BlockSelection::Full));
+                state.selection.clone()
+            }
+            _ => unreachable!(),
+        };
+
+        let detached_paragraph = paragraph.detached_states();
+        let detached_code = code.detached_states();
+        let detached_custom = custom.detached_states();
+
+        assert!(!Arc::ptr_eq(&paragraph_state, &detached_paragraph.state));
+        assert!(!Arc::ptr_eq(
+            &inline_state,
+            &detached_paragraph.children[0].state
+        ));
+        assert_eq!(detached_code.code(), code.code());
+        assert!(!Arc::ptr_eq(&code_state, &detached_code.state));
+        let BlockNode::Custom { state, .. } = detached_custom else {
+            unreachable!()
+        };
+        assert!(!Arc::ptr_eq(&custom_state, &state.selection));
+        assert!(!state.is_selected());
     }
 }
