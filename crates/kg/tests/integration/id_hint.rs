@@ -1,22 +1,10 @@
-#![expect(
-    clippy::disallowed_types,
-    reason = "temporary W0-B allowlist: std::process::Command call sites are cleaned up in W1 and W2"
-)]
-use std::process::Command;
-
 use serde_json::Value;
 
-mod common;
-
-use common::assert_json_error;
+use crate::common::assert_json_error;
+use crate::helpers::kg_bin;
 
 fn kg(args: &[&str]) -> std::io::Result<std::process::Output> {
-    Command::new(env!("CARGO_BIN_EXE_kg"))
-        .args(args)
-        .env_remove("KG_THREAD_ID")
-        .env_remove("KG_PROJECT_ID")
-        .env_remove("KG_ENVIRONMENT_ID")
-        .output()
+    kg_bin().args(args).output()
 }
 
 #[test]
@@ -77,7 +65,7 @@ fn a_missing_id_prints_a_hint_line_on_stderr() {
 
 #[test]
 fn mcp_missing_thread_prefills_from_env_or_points_to_status() {
-    let prefilled = Command::new(env!("CARGO_BIN_EXE_kg"))
+    let prefilled = kg_bin()
         .args(["mcp", "--json"])
         .env("KG_THREAD_ID", "thr_99")
         .output()
@@ -86,7 +74,7 @@ fn mcp_missing_thread_prefills_from_env_or_points_to_status() {
     let value: Value = serde_json::from_slice(&prefilled.stdout).unwrap();
     assert_eq!(value["error"]["hint"], "run `kg mcp --thread thr_99`");
 
-    let plain = Command::new(env!("CARGO_BIN_EXE_kg"))
+    let plain = kg_bin()
         .args(["mcp"])
         .env("KG_THREAD_ID", "thr_99")
         .output()

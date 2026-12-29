@@ -177,11 +177,11 @@ fn a_report_leaves_a_scrolled_view_where_it_is() {
     wait_for(&terminal, "40");
     terminal.view().scroll(10);
     assert!(terminal.view().take_changed());
-    assert_eq!(row_text(&terminal, 0), "28");
+    assert_eq!(row_text(terminal.view(), 0), "28");
     terminal.report(b"\x1b[<35;1;1M".to_vec()).unwrap();
     wait_for(&terminal, "35;1;1M");
     let _ = terminal.view().take_changed();
-    assert_eq!(row_text(&terminal, 0), "28");
+    assert_eq!(row_text(terminal.view(), 0), "28");
     drop(reap);
 }
 

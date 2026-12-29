@@ -8,9 +8,9 @@ use crate::Workspace;
 use crate::thread::Shown;
 
 use super::{
-    Fixture, Reap, ask_options, begin_wait, busy_of, events, expect_thread, finish_wait, op,
-    outcome, screen_with, script, sent_text, started, stop_and_wait, wait_for_status,
-    wait_for_waiting, wait_until_busy, waiting_count,
+    Fixture, Reap, ask_options, begin_wait, busy_of, events, expect_thread, op, outcome,
+    screen_with, script, sent_text, started, stop_and_wait, wait_for_status, wait_for_waiting,
+    wait_until_busy, waiting_count,
 };
 
 const SLEEP: &str = r#"/bin/sh -c "sleep 30""#;
@@ -104,7 +104,7 @@ async fn a_busy_parent_gets_one_message_for_two_children(cx: &mut TestAppContext
         fixture.dir.path(),
         "parent",
         &format!(
-            "printf '\\033]0;\\342\\240\\213 working\\007'\nwhile [ ! -f '{}' ]; do sleep 0.1; done\nprintf '\\033]0;ready\\007'\nsleep 30",
+            "printf '\\033]0;\\342\\240\\213 working\\007'\nwhile [ ! -f '{}' ]; do sleep 0.02; done\nprintf '\\033]0;ready\\007'\nsleep 30",
             flag.display()
         ),
     );
@@ -206,7 +206,7 @@ fn parent_until(dir: &std::path::Path, flag: &std::path::Path) -> String {
         dir,
         "parent",
         &format!(
-            "printf '\\033]0;\\342\\240\\213 working\\007'\nwhile [ ! -f '{}' ]; do sleep 0.1; done\nprintf '\\033]0;ready\\007'\nsleep 30",
+            "printf '\\033]0;\\342\\240\\213 working\\007'\nwhile [ ! -f '{}' ]; do sleep 0.02; done\nprintf '\\033]0;ready\\007'\nsleep 30",
             flag.display()
         ),
     )
@@ -227,15 +227,29 @@ async fn typed(id: &ThreadId, text: &str, cx: &mut TestAppContext) {
 }
 
 fn wait_until_idle(fixture: &Fixture, id: &ThreadId, cx: &mut TestAppContext) {
-    for _ in 0..400 {
-        cx.executor().advance_clock(Duration::from_millis(50));
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        cx.executor().advance_clock(Duration::from_millis(100));
         cx.run_until_parked();
         if !busy_of(fixture, id, cx) {
             return;
         }
-        std::thread::sleep(Duration::from_millis(20));
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the parent did not end its turn"
+        );
+        std::thread::sleep(Duration::from_millis(5));
     }
-    panic!("the parent did not end its turn");
+}
+
+async fn assert_no_sent_to(parent: &ThreadId, cx: &mut TestAppContext) {
+    for _ in 0..30 {
+        cx.executor().advance_clock(Duration::from_millis(100));
+        cx.run_until_parked();
+        let recorded = events(parent, cx).await;
+        let sent = sent_text(&recorded);
+        assert!(sent.is_empty(), "{sent:?}");
+    }
 }
 
 async fn child_notice_after_parent_ends(
@@ -375,21 +389,34 @@ async fn a_wait_on_the_child_drops_the_line_it_already_told_the_parent(cx: &mut 
     let (parent, _parent_run) =
         started(&fixture, &parent_until(fixture.dir.path(), &flag), cx).await;
     wait_until_busy(&fixture, &parent, cx);
-    // The child must outlive the test, or its exit sends a second, unwaited line.
+    // The child stays alive on stdin after its turn, so its exit cannot send a second unwaited line.
+    let gate = fixture.dir.path().join("child-ready");
     let program = script(
         fixture.dir.path(),
         "linger",
-        "printf '\\033]0;\\342\\240\\213 working\\007'\nsleep 1\nprintf '\\033]0;ready\\007'\nsleep 600",
+        &format!(
+            "printf '\\033]0;\\342\\240\\213 working\\007'\nwhile [ ! -f '{}' ]; do sleep 0.02; done\nprintf '\\033]0;ready\\007'\nread _",
+            gate.display()
+        ),
     );
     let (child_id, _child_run) = child(&fixture, &program, &parent, false, cx).await;
     wait_until_busy(&fixture, &child_id, cx);
     let waited = begin_wait(&child_id, 20_000, cx);
-    finish_wait(&waited, cx);
+    std::fs::write(&gate, "").unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while !waited.is_ready() {
+        cx.executor().advance_clock(Duration::from_millis(100));
+        cx.run_until_parked();
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the child wait never settled"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
     assert_eq!(outcome(&waited.await.unwrap()), WaitOutcome::Waiting);
     std::fs::write(&flag, "").unwrap();
     wait_until_idle(&fixture, &parent, cx);
-    let sent = sent_to(&parent, cx).await;
-    assert!(sent.is_empty(), "{sent:?}");
+    assert_no_sent_to(&parent, cx).await;
 }
 
 #[kg_test]
@@ -417,8 +444,7 @@ async fn a_wait_for_the_child_exit_drops_the_line_it_already_told_the_parent(
     .unwrap();
     std::fs::write(&flag, "").unwrap();
     wait_until_idle(&fixture, &parent, cx);
-    let sent = sent_to(&parent, cx).await;
-    assert!(sent.is_empty(), "{sent:?}");
+    assert_no_sent_to(&parent, cx).await;
 }
 
 #[kg_test]

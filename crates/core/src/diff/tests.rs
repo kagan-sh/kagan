@@ -108,12 +108,14 @@ fn a_repository_without_a_base_branch_is_a_no_base_note_and_a_bad_base_is_failed
 #[test]
 fn the_discovery_cache_holds_a_bounded_number_of_folders() {
     let cache = Cache::new();
-    let dir = tempfile::tempdir().expect("temp");
-    for index in 0..200 {
-        let folder = dir.path().join(format!("project-{index}"));
-        std::fs::create_dir(&folder).expect("folder");
-        cache.discover(&folder);
+    for index in 0..MAX_DISCOVERIES * 2 {
+        cache.discover(
+            std::path::Path::new("")
+                .join(format!("missing-{index}"))
+                .as_path(),
+        );
     }
+    assert!(cache.discoveries.len() > 0, "no folders kept");
     assert!(
         cache.discoveries.len() <= MAX_DISCOVERIES,
         "{} folders kept",
