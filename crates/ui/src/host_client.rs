@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -52,7 +52,7 @@ struct RemoteHost {
     local_dir: PathBuf,
     prefs: RefCell<BTreeMap<String, Value>>,
     terminals: RefCell<HashSet<(ThreadId, Option<u32>)>>,
-    threads: RefCell<HashSet<ThreadId>>,
+    threads: RefCell<HashMap<ThreadId, usize>>,
 }
 
 impl std::fmt::Debug for HostClient {
@@ -123,7 +123,7 @@ impl HostClient {
                 local_dir: data_dir,
                 prefs: RefCell::new(BTreeMap::new()),
                 terminals: RefCell::new(HashSet::new()),
-                threads: RefCell::new(HashSet::new()),
+                threads: RefCell::new(HashMap::new()),
             })),
             events,
         });
@@ -410,15 +410,25 @@ impl HostClient {
         let HostLink::Remote(remote) = &self.link else {
             return;
         };
-        if !remote.threads.borrow_mut().insert(thread_id.clone()) {
-            return;
-        }
-        if remote
-            .client
-            .subscribe_thread(thread_id.clone(), None)
-            .is_err()
+        let first = {
+            let mut threads = remote.threads.borrow_mut();
+            let count = threads.entry(thread_id.clone()).or_insert(0);
+            *count += 1;
+            *count == 1
+        };
+        if first
+            && remote
+                .client
+                .subscribe_thread(thread_id.clone(), None)
+                .is_err()
         {
-            remote.threads.borrow_mut().remove(thread_id);
+            let mut threads = remote.threads.borrow_mut();
+            if let Some(count) = threads.get_mut(thread_id) {
+                *count -= 1;
+                if *count == 0 {
+                    threads.remove(thread_id);
+                }
+            }
         }
     }
 
@@ -426,7 +436,21 @@ impl HostClient {
         let HostLink::Remote(remote) = &self.link else {
             return;
         };
-        if remote.threads.borrow_mut().remove(thread_id) {
+        let last = {
+            let mut threads = remote.threads.borrow_mut();
+            match threads.get_mut(thread_id) {
+                Some(count) if *count > 1 => {
+                    *count -= 1;
+                    false
+                }
+                Some(_) => {
+                    threads.remove(thread_id);
+                    true
+                }
+                None => false,
+            }
+        };
+        if last {
             let _ = remote.client.unsubscribe_thread(thread_id.clone());
         }
     }
