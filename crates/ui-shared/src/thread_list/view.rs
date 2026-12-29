@@ -72,7 +72,7 @@ pub fn row_tip(row: &Row) -> SharedString {
 }
 
 #[must_use]
-pub fn project_text_ids(kind: &Kind, detail: bool) -> (Option<String>, Option<String>) {
+fn project_text_ids(kind: &Kind, detail: bool) -> (Option<String>, Option<String>) {
     match kind {
         Kind::Project { id, .. } if detail => (
             Some(format!("project-name-{id}")),
@@ -82,7 +82,7 @@ pub fn project_text_ids(kind: &Kind, detail: bool) -> (Option<String>, Option<St
     }
 }
 
-pub fn row_marks(
+fn row_marks(
     kind: &Kind,
     client: &dyn UiClient,
     cx: &mut App,
@@ -175,7 +175,7 @@ fn seal(spec: SealSpec<'_>, client: &dyn UiClient, cx: &mut App) -> AnyElement {
 }
 
 #[must_use]
-pub fn seal_glyph(
+pub(super) fn seal_glyph(
     agent: Option<(&'static str, &'static str)>,
     link: Link,
     custom_icon: Option<Arc<[u8]>>,
@@ -223,7 +223,7 @@ fn saved_program_name(provider: &str, snapshot: &kg_domain::HostProjection) -> O
     }
 }
 
-pub fn row_text(
+fn row_text(
     name: SharedString,
     detail: Option<SharedString>,
     name_id: Option<String>,

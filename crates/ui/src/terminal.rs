@@ -1,6 +1,5 @@
 use crate::terminal::events::{TerminalEvent, share_copy};
 use crate::theme::{SpaceStep, TypeScale as _, space};
-mod keys;
 mod mouse;
 mod pointer;
 
@@ -21,6 +20,7 @@ use crate::terminal::pointer::state::{Geometry, Pointer};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 use kg_ui_shared::client::UiClient;
+use kg_ui_shared::terminal::keys::bytes;
 use kg_ui_shared::terminal::render::{GridRenderer, TerminalPaint};
 use kg_ui_shared::terminal::soft_keys::{SoftKey, soft_keybar};
 use kg_ui_shared::terminal::touch::ScrollSteps;
@@ -169,7 +169,13 @@ impl TerminalView {
     }
 
     fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(text) = keys::bytes(&event.keystroke, self.grid.app_cursor) {
+        let mut keystroke = event.keystroke.clone();
+        if self.soft_ctrl {
+            keystroke.modifiers.control = true;
+            self.soft_ctrl = false;
+            cx.notify();
+        }
+        if let Some(text) = bytes(&keystroke, self.grid.app_cursor) {
             cx.stop_propagation();
             self.send(text, cx);
         }

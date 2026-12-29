@@ -28,10 +28,6 @@ impl ScrollSteps {
         self.rest = rest;
         lines
     }
-
-    pub fn touch(&mut self, delta: Pixels, cell_height: Pixels) -> i32 {
-        self.lines(delta, cell_height)
-    }
 }
 
 #[cfg(test)]

@@ -149,3 +149,7 @@ pub fn soft_keybar(
         ))
         .into_any_element()
 }
+
+#[cfg(test)]
+#[path = "soft_keys_test.rs"]
+mod tests;
