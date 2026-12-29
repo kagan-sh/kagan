@@ -62,6 +62,11 @@ pub struct ClientState {
 
 impl ClientState {
     #[must_use]
+    pub fn grid_keys(&self) -> Vec<(ThreadId, Option<u32>)> {
+        self.grids.keys().cloned().collect()
+    }
+
+    #[must_use]
     pub fn sidebar(&self) -> Sidebar {
         self.host.sidebar()
     }

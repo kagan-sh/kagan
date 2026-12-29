@@ -175,10 +175,10 @@ fn subscribe_open(cx: &mut gpui::App) -> gpui::Subscription {
 }
 
 fn release_remote(client: &kg_client::NoiseClient) {
-    for thread in client.snapshot().threads {
-        let _ = client.unsubscribe_thread(thread.id);
+    for thread in &client.snapshot().threads {
+        let _ = client.unsubscribe_thread(thread.id.clone());
     }
-    for (thread, terminal) in client.state().grids.into_keys() {
+    for (thread, terminal) in client.state().grid_keys() {
         let _ = client.unsubscribe_terminal(thread, terminal);
     }
     let _ = client.suspend();

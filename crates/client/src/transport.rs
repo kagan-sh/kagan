@@ -314,7 +314,7 @@ impl Supervisor {
         for (since_seq, topics) in grouped {
             let frame = ClientFrame::Subscribe { topics, since_seq };
             if self.connection.is_some() && !self.try_send(frame) {
-                self.drop_connection("connection closed".into());
+                self.drop_connection("connection closed".into(), true);
                 return;
             }
         }
