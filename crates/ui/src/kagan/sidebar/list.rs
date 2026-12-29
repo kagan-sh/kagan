@@ -23,6 +23,7 @@ use crate::design::{IconButton, fixed};
 pub(in crate::kagan) struct Shell {
     pub(in crate::kagan) banner: Option<AnyElement>,
     pub(in crate::kagan) activity: Option<AnyElement>,
+    pub(in crate::kagan) footer: Option<AnyElement>,
 }
 
 pub(in crate::kagan) fn list(
@@ -131,7 +132,7 @@ pub(in crate::kagan) fn list(
                             ..Facts::button("Navigation")
                         })
                         .role(Role::Toolbar)
-                        .child(foot(sidebar, shell.activity, window, cx)),
+                        .child(foot(sidebar, shell.activity, shell.footer, window, cx)),
                 ),
         )
         .into_any_element()

@@ -54,6 +54,7 @@ impl Kagan {
         self.viewport = window.viewport_size().width;
         let hold = Hold {
             tool: self.slots.tool.clone(),
+            footer: self.slots.footer.clone(),
             slots: self.right.slots.clone(),
             tab: self.right.tab.clone(),
             open: self.right.open,
@@ -132,6 +133,7 @@ impl Kagan {
                 .update(cx, |sidebar, _| sidebar.set_return_tool(None));
             self.rollback_center(cx);
             self.slots.tool = hold.tool;
+            self.slots.footer = hold.footer;
             self.right.slots = hold.slots;
             self.right.tab = hold.tab;
             self.right.open = hold.open;
@@ -184,31 +186,7 @@ impl Kagan {
             OpError::NotFound(format!("{plugin} has no panel {id} in this window"))
         })?;
         if !open {
-            if !self.is_open(&declared) {
-                return Err(OpError::Invalid(format!("{id} is not open")));
-            }
-            self.drop_page(&declared, cx);
-            match declared.placement {
-                SurfacePlacement::Right => {
-                    let surface = declared.surface_id();
-                    self.right.slots.retain(|slot| !slot.is(&declared));
-                    if self.right.tab.as_ref() == Some(&Tab::Plugin(surface)) {
-                        self.right.tab = crate::kagan::right::tab::default_right_tab(self, cx);
-                    }
-                }
-                SurfacePlacement::Left => {
-                    let row = row_id(&declared.plugin, &declared.id);
-                    self.sidebar
-                        .update(cx, |sidebar, _| sidebar.set_return_tool(Some(row)));
-                    self.slots.tool = None;
-                }
-                SurfacePlacement::Center => {
-                    self.close_center(cx);
-                    self.read_shown(cx);
-                }
-            }
-            cx.notify();
-            return Ok(expect_of(&declared, false, None, None));
+            return self.close_declared(&declared, cx);
         }
         if matches!(
             declared.placement,
@@ -216,11 +194,14 @@ impl Kagan {
         ) {
             self.right.fill = Fill::Column;
         }
-        if declared.placement == SurfacePlacement::Left {
-            if self.in_settings() {
-                let work = self.screen.shown().clone();
-                self.open_center(Center::Work(work), window, cx);
-            }
+        if declared.placement == SurfacePlacement::Left && self.in_settings() {
+            let work = self.screen.shown().clone();
+            self.open_center(Center::Work(work), window, cx);
+        }
+        if matches!(
+            declared.placement,
+            SurfacePlacement::Left | SurfacePlacement::Footer
+        ) {
             self.show_left(window, cx);
         }
         if declared.placement == SurfacePlacement::Right {
@@ -248,6 +229,16 @@ impl Kagan {
                     self.slots.tool = Some(mount(&declared, false, window, cx, warm));
                 }
             }
+            SurfacePlacement::Footer => {
+                if !self
+                    .slots
+                    .footer
+                    .as_ref()
+                    .is_some_and(|slot| reuse(slot, &declared, cx))
+                {
+                    self.slots.footer = Some(mount(&declared, false, window, cx, warm));
+                }
+            }
             SurfacePlacement::Right => {
                 if let Some(ix) = self.right.slots.iter().position(|slot| slot.is(&declared)) {
                     if !reuse(&self.right.slots[ix], &declared, cx) {
@@ -265,10 +256,46 @@ impl Kagan {
         Ok(expect_of(&declared, true, Some(plugin), props))
     }
 
+    fn close_declared(
+        &mut self,
+        declared: &Declared,
+        cx: &mut Context<Self>,
+    ) -> Result<Expect, OpError> {
+        if !self.is_open(declared) {
+            return Err(OpError::Invalid(format!("{} is not open", declared.id)));
+        }
+        self.drop_page(declared, cx);
+        match declared.placement {
+            SurfacePlacement::Right => {
+                let surface = declared.surface_id();
+                self.right.slots.retain(|slot| !slot.is(declared));
+                if self.right.tab.as_ref() == Some(&Tab::Plugin(surface)) {
+                    self.right.tab = crate::kagan::right::tab::default_right_tab(self, cx);
+                }
+            }
+            SurfacePlacement::Left => {
+                let row = row_id(&declared.plugin, &declared.id);
+                self.sidebar
+                    .update(cx, |sidebar, _| sidebar.set_return_tool(Some(row)));
+                self.slots.tool = None;
+            }
+            SurfacePlacement::Footer => {
+                self.slots.footer = None;
+            }
+            SurfacePlacement::Center => {
+                self.close_center(cx);
+                self.read_shown(cx);
+            }
+        }
+        cx.notify();
+        Ok(expect_of(declared, false, None, None))
+    }
+
     fn drop_page(&self, declared: &Declared, cx: &mut Context<Self>) {
         let id = match declared.placement {
             SurfacePlacement::Right => Some(declared.surface_id()),
             SurfacePlacement::Left => self.slots.tool.as_ref().map(|slot| slot.id.clone()),
+            SurfacePlacement::Footer => self.slots.footer.as_ref().map(|slot| slot.id.clone()),
             SurfacePlacement::Center => self.screen.page().map(|slot| slot.id.clone()),
         };
         if let Some(id) = id {
@@ -282,6 +309,7 @@ impl Kagan {
     fn is_open(&self, declared: &Declared) -> bool {
         matching_slot(
             self.slots.tool.as_ref(),
+            self.slots.footer.as_ref(),
             self.screen.page(),
             &self.right.slots,
             declared,

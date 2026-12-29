@@ -202,7 +202,10 @@ pub(super) fn nav_items(cx: &App) -> Vec<NavItem> {
         .into_iter()
         .filter_map(|item| {
             let placement = item.placement;
-            if matches!(placement, SurfacePlacement::Right) {
+            if matches!(
+                placement,
+                SurfacePlacement::Right | SurfacePlacement::Footer
+            ) {
                 return None;
             }
             let page = placement == SurfacePlacement::Center;
@@ -242,6 +245,14 @@ pub(super) fn doors(cx: &App) -> Vec<NavItem> {
         .collect()
 }
 
+#[cfg(feature = "desktop")]
+pub(in crate::kagan) fn footer_panels(cx: &App) -> Vec<slot::Declared> {
+    panels(cx)
+        .into_iter()
+        .filter(|item| item.placement == SurfacePlacement::Footer)
+        .collect()
+}
+
 pub(super) fn plugin_title(plugin: &PluginId, cx: &App) -> String {
     #[cfg(feature = "desktop")]
     {
@@ -268,6 +279,7 @@ fn drawn(placement: Placement) -> SurfacePlacement {
         Placement::Left => SurfacePlacement::Left,
         Placement::Center => SurfacePlacement::Center,
         Placement::Right => SurfacePlacement::Right,
+        Placement::Footer => SurfacePlacement::Footer,
     }
 }
 
@@ -293,4 +305,4 @@ pub(super) mod slot;
 pub(super) mod state;
 mod sync;
 
-pub(super) use mount::{mount, page, tool_region};
+pub(super) use mount::{footer_region, mount, page, tool_region};

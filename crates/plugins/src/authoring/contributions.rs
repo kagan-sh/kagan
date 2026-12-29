@@ -67,6 +67,7 @@ pub enum Placement {
     Left,
     Right,
     Center,
+    Footer,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize)]

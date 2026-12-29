@@ -63,7 +63,7 @@ fn a_manifest_for_a_spot_kagan_does_not_draw_is_refused() {
 
     std::fs::create_dir_all(plugin.path().join("ui")).unwrap();
     std::fs::write(plugin.path().join("ui/notes.html"), "<p>notes</p>").unwrap();
-    for placement in ["left", "right", "center"] {
+    for placement in ["left", "right", "center", "footer"] {
         let mut declared = sample_manifest();
         declared["ui"]["panels"] = json!([{
             "id": "notes",

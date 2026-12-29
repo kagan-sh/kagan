@@ -21,6 +21,7 @@ pub(super) fn surface_list(kagan: &Kagan, window: &Window, cx: &App) -> Vec<Surf
             let placement = declared.placement;
             let current = matching_slot(
                 kagan.slots.tool.as_ref(),
+                kagan.slots.footer.as_ref(),
                 kagan.screen.page(),
                 &kagan.right.slots,
                 &declared,
@@ -28,6 +29,7 @@ pub(super) fn surface_list(kagan: &Kagan, window: &Window, cx: &App) -> Vec<Surf
             let committed = kagan.slots.surface_check.as_ref().map_or(current, |check| {
                 matching_slot(
                     check.hold.tool.as_ref(),
+                    check.hold.footer.as_ref(),
                     kagan.screen.committed_page(),
                     &check.hold.slots,
                     &declared,

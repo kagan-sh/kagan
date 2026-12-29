@@ -145,6 +145,7 @@ pub(in crate::kagan) fn fill_mount(
 
 pub(super) fn matching_slot<'a>(
     tool: Option<&'a Slot>,
+    footer: Option<&'a Slot>,
     page: Option<&'a Slot>,
     right: &'a [Slot],
     declared: &Declared,
@@ -152,6 +153,7 @@ pub(super) fn matching_slot<'a>(
     let same = |slot: &&Slot| slot.is(declared);
     match declared.placement {
         SurfacePlacement::Left => tool.filter(same),
+        SurfacePlacement::Footer => footer.filter(same),
         SurfacePlacement::Center => page.filter(same),
         SurfacePlacement::Right => right.iter().find(same),
     }
@@ -161,7 +163,7 @@ pub(super) fn focus_for(placement: SurfacePlacement, open: bool) -> Focus {
     match (placement, open) {
         (SurfacePlacement::Center, true) => Focus::Page,
         (SurfacePlacement::Center, false) => Focus::Work,
-        (SurfacePlacement::Left, _) => Focus::Tool,
+        (SurfacePlacement::Left | SurfacePlacement::Footer, _) => Focus::Tool,
         (SurfacePlacement::Right, _) => Focus::Right,
     }
 }
@@ -214,6 +216,48 @@ pub(in crate::kagan) fn painted(window: &Window, id: &str) -> bool {
     }
 }
 
+#[cfg(feature = "desktop")]
+fn slot_body(slot: &Slot, window: &mut Window, cx: &mut Context<Kagan>) -> AnyElement {
+    div()
+        .id(ElementId::Name(body_id(&slot.id).into()))
+        .ui_container()
+        .size_full()
+        .track_focus(&slot.focus)
+        .child(plugin_body(slot, false, window, cx))
+        .into_any_element()
+}
+
+#[cfg(not(feature = "desktop"))]
+pub(in crate::kagan) fn footer_region(
+    _kagan: &Kagan,
+    _window: &mut Window,
+    _cx: &mut Context<Kagan>,
+) -> Option<AnyElement> {
+    None
+}
+
+#[cfg(feature = "desktop")]
+pub(in crate::kagan) fn footer_region(
+    kagan: &Kagan,
+    window: &mut Window,
+    cx: &mut Context<Kagan>,
+) -> Option<AnyElement> {
+    kagan.slots.footer.as_ref().map(|slot| {
+        div()
+            .id("surface-footer")
+            .w(px(crate::design::geometry::pages::FOOTER_POPOVER_WIDTH))
+            .h(px(crate::design::geometry::pages::FOOTER_POPOVER_HEIGHT))
+            .overflow_hidden()
+            .rounded(px(crate::theme::radius(cx)))
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().popover)
+            .shadow(crate::design::popover::elevation(cx))
+            .child(slot_body(slot, window, cx))
+            .into_any_element()
+    })
+}
+
 pub(in crate::kagan) fn tool_region(
     kagan: &Kagan,
     window: &mut Window,
@@ -229,14 +273,7 @@ pub(in crate::kagan) fn tool_region(
         div()
             .id("surface-tool")
             .size_full()
-            .child(
-                div()
-                    .id(ElementId::Name(body_id(&slot.id).into()))
-                    .ui_container()
-                    .size_full()
-                    .track_focus(&slot.focus)
-                    .child(plugin_body(slot, false, window, cx)),
-            )
+            .child(slot_body(slot, window, cx))
             .into_any_element()
     })
 }

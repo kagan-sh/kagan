@@ -314,6 +314,11 @@ fn listed(kagan: &Kagan, cx: &App) -> Vec<(String, bool)> {
     {
         open.push((slot.id.clone(), left));
     }
+    if let Some(slot) = &kagan.slots.footer
+        && slot.web.is_some()
+    {
+        open.push((slot.id.clone(), left));
+    }
     if let Some(page) = kagan.screen.page()
         && page.web.is_some()
     {

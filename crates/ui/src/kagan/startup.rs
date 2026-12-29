@@ -218,6 +218,7 @@ impl Kagan {
     pub(super) fn left_side(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let shows = self.shows(cx);
         let tool = surface::tool_region(self, window, cx);
+        let footer = surface::footer_region(self, window, cx);
         let banner = self.needs_banner(cx);
         let activity = self.activity_strip(window, cx);
         self.sidebar.update(cx, |sidebar, cx| {
@@ -226,7 +227,11 @@ impl Kagan {
                 &shows,
                 None,
                 tool,
-                sidebar::Shell { banner, activity },
+                sidebar::Shell {
+                    banner,
+                    activity,
+                    footer,
+                },
                 window,
                 cx,
             )

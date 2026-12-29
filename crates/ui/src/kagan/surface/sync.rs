@@ -12,6 +12,13 @@ use crate::kagan::screen::state::Center;
 #[cfg(feature = "desktop")]
 use crate::kagan::surface::slot::{find_declared, panels};
 
+#[cfg(feature = "desktop")]
+enum SlotSync {
+    Keep,
+    Replace(Box<super::Slot>),
+    Clear,
+}
+
 impl Kagan {
     pub(in crate::kagan) fn in_settings(&self) -> bool {
         matches!(self.screen.current(), Center::Settings)
@@ -19,6 +26,9 @@ impl Kagan {
 
     pub(in crate::kagan) fn flip_slot_details(&mut self, id: &str) {
         if let Some(slot) = self.slots.tool.as_mut().filter(|slot| slot.id == id) {
+            slot.details = !slot.details;
+        }
+        if let Some(slot) = self.slots.footer.as_mut().filter(|slot| slot.id == id) {
             slot.details = !slot.details;
         }
         if let Some(slot) = self.screen.page_mut().filter(|slot| slot.id == id) {
@@ -44,9 +54,10 @@ impl Kagan {
             .any(|slot| slot.focus.contains_focused(window, cx));
         let close_held = self.surface_close_focus.is_focused(window);
         let tool_changed = self.sync_one(true, window, cx);
+        let footer_changed = self.sync_footer(window, cx);
         let page_changed = self.sync_one(false, window, cx);
         let right_changed = self.sync_right_slots(window, cx);
-        if tool_changed || page_changed || right_changed {
+        if tool_changed || footer_changed || page_changed || right_changed {
             crate::kagan::surface::ops::supersede_surface(self);
         }
         self.restore_surface_focus(
@@ -62,6 +73,24 @@ impl Kagan {
     }
 
     #[cfg(feature = "desktop")]
+    fn refresh_slot(slot: &super::Slot, window: &mut Window, cx: &mut Context<Self>) -> SlotSync {
+        let declared = find_declared(&slot.plugin, &slot.contribution, cx);
+        let stale = PluginHost::try_global(cx).is_none_or(|host| {
+            host.read(cx)
+                .mount_stale(&slot.plugin, slot.generation, slot.error.as_deref())
+        });
+        if declared.is_some() && !stale {
+            return SlotSync::Keep;
+        }
+        match declared {
+            Some(declared) => {
+                SlotSync::Replace(Box::new(mount(&declared, slot.details, window, cx, None)))
+            }
+            None => SlotSync::Clear,
+        }
+    }
+
+    #[cfg(feature = "desktop")]
     fn sync_one(&mut self, tool: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(slot) = (if tool {
             self.slots.tool.as_ref()
@@ -70,15 +99,11 @@ impl Kagan {
         }) else {
             return false;
         };
-        let declared = find_declared(&slot.plugin, &slot.contribution, cx);
-        let stale = PluginHost::try_global(cx).is_none_or(|host| {
-            host.read(cx)
-                .mount_stale(&slot.plugin, slot.generation, slot.error.as_deref())
-        });
-        if declared.is_some() && !stale {
-            return false;
-        }
-        let next = declared.map(|declared| mount(&declared, slot.details, window, cx, None));
+        let next = match Self::refresh_slot(slot, window, cx) {
+            SlotSync::Keep => return false,
+            SlotSync::Replace(next) => Some(*next),
+            SlotSync::Clear => None,
+        };
         if tool {
             self.slots.tool = next;
         } else if let Some(next) = next {
@@ -88,6 +113,19 @@ impl Kagan {
         } else {
             self.close_center(cx);
             self.read_shown(cx);
+        }
+        true
+    }
+
+    #[cfg(feature = "desktop")]
+    fn sync_footer(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(slot) = self.slots.footer.as_ref() else {
+            return false;
+        };
+        match Self::refresh_slot(slot, window, cx) {
+            SlotSync::Keep => return false,
+            SlotSync::Replace(next) => self.slots.footer = Some(*next),
+            SlotSync::Clear => self.slots.footer = None,
         }
         true
     }
