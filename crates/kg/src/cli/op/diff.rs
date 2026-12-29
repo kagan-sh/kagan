@@ -110,103 +110,31 @@ pub enum PreviewOp {
     },
 }
 
-impl From<DiffQuery> for kg_domain::DiffQuery {
-    fn from(value: DiffQuery) -> Self {
-        let DiffQuery {
-            thread_id,
-            scope,
-            base,
-            rev,
-            worktrees,
-        } = value;
-        Self {
-            thread_id,
-            scope: scope.into(),
-            base,
-            rev,
-            worktrees,
-        }
+forward_struct! {
+    DiffQuery => kg_domain::DiffQuery {
+        thread_id,
+        scope: into,
+        base,
+        rev,
+        worktrees,
     }
 }
 
-impl From<DiffOp> for kg_domain::DiffOp {
-    fn from(value: DiffOp) -> Self {
-        match value {
-            DiffOp::List { query } => Self::List {
-                query: query.into(),
-            },
-            DiffOp::Show { query, path } => Self::Show {
-                query: query.into(),
-                path,
-            },
-            DiffOp::Commits { thread_id } => Self::Commits { thread_id },
-            DiffOp::Open {
-                thread_id,
-                scope,
-                base,
-                rev,
-                worktree,
-                path,
-                line,
-                side,
-            } => Self::Open {
-                thread_id,
-                scope: scope.map(Into::into),
-                base,
-                rev,
-                worktree,
-                path,
-                line,
-                side: side.map(Into::into),
-            },
-            DiffOp::Annotate {
-                thread_id,
-                scope,
-                path,
-                line,
-                end,
-                side,
-                kind,
-                body,
-            } => Self::Annotate {
-                thread_id,
-                scope: scope.into(),
-                path,
-                line,
-                end,
-                side: side.into(),
-                kind: kind.into(),
-                body,
-            },
-            DiffOp::Annotations {
-                thread_id,
-                scope,
-                path,
-            } => Self::Annotations {
-                thread_id,
-                scope: scope.map(Into::into),
-                path,
-            },
-            DiffOp::Clear {
-                thread_id,
-                id,
-                path,
-                all,
-            } => Self::Clear {
-                thread_id,
-                id,
-                path,
-                all,
-            },
-        }
+forward_enum! {
+    DiffOp => kg_domain::DiffOp {
+        List { query: into };
+        Show { query: into, path };
+        Commits { thread_id };
+        Open { thread_id, scope: map, base, rev, worktree, path, line, side: map };
+        Annotate { thread_id, scope: into, path, line, end, side: into, kind: into, body };
+        Annotations { thread_id, scope: map, path };
+        Clear { thread_id, id, path, all };
     }
 }
 
-impl From<PreviewOp> for kg_domain::PreviewOp {
-    fn from(value: PreviewOp) -> Self {
-        match value {
-            PreviewOp::Show { path, thread_id } => Self::Show { path, thread_id },
-            PreviewOp::Image { path, thread_id } => Self::Image { path, thread_id },
-        }
+forward_enum! {
+    PreviewOp => kg_domain::PreviewOp {
+        Show { path, thread_id };
+        Image { path, thread_id };
     }
 }

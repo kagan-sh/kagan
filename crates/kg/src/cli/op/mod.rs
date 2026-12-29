@@ -12,6 +12,8 @@ use self::value::GuideChapter;
 use clap::Subcommand;
 use kg_domain::{EnvironmentId, ProjectId, ThreadId};
 
+#[macro_use]
+mod convert;
 mod automation;
 mod browser;
 mod commands;
@@ -113,47 +115,35 @@ pub enum Op {
     Update(UpdateOp),
 }
 
-impl From<Op> for kg_domain::Op {
-    fn from(value: Op) -> Self {
-        match value {
-            Op::Status {
-                thread_id,
-                project_id,
-                environment_id,
-            } => Self::Status {
-                thread_id,
-                project_id,
-                environment_id,
-            },
-            Op::Guide { chapter } => Self::Guide {
-                chapter: chapter.map(Into::into),
-            },
-            Op::Skill(v) => Self::Skill(v.into()),
-            Op::Open => Self::Open,
-            Op::Thread(v) => Self::Thread(v.into()),
-            Op::Automation(v) => Self::Automation(v.into()),
-            Op::Project(v) => Self::Project(v.into()),
-            Op::Program(v) => Self::Program(v.into()),
-            Op::Environment(v) => Self::Environment(v.into()),
-            Op::Env(v) => Self::Env(v.into()),
-            Op::Plugin(v) => Self::Plugin(v.into()),
-            Op::Sidebar => Self::Sidebar,
-            Op::Section(v) => Self::Section(v.into()),
-            Op::SavedPrompt(v) => Self::SavedPrompt(v.into()),
-            Op::Theme(v) => Self::Theme(v.into()),
-            Op::Settings(v) => Self::Settings(v.into()),
-            Op::Window(v) => Self::Window(v.into()),
-            Op::Surface(v) => Self::Surface(v.into()),
-            Op::Keymap(v) => Self::Keymap(v.into()),
-            Op::Preference(v) => Self::Preference(v.into()),
-            Op::Instructions(v) => Self::Instructions(v.into()),
-            Op::Ui(v) => Self::Ui(v.into()),
-            Op::Notify(v) => Self::Notify(v.into()),
-            Op::Browser(v) => Self::Browser(v.into()),
-            Op::Diff(v) => Self::Diff(v.into()),
-            Op::Preview(v) => Self::Preview(v.into()),
-            Op::Diagnostics(v) => Self::Diagnostics(v.into()),
-            Op::Update(v) => Self::Update(v.into()),
-        }
+forward_enum! {
+    Op => kg_domain::Op {
+        Status { thread_id, project_id, environment_id };
+        Guide { chapter: map };
+        Skill(v: into);
+        Open;
+        Thread(v: into);
+        Automation(v: into);
+        Project(v: into);
+        Program(v: into);
+        Environment(v: into);
+        Env(v: into);
+        Plugin(v: into);
+        Sidebar;
+        Section(v: into);
+        SavedPrompt(v: into);
+        Theme(v: into);
+        Settings(v: into);
+        Window(v: into);
+        Surface(v: into);
+        Keymap(v: into);
+        Preference(v: into);
+        Instructions(v: into);
+        Ui(v: into);
+        Notify(v: into);
+        Browser(v: into);
+        Diff(v: into);
+        Preview(v: into);
+        Diagnostics(v: into);
+        Update(v: into);
     }
 }

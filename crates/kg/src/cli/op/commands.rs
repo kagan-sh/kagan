@@ -603,60 +603,54 @@ pub enum SkillOp {
     },
 }
 
-#[derive(Clone, Debug, PartialEq, Subcommand)]
-pub enum SurfaceOp {
-    /// Declared plugin surfaces, and which are on screen
-    List,
-    /// Show the threads list in the left sidebar
-    Threads,
-    /// Show a declared surface. Succeeds only when it is on screen.
-    Open { plugin: PluginId, id: String },
-    /// Close a left tool, a center page, or a right tab
-    Close { plugin: PluginId, id: String },
-    /// Controls and text on a web panel's page, each control with a ref for the next command
-    Snapshot { plugin: PluginId, id: String },
-    /// Click the control with this ref
-    Click {
-        plugin: PluginId,
-        id: String,
-        #[arg(value_name = "ref")]
-        ref_id: u32,
-    },
-    /// Set a control's text
-    Fill {
-        plugin: PluginId,
-        id: String,
-        #[arg(value_name = "ref")]
-        ref_id: u32,
-        text: String,
-    },
-    /// Insert text into the focused control
-    Type {
-        plugin: PluginId,
-        id: String,
-        text: String,
-    },
-    /// Press enter, escape, tab, a letter, or an arrow
-    Press {
-        plugin: PluginId,
-        id: String,
-        key: String,
-    },
-    /// Choose a <select> option by value or label
-    Select {
-        plugin: PluginId,
-        id: String,
-        #[arg(value_name = "ref")]
-        ref_id: u32,
-        option: String,
-    },
-    /// Scroll the page by dy pixels
-    Scroll {
-        plugin: PluginId,
-        id: String,
-        #[arg(allow_hyphen_values = true)]
-        dy: f32,
-    },
+clap_enum! {
+    #[derive(Clone, Debug, PartialEq, Subcommand)]
+    pub enum SurfaceOp => kg_domain::SurfaceOp {
+        /// Declared plugin surfaces, and which are on screen
+        List;
+        /// Show the threads list in the left sidebar
+        Threads;
+        /// Show a declared surface. Succeeds only when it is on screen.
+        Open { plugin: PluginId, id: String };
+        /// Close a left tool, a center page, or a right tab
+        Close { plugin: PluginId, id: String };
+        /// Controls and text on a web panel's page, each control with a ref for the next command
+        Snapshot { plugin: PluginId, id: String };
+        /// Click the control with this ref
+        Click {
+            plugin: PluginId,
+            id: String,
+            #[arg(value_name = "ref")]
+            ref_id: u32,
+        };
+        /// Set a control's text
+        Fill {
+            plugin: PluginId,
+            id: String,
+            #[arg(value_name = "ref")]
+            ref_id: u32,
+            text: String,
+        };
+        /// Insert text into the focused control
+        Type { plugin: PluginId, id: String, text: String };
+        /// Press enter, escape, tab, a letter, or an arrow
+        Press { plugin: PluginId, id: String, key: String };
+        /// Choose a <select> option by value or label
+        Select {
+            plugin: PluginId,
+            id: String,
+            #[arg(value_name = "ref")]
+            ref_id: u32,
+            option: String,
+        };
+        /// Scroll the page by dy pixels
+        Scroll {
+            plugin: PluginId,
+            id: String,
+            #[arg(allow_hyphen_values = true)]
+            dy: f32,
+        };
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Subcommand)]
@@ -728,497 +722,257 @@ pub enum UpdateOp {
     Status,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Subcommand)]
-pub enum WindowOp {
-    /// Show the application name and version
-    About,
-    /// Hide kagan
-    Hide,
-    /// Hide the other applications
-    HideOthers,
-    /// Show the applications hidden by Hide Others
-    ShowAll,
-    /// Quit. Programs still running end
-    Quit,
-    /// Minimize the window
-    Minimize,
-    /// Zoom the window
-    Zoom,
-    /// Close the window. Programs keep running
-    Close,
-    /// Open the next visible thread and focus its terminal
-    NextThread,
-    /// Open the previous visible thread and focus its terminal
-    PreviousThread,
-    /// Open the Nth visible thread and focus its terminal
-    Thread {
-        #[arg(value_parser = clap::value_parser!(u8).range(1..=9))]
-        index: u8,
-    },
-    /// Open the next thread needing you and focus its terminal
-    NextThreadNeedingYou,
-    /// Open the previous thread needing you and focus its terminal
-    PreviousThreadNeedingYou,
-    /// Focus the shown thread's terminal
-    FocusTerminal,
-    /// Toggle wrapping in the open diff review
-    ToggleReviewWrap,
-    /// Toggle side by side in the open diff review
-    ToggleReviewSplit,
-    /// Show or hide the activity log above the list's foot
-    ToggleActivityLog,
-    /// Open the command list
-    CommandList,
-    /// Show every shortcut with its key, read-only
-    ShortcutSheet,
-    /// Open the command list on thread search
-    SearchThreads,
-    /// Open the command list on saved prompts
-    SavedPrompts,
-    /// Move the keyboard to the shown thread's next terminal
-    NextTerminal,
-    /// Move the keyboard to the shown thread's previous terminal
-    PreviousTerminal,
-    /// Open the newest local link the shown thread printed, such as `localhost:3000`, in the system browser
-    OpenLocalLink,
-    /// Move the keyboard to the next section: the sidebar, the center, then the right panels
-    FocusNextSection,
-    /// Move the keyboard to the previous section
-    FocusPreviousSection,
-}
-
-impl From<ConfigOp> for kg_domain::ConfigOp {
-    fn from(value: ConfigOp) -> Self {
-        match value {
-            ConfigOp::Get { key } => Self::Get { key },
-            ConfigOp::Set { key, value } => Self::Set { key, value },
-            ConfigOp::Clear { key } => Self::Clear { key },
-        }
+clap_enum! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Subcommand)]
+    pub enum WindowOp => kg_domain::WindowOp {
+        /// Show the application name and version
+        About;
+        /// Hide kagan
+        Hide;
+        /// Hide the other applications
+        HideOthers;
+        /// Show the applications hidden by Hide Others
+        ShowAll;
+        /// Quit. Programs still running end
+        Quit;
+        /// Minimize the window
+        Minimize;
+        /// Zoom the window
+        Zoom;
+        /// Close the window. Programs keep running
+        Close;
+        /// Open the next visible thread and focus its terminal
+        NextThread;
+        /// Open the previous visible thread and focus its terminal
+        PreviousThread;
+        /// Open the Nth visible thread and focus its terminal
+        Thread {
+            #[arg(value_parser = clap::value_parser!(u8).range(1..=9))]
+            index: u8,
+        };
+        /// Open the next thread needing you and focus its terminal
+        NextThreadNeedingYou;
+        /// Open the previous thread needing you and focus its terminal
+        PreviousThreadNeedingYou;
+        /// Focus the shown thread's terminal
+        FocusTerminal;
+        /// Toggle wrapping in the open diff review
+        ToggleReviewWrap;
+        /// Toggle side by side in the open diff review
+        ToggleReviewSplit;
+        /// Show or hide the activity log above the list's foot
+        ToggleActivityLog;
+        /// Open the command list
+        CommandList;
+        /// Show every shortcut with its key, read-only
+        ShortcutSheet;
+        /// Open the command list on thread search
+        SearchThreads;
+        /// Open the command list on saved prompts
+        SavedPrompts;
+        /// Move the keyboard to the shown thread's next terminal
+        NextTerminal;
+        /// Move the keyboard to the shown thread's previous terminal
+        PreviousTerminal;
+        /// Open the newest local link the shown thread printed, such as `localhost:3000`, in the system browser
+        OpenLocalLink;
+        /// Move the keyboard to the next section: the sidebar, the center, then the right panels
+        FocusNextSection;
+        /// Move the keyboard to the previous section
+        FocusPreviousSection;
     }
 }
 
-impl From<DiagnosticsOp> for kg_domain::DiagnosticsOp {
-    fn from(value: DiagnosticsOp) -> Self {
-        match value {
-            DiagnosticsOp::Export { path } => Self::Export { path },
-        }
+forward_enum! {
+    ConfigOp => kg_domain::ConfigOp {
+        Get { key };
+        Set { key, value };
+        Clear { key };
     }
 }
 
-impl From<EnvOp> for kg_domain::EnvOp {
-    fn from(value: EnvOp) -> Self {
-        match value {
-            EnvOp::List { project_id } => Self::List { project_id },
-            EnvOp::Set {
-                name,
-                project_id,
-                value,
-                thread_id,
-            } => Self::Set {
-                name,
-                project_id,
-                value,
-                thread_id,
-            },
-            EnvOp::Remove {
-                name,
-                project_id,
-                thread_id,
-            } => Self::Remove {
-                name,
-                project_id,
-                thread_id,
-            },
-        }
+forward_enum! {
+    DiagnosticsOp => kg_domain::DiagnosticsOp {
+        Export { path };
     }
 }
 
-impl From<EnvironmentOp> for kg_domain::EnvironmentOp {
-    fn from(value: EnvironmentOp) -> Self {
-        match value {
-            EnvironmentOp::Get { id } => Self::Get { id },
-            EnvironmentOp::Restore { thread_id } => Self::Restore { thread_id },
-            EnvironmentOp::Branches { project_id } => Self::Branches { project_id },
-            EnvironmentOp::Setup { project_id, rev } => Self::Setup { project_id, rev },
-            EnvironmentOp::SetBase { id, base } => Self::SetBase { id, base },
-            EnvironmentOp::Remove { id } => Self::Remove { id },
-        }
+forward_enum! {
+    EnvOp => kg_domain::EnvOp {
+        List { project_id };
+        Set { name, project_id, value, thread_id };
+        Remove { name, project_id, thread_id };
     }
 }
 
-impl From<InstructionsOp> for kg_domain::InstructionsOp {
-    fn from(value: InstructionsOp) -> Self {
-        match value {
-            InstructionsOp::Get { project } => Self::Get { project },
-            InstructionsOp::Set {
-                text,
-                file,
-                project,
-                expected,
-            } => Self::Set {
-                text,
-                file,
-                project,
-                expected,
-            },
-            InstructionsOp::Clear { project, expected } => Self::Clear { project, expected },
-        }
+forward_enum! {
+    EnvironmentOp => kg_domain::EnvironmentOp {
+        Get { id };
+        Restore { thread_id };
+        Branches { project_id };
+        Setup { project_id, rev };
+        SetBase { id, base };
+        Remove { id };
     }
 }
 
-impl From<KeymapOp> for kg_domain::KeymapOp {
-    fn from(value: KeymapOp) -> Self {
-        match value {
-            KeymapOp::Get => Self::Get,
-            KeymapOp::Export { path } => Self::Export { path },
-            KeymapOp::Import { file, force } => Self::Import { file, force },
-            KeymapOp::Check { platform } => Self::Check {
-                platform: platform.map(Into::into),
-            },
-            KeymapOp::Set {
-                action,
-                key,
-                reset,
-                replace,
-            } => Self::Set {
-                action,
-                key,
-                reset,
-                replace,
-            },
-            KeymapOp::Remove { action } => Self::Remove { action },
-            KeymapOp::Reset { context } => Self::Reset {
-                context: context.map(Into::into),
-            },
-        }
+forward_enum! {
+    InstructionsOp => kg_domain::InstructionsOp {
+        Get { project };
+        Set { text, file, project, expected };
+        Clear { project, expected };
     }
 }
 
-impl From<NotifyOp> for kg_domain::NotifyOp {
-    fn from(value: NotifyOp) -> Self {
-        match value {
-            NotifyOp::Test => Self::Test,
-        }
+forward_enum! {
+    KeymapOp => kg_domain::KeymapOp {
+        Get;
+        Export { path };
+        Import { file, force };
+        Check { platform: map };
+        Set { action, key, reset, replace };
+        Remove { action };
+        Reset { context: map };
     }
 }
 
-impl From<PluginOp> for kg_domain::PluginOp {
-    fn from(value: PluginOp) -> Self {
-        match value {
-            PluginOp::CancelInstall => Self::CancelInstall,
-            PluginOp::Start => Self::Start,
-            PluginOp::Cli {
-                name,
-                command,
-                argv,
-                cwd,
-                thread_id,
-                project_id,
-            } => Self::Cli {
-                name,
-                command,
-                argv,
-                cwd,
-                thread_id,
-                project_id,
-            },
-            PluginOp::Command {
-                id,
-                command,
-                thread_id,
-                project_id,
-            } => Self::Command {
-                id,
-                command,
-                thread_id,
-                project_id,
-            },
-            PluginOp::New { name, dir } => Self::New { name, dir },
-            PluginOp::Check { path } => Self::Check { path },
-            PluginOp::Share { path } => Self::Share { path },
-            PluginOp::Reload { id, thread_id } => Self::Reload { id, thread_id },
-            PluginOp::Dev { path, thread_id } => Self::Dev { path, thread_id },
-            PluginOp::Logs { id, follow, after } => Self::Logs { id, follow, after },
-            PluginOp::Types { path } => Self::Types { path },
-            PluginOp::List => Self::List,
-            PluginOp::Remove { id, thread_id } => Self::Remove { id, thread_id },
-            PluginOp::Install {
-                source,
-                plugin,
-                thread_id,
-            } => Self::Install {
-                source,
-                plugin,
-                thread_id,
-            },
-            PluginOp::Update { target, thread_id } => Self::Update {
-                target: target.into(),
-                thread_id,
-            },
-            PluginOp::Outdated => Self::Outdated,
-            PluginOp::Enable { id } => Self::Enable { id },
-            PluginOp::Disable { id } => Self::Disable { id },
-            PluginOp::Rail { id, action } => Self::Rail {
-                id,
-                action: action.into(),
-            },
-            PluginOp::Config { id, op, thread_id } => Self::Config {
-                id,
-                op: op.into(),
-                thread_id,
-            },
-        }
+forward_enum! {
+    NotifyOp => kg_domain::NotifyOp {
+        Test;
     }
 }
 
-impl From<UpdateTarget> for kg_domain::UpdateTarget {
-    fn from(value: UpdateTarget) -> Self {
-        match value {
-            UpdateTarget::One(v) => Self::One(v),
-            UpdateTarget::All => Self::All,
-        }
+forward_enum! {
+    PluginOp => kg_domain::PluginOp {
+        CancelInstall;
+        Start;
+        Cli { name, command, argv, cwd, thread_id, project_id };
+        Command { id, command, thread_id, project_id };
+        New { name, dir };
+        Check { path };
+        Share { path };
+        Reload { id, thread_id };
+        Dev { path, thread_id };
+        Logs { id, follow, after };
+        Types { path };
+        List;
+        Remove { id, thread_id };
+        Install { source, plugin, thread_id };
+        Update { target: into, thread_id };
+        Outdated;
+        Enable { id };
+        Disable { id };
+        Rail { id, action: into };
+        Config { id, op: into, thread_id };
     }
 }
 
-impl From<PreferenceOp> for kg_domain::PreferenceOp {
-    fn from(value: PreferenceOp) -> Self {
-        match value {
-            PreferenceOp::Get { key } => Self::Get { key },
-            PreferenceOp::Set { key, value } => Self::Set { key, value },
-        }
+forward_enum! {
+    UpdateTarget => kg_domain::UpdateTarget {
+        One(v);
+        All;
     }
 }
 
-impl From<ProgramOp> for kg_domain::ProgramOp {
-    fn from(value: ProgramOp) -> Self {
-        match value {
-            ProgramOp::Discover { project_id } => Self::Discover { project_id },
-            ProgramOp::AcpCatalog => Self::AcpCatalog,
-            ProgramOp::List { project_id } => Self::List { project_id },
-            ProgramOp::Save {
-                name,
-                line,
-                acp,
-                icon,
-            } => Self::Save {
-                name,
-                line,
-                acp,
-                icon,
-            },
-            ProgramOp::Rename { name, to } => Self::Rename { name, to },
-            ProgramOp::Remove { name } => Self::Remove { name },
-            ProgramOp::Pin { name, pinned } => Self::Pin { name, pinned },
-        }
+forward_enum! {
+    PreferenceOp => kg_domain::PreferenceOp {
+        Get { key };
+        Set { key, value };
     }
 }
 
-impl From<ProjectOp> for kg_domain::ProjectOp {
-    fn from(value: ProjectOp) -> Self {
-        match value {
-            ProjectOp::List => Self::List,
-            ProjectOp::Get { id } => Self::Get { id },
-            ProjectOp::Add { path } => Self::Add { path },
-            ProjectOp::Remove { id } => Self::Remove { id },
-            ProjectOp::SetProgram { id, program } => Self::SetProgram { id, program },
-            ProjectOp::Reorder { id, before } => Self::Reorder { id, before },
-        }
+forward_enum! {
+    ProgramOp => kg_domain::ProgramOp {
+        Discover { project_id };
+        AcpCatalog;
+        List { project_id };
+        Save { name, line, acp, icon };
+        Rename { name, to };
+        Remove { name };
+        Pin { name, pinned };
     }
 }
 
-impl From<SavedPromptOp> for kg_domain::SavedPromptOp {
-    fn from(value: SavedPromptOp) -> Self {
-        match value {
-            SavedPromptOp::Add { title, body, file } => Self::Add { title, body, file },
-            SavedPromptOp::Edit { id, title, body } => Self::Edit { id, title, body },
-            SavedPromptOp::Search { text } => Self::Search { text },
-            SavedPromptOp::Star { id, starred } => Self::Star { id, starred },
-            SavedPromptOp::Delete { id } => Self::Delete { id },
-            SavedPromptOp::Send { id, thread_id } => Self::Send { id, thread_id },
-        }
+forward_enum! {
+    ProjectOp => kg_domain::ProjectOp {
+        List;
+        Get { id };
+        Add { path };
+        Remove { id };
+        SetProgram { id, program };
+        Reorder { id, before };
     }
 }
 
-impl From<SectionOp> for kg_domain::SectionOp {
-    fn from(value: SectionOp) -> Self {
-        match value {
-            SectionOp::Create { name, thread_id } => Self::Create { name, thread_id },
-            SectionOp::Rename { id, name } => Self::Rename { id, name },
-            SectionOp::Delete { id } => Self::Delete { id },
-            SectionOp::File {
-                thread_id,
-                section_id,
-            } => Self::File {
-                thread_id,
-                section_id,
-            },
-        }
+forward_enum! {
+    SavedPromptOp => kg_domain::SavedPromptOp {
+        Add { title, body, file };
+        Edit { id, title, body };
+        Search { text };
+        Star { id, starred };
+        Delete { id };
+        Send { id, thread_id };
     }
 }
 
-impl From<SettingsOp> for kg_domain::SettingsOp {
-    fn from(value: SettingsOp) -> Self {
-        match value {
-            SettingsOp::Open => Self::Open,
-            SettingsOp::Plugins => Self::Plugins,
-            SettingsOp::Project { id } => Self::Project { id },
-        }
+forward_enum! {
+    SectionOp => kg_domain::SectionOp {
+        Create { name, thread_id };
+        Rename { id, name };
+        Delete { id };
+        File { thread_id, section_id };
     }
 }
 
-impl From<SkillOp> for kg_domain::SkillOp {
-    fn from(value: SkillOp) -> Self {
-        match value {
-            SkillOp::Open => Self::Open,
-            SkillOp::Start => Self::Start,
-            SkillOp::List { project_id } => Self::List { project_id },
-            SkillOp::Show { name, project_id } => Self::Show { name, project_id },
-            SkillOp::Files { name, project_id } => Self::Files { name, project_id },
-            SkillOp::New {
-                name,
-                project,
-                template,
-                project_id,
-            } => Self::New {
-                name,
-                project,
-                template: template.into(),
-                project_id,
-            },
-            SkillOp::Add {
-                path,
-                project,
-                project_id,
-            } => Self::Add {
-                path,
-                project,
-                project_id,
-            },
-            SkillOp::Update {
-                name,
-                text,
-                expected,
-                project_id,
-            } => Self::Update {
-                name,
-                text,
-                expected,
-                project_id,
-            },
-            SkillOp::Remove { name, project_id } => Self::Remove { name, project_id },
-        }
+forward_enum! {
+    SettingsOp => kg_domain::SettingsOp {
+        Open;
+        Plugins;
+        Project { id };
     }
 }
 
-impl From<SurfaceOp> for kg_domain::SurfaceOp {
-    fn from(value: SurfaceOp) -> Self {
-        match value {
-            SurfaceOp::List => Self::List,
-            SurfaceOp::Threads => Self::Threads,
-            SurfaceOp::Open { plugin, id } => Self::Open { plugin, id },
-            SurfaceOp::Close { plugin, id } => Self::Close { plugin, id },
-            SurfaceOp::Snapshot { plugin, id } => Self::Snapshot { plugin, id },
-            SurfaceOp::Click { plugin, id, ref_id } => Self::Click { plugin, id, ref_id },
-            SurfaceOp::Fill {
-                plugin,
-                id,
-                ref_id,
-                text,
-            } => Self::Fill {
-                plugin,
-                id,
-                ref_id,
-                text,
-            },
-            SurfaceOp::Type { plugin, id, text } => Self::Type { plugin, id, text },
-            SurfaceOp::Press { plugin, id, key } => Self::Press { plugin, id, key },
-            SurfaceOp::Select {
-                plugin,
-                id,
-                ref_id,
-                option,
-            } => Self::Select {
-                plugin,
-                id,
-                ref_id,
-                option,
-            },
-            SurfaceOp::Scroll { plugin, id, dy } => Self::Scroll { plugin, id, dy },
-        }
+forward_enum! {
+    SkillOp => kg_domain::SkillOp {
+        Open;
+        Start;
+        List { project_id };
+        Show { name, project_id };
+        Files { name, project_id };
+        New { name, project, template: into, project_id };
+        Add { path, project, project_id };
+        Update { name, text, expected, project_id };
+        Remove { name, project_id };
     }
 }
 
-impl From<TerminalOp> for kg_domain::TerminalOp {
-    fn from(value: TerminalOp) -> Self {
-        match value {
-            TerminalOp::New { id } => Self::New { id },
-            TerminalOp::List { id } => Self::List { id },
-            TerminalOp::Close { id, number } => Self::Close { id, number },
-        }
+forward_enum! {
+    TerminalOp => kg_domain::TerminalOp {
+        New { id };
+        List { id };
+        Close { id, number };
     }
 }
 
-impl From<ThemeOp> for kg_domain::ThemeOp {
-    fn from(value: ThemeOp) -> Self {
-        match value {
-            ThemeOp::Get => Self::Get,
-            ThemeOp::Set { theme, mode } => Self::Set {
-                theme,
-                mode: mode.into(),
-            },
-            ThemeOp::New { id, from } => Self::New { id, from },
-            ThemeOp::Folder => Self::Folder,
-        }
+forward_enum! {
+    ThemeOp => kg_domain::ThemeOp {
+        Get;
+        Set { theme, mode: into };
+        New { id, from };
+        Folder;
     }
 }
 
-impl From<TurnOp> for kg_domain::TurnOp {
-    fn from(value: TurnOp) -> Self {
-        match value {
-            TurnOp::Start { id } => Self::Start { id },
-            TurnOp::End { id } => Self::End { id },
-        }
+forward_enum! {
+    TurnOp => kg_domain::TurnOp {
+        Start { id };
+        End { id };
     }
 }
 
-impl From<UpdateOp> for kg_domain::UpdateOp {
-    fn from(value: UpdateOp) -> Self {
-        match value {
-            UpdateOp::Check => Self::Check,
-            UpdateOp::Status => Self::Status,
-        }
-    }
-}
-
-impl From<WindowOp> for kg_domain::WindowOp {
-    fn from(value: WindowOp) -> Self {
-        match value {
-            WindowOp::About => Self::About,
-            WindowOp::Hide => Self::Hide,
-            WindowOp::HideOthers => Self::HideOthers,
-            WindowOp::ShowAll => Self::ShowAll,
-            WindowOp::Quit => Self::Quit,
-            WindowOp::Minimize => Self::Minimize,
-            WindowOp::Zoom => Self::Zoom,
-            WindowOp::Close => Self::Close,
-            WindowOp::NextThread => Self::NextThread,
-            WindowOp::PreviousThread => Self::PreviousThread,
-            WindowOp::Thread { index } => Self::Thread { index },
-            WindowOp::NextThreadNeedingYou => Self::NextThreadNeedingYou,
-            WindowOp::PreviousThreadNeedingYou => Self::PreviousThreadNeedingYou,
-            WindowOp::FocusTerminal => Self::FocusTerminal,
-            WindowOp::ToggleReviewWrap => Self::ToggleReviewWrap,
-            WindowOp::ToggleReviewSplit => Self::ToggleReviewSplit,
-            WindowOp::ToggleActivityLog => Self::ToggleActivityLog,
-            WindowOp::CommandList => Self::CommandList,
-            WindowOp::ShortcutSheet => Self::ShortcutSheet,
-            WindowOp::SearchThreads => Self::SearchThreads,
-            WindowOp::SavedPrompts => Self::SavedPrompts,
-            WindowOp::NextTerminal => Self::NextTerminal,
-            WindowOp::PreviousTerminal => Self::PreviousTerminal,
-            WindowOp::OpenLocalLink => Self::OpenLocalLink,
-            WindowOp::FocusNextSection => Self::FocusNextSection,
-            WindowOp::FocusPreviousSection => Self::FocusPreviousSection,
-        }
+forward_enum! {
+    UpdateOp => kg_domain::UpdateOp {
+        Check;
+        Status;
     }
 }

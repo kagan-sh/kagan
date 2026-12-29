@@ -6,7 +6,7 @@ vendor_ceiling 42959
 crate client 2438
 crate core 36119
 crate domain 6292
-crate kg 15391
+crate kg 14627
 crate plugins 18279
 crate process 774
 crate protocol 2825

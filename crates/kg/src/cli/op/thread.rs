@@ -531,265 +531,81 @@ pub(crate) fn with_self(root: clap::Command) -> clap::Command {
     })
 }
 
-impl From<Run> for kg_domain::Run {
-    fn from(value: Run) -> Self {
-        let Run {
-            project_id,
-            program,
-            link,
-            title,
-            environment,
-            visibility,
-            parent_thread_id,
-            quiet,
-            lifecycle_owner_thread_id,
-            options,
-            prompt,
-            prompt_file,
-            metadata,
-        } = value;
-        Self {
-            project_id,
-            program,
-            link: link.into(),
-            title,
-            environment,
-            visibility: visibility.map(Into::into),
-            parent_thread_id,
-            quiet,
-            lifecycle_owner_thread_id,
-            options,
-            prompt,
-            prompt_file,
-            metadata: metadata.map(Into::into),
-        }
+forward_struct! {
+    Run => kg_domain::Run {
+        project_id,
+        program,
+        link: into,
+        title,
+        environment,
+        visibility: map,
+        parent_thread_id,
+        quiet,
+        lifecycle_owner_thread_id,
+        options,
+        prompt,
+        prompt_file,
+        metadata: map,
     }
 }
 
-impl From<Metadata> for kg_domain::Metadata {
-    fn from(value: Metadata) -> Self {
-        let Metadata { plugin_id, value } = value;
-        Self { plugin_id, value }
+forward_struct! {
+    Metadata => kg_domain::Metadata {
+        plugin_id,
+        value,
     }
 }
 
-impl From<ThreadOp> for kg_domain::ThreadOp {
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one arm per ThreadOp variant; the conversion is an exhaustive flat table"
-    )]
-    fn from(value: ThreadOp) -> Self {
-        match value {
-            ThreadOp::Get { id } => Self::Get { id },
-            ThreadOp::List {
-                project_id,
-                archived,
-                limit,
-                before,
-            } => Self::List {
-                project_id,
-                archived,
-                limit,
-                before,
-            },
-            ThreadOp::Run(v) => Self::Run(Box::new((*v).into())),
-            ThreadOp::Stop { id } => Self::Stop { id },
-            ThreadOp::Cancel { id } => Self::Cancel { id },
-            ThreadOp::Input {
-                id,
-                terminal,
-                text,
-                attachments,
-            } => Self::Input {
-                id,
-                terminal,
-                text,
-                attachments,
-            },
-            ThreadOp::Resize {
-                id,
-                terminal,
-                cols,
-                rows,
-            } => Self::Resize {
-                id,
-                terminal,
-                cols,
-                rows,
-            },
-            ThreadOp::Screen {
-                id,
-                terminal,
-                scrollback,
-                lines,
-            } => Self::Screen {
-                id,
-                terminal,
-                scrollback,
-                lines,
-            },
-            ThreadOp::Scroll {
-                id,
-                terminal,
-                lines,
-            } => Self::Scroll {
-                id,
-                terminal,
-                lines,
-            },
-            ThreadOp::Select {
-                id,
-                terminal,
-                mode,
-                column,
-                row,
-                right,
-            } => Self::Select {
-                id,
-                terminal,
-                mode: mode.into(),
-                column,
-                row,
-                right,
-            },
-            ThreadOp::Copy { id, terminal } => Self::Copy { id, terminal },
-            ThreadOp::Report {
-                id,
-                terminal,
-                bytes,
-            } => Self::Report {
-                id,
-                terminal,
-                bytes,
-            },
-            ThreadOp::Paste {
-                id,
-                terminal,
-                text,
-                file,
-            } => Self::Paste {
-                id,
-                terminal,
-                text,
-                file,
-            },
-            ThreadOp::Send { id, text, file } => Self::Send { id, text, file },
-            ThreadOp::Queue { id } => Self::Queue { id },
-            ThreadOp::Unqueue { id, message } => Self::Unqueue { id, message },
-            ThreadOp::EditQueued { id, message, text } => Self::EditQueued { id, message, text },
-            ThreadOp::Steer {
-                id,
-                text,
-                message,
-                attachments,
-            } => Self::Steer {
-                id,
-                text,
-                message,
-                attachments,
-            },
-            ThreadOp::EditSent { id, seq, text } => Self::EditSent { id, seq, text },
-            ThreadOp::Continue { id, after, title } => Self::Continue { id, after, title },
-            ThreadOp::Terminal(v) => Self::Terminal(v.into()),
-            ThreadOp::Turn(v) => Self::Turn(v.into()),
-            ThreadOp::Details { id } => Self::Details { id },
-            ThreadOp::Links { id } => Self::Links { id },
-            ThreadOp::Option { id, option, value } => Self::Option { id, option, value },
-            ThreadOp::Archive { id } => Self::Archive { id },
-            ThreadOp::Unarchive { id } => Self::Unarchive { id },
-            ThreadOp::Delete {
-                id,
-                approval_thread_id,
-            } => Self::Delete {
-                id,
-                approval_thread_id,
-            },
-            ThreadOp::DeleteArchived => Self::DeleteArchived,
-            ThreadOp::DeleteArchivedMany { ids } => Self::DeleteArchivedMany { ids },
-            ThreadOp::SetPinned { id, pinned } => Self::SetPinned { id, pinned },
-            ThreadOp::Notify { id, level } => Self::Notify {
-                id,
-                level: level.into(),
-            },
-            ThreadOp::Rename { id, title } => Self::Rename { id, title },
-            ThreadOp::Move { id, project_id } => Self::Move { id, project_id },
-            ThreadOp::SetParent {
-                id,
-                parent_thread_id,
-            } => Self::SetParent {
-                id,
-                parent_thread_id,
-            },
-            ThreadOp::MarkRead { id } => Self::MarkRead { id },
-            ThreadOp::Metadata { id, plugin_id } => Self::Metadata { id, plugin_id },
-            ThreadOp::SetMetadata {
-                id,
-                plugin_id,
-                value,
-            } => Self::SetMetadata {
-                id,
-                plugin_id,
-                value,
-            },
-            ThreadOp::Events {
-                id,
-                after_seq,
-                before_seq,
-                limit,
-                order,
-                kind,
-                all,
-            } => Self::Events {
-                id,
-                after_seq,
-                before_seq,
-                limit,
-                order: order.map(Into::into),
-                kind,
-                all,
-            },
-            ThreadOp::WaitEvent {
-                id,
-                kind,
-                after_seq,
-                timeout_ms,
-            } => Self::WaitEvent {
-                id,
-                kind,
-                after_seq,
-                timeout_ms,
-            },
-            ThreadOp::Wait { id, timeout_ms } => Self::Wait { id, timeout_ms },
-            ThreadOp::Ask {
-                id,
-                title,
-                options,
-                describe,
-                other,
-                fields,
-            } => Self::Ask {
-                id,
-                title,
-                options,
-                describe,
-                other,
-                fields,
-            },
-            ThreadOp::StartAgain { id } => Self::StartAgain { id },
-            ThreadOp::Wake { thread_id } => Self::Wake { thread_id },
-            ThreadOp::Tools { id } => Self::Tools { id },
-            ThreadOp::Files { id } => Self::Files { id },
-            ThreadOp::CallTool { id, name, input } => Self::CallTool { id, name, input },
-            ThreadOp::Interactions { id } => Self::Interactions { id },
-            ThreadOp::Search {
-                text,
-                limit,
-                archived,
-            } => Self::Search {
-                text,
-                limit,
-                archived,
-            },
-        }
+forward_enum! {
+    ThreadOp => kg_domain::ThreadOp {
+        Get { id };
+        List { project_id, archived, limit, before };
+        Run(v: boxed);
+        Stop { id };
+        Cancel { id };
+        Input { id, terminal, text, attachments };
+        Resize { id, terminal, cols, rows };
+        Screen { id, terminal, scrollback, lines };
+        Scroll { id, terminal, lines };
+        Select { id, terminal, mode: into, column, row, right };
+        Copy { id, terminal };
+        Report { id, terminal, bytes };
+        Paste { id, terminal, text, file };
+        Send { id, text, file };
+        Queue { id };
+        Unqueue { id, message };
+        EditQueued { id, message, text };
+        Steer { id, text, message, attachments };
+        EditSent { id, seq, text };
+        Continue { id, after, title };
+        Terminal(v: into);
+        Turn(v: into);
+        Details { id };
+        Links { id };
+        Option { id, option, value };
+        Archive { id };
+        Unarchive { id };
+        Delete { id, approval_thread_id };
+        DeleteArchived;
+        DeleteArchivedMany { ids };
+        SetPinned { id, pinned };
+        Notify { id, level: into };
+        Rename { id, title };
+        Move { id, project_id };
+        SetParent { id, parent_thread_id };
+        MarkRead { id };
+        Metadata { id, plugin_id };
+        SetMetadata { id, plugin_id, value };
+        Events { id, after_seq, before_seq, limit, order: map, kind, all };
+        WaitEvent { id, kind, after_seq, timeout_ms };
+        Wait { id, timeout_ms };
+        Ask { id, title, options, describe, other, fields };
+        StartAgain { id };
+        Wake { thread_id };
+        Tools { id };
+        Files { id };
+        CallTool { id, name, input };
+        Interactions { id };
+        Search { text, limit, archived };
     }
 }
