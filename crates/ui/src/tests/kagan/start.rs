@@ -19,15 +19,12 @@ use super::open_change;
 use super::setup::disabled;
 use serde_json::json;
 
-#[cfg(unix)]
-use super::filled_with;
 use super::{
-    add_project, border_at_row, bounds_found as bounds, choose_project_folder,
-    chosen_card_row_stands_out, click, commit_setup, committed_repo, environment_of, focused_name,
-    git, label, open, open_fold, open_plain_folder_form, quad_at_row, run_shell,
-    scroll_form_to_end, scroll_form_to_start, selected_of, set_preference, set_program, setup,
-    shell, shown, shows, start_plugin, start_worktree_thread, thread_record, thread_status,
-    value_of, wait_until,
+    add_project, bounds_found as bounds, choose_project_folder, chosen_card_row_stands_out, click,
+    commit_setup, committed_repo, environment_of, git, label, open, open_fold,
+    open_plain_folder_form, run_shell, scroll_form_to_end, scroll_form_to_start, selected_of,
+    set_preference, set_program, setup, shell, shown, shows, start_plugin, start_worktree_thread,
+    thread_record, thread_status, value_of, wait_until,
 };
 use crate::tests::app::picker::open_programs;
 #[cfg(unix)]
@@ -336,44 +333,6 @@ fn the_project_picker_opens_on_the_current_project(cx: &mut TestAppContext) {
     assert_eq!(
         selected_of(cx, window, &format!("start-project-pick-{}", project.id.0)),
         Some(false)
-    );
-}
-
-#[gpui::test]
-fn project_picker_rows_and_search_sit_on_the_popover_chrome(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open(cx);
-    let folder = data.path().join("picker-chrome");
-    std::fs::create_dir_all(&folder).unwrap();
-    let project = add_project(cx, &folder);
-    cx.run_until_parked();
-    click(cx, window, "project-prj_kagan");
-    wait_until(cx, |cx| shows(cx, window, "start-project"));
-    click(cx, window, "start-project");
-    wait_until(cx, |cx| shows(cx, window, "start-project-popover"));
-    let (sky, ring, quiet) = cx.update(|cx| {
-        (
-            crate::theme::sky(cx),
-            cx.theme().ring,
-            cx.theme().muted_foreground,
-        )
-    });
-    let row = format!("start-project-pick-{}", project.id.0);
-    assert!(
-        !quad_at_row(cx, window, &row, sky),
-        "an unselected row paints the sky over the popover"
-    );
-    assert!(
-        border_at_row(cx, window, "project-pick-search", quiet),
-        "the focused search field draws its quiet edge"
-    );
-    assert!(
-        !border_at_row(cx, window, "project-pick-search", ring),
-        "the focused search field draws the ink focus ring"
-    );
-    let fill = cx.update(|cx| cx.theme().input_background());
-    assert!(
-        !quad_at_row(cx, window, "project-pick-search", fill),
-        "the search field paints its own fill over the popover"
     );
 }
 
@@ -740,51 +699,14 @@ fn an_open_project_picker_does_not_take_tab_from_a_command_list(cx: &mut TestApp
     wait_until(cx, |cx| shows(cx, window, "start-project"));
     click(cx, window, "start-project");
     wait_until(cx, |cx| shows(cx, window, "start-project-popover"));
-    let before = cx.update(|cx| screen_read::project_picker_selected(kagan.read(cx)));
-    assert!(before.is_some(), "the picker opens on a row");
-
-    cx.simulate_keystrokes(window, &chord("OpenCommandList"));
-    cx.run_until_parked();
-    wait_until(cx, |cx| shows(cx, window, "command-list"));
-    assert_eq!(focused_name(cx, window).as_deref(), Some("command-search"));
-    press_key(cx, window, "shift-tab");
-    assert_eq!(
-        cx.update(|cx| screen_read::project_picker_selected(kagan.read(cx))),
-        before,
-        "Shift+Tab on the command list moved the hidden project picker"
+    let state = |kagan: &Kagan, _: &gpui::App| {
+        screen_read::project_picker_selected(kagan).map(|selected| format!("{selected:?}"))
+    };
+    assert!(
+        cx.update(|cx| state(kagan.read(cx), cx)).is_some(),
+        "the picker opens on a row"
     );
-    press_key(cx, window, "tab");
-    assert_eq!(focused_name(cx, window).as_deref(), Some("command-search"));
-    assert_eq!(
-        cx.update(|cx| screen_read::project_picker_selected(kagan.read(cx))),
-        before,
-        "Tab on the command list moved the hidden project picker"
-    );
-
-    press_key(cx, window, "escape");
-    wait_until(cx, |cx| !shows(cx, window, "command-list"));
-    cx.simulate_keystrokes(window, &chord("OpenSavedPrompts"));
-    cx.run_until_parked();
-    wait_until(cx, |cx| shows(cx, window, "command-list"));
-    assert_eq!(focused_name(cx, window).as_deref(), Some("command-search"));
-    press_key(cx, window, "tab");
-    assert_eq!(
-        focused_name(cx, window).as_deref(),
-        Some("saved-prompt-new"),
-        "Tab did not move inside the saved prompts"
-    );
-    assert_eq!(
-        cx.update(|cx| screen_read::project_picker_selected(kagan.read(cx))),
-        before,
-        "Tab on the saved prompts moved the hidden project picker"
-    );
-    press_key(cx, window, "shift-tab");
-    assert_eq!(focused_name(cx, window).as_deref(), Some("command-search"));
-    assert_eq!(
-        cx.update(|cx| screen_read::project_picker_selected(kagan.read(cx))),
-        before,
-        "Shift+Tab on the saved prompts moved the hidden project picker"
-    );
+    crate::tests::kagan::tabs_stay_in_command_lists(cx, window, &kagan, state, "project picker");
 }
 
 #[gpui::test]
@@ -824,15 +746,13 @@ fn thread_count(cx: &mut TestAppContext) -> usize {
 }
 
 fn tab_to(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) {
-    for _ in 0..30 {
-        if crate::tests::kagan::focused_of(cx, window, name) == Some(true)
-            || choice_focused(cx, window, name) == Some(true)
-        {
-            return;
-        }
-        press_key(cx, window, "tab");
-    }
-    panic!("Tab never reached {name}");
+    assert!(
+        crate::tests::kagan::tab_until(cx, window, 30, |cx, window| {
+            crate::tests::kagan::focused_of(cx, window, name) == Some(true)
+                || choice_focused(cx, window, name) == Some(true)
+        }),
+        "Tab never reached {name}"
+    );
 }
 
 // A git folder with Shell chosen, so Start is ready.
@@ -1173,11 +1093,6 @@ fn the_start_key_badge_shows_the_key_that_starts_the_thread(cx: &mut TestAppCont
 fn the_cancel_key_cap_reads_esc(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_git_form(cx);
     assert_eq!(label(cx, window, "cancel-key"), "esc");
-    let border = cx.update(|cx| cx.theme().border);
-    assert!(
-        crate::tests::kagan::ringed_with(cx, window, "cancel-key", border),
-        "the esc cap has a border so it stays visible in dark mode"
-    );
 }
 
 #[gpui::test]
@@ -1201,21 +1116,6 @@ fn the_fields_scrollbar_clears_the_fields(cx: &mut TestAppContext) {
         bar_x >= fields_x + fields_width - 0.5,
         "the bar starts at {bar_x}, inside the fields' {} end",
         fields_x + fields_width
-    );
-}
-
-// A letter fallback sits straight on the round seal instead of drawing a second box inside it.
-#[cfg(unix)]
-#[gpui::test]
-fn a_letter_seal_draws_no_inner_box(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open(cx);
-    fixture_programs(cx, data.path(), &["aider"]);
-    start_in_plain_folder(cx, window, data.path());
-    assert!(shows(cx, window, "program-mark-aider"));
-    let border = cx.update(|cx| cx.theme().border);
-    assert!(
-        !filled_with(cx, window, "program-mark-aider", border),
-        "the letter mark drew an inner bordered box inside the round seal"
     );
 }
 

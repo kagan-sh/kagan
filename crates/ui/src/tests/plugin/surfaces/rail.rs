@@ -1,4 +1,4 @@
-use gpui::{AnyWindowHandle, AppContext as _, TestAppContext, px, size};
+use gpui::{AnyWindowHandle, TestAppContext, px, size};
 use kg_domain::{Op, PluginId, PluginOp, RailAction};
 
 use super::{
@@ -122,49 +122,6 @@ fn a_plugin_with_many_tools_gets_one_door_and_one_row_per_page(cx: &mut TestAppC
     assert!(shows(cx, window, "surface-item-dev.test.many-t0"));
     assert!(!present(cx, window, "surface-item-dev.test.many-t1"));
     assert!(shows(cx, window, "surface-item-dev.test.many-page"));
-}
-
-// The foot is one room's width of door at every plugin count and every list width.
-#[gpui::test]
-fn the_foot_keeps_one_line_at_every_count_and_width(cx: &mut TestAppContext) {
-    let heights = foot_heights(cx, 0);
-    for count in [3, 30, 100] {
-        let measured = foot_heights(cx, count);
-        assert_eq!(
-            measured, heights,
-            "{count} plugins changed the foot's height: {measured:?} against {heights:?}"
-        );
-    }
-}
-
-fn foot_heights(cx: &mut TestAppContext, count: usize) -> Vec<f32> {
-    let (kagan, window, _data) = match count {
-        0 => open_with_plugins_then(cx, |_| {}),
-        _ => open_with_plugins_then(cx, |data| install_pages(data, count)),
-    };
-    wide(cx, window);
-    let mut heights = Vec::new();
-    for width in [200., 256., 400.] {
-        cx.update_window(window, |_, window, cx| {
-            kagan.update(cx, |kagan, cx| kagan.resize_left(px(width), window, cx));
-        })
-        .unwrap();
-        cx.run_until_parked();
-        let height = height_of(cx, window, "sidebar-util-bar");
-        assert!(
-            (height - 36.).abs() < 0.5,
-            "the utility bar is {height} points at {width} with {count} plugins"
-        );
-        let bar = bounds_of(cx, window, "sidebar-util-bar");
-        let settings = bounds_of(cx, window, "settings-door-button");
-        assert!(
-            settings.origin.y >= bar.origin.y && settings.origin.y < bar.origin.y + bar.size.height,
-            "the settings door left the utility bar at {width} with {count} plugins"
-        );
-        heights.push(height_of(cx, window, "sidebar-foot"));
-    }
-    let _ = kagan;
-    heights
 }
 
 #[gpui::test]

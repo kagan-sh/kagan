@@ -185,18 +185,8 @@ fn manage_plugins_opens_the_installed_page(cx: &mut TestAppContext) {
 
 /// The bounds `kg ui` reports for an element: x, y, width and height, in points.
 fn bounds_of(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> Option<[f32; 4]> {
-    cx.update_window(window, |_, window, _| {
-        crate::ui_registry::find(window, &ElementId::Name(name.to_owned().into())).map(|element| {
-            let bounds = element.bounds;
-            [
-                f32::from(bounds.origin.x),
-                f32::from(bounds.origin.y),
-                f32::from(bounds.size.width),
-                f32::from(bounds.size.height),
-            ]
-        })
-    })
-    .unwrap()
+    crate::tests::kagan::bounds_found(cx, window, name)
+        .map(|(x, y, width, height)| [x, y, width, height])
 }
 
 /// Whether `inner` lies inside `outer`, edge to edge.

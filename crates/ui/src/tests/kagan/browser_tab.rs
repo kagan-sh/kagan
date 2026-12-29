@@ -1,12 +1,12 @@
 //! The built-in Browser tab belongs to the thread that drives it, and its page leaves the screen
 //! in the same step that takes its tab or panel away.
 
-use gpui::{AnyWindowHandle, AppContext as _, Bounds, Entity, Pixels, TestAppContext};
+use gpui::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 
 use crate::kagan::Kagan;
 use crate::tests::kagan::{
-    chord, click, draw_frame, label, open, open_panel_menu, present, run_shell, show_panels, shows,
-    wait_until, with_sh,
+    bounds_of, chord, click, draw_frame, label, open, open_panel_menu, present, run_shell,
+    show_panels, shows, wait_until, with_sh,
 };
 
 fn driven_browser(cx: &mut TestAppContext, window: AnyWindowHandle, kagan: &Entity<Kagan>) {
@@ -95,15 +95,6 @@ fn leaving_the_browser_tab_hides_the_page_in_that_step(cx: &mut TestAppContext) 
         })
     });
     assert!(!shown);
-}
-
-fn bounds_of(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> Bounds<Pixels> {
-    cx.update_window(window, |_, window, _| {
-        crate::ui_registry::find(window, &gpui::ElementId::Name(name.to_owned().into()))
-            .map(|element| element.bounds)
-    })
-    .unwrap()
-    .unwrap_or_else(|| panic!("{name} is not in the frame"))
 }
 
 fn left_edge(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> f32 {

@@ -22,8 +22,8 @@ use kg_domain::{PluginId, ThreadId, ThreadOp, ThreadStatus};
 #[cfg(unix)]
 use crate::tests::kagan::terminal_focused;
 use crate::tests::kagan::{
-    chord, click, focused_name, install_navigator, label, open, open_with_plugins_then, press_key,
-    shows, value_of, wait_until,
+    bounds_found_id as bounds_of, chord, click, focused_name, hint_of, hint_of_id,
+    install_navigator, label, open, open_with_plugins_then, press_key, shows, value_of, wait_until,
 };
 #[cfg(unix)]
 use crate::tests::kagan::{
@@ -159,34 +159,6 @@ fn click_id(cx: &mut TestAppContext, window: AnyWindowHandle, id: &ElementId) {
 }
 
 #[cfg(unix)]
-fn hint_of_id(cx: &mut TestAppContext, window: AnyWindowHandle, id: &ElementId) -> Option<String> {
-    cx.update_window(window, |_, window, _| {
-        crate::ui_registry::find(window, id)
-            .and_then(|element| element.hint.as_deref().map(str::to_owned))
-    })
-    .unwrap()
-}
-
-#[cfg(unix)]
-fn bounds_of(
-    cx: &mut TestAppContext,
-    window: AnyWindowHandle,
-    id: &ElementId,
-) -> Option<(f32, f32, f32, f32)> {
-    cx.update_window(window, |_, window, _| {
-        crate::ui_registry::find(window, id).map(|element| {
-            let bounds = element.bounds;
-            (
-                f32::from(bounds.origin.x),
-                f32::from(bounds.origin.y),
-                f32::from(bounds.origin.x + bounds.size.width),
-                f32::from(bounds.origin.y + bounds.size.height),
-            )
-        })
-    })
-    .unwrap()
-}
-
 fn dispatch(cx: &mut TestAppContext, op: Op) -> OpResult {
     let task = cx.update(|cx| Workspace::dispatch(op, cx));
     let result = cx.foreground_executor().block_test(task).unwrap();
@@ -196,14 +168,6 @@ fn dispatch(cx: &mut TestAppContext, op: Op) -> OpResult {
 
 fn query(cx: &mut TestAppContext, window: AnyWindowHandle, kagan: &Entity<Kagan>, text: &str) {
     crate::tests::kagan::type_command_search(cx, window, kagan, text);
-}
-
-fn hint_of(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> Option<String> {
-    cx.update_window(window, |_, window, _| {
-        crate::ui_registry::find(window, &ElementId::Name(name.to_owned().into()))
-            .and_then(|element| element.hint.as_deref().map(str::to_owned))
-    })
-    .unwrap()
 }
 
 fn keys(chord: &str) -> String {

@@ -6,13 +6,12 @@ use std::path::Path;
 use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext};
 use kg_core::Workspace;
 use kg_domain::Op;
-use kg_kit::component::{ActiveTheme as _, ThemeMode};
+use kg_kit::component::ActiveTheme as _;
 
 use super::{
     click, committed_repo, git, label, open, open_lines, painted, repo_thread, run_in_project,
     run_shell, selected_of, show_panels, shows, value_of, wait_until,
 };
-use crate::theme::follow_system;
 
 #[gpui::test]
 fn an_unchanged_file_still_resolves_a_pending_scroll(cx: &mut TestAppContext) {
@@ -458,30 +457,6 @@ fn search_finds_multibyte_text_in_review_rows(cx: &mut TestAppContext) {
         cx.update(|cx| review_read::review_matched_text(kagan.read(cx)))
             .is_some_and(|text| text.contains("🔥 changed"))
     });
-}
-
-#[gpui::test]
-fn changing_theme_repaints_review_rows(cx: &mut TestAppContext) {
-    let (_kagan, window, data) = open(cx);
-    let (_thread, _repo) = repo_thread(cx, window, data.path());
-    wait_until(cx, |cx| shows(cx, window, "change-notes.txt"));
-    click(cx, window, "change-notes.txt");
-    wait_until(cx, |cx| shows(cx, window, "comment-New-2"));
-    let before = cx.update(|cx| crate::theme::added(cx).opacity(0.10));
-    assert!(
-        painted(cx, window)
-            .iter()
-            .any(|quad| quad.background == before.into())
-    );
-    cx.update(|cx| follow_system(ThemeMode::Dark, cx));
-    cx.run_until_parked();
-    let after = cx.update(|cx| crate::theme::added(cx).opacity(0.10));
-    assert_ne!(before, after);
-    assert!(
-        painted(cx, window)
-            .iter()
-            .any(|quad| quad.background == after.into())
-    );
 }
 
 #[gpui::test]

@@ -91,7 +91,7 @@ fn tab_walks_from_list_options_to_the_hide_list_door(cx: &mut TestAppContext) {
     crate::tests::sidebar::layout::focus_row(cx, window, "sidebar-list-options");
     press_key(cx, window, "f6");
     assert!(
-        crate::tests::sidebar::layout::tab_to(cx, window, "left-sidebar-toggle"),
+        crate::tests::kagan::tab_to(cx, window, "left-sidebar-toggle"),
         "Tab never reached the Hide list door"
     );
     press_key(cx, window, "space");
@@ -276,7 +276,7 @@ fn enter_activates_the_list_doors_and_up_leaves_add_project(cx: &mut TestAppCont
     crate::tests::sidebar::layout::focus_row(cx, window, "sidebar-list-options");
     press_key(cx, window, "f6");
     assert!(
-        crate::tests::sidebar::layout::tab_to(cx, window, "left-sidebar-toggle"),
+        crate::tests::kagan::tab_to(cx, window, "left-sidebar-toggle"),
         "Tab never reached the list toggle"
     );
     cx.simulate_keystrokes(window, "enter");

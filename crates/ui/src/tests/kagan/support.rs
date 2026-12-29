@@ -191,8 +191,16 @@ pub(in crate::tests) fn bounds_found(
     window: AnyWindowHandle,
     name: &str,
 ) -> Option<(f32, f32, f32, f32)> {
+    bounds_found_id(cx, window, &ElementId::Name(name.to_owned().into()))
+}
+
+pub(in crate::tests) fn bounds_found_id(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    id: &ElementId,
+) -> Option<(f32, f32, f32, f32)> {
     cx.update_window(window, |_, window, _| {
-        crate::ui_registry::find(window, &ElementId::Name(name.to_owned().into())).map(|element| {
+        crate::ui_registry::find(window, id).map(|element| {
             let bounds = element.bounds;
             (
                 f32::from(bounds.origin.x),
@@ -203,6 +211,44 @@ pub(in crate::tests) fn bounds_found(
         })
     })
     .unwrap()
+}
+
+pub(in crate::tests) fn hint_of_id(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    id: &ElementId,
+) -> Option<String> {
+    cx.update_window(window, |_, window, _| {
+        crate::ui_registry::find(window, id)
+            .and_then(|element| element.hint.as_deref().map(str::to_owned))
+    })
+    .unwrap()
+}
+
+pub(in crate::tests) fn tab_until(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    limit: usize,
+    mut done: impl FnMut(&mut TestAppContext, AnyWindowHandle) -> bool,
+) -> bool {
+    for _ in 0..limit {
+        if done(cx, window) {
+            return true;
+        }
+        cx.simulate_keystrokes(window, "tab");
+        cx.run_until_parked();
+    }
+    false
+}
+
+pub(in crate::tests) fn tab_to(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    name: &str,
+) -> bool {
+    tab_until(cx, window, 40, |cx, window| {
+        crate::tests::kagan::focused_of(cx, window, name) == Some(true)
+    })
 }
 
 pub(in crate::tests) fn terminal_run(project_id: ProjectId, program: &str) -> Run {
@@ -575,6 +621,53 @@ pub(in crate::tests) fn run_program(cx: &mut TestAppContext, program: &str) -> T
     run_thread(cx, terminal_run(ProjectId("prj_kagan".into()), program))
 }
 
+thread_local! {
+    static NEXT_IDLE_THREAD: Cell<u64> = const { Cell::new(0) };
+}
+
+fn idle_thread_record(id: ThreadId, index: u64) -> kg_domain::Thread {
+    let mut thread = acp_thread(id, &format!("Idle {index}"), ThreadStatus::Idle);
+    thread.provider = "sh".into();
+    thread.link = kg_domain::Link::Terminal;
+    thread.created_at = kg_domain::Timestamp(1 + i64::try_from(index).expect("a small count"));
+    thread.updated_at = thread.created_at;
+    thread.latest_attention_at = thread.created_at;
+    thread
+}
+
+/// Seeds idle threads straight into the store: no program is forked and no screen is kept.
+pub(crate) fn seed_idle_threads(cx: &mut TestAppContext, count: usize) -> Vec<ThreadId> {
+    let first = NEXT_IDLE_THREAD.with(|next| {
+        let start = next.get();
+        next.set(start + u64::try_from(count).expect("a small count"));
+        start
+    });
+    let dir = cx
+        .update(|cx| crate::HostClient::global(cx).data_dir(cx))
+        .expect("an open workspace has a data dir");
+    let store = kg_store::Store::open(dir.join("kagan.sqlite3")).unwrap();
+    let ids: Vec<_> = (0..count)
+        .map(|offset| {
+            let index = first + u64::try_from(offset).expect("a small count");
+            let id = ThreadId(format!("thr_idle_{index}"));
+            store
+                .put_thread(&idle_thread_record(id.clone(), index))
+                .unwrap();
+            id
+        })
+        .collect();
+    drop(store);
+    if let Some(first) = ids.first() {
+        refresh_thread(cx, first);
+        cx.run_until_parked();
+    }
+    ids
+}
+
+pub(crate) fn seed_idle_thread(cx: &mut TestAppContext) -> ThreadId {
+    seed_idle_threads(cx, 1).pop().expect("one idle thread")
+}
+
 /// A thread run under `parent`, shown in the sidebar under it.
 pub(in crate::tests) fn run_child(cx: &mut TestAppContext, parent: &ThreadId) -> ThreadId {
     run_child_with(cx, parent, Visibility::Visible)
@@ -735,26 +828,20 @@ pub(in crate::tests) fn thread_status(cx: &mut TestAppContext, id: &ThreadId) ->
 /// Stops as soon as the open surface's plugin starts loading, before the load settles the open.
 pub(in crate::tests) fn wait_for_plugin_loading(cx: &mut TestAppContext, plugin: &str) {
     let id = kg_domain::PluginId(plugin.into());
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        let loading = cx.read(|cx| {
+    wait_or_report(
+        cx,
+        Duration::from_secs(5),
+        Duration::ZERO,
+        |cx| {
             kg_plugins::PluginHost::try_global(cx).is_some_and(|host| host.read(cx).is_loading(&id))
-        });
-        if loading {
-            return;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "{plugin} never started loading its pending surface"
-        );
-        let _ = cx.executor().tick();
-        std::thread::sleep(POLL);
-    }
+        },
+        |_| format!("{plugin} never started loading its pending surface"),
+    );
 }
 
 #[track_caller]
 pub(crate) fn wait_until(cx: &mut TestAppContext, done: impl FnMut(&mut TestAppContext) -> bool) {
-    wait_or_report(cx, WAIT_LIMIT, done, |_| String::new());
+    wait_or_report(cx, WAIT_LIMIT, STEP, done, |_| String::new());
 }
 
 // A wait for an app event whose timeout prints `report`, such as the marks it saw.
@@ -764,7 +851,7 @@ pub(in crate::tests) fn wait_until_reporting(
     done: impl FnMut(&mut TestAppContext) -> bool,
     report: impl FnOnce(&mut TestAppContext) -> String,
 ) {
-    wait_or_report(cx, WAIT_LIMIT, done, report);
+    wait_or_report(cx, WAIT_LIMIT, STEP, done, report);
 }
 
 // A wait on the terminal grid. A timeout prints the grid rows, their lengths, and whether each row
@@ -775,7 +862,7 @@ pub(in crate::tests) fn wait_for_screen(
     kagan: &Entity<Kagan>,
     done: impl FnMut(&mut TestAppContext) -> bool,
 ) {
-    wait_or_report(cx, WAIT_LIMIT, done, |cx| grid_report(cx, kagan));
+    wait_or_report(cx, WAIT_LIMIT, STEP, done, |cx| grid_report(cx, kagan));
 }
 
 // A wait for output a program prints in real time, which the test clock cannot speed up. A timeout
@@ -786,7 +873,7 @@ pub(in crate::tests) fn wait_for_output(
     kagan: &Entity<Kagan>,
     done: impl FnMut(&mut TestAppContext) -> bool,
 ) {
-    wait_or_report(cx, OUTPUT_LIMIT, done, |cx| grid_report(cx, kagan));
+    wait_or_report(cx, OUTPUT_LIMIT, STEP, done, |cx| grid_report(cx, kagan));
 }
 
 // A wait ends when its event happens, never when the clock says so: a loaded machine runs the same
@@ -806,14 +893,19 @@ const OUTPUT_LIMIT: Duration = Duration::from_secs(120);
 fn wait_or_report(
     cx: &mut TestAppContext,
     limit: Duration,
+    advance: Duration,
     mut done: impl FnMut(&mut TestAppContext) -> bool,
     report: impl FnOnce(&mut TestAppContext) -> String,
 ) {
     let waited = std::panic::Location::caller();
     let deadline = Instant::now() + limit;
     loop {
-        cx.executor().advance_clock(STEP);
-        cx.run_until_parked();
+        if advance.is_zero() {
+            let _ = cx.executor().tick();
+        } else {
+            cx.executor().advance_clock(advance);
+            cx.run_until_parked();
+        }
         if done(cx) {
             return;
         }
@@ -939,4 +1031,68 @@ pub(crate) fn refresh_open(cx: &mut TestAppContext) {
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(2));
     cx.run_until_parked();
+}
+
+pub(in crate::tests) fn tabs_stay_in_command_lists<T: Clone + PartialEq + std::fmt::Debug>(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    kagan: &Entity<Kagan>,
+    hidden: impl Fn(&Kagan, &gpui::App) -> T,
+    what: &str,
+) {
+    let before = cx.update(|cx| hidden(kagan.read(cx), cx));
+    let still = |cx: &mut TestAppContext| cx.update(|cx| hidden(kagan.read(cx), cx)) == before;
+    cx.simulate_keystrokes(window, &crate::tests::kagan::chord("OpenCommandList"));
+    cx.run_until_parked();
+    crate::tests::kagan::wait_until(cx, |cx| {
+        crate::tests::kagan::shows(cx, window, "command-list")
+    });
+    assert_eq!(
+        crate::tests::kagan::focused_name(cx, window).as_deref(),
+        Some("command-search")
+    );
+    crate::tests::kagan::press_key(cx, window, "shift-tab");
+    assert!(
+        still(cx),
+        "Shift+Tab on the command list moved the hidden {what}"
+    );
+    crate::tests::kagan::press_key(cx, window, "tab");
+    assert_eq!(
+        crate::tests::kagan::focused_name(cx, window).as_deref(),
+        Some("command-search")
+    );
+    assert!(still(cx), "Tab on the command list moved the hidden {what}");
+
+    crate::tests::kagan::press_key(cx, window, "escape");
+    crate::tests::kagan::wait_until(cx, |cx| {
+        !crate::tests::kagan::shows(cx, window, "command-list")
+    });
+    cx.simulate_keystrokes(window, &crate::tests::kagan::chord("OpenSavedPrompts"));
+    cx.run_until_parked();
+    crate::tests::kagan::wait_until(cx, |cx| {
+        crate::tests::kagan::shows(cx, window, "command-list")
+    });
+    assert_eq!(
+        crate::tests::kagan::focused_name(cx, window).as_deref(),
+        Some("command-search")
+    );
+    crate::tests::kagan::press_key(cx, window, "tab");
+    assert_eq!(
+        crate::tests::kagan::focused_name(cx, window).as_deref(),
+        Some("saved-prompt-new"),
+        "Tab did not move inside the saved prompts"
+    );
+    assert!(
+        still(cx),
+        "Tab on the saved prompts moved the hidden {what}"
+    );
+    crate::tests::kagan::press_key(cx, window, "shift-tab");
+    assert_eq!(
+        crate::tests::kagan::focused_name(cx, window).as_deref(),
+        Some("command-search")
+    );
+    assert!(
+        still(cx),
+        "Shift+Tab on the saved prompts moved the hidden {what}"
+    );
 }

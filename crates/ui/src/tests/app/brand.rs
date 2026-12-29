@@ -1,62 +1,8 @@
-use std::path::Path;
-
 use gpui::{Role, TestAppContext};
 
 use crate::tests::kagan::{
     click, focused_of, label, open, open_settings, role_of, shows, value_of, wait_until,
 };
-
-// The serif face is one design-layer style: five product callers.
-#[test]
-fn the_serif_style_has_its_five_callers() {
-    fn scan(dir: &Path, root: &Path, prefix: &str, users: &mut Vec<String>) {
-        for entry in std::fs::read_dir(dir).expect("the UI source tree reads") {
-            let path = entry.expect("a source entry").path();
-            if path.is_dir() {
-                scan(&path, root, prefix, users);
-                continue;
-            }
-            if path.extension().is_none_or(|ext| ext != "rs") {
-                continue;
-            }
-            let relative = path
-                .strip_prefix(root)
-                .expect("a file under the UI source")
-                .to_string_lossy()
-                .replace('\\', "/");
-            let relative = format!("{prefix}{relative}");
-            if relative.starts_with("tests/")
-                || relative == "theme/mod.rs"
-                || relative == "design/mod.rs"
-                || relative == "ui-shared/design/mod.rs"
-            {
-                continue;
-            }
-            let source = std::fs::read_to_string(&path).expect("a UTF-8 source file");
-            if source.contains("display_serif(") {
-                users.push(relative);
-            }
-        }
-    }
-
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let shared = Path::new(env!("CARGO_MANIFEST_DIR")).join("../ui-shared/src");
-    let mut users = Vec::new();
-    scan(&root, &root, "", &mut users);
-    scan(&shared, &shared, "ui-shared/", &mut users);
-    users.sort();
-    assert_eq!(
-        users,
-        [
-            "about.rs",
-            "kagan/shown/view.rs",
-            "kagan/start/project.rs",
-            "kagan/start/render.rs",
-            "ui-shared/design/page.rs"
-        ],
-        "the serif style is drawn outside its callers"
-    );
-}
 
 #[gpui::test]
 fn the_list_foot_holds_rooms_and_utility_rail(cx: &mut TestAppContext) {

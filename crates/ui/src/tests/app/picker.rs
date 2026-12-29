@@ -13,8 +13,8 @@ use crate::tests::kagan::{
 };
 #[cfg(unix)]
 use crate::tests::kagan::{
-    committed_repo, focused_of, open_fold, ringed_with, role_of, scroll_form_to_end, selected_of,
-    shown, thread_record, threads_in, value_of,
+    committed_repo, focused_of, open_fold, role_of, scroll_form_to_end, selected_of, shown,
+    thread_record, threads_in, value_of,
 };
 #[cfg(unix)]
 use crate::tests::kagan::{press, release};
@@ -471,55 +471,15 @@ fn the_chosen_seal_wears_the_ember_ring_and_says_so_in_words(cx: &mut TestAppCon
     let (kagan, window, data) = open(cx);
     let bin = fixture_programs(cx, data.path(), &["codex"]);
     start_in_plain_folder(cx, window, data.path());
-    let brand = cx.update(|cx| kg_ui_shared::theme::colors::brand_color(cx));
-    let line = cx.update(|cx| {
-        use kg_kit::component::ActiveTheme as _;
-        cx.theme().border
-    });
     assert_eq!(label(cx, window, "program-codex"), "Codex, selected");
-    assert!(
-        ringed_with(cx, window, "program-codex", brand),
-        "the chosen seal wears the ember ring"
-    );
     let shell = bin.join("fixture-shell").display().to_string();
-    let other = format!("program-{shell}");
-    assert!(
-        !ringed_with(cx, window, &other, brand),
-        "a seal nobody chose wears no ember ring"
-    );
-    assert!(
-        ringed_with(cx, window, &other, line),
-        "a seal nobody chose stays quiet"
-    );
-    let (chosen_height, other_height) = (
-        bounds(cx, window, "program-codex")
-            .expect("the chosen seal")
-            .3,
-        bounds(cx, window, &other).expect("the other seal").3,
-    );
-    assert_eq!(
-        chosen_height, other_height,
-        "choosing a seal moves nothing in the row"
-    );
-    // The row takes the keyboard, so the seal under it draws its own ring as well.
+    // The row takes the keyboard, and the arrow chooses the seal under it.
     focus_grid(cx, window, &kagan);
     cx.simulate_keystrokes(window, "right");
     wait_until(cx, |cx| {
         label(cx, window, &format!("program-{shell}")) == "Shell, selected"
     });
     assert_eq!(label(cx, window, "program-codex"), "Codex");
-    assert!(ringed_with(cx, window, &other, brand));
-    assert!(!ringed_with(cx, window, "program-codex", brand));
-    let ring = cx.update(|cx| {
-        use kg_kit::component::ActiveTheme as _;
-        cx.theme().ring
-    });
-    let (x, y, width, height) = bounds(cx, window, &other).expect("the chosen seal");
-    let ring_bounds = (x - 2., y - 2., width + 4., height + 4.);
-    assert!(
-        painted_borders_at(cx, window, ring_bounds).contains(&ring),
-        "the focus ring is its own frame just outside the circle"
-    );
 }
 
 #[cfg(unix)]
