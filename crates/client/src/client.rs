@@ -148,6 +148,17 @@ impl NoiseClient {
     }
 
     #[must_use]
+    pub fn terminal_grid_arc(
+        &self,
+        thread_id: &ThreadId,
+        terminal: Option<u32>,
+    ) -> Option<Arc<Grid>> {
+        self.inner
+            .lock_state()
+            .terminal_grid_arc(thread_id, terminal)
+    }
+
+    #[must_use]
     pub fn terminal_version(&self, thread_id: &ThreadId, terminal: Option<u32>) -> Option<u64> {
         self.inner
             .lock_state()
@@ -213,12 +224,15 @@ impl NoiseClient {
     /// Returns a typed host or transport error when the operation fails.
     pub async fn dispatch(&self, op: Op) -> Result<OpResult, ClientError> {
         let preference_key = match &op {
-            Op::Preference(PreferenceOp::Get { key } | PreferenceOp::Set { key, .. }) => {
+            Op::Preference(PreferenceOp::Get { key } | PreferenceOp::Set { key, .. })
+                if kg_domain::prefs::scope(key) == kg_domain::PreferenceScope::Shared =>
+            {
                 Some(key.clone())
             }
             _ => None,
         };
         if let Op::Preference(PreferenceOp::Get { key }) = &op
+            && kg_domain::prefs::scope(key) == kg_domain::PreferenceScope::Shared
             && let Some(value) = self.preference(key)
         {
             return Ok(OpResult::Setting(value));

@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, io, time::Duration};
+use std::{collections::BTreeMap, io, sync::Arc, time::Duration};
 
 use kg_domain::ThreadId;
 use kg_protocol::{
@@ -10,7 +10,10 @@ use tokio::{
     net::{TcpListener, TcpStream},
 };
 
-use crate::{NoiseClient, NoiseConfig, state::ClientState};
+use crate::{
+    NoiseClient, NoiseConfig,
+    state::{CachedGrid, ClientState},
+};
 
 fn spans(text: &str) -> Vec<StyledSpan> {
     vec![StyledSpan {
@@ -33,7 +36,9 @@ fn full_grid_reset_replaces_a_newer_cached_version() {
             spans: spans("stale"),
         },
     ];
-    state.grids.insert((thread.clone(), None), grid);
+    state
+        .grids
+        .insert((thread.clone(), None), CachedGrid::new(grid));
     let update = GridUpdate {
         full: true,
         terminal: None,
@@ -65,6 +70,47 @@ fn full_grid_reset_replaces_a_newer_cached_version() {
     assert_eq!(grid.meta.version, 3);
     assert_eq!(grid.rows.len(), 1);
     assert_eq!(grid.rows[0].spans[0].text, "reset");
+}
+
+#[test]
+fn cached_grid_arc_stays_shared_until_the_grid_changes() {
+    let thread = ThreadId("thread".into());
+    let mut state = ClientState::default();
+    state.apply_grid_snapshot(
+        &thread,
+        None,
+        &kg_protocol::GridSnapshot {
+            version: 4,
+            ..kg_protocol::GridSnapshot::default()
+        },
+    );
+    let first = state.terminal_grid_arc(&thread, None).unwrap();
+    let second = state.terminal_grid_arc(&thread, None).unwrap();
+    assert!(Arc::ptr_eq(&first, &second));
+    let update = GridUpdate {
+        full: true,
+        terminal: None,
+        thread_id: Some(thread.clone()),
+        rows: vec![GridRowDiff {
+            row: 0,
+            spans: spans("restarted"),
+        }],
+        row_count: Some(1),
+        meta: Some(GridMeta {
+            version: 4,
+            ..GridMeta::default()
+        }),
+        display_offset: 0,
+        history_size: 0,
+        version: 4,
+    };
+    state.apply_grid_update(&update);
+    let third = state.terminal_grid_arc(&thread, None).unwrap();
+    assert!(
+        !Arc::ptr_eq(&first, &third),
+        "a same-version reset must replace the cached Arc"
+    );
+    assert_eq!(third.lines[0][0].c, 'r');
 }
 
 async fn read_wire_frame(
@@ -196,7 +242,11 @@ mod behavior {
     };
 
     use super::{empty_snapshot, read_wire_frame, write_wire_frame};
-    use crate::{NoiseClient, NoiseConfig, state::ClientState, transport::backoff_delay};
+    use crate::{
+        NoiseClient, NoiseConfig,
+        state::{CachedGrid, ClientState},
+        transport::backoff_delay,
+    };
 
     const HOST_SEED: [u8; 32] = [7; 32];
     const CLIENT_SEED: [u8; 32] = [9; 32];
@@ -640,6 +690,130 @@ mod behavior {
     }
 
     #[tokio::test]
+    async fn lagged_clears_cached_shared_preferences() {
+        let mut host = spawn_host(Handshake::Okay {
+            host_id: None,
+            protocol: PROTOCOL_VERSION,
+        })
+        .await;
+        let client = connect(host.addr).await;
+        let _initial_subscribe = host.next_frame().await;
+        let key = "notify".to_owned();
+        let get = || Op::Preference(PreferenceOp::Get { key: key.clone() });
+        assert_eq!(
+            client.dispatch(get()).await.unwrap(),
+            OpResult::Setting(serde_json::json!("notify"))
+        );
+        assert!(matches!(
+            host.next_frame().await,
+            ClientFrame::Dispatch { .. }
+        ));
+        assert_eq!(
+            client.dispatch(get()).await.unwrap(),
+            OpResult::Setting(serde_json::json!("notify"))
+        );
+        assert!(host.frames.try_recv().is_err(), "cached read sent an RPC");
+        let mut events = client.events();
+        host.send(HostFrame::Event(HostEvent::Lagged { skipped: 1 }));
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if matches!(
+                    events.recv().await,
+                    Some(crate::ClientEvent::Lagged { skipped: 1 })
+                ) {
+                    return;
+                }
+            }
+        })
+        .await
+        .expect("lagged event");
+        assert_eq!(
+            client.dispatch(get()).await.unwrap(),
+            OpResult::Setting(serde_json::json!("notify"))
+        );
+        assert!(
+            matches!(host.next_topic_frame().await, ClientFrame::Dispatch { .. }),
+            "lagged cache stayed stale"
+        );
+        client.close();
+    }
+
+    #[tokio::test]
+    async fn reconnect_clears_cached_shared_preferences() {
+        let mut host = spawn_host(Handshake::Okay {
+            host_id: None,
+            protocol: PROTOCOL_VERSION,
+        })
+        .await;
+        let client = connect(host.addr).await;
+        let _initial_subscribe = host.next_frame().await;
+        let key = "notify".to_owned();
+        let get = || Op::Preference(PreferenceOp::Get { key: key.clone() });
+        assert_eq!(
+            client.dispatch(get()).await.unwrap(),
+            OpResult::Setting(serde_json::json!("notify"))
+        );
+        assert!(matches!(
+            host.next_frame().await,
+            ClientFrame::Dispatch { .. }
+        ));
+        assert_eq!(
+            client.dispatch(get()).await.unwrap(),
+            OpResult::Setting(serde_json::json!("notify"))
+        );
+        assert!(host.frames.try_recv().is_err(), "cached read sent an RPC");
+        let mut events = client.events();
+        client.reconnect().unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if matches!(
+                    events.recv().await,
+                    Some(crate::ClientEvent::Connected { .. })
+                ) {
+                    return;
+                }
+            }
+        })
+        .await
+        .expect("reconnected event");
+        assert_eq!(
+            client.dispatch(get()).await.unwrap(),
+            OpResult::Setting(serde_json::json!("notify"))
+        );
+        assert!(
+            matches!(host.next_topic_frame().await, ClientFrame::Dispatch { .. }),
+            "reconnect kept the stale preference cache"
+        );
+        client.close();
+    }
+
+    #[tokio::test]
+    async fn device_local_preferences_are_never_cached() {
+        let mut host = spawn_host(Handshake::Okay {
+            host_id: None,
+            protocol: PROTOCOL_VERSION,
+        })
+        .await;
+        let client = connect(host.addr).await;
+        let _initial_subscribe = host.next_frame().await;
+        let key = "density".to_owned();
+        for _ in 0..2 {
+            assert_eq!(
+                client
+                    .dispatch(Op::Preference(PreferenceOp::Get { key: key.clone() }))
+                    .await
+                    .unwrap(),
+                OpResult::Setting(serde_json::json!("density"))
+            );
+            assert!(
+                matches!(host.next_frame().await, ClientFrame::Dispatch { .. }),
+                "device-local preference was cached"
+            );
+        }
+        client.close();
+    }
+
+    #[tokio::test]
     async fn lagged_resubscribes_threads_and_terminals_and_requests_full_grids() {
         let mut host = spawn_host(Handshake::Okay {
             host_id: None,
@@ -946,7 +1120,9 @@ mod behavior {
                 }],
             },
         ];
-        state.grids.insert((thread.clone(), None), grid);
+        state
+            .grids
+            .insert((thread.clone(), None), CachedGrid::new(grid));
         let update = kg_protocol::GridUpdate {
             full: false,
             terminal: None,
@@ -992,7 +1168,9 @@ mod behavior {
         let mut grid = kg_protocol::CompactGrid::default();
         grid.meta.version = 10;
         grid.rows = vec![kg_protocol::CompactRow::default(); 2];
-        state.grids.insert((thread.clone(), None), grid);
+        state
+            .grids
+            .insert((thread.clone(), None), CachedGrid::new(grid));
         let update = kg_protocol::GridUpdate {
             full: false,
             terminal: None,

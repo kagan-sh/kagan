@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -12,8 +12,8 @@ use kg_core::UiDispatch;
 use kg_core::{WorkspaceEvent, WorkspaceHandle, WorkspaceSnapshot};
 use kg_domain::Grid;
 use kg_domain::{
-    Keymap, Op, OpError, OpResult, PendingInteractionId, PreferenceOp, ProjectId, ThreadId,
-    ThreadOp,
+    HostProjection, Keymap, Op, OpError, OpResult, PendingInteractionId, PreferenceOp, ProjectId,
+    ThreadId, ThreadOp,
 };
 use serde_json::Value;
 
@@ -34,15 +34,12 @@ enum HostLink {
     Remote(Rc<RemoteHost>),
 }
 
-type GridCache = HashMap<(ThreadId, Option<u32>), (u64, Arc<Grid>)>;
-
 struct RemoteHost {
     client: NoiseClient,
     data_dir: PathBuf,
     terminals: RefCell<HashSet<(ThreadId, Option<u32>)>>,
     threads: RefCell<HashSet<ThreadId>>,
-    grids: RefCell<GridCache>,
-    workspace: RefCell<Option<(u64, Arc<WorkspaceSnapshot>)>>,
+    workspace: RefCell<Option<(Arc<HostProjection>, Arc<WorkspaceSnapshot>)>>,
 }
 
 impl std::fmt::Debug for HostClient {
@@ -110,7 +107,6 @@ impl HostClient {
                 data_dir,
                 terminals: RefCell::new(HashSet::new()),
                 threads: RefCell::new(HashSet::new()),
-                grids: RefCell::new(HashMap::new()),
                 workspace: RefCell::new(None),
             })),
             events,
@@ -156,8 +152,8 @@ impl HostClient {
             }
             HostLink::Remote(remote) => {
                 let host = remote.client.snapshot();
-                if let Some((generation, snapshot)) = remote.workspace.borrow().as_ref()
-                    && *generation == host.generation
+                if let Some((cached_host, snapshot)) = remote.workspace.borrow().as_ref()
+                    && Arc::ptr_eq(cached_host, &host)
                 {
                     return Arc::clone(snapshot);
                 }
@@ -169,7 +165,7 @@ impl HostClient {
                     sections: host.sections.clone(),
                     saved_programs: host.saved_programs.clone(),
                 });
-                *remote.workspace.borrow_mut() = Some((host.generation, Arc::clone(&snapshot)));
+                *remote.workspace.borrow_mut() = Some((Arc::clone(&host), Arc::clone(&snapshot)));
                 snapshot
             }
         }
@@ -347,26 +343,7 @@ impl HostClient {
                 .read(|workspace, _| workspace.grid(thread_id, terminal))
                 .ok()
                 .flatten(),
-            HostLink::Remote(remote) => {
-                let version = remote.client.terminal_version(thread_id, terminal)?;
-                let key = (thread_id.clone(), terminal);
-                let cached = {
-                    let grids = remote.grids.borrow();
-                    grids
-                        .get(&key)
-                        .filter(|(cached_version, _)| *cached_version == version)
-                        .map(|(_, grid)| Arc::clone(grid))
-                };
-                if let Some(grid) = cached {
-                    return Some(grid);
-                }
-                let grid = Arc::new(remote.client.terminal_grid(thread_id, terminal)?);
-                remote
-                    .grids
-                    .borrow_mut()
-                    .insert(key, (version, Arc::clone(&grid)));
-                Some(grid)
-            }
+            HostLink::Remote(remote) => remote.client.terminal_grid_arc(thread_id, terminal),
         }
     }
 

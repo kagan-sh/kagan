@@ -451,6 +451,7 @@ impl Supervisor {
         }
         self.inner.connected.store(false, Ordering::Release);
         *self.inner.lock_session() = None;
+        self.inner.lock_state().prefs.clear();
         self.pending_subscribe.clear();
         let stale: BTreeSet<u64> = self
             .outbox
@@ -539,19 +540,23 @@ impl Supervisor {
                 standalone_approvals,
                 pending,
             } => {
-                self.inner.lock_state().host = Arc::new(HostProjection {
-                    generation,
-                    projects,
-                    threads,
-                    environments,
-                    sections,
-                    saved_programs,
-                    thread_runtimes,
-                    queued,
-                    pending_interactions,
-                    standalone_approvals,
-                    pending,
-                });
+                {
+                    let mut state = self.inner.lock_state();
+                    state.prefs.clear();
+                    state.host = Arc::new(HostProjection {
+                        generation,
+                        projects,
+                        threads,
+                        environments,
+                        sections,
+                        saved_programs,
+                        thread_runtimes,
+                        queued,
+                        pending_interactions,
+                        standalone_approvals,
+                        pending,
+                    });
+                }
                 self.publish(ClientEvent::Snapshot { generation });
                 if let Some(ready) = ready.take() {
                     let _ = ready.send(Ok(()));
@@ -632,10 +637,12 @@ impl Supervisor {
                 self.publish(ClientEvent::Notification(notification));
             }
             HostEvent::PreferenceChanged(delta) => {
-                self.inner
-                    .lock_state()
-                    .prefs
-                    .set(delta.key.clone(), delta.value.clone());
+                if kg_domain::prefs::scope(&delta.key) == kg_domain::PreferenceScope::Shared {
+                    self.inner
+                        .lock_state()
+                        .prefs
+                        .set(delta.key.clone(), delta.value.clone());
+                }
                 self.publish(ClientEvent::Preference {
                     key: delta.key,
                     value: delta.value,
@@ -643,10 +650,12 @@ impl Supervisor {
             }
             HostEvent::GridUpdate(update) => self.handle_grid_update(&update),
             HostEvent::Lagged { skipped } => {
+                self.inner.lock_state().prefs.clear();
                 self.publish(ClientEvent::Lagged { skipped });
                 self.resubscribe();
             }
             HostEvent::Resync { generation } => {
+                self.inner.lock_state().prefs.clear();
                 self.publish(ClientEvent::Resynced { generation });
             }
         }

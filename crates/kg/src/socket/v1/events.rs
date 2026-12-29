@@ -41,10 +41,11 @@ pub(super) fn spawn_events(
                     if session.has_topics() {
                         let _ = session.send(&HostFrame::Event(HostEvent::Lagged { skipped }));
                     }
-                    if session.subscribed(&Topic::Workspace)
-                        || session.subscribed(&Topic::Interactions)
-                    {
+                    state.pending = None;
+                    if session.subscribed(&Topic::Workspace) {
                         send_snapshot(&session, &host).await;
+                    } else if session.subscribed(&Topic::Interactions) {
+                        workspace_changed(&session, &host, &mut state).await;
                     }
                 }
                 CoreEventItem::Closed => return,

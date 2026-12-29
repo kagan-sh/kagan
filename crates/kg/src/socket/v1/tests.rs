@@ -153,6 +153,7 @@ struct AuthHost {
     answers: Mutex<Vec<String>>,
     terminal: Mutex<Vec<Option<u32>>>,
     barrier: Option<Arc<Barrier>>,
+    snapshot_barrier: Mutex<Option<Arc<Barrier>>>,
     dispatch_threads: Mutex<Vec<Option<String>>>,
     snapshot_for: Mutex<Vec<(bool, bool)>>,
     replay: Mutex<Vec<kg_domain::Event>>,
@@ -184,6 +185,7 @@ impl AuthHost {
             answers: Mutex::new(Vec::new()),
             terminal: Mutex::new(Vec::new()),
             barrier: None,
+            snapshot_barrier: Mutex::new(None),
             dispatch_threads: Mutex::new(Vec::new()),
             snapshot_for: Mutex::new(Vec::new()),
             replay: Mutex::new(Vec::new()),
@@ -194,6 +196,13 @@ impl AuthHost {
         let host = Self::new();
         let mut host = Arc::try_unwrap(host).unwrap_or_else(|_| panic!("unique host"));
         host.barrier = Some(barrier);
+        Arc::new(host)
+    }
+
+    fn with_snapshot_barrier(barrier: Arc<Barrier>) -> Arc<Self> {
+        let host = Self::new();
+        let mut host = Arc::try_unwrap(host).unwrap_or_else(|_| panic!("unique host"));
+        host.snapshot_barrier = Mutex::new(Some(barrier));
         Arc::new(host)
     }
 
@@ -266,6 +275,10 @@ impl Host for AuthHost {
     }
 
     fn snapshot_for(&self, workspace: bool, pending: bool) -> Result<EventSnapshot, OpError> {
+        if let Some(barrier) = kg_process::lock(&self.snapshot_barrier).take() {
+            barrier.wait();
+            barrier.wait();
+        }
         kg_process::lock(&self.snapshot_for).push((workspace, pending));
         let snapshot = self.snapshot()?;
         let pending = pending.then(|| snapshot.pending());
@@ -829,6 +842,54 @@ fn workspace_changed_sends_workspace_without_pending_when_not_subscribed() {
     };
     assert_eq!(pending.len(), 2);
     assert_eq!(*kg_process::lock(&host.snapshot_for), vec![(false, true)]);
+}
+
+#[test]
+fn lagged_interactions_only_subscriber_receives_fresh_pending() {
+    let (dir, auth) = auth_dir();
+    let barrier = Arc::new(Barrier::new(2));
+    let host = AuthHost::with_snapshot_barrier(Arc::clone(&barrier));
+    let (_socket_dir, name) = test_name("lagged-interactions");
+    spawn_server(
+        &name,
+        Arc::clone(&host) as Arc<dyn Host>,
+        Some(Arc::clone(&auth)),
+    );
+    let (mut client, _) = TestClient::hello(&name, ClientRole::Cli, Some(host_token(&dir)));
+    client.send(&ClientFrame::Subscribe {
+        topics: vec![Topic::Interactions],
+        since_seq: None,
+    });
+    client.send(&ClientFrame::Ping { seq: 1 });
+    assert_eq!(client.frame(), HostFrame::Pong { seq: 1 });
+
+    set_generation(&host, 2);
+    assert!(
+        host.bus
+            .publish(CoreEvent::WorkspaceChanged { generation: 2 })
+    );
+    barrier.wait();
+    let mut second = sample_approval();
+    second.id = PendingInteractionId("appr_2".into());
+    kg_process::lock(&host.pending).push(second);
+    for generation in 3..40 {
+        set_generation(&host, generation);
+        assert!(host.bus.publish(CoreEvent::WorkspaceChanged { generation }));
+    }
+    barrier.wait();
+
+    let mut saw_lagged = false;
+    loop {
+        match client.frame() {
+            HostFrame::Event(HostEvent::Lagged { .. }) => saw_lagged = true,
+            HostFrame::Event(HostEvent::PendingChanged { pending }) if saw_lagged => {
+                assert_eq!(pending.len(), 2);
+                break;
+            }
+            HostFrame::Event(HostEvent::PendingChanged { .. }) => {}
+            other => panic!("unexpected frame {other:?}"),
+        }
+    }
 }
 
 #[test]
