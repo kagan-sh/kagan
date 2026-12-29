@@ -75,28 +75,12 @@ pub(in crate::tests) fn saved(cx: &mut TestAppContext, key: &str) -> Value {
     }
 }
 
-pub(in crate::tests) fn focused(
-    cx: &mut TestAppContext,
-    window: AnyWindowHandle,
-    name: &str,
-) -> bool {
-    cx.update_window(window, |_, window, _| {
-        crate::ui_registry::find(window, &ElementId::Name(name.to_owned().into()))
-            .is_some_and(|element| element.focused == Some(true))
-    })
-    .unwrap()
-}
-
 /// Presses Tab until the named control has the focus.
 pub(in crate::tests) fn tab_to(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) {
-    for _ in 0..40 {
-        if focused(cx, window, name) {
-            return;
-        }
-        cx.simulate_keystrokes(window, "tab");
-        cx.run_until_parked();
-    }
-    panic!("{name} never took the focus");
+    assert!(
+        crate::tests::kagan::tab_to(cx, window, name),
+        "{name} never took the focus"
+    );
 }
 
 pub(in crate::tests) fn settings_text(cx: &mut TestAppContext, key: &str) -> String {

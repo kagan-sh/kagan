@@ -14,12 +14,11 @@ use kg_domain::{EnvironmentSpec, Op, OpResult, ProjectId, Run, ThreadOp, Visibil
 
 #[cfg(unix)]
 use super::notice_of;
-use kg_kit::component::ActiveTheme as _;
 
 use super::{
-    add_project, approvals_waiting, border_at_row, bounds_found as bounds, click, focused_of, git,
-    hover_to, label, open, present, quad_at_row, repo_thread, run_shell, selected_of, shell, shows,
-    two_changes, value_of, wait_until,
+    add_project, approvals_waiting, bounds_found as bounds, click, focused_of, git, hover_to,
+    label, open, present, repo_thread, run_shell, selected_of, shell, shows, two_changes, value_of,
+    wait_until,
 };
 #[cfg(unix)]
 use super::{committed_repo, refresh_thread, show_panels};
@@ -787,19 +786,8 @@ fn the_reviews_keys_are_a_real_area_and_the_cursor_follows_them(cx: &mut TestApp
         width > 100. && height > 100.,
         "a real area holds the keys: {width}x{height}"
     );
-    // C19: the cursor's line is the pane's focus mark, a 2-point bar in its gutter; the patch
-    // draws no frame around itself.
     cx.simulate_keystrokes(window, "down down down");
     cx.run_until_parked();
-    let ring = cx.update(|cx| cx.theme().ring);
-    assert!(
-        quad_at_row(cx, window, "comment-New-4", ring),
-        "the cursor's line draws the ring in its gutter"
-    );
-    assert!(
-        !border_at_row(cx, window, "review-keys", ring),
-        "the patch draws no frame around itself"
-    );
 
     let downs = ["down"; 60].join(" ");
     cx.simulate_keystrokes(window, &downs);

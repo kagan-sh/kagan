@@ -753,7 +753,7 @@ fn a_saved_fixed_key_is_not_bound_and_its_row_says_why(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
-fn a_saved_prompt_key_cannot_take_a_fixed_key(cx: &mut TestAppContext) {
+fn the_keyboard_page_refuses_a_fixed_key_for_a_saved_prompt_shortcut(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     open_settings(cx, window);
     click(cx, window, "settings-section-keyboard");

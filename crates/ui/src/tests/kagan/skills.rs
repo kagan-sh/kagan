@@ -2,6 +2,7 @@ use gpui::{AnyWindowHandle, AppContext as _, Entity, TestAppContext, px, size};
 use kg_core::Workspace;
 
 use crate::kagan::Kagan;
+use crate::tests::kagan::tab_to;
 use crate::tests::kagan::{
     bounds_of, chord, click, focused_name, focused_of, grid_text, hint_of, label, open, present,
     press_key, scroll_form_to_end, shell, shows, value_of, wait_for_screen, wait_until,
@@ -30,17 +31,6 @@ fn write_user_skill(data: &std::path::Path, name: &str) {
         format!("---\nname: {name}\ndescription: A user skill.\n---\n\nDo it.\n"),
     )
     .unwrap();
-}
-
-fn tab_to(cx: &mut TestAppContext, window: AnyWindowHandle, control: &str) {
-    for _ in 0..8 {
-        if focused_of(cx, window, control) == Some(true) {
-            return;
-        }
-        cx.simulate_keystrokes(window, "tab");
-        cx.run_until_parked();
-    }
-    panic!("Tab never reached {control}");
 }
 
 #[gpui::test]

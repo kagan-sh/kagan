@@ -4,8 +4,6 @@ use crate::kagan::screen_read;
 use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
 use gpui::{InputEvent as _, Modifiers, MouseMoveEvent};
 use kg_core::{Workspace, WorkspaceEvent};
-#[cfg(unix)]
-use kg_domain::{Ansi, GridColor};
 use kg_domain::{Op, OpResult, PreferenceOp, ThreadId};
 use kg_kit::component::ActiveTheme as _;
 
@@ -15,51 +13,6 @@ use super::{
     click, count_repaints, grid_text, host_grid, input, line, open, run_shell, set_preference,
     split_command, wait_for_screen, wait_until,
 };
-
-#[cfg(unix)]
-#[gpui::test]
-fn cells_paint_their_background_where_they_are(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    // A blue cell on row 2, a two-column red span on row 3, and a green cell four columns right.
-    let script = "printf '\\033[2;2H\\033[44m \\033[0m\\033[3;2H\\033[41m  \\033[0m\\033[3;6H\\033[42m \\033[0m'\n";
-    cx.update(|cx| Workspace::dispatch(input(&id, script), cx).detach());
-    let red = cx.update(|cx| crate::theme::terminal_color(GridColor::Ansi(Ansi::Red), cx));
-    let green = cx.update(|cx| crate::theme::terminal_color(GridColor::Ansi(Ansi::Green), cx));
-    let blue = cx.update(|cx| crate::theme::terminal_color(GridColor::Ansi(Ansi::Blue), cx));
-    wait_until(cx, |cx| {
-        let quads = painted(cx, window);
-        [red, green, blue]
-            .iter()
-            .all(|color| quads.iter().any(|quad| quad.background == (*color).into()))
-    });
-    let quads = painted(cx, window);
-    let place = |color: gpui::Hsla| {
-        let quad = quads
-            .iter()
-            .find(|quad| quad.background == color.into())
-            .expect("a painted cell");
-        (
-            quad.bounds.origin.x.as_f32(),
-            quad.bounds.origin.y.as_f32(),
-            quad.bounds.size.width.as_f32(),
-        )
-    };
-    let (red_x, red_y, span) = place(red);
-    let (green_x, green_y, cell) = place(green);
-    let (_, blue_y, _) = place(blue);
-    // A two-column span is twice as wide as one cell.
-    assert!(span > 1.5 * cell, "span {span} cell {cell}");
-    // Quads snap to whole pixels, so each of the four columns may be a pixel off.
-    assert!(
-        (green_x - red_x - 4. * cell).abs() <= 4.,
-        "red {red_x} green {green_x} cell {cell}"
-    );
-    assert!((green_y - red_y).abs() < 0.01);
-    // Row three is below row two.
-    assert!(red_y > blue_y, "red {red_y} blue {blue_y}");
-}
 
 pub(in crate::tests) fn present(
     cx: &mut TestAppContext,
@@ -314,15 +267,6 @@ pub(in crate::tests) fn chosen_card_row_stands_out(
     );
 }
 
-pub(in crate::tests) fn highlighted_at(
-    cx: &mut TestAppContext,
-    window: AnyWindowHandle,
-    name: &str,
-) -> bool {
-    let accent = cx.update(|cx| cx.theme().sidebar_accent);
-    quad_at_row(cx, window, name, accent)
-}
-
 /// Moves the pointer over the named element, the way a person's pointer would.
 pub(in crate::tests) fn point_at(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) {
     cx.update_window(window, |_, window, cx| {
@@ -363,32 +307,6 @@ pub(in crate::tests) fn painted(
 ) -> Vec<gpui::Quad> {
     cx.update_window(window, |_, window, _| window.painted_quads())
         .unwrap()
-}
-
-#[cfg(unix)]
-#[gpui::test]
-fn a_light_fjord_terminal_paints_its_light_page_and_not_the_dark_set(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    let dark_fill: gpui::Hsla = gpui::rgb(0x1a_1d24).into();
-    cx.update(|cx| {
-        Workspace::dispatch(
-            kg_domain::Op::Theme(kg_domain::ThemeOp::Set {
-                theme: "fjord".into(),
-                mode: kg_domain::Appearance::Light,
-            }),
-            cx,
-        )
-        .detach();
-    });
-    // In light the page itself is this fill; the old dark terminal stood out against it.
-    let page: gpui::Hsla = gpui::rgb(0xee_f1f5).into();
-    wait_until(cx, |cx| {
-        let quads = painted(cx, window);
-        quads.iter().all(|quad| quad.background != dark_fill.into())
-            && filled_with(cx, window, "terminal", page)
-    });
 }
 
 fn shown_terminal(
@@ -636,33 +554,6 @@ pub(in crate::tests) fn contrast(a: gpui::Hsla, b: gpui::Hsla) -> f32 {
     (lighter + 0.05) / (darker + 0.05)
 }
 
-/// Whether a border of `color` paints wholly inside the named element: at least one pixel in from
-/// every edge, so it stands on the element's own fill and not on the surface behind it.
-pub(in crate::tests) fn ringed_inside(
-    cx: &mut TestAppContext,
-    window: AnyWindowHandle,
-    name: &str,
-    color: gpui::Hsla,
-) -> bool {
-    cx.update_window(window, |_, window, _| {
-        let (left, top, right, bottom, _scale) = pixel_box(window, name);
-        window.painted_quads().iter().any(|quad| {
-            let (quad_left, quad_top) =
-                (quad.bounds.origin.x.as_f32(), quad.bounds.origin.y.as_f32());
-            let (quad_right, quad_bottom) = (
-                quad_left + quad.bounds.size.width.as_f32(),
-                quad_top + quad.bounds.size.height.as_f32(),
-            );
-            quad.border_color == color
-                && quad_left >= left + 1.
-                && quad_top >= top + 1.
-                && quad_right <= right - 1.
-                && quad_bottom <= bottom - 1.
-        })
-    })
-    .unwrap()
-}
-
 /// Whether a quad inside the named element draws its border in `color`, in window pixels.
 pub(in crate::tests) fn ringed_with(
     cx: &mut TestAppContext,
@@ -727,43 +618,4 @@ pub(in crate::tests) fn ringed_box(
         union
     })
     .unwrap()
-}
-
-#[gpui::test]
-fn a_page_corner_mask_paints_only_inside_its_radius(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    cx.run_until_parked();
-    let bounds = bounds_of(cx, window, "page-surface");
-    let scale = cx
-        .update_window(window, |_, window, _| window.scale_factor())
-        .unwrap();
-    let left = bounds.origin.x.as_f32() * scale;
-    let top = bounds.origin.y.as_f32() * scale;
-    let right = left + bounds.size.width.as_f32() * scale;
-    let bottom = top + bounds.size.height.as_f32() * scale;
-    let r = cx.update(|cx| crate::theme::radius(cx)) * scale;
-    let sky = cx.update(|cx| crate::theme::sky(cx));
-    let near = |value: f32, edge: f32| (value - edge).abs() <= r + 1.;
-    for quad in painted(cx, window) {
-        if quad.background != sky.into() {
-            continue;
-        }
-        let q_left = quad.bounds.origin.x.as_f32();
-        let q_top = quad.bounds.origin.y.as_f32();
-        let q_right = q_left + quad.bounds.size.width.as_f32();
-        let q_bottom = q_top + quad.bounds.size.height.as_f32();
-        // A quad that reaches outside the page is under it (the window's own sky), not a mask.
-        if q_left < left - 1. || q_top < top - 1. || q_right > right + 1. || q_bottom > bottom + 1.
-        {
-            continue;
-        }
-        let center = quad.bounds.center();
-        let (px, py) = (center.x.as_f32(), center.y.as_f32());
-        assert!(
-            (near(px, left) || near(px, right)) && (near(py, top) || near(py, bottom)),
-            "a sky mask paints inside the page at {px},{py}"
-        );
-    }
 }

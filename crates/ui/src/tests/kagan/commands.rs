@@ -19,8 +19,8 @@ fn a_plugin_key_command_opens_a_thread_and_a_panel_and_runs(cx: &mut TestAppCont
     let (kagan, window, _data) = open_with_plugins_then(cx, install_navigator);
     cx.simulate_window_resize(window, size(px(1400.), px(900.)));
     cx.run_until_parked();
-    let first = run_shell(cx);
-    let _second = run_shell(cx);
+    let first = crate::tests::kagan::seed_idle_thread(cx);
+    let _second = crate::tests::kagan::seed_idle_thread(cx);
     click(cx, window, &format!("thread-{}", first.0));
     wait_until(cx, |cx| {
         cx.update(|cx| kagan.read(cx).shown_thread(cx)) == Some(first.clone())
@@ -195,7 +195,7 @@ fn on_windows_a_plugin_key_that_bigger_takes_is_not_bound(cx: &mut TestAppContex
 fn plugin_keys_follow_a_reload_and_a_changed_window_shortcut(cx: &mut TestAppContext) {
     let (kagan, window, _data) = open_with_plugins_then(cx, install_navigator);
     cx.run_until_parked();
-    let thread = run_shell(cx);
+    let thread = crate::tests::kagan::seed_idle_thread(cx);
     run_op(
         cx,
         Op::Plugin(PluginOp::Reload {
