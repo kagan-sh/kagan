@@ -2,7 +2,7 @@ use std::{
     collections::{BTreeMap, HashMap, HashSet, VecDeque},
     fmt,
     sync::{
-        Arc, Mutex, Once, Weak,
+        Arc, Mutex, MutexGuard, Once, Weak,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
 };
@@ -126,6 +126,81 @@ struct PendingSync {
     forgotten: VecDeque<ThreadId>,
 }
 
+#[derive(Default)]
+struct SessionState {
+    outbound: Outbound,
+    present: Option<Sender<()>>,
+    event_stop: Option<Sender<()>>,
+    topics: Topics,
+    sync: PendingSync,
+    threads: ThreadDelivery,
+    used_receipts: HashSet<[u8; 64]>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Enqueue {
+    Queued,
+    Coalesced,
+    Rejected,
+    Overflow,
+}
+
+impl SessionState {
+    fn queue(
+        &mut self,
+        key: Option<CoalesceKey>,
+        frame: &impl Serialize,
+        workspace: Option<WorkspaceState>,
+    ) -> Enqueue {
+        let Ok(mut line) = encode_line(frame) else {
+            return Enqueue::Rejected;
+        };
+        line.push('\n');
+        if self.outbound.closed {
+            return Enqueue::Rejected;
+        }
+        if let Some(key) = &key
+            && let Some(queued) = self
+                .outbound
+                .queue
+                .iter_mut()
+                .find(|queued| queued.key.as_ref() == Some(key))
+        {
+            queued.line = line;
+            return Enqueue::Coalesced;
+        }
+        if self.outbound.queue.len() >= OUTBOUND {
+            return Enqueue::Overflow;
+        }
+        self.outbound.queue.push_back(Queued {
+            key,
+            line,
+            workspace,
+        });
+        Enqueue::Queued
+    }
+}
+
+fn send_thread_event(state: &mut SessionState, event: &Event) -> Enqueue {
+    if let Some(last) = state.threads.cursors.get_mut(&event.thread_id)
+        && event.seq <= *last
+    {
+        return Enqueue::Rejected;
+    }
+    let frame = HostFrame::Event(HostEvent::ThreadEvent {
+        thread_id: event.thread_id.clone(),
+        event: Box::new(event.clone()),
+    });
+    let outcome = state.queue(None, &frame, None);
+    if matches!(outcome, Enqueue::Queued | Enqueue::Coalesced) {
+        state
+            .threads
+            .cursors
+            .insert(event.thread_id.clone(), event.seq);
+    }
+    outcome
+}
+
 #[derive(Clone, Debug, Default)]
 pub(super) struct SessionPeer {
     pub(super) device_id: Option<DeviceId>,
@@ -247,18 +322,12 @@ impl ActiveSessions {
 }
 
 pub(super) struct Session {
-    outbound: Mutex<Outbound>,
+    state: Mutex<SessionState>,
     wake: Sender<()>,
     cancel: watch::Sender<bool>,
     closed: AtomicBool,
     disconnect_once: Once,
-    present: Mutex<Option<Sender<()>>>,
-    event_stop: Mutex<Option<Sender<()>>>,
     pub(super) gone: Receiver<()>,
-    pub(super) topics: Mutex<Topics>,
-    sync: Mutex<PendingSync>,
-    threads: Mutex<ThreadDelivery>,
-    used_receipts: Mutex<HashSet<[u8; 64]>>,
     dirty: Arc<DirtyScreens>,
     in_flight: AtomicUsize,
     permissions: Permissions,
@@ -281,18 +350,16 @@ impl Session {
         let (dirty_signal, dirty_rx) = async_channel::bounded::<()>(1);
         let dirty = Arc::new(DirtyScreens::new(dirty_signal));
         let session = Arc::new(Self {
-            outbound: Mutex::new(Outbound::default()),
+            state: Mutex::new(SessionState {
+                present: Some(present),
+                event_stop: Some(event_stop),
+                ..SessionState::default()
+            }),
             wake,
             cancel,
             closed: AtomicBool::new(false),
             disconnect_once: Once::new(),
-            present: Mutex::new(Some(present)),
-            event_stop: Mutex::new(Some(event_stop)),
             gone,
-            topics: Mutex::new(Topics::default()),
-            sync: Mutex::new(PendingSync::default()),
-            threads: Mutex::new(ThreadDelivery::default()),
-            used_receipts: Mutex::new(HashSet::new()),
             dirty: Arc::clone(&dirty),
             in_flight: AtomicUsize::new(0),
             permissions: options.permissions,
@@ -375,25 +442,35 @@ impl Session {
         self.peer.device_id.is_some()
     }
 
+    fn lock_state(&self) -> MutexGuard<'_, SessionState> {
+        kg_process::lock(&self.state)
+    }
+
+    fn finish_enqueue(&self, outcome: Enqueue) -> bool {
+        match outcome {
+            Enqueue::Queued => {
+                let _ = self.wake.try_send(());
+                true
+            }
+            Enqueue::Coalesced => true,
+            Enqueue::Rejected => false,
+            Enqueue::Overflow => {
+                self.disconnect();
+                false
+            }
+        }
+    }
+
     pub(super) fn subscribed(&self, topic: &Topic) -> bool {
-        kg_process::lock(&self.topics).contains(topic)
+        self.lock_state().topics.contains(topic)
     }
 
     pub(super) fn has_topics(&self) -> bool {
-        kg_process::lock(&self.topics).total() > 0
-    }
-
-    pub(super) fn forget_terminal(&self, thread_id: &ThreadId) {
-        {
-            let mut sync = kg_process::lock(&self.sync);
-            sync.grids.retain(|(thread, _), _| thread != thread_id);
-            sync.forgotten.push_back(thread_id.clone());
-        }
-        let _ = self.wake.try_send(());
+        self.lock_state().topics.total() > 0
     }
 
     pub(super) fn outbound_len(&self) -> usize {
-        kg_process::lock(&self.outbound).queue.len()
+        self.lock_state().outbound.queue.len()
     }
 
     pub(super) fn screen_dirty(&self, thread_id: &ThreadId, terminal: Option<u32>) {
@@ -406,7 +483,7 @@ impl Session {
         if self.is_closed() {
             return;
         }
-        kg_process::lock(&self.sync).workspace = Some(workspace);
+        self.lock_state().sync.workspace = Some(workspace);
         let _ = self.wake.try_send(());
     }
 
@@ -414,7 +491,8 @@ impl Session {
         if self.is_closed() {
             return;
         }
-        kg_process::lock(&self.sync)
+        self.lock_state()
+            .sync
             .grids
             .insert((thread_id, terminal), grid);
         let _ = self.wake.try_send(());
@@ -427,134 +505,148 @@ impl Session {
         base: u64,
         replay: bool,
     ) -> Option<Vec<ThreadReplay>> {
-        let mut set = kg_process::lock(&self.topics);
+        let mut state = self.lock_state();
         for topic in topics {
-            set.insert(topic);
-            if set.total() > super::MAX_TOPICS {
+            state.topics.insert(topic);
+            if state.topics.total() > super::MAX_TOPICS {
                 return None;
             }
         }
-        let mut threads = kg_process::lock(&self.threads);
         let mut jobs = Vec::new();
         for id in thread_ids {
-            threads
+            state
+                .threads
                 .cursors
                 .entry(id.clone())
                 .and_modify(|cursor| *cursor = (*cursor).max(base))
                 .or_insert(base);
             if replay {
-                threads.next_generation = threads.next_generation.wrapping_add(1);
-                let generation = threads.next_generation;
-                threads.replaying.insert(id.clone(), generation);
-                threads.deferred.remove(id);
+                state.threads.next_generation = state.threads.next_generation.wrapping_add(1);
+                let generation = state.threads.next_generation;
+                state.threads.replaying.insert(id.clone(), generation);
+                state.threads.deferred.remove(id);
                 jobs.push(ThreadReplay {
                     thread_id: id.clone(),
-                    after: threads.cursors.get(id).copied().unwrap_or(base),
+                    after: state.threads.cursors.get(id).copied().unwrap_or(base),
                     generation,
                 });
             } else {
-                threads.replaying.remove(id);
-                threads.deferred.remove(id);
+                state.threads.replaying.remove(id);
+                state.threads.deferred.remove(id);
             }
         }
         Some(jobs)
     }
 
-    pub(super) fn clear_thread_delivery(&self, id: &ThreadId) {
-        let mut threads = kg_process::lock(&self.threads);
-        threads.cursors.remove(id);
-        threads.replaying.remove(id);
-        threads.deferred.remove(id);
-    }
-
-    fn send_thread_event_locked(&self, threads: &mut ThreadDelivery, event: &Event) -> bool {
-        if let Some(last) = threads.cursors.get_mut(&event.thread_id)
-            && event.seq <= *last
+    pub(super) fn unsubscribe(&self, topics: Vec<Topic>) {
+        let mut wake = false;
         {
-            return false;
+            let mut state = self.lock_state();
+            for topic in topics {
+                match &topic {
+                    Topic::TerminalScreen { thread_id } => {
+                        if state.topics.screen(thread_id) {
+                            state
+                                .sync
+                                .grids
+                                .retain(|(thread, _), _| thread != thread_id);
+                            state.sync.forgotten.push_back(thread_id.clone());
+                            wake = true;
+                        }
+                    }
+                    Topic::ThreadEvents { thread_id } => {
+                        state.threads.cursors.remove(thread_id);
+                        state.threads.replaying.remove(thread_id);
+                        state.threads.deferred.remove(thread_id);
+                    }
+                    _ => {}
+                }
+                state.topics.remove(topic);
+            }
         }
-        let sent = self.send(&HostFrame::Event(HostEvent::ThreadEvent {
-            thread_id: event.thread_id.clone(),
-            event: Box::new(event.clone()),
-        }));
-        if sent {
-            threads.cursors.insert(event.thread_id.clone(), event.seq);
+        if wake {
+            let _ = self.wake.try_send(());
         }
-        sent
     }
 
     pub(super) fn deliver_thread_event(&self, event: &Event) -> bool {
-        let overflow = {
-            let topics = kg_process::lock(&self.topics);
+        let outcome = {
+            let mut state = self.lock_state();
             let topic = Topic::ThreadEvents {
                 thread_id: event.thread_id.clone(),
             };
-            if !topics.contains(&topic) {
+            if !state.topics.contains(&topic) {
                 return false;
             }
-            let mut threads = kg_process::lock(&self.threads);
-            if threads.replaying.contains_key(&event.thread_id) {
-                let deferred = threads.deferred.entry(event.thread_id.clone()).or_default();
+            if state.threads.replaying.contains_key(&event.thread_id) {
+                let deferred = state
+                    .threads
+                    .deferred
+                    .entry(event.thread_id.clone())
+                    .or_default();
                 if deferred.len() >= MAX_DEFERRED_EVENTS {
-                    true
+                    Enqueue::Overflow
                 } else {
                     deferred.push(event.clone());
-                    false
+                    return true;
                 }
             } else {
-                return self.send_thread_event_locked(&mut threads, event);
+                send_thread_event(&mut state, event)
             }
         };
-        if overflow {
-            self.disconnect();
-            return false;
-        }
-        true
+        self.finish_enqueue(outcome)
     }
 
     pub(super) fn emit_replay_event(&self, event: &Event, generation: u64) -> ReplayEmit {
-        let topics = kg_process::lock(&self.topics);
-        let topic = Topic::ThreadEvents {
-            thread_id: event.thread_id.clone(),
+        let outcome = {
+            let mut state = self.lock_state();
+            let topic = Topic::ThreadEvents {
+                thread_id: event.thread_id.clone(),
+            };
+            if !state.topics.contains(&topic)
+                || state.threads.replaying.get(&event.thread_id).copied() != Some(generation)
+            {
+                return ReplayEmit::Stale;
+            }
+            send_thread_event(&mut state, event)
         };
-        if !topics.contains(&topic) {
-            return ReplayEmit::Stale;
-        }
-        let mut threads = kg_process::lock(&self.threads);
-        if threads.replaying.get(&event.thread_id).copied() != Some(generation) {
-            return ReplayEmit::Stale;
-        }
-        if self.send_thread_event_locked(&mut threads, event) {
-            ReplayEmit::Sent
-        } else {
-            ReplayEmit::Skipped
+        match outcome {
+            Enqueue::Queued | Enqueue::Coalesced => {
+                self.finish_enqueue(outcome);
+                ReplayEmit::Sent
+            }
+            Enqueue::Rejected => ReplayEmit::Skipped,
+            Enqueue::Overflow => {
+                self.finish_enqueue(outcome);
+                ReplayEmit::Skipped
+            }
         }
     }
 
     pub(super) fn take_deferred_replay(&self, id: &ThreadId, generation: u64) -> DeferredReplay {
-        let mut threads = kg_process::lock(&self.threads);
-        if threads.replaying.get(id).copied() != Some(generation) {
+        let mut state = self.lock_state();
+        if state.threads.replaying.get(id).copied() != Some(generation) {
             return DeferredReplay::Stale;
         }
-        if let Some(deferred) = threads.deferred.remove(id)
+        if let Some(deferred) = state.threads.deferred.remove(id)
             && !deferred.is_empty()
         {
             return DeferredReplay::Events(deferred);
         }
-        threads.replaying.remove(id);
+        state.threads.replaying.remove(id);
         DeferredReplay::Done
     }
 
     pub(super) fn abort_replay(&self, id: &ThreadId, generation: u64) {
-        let mut threads = kg_process::lock(&self.threads);
-        if threads.replaying.get(id).copied() == Some(generation) {
-            threads.replaying.remove(id);
-            threads.deferred.remove(id);
+        let mut state = self.lock_state();
+        if state.threads.replaying.get(id).copied() == Some(generation) {
+            state.threads.replaying.remove(id);
+            state.threads.deferred.remove(id);
         }
     }
 
     pub(super) fn screen_subscribed(&self, thread_id: &ThreadId) -> bool {
-        kg_process::lock(&self.topics).screen(thread_id)
+        self.lock_state().topics.screen(thread_id)
     }
 
     pub(super) fn claim_receipt(&self, signature: &str) -> bool {
@@ -564,11 +656,11 @@ impl Session {
         let Ok(signature) = <[u8; 64]>::try_from(bytes.as_slice()) else {
             return false;
         };
-        let mut used = kg_process::lock(&self.used_receipts);
-        if used.len() >= MAX_USED_RECEIPTS {
+        let mut state = self.lock_state();
+        if state.used_receipts.len() >= MAX_USED_RECEIPTS {
             return false;
         }
-        used.insert(signature)
+        state.used_receipts.insert(signature)
     }
 
     pub(super) fn is_closed(&self) -> bool {
@@ -607,46 +699,22 @@ impl Session {
         if self.is_closed() {
             return false;
         }
-        let Ok(mut line) = encode_line(frame) else {
-            return false;
-        };
-        line.push('\n');
-        let mut outbound = kg_process::lock(&self.outbound);
-        if outbound.closed {
-            return false;
-        }
-        if let Some(key) = &key
-            && let Some(queued) = outbound
-                .queue
-                .iter_mut()
-                .find(|queued| queued.key.as_ref() == Some(key))
-        {
-            queued.line = line;
-            return true;
-        }
-        if outbound.queue.len() >= OUTBOUND {
-            drop(outbound);
-            self.disconnect();
-            return false;
-        }
-        outbound.queue.push_back(Queued {
-            key,
-            line,
-            workspace,
-        });
-        drop(outbound);
-        let _ = self.wake.try_send(());
-        true
+        let outcome = self.lock_state().queue(key, frame, workspace);
+        self.finish_enqueue(outcome)
     }
 
     pub(super) fn disconnect(&self) {
         self.closed.store(true, Ordering::Release);
         self.disconnect_once.call_once(|| {
-            kg_process::lock(&self.outbound).closed = true;
+            let (present, event_stop) = {
+                let mut state = self.lock_state();
+                state.outbound.closed = true;
+                (state.present.take(), state.event_stop.take())
+            };
+            drop(present);
+            drop(event_stop);
             self.cancel.send_replace(true);
             self.wake.close();
-            drop(kg_process::lock(&self.present).take());
-            drop(kg_process::lock(&self.event_stop).take());
             self.dirty.close();
         });
         if let (Some(active), Some(device_id)) = (&self.active, self.peer.device_id) {
@@ -665,24 +733,21 @@ impl writer::WriterSession for Session {
     }
 
     fn writer_next(&self) -> Option<writer::WriteItem> {
-        {
-            let mut outbound = kg_process::lock(&self.outbound);
-            if let Some(queued) = outbound.queue.pop_front() {
-                return Some(writer::WriteItem::Frame {
-                    line: queued.line,
-                    workspace: queued.workspace,
-                });
-            }
+        let mut state = self.lock_state();
+        if let Some(queued) = state.outbound.queue.pop_front() {
+            return Some(writer::WriteItem::Frame {
+                line: queued.line,
+                workspace: queued.workspace,
+            });
         }
-        let mut sync = kg_process::lock(&self.sync);
-        if let Some(thread_id) = sync.forgotten.pop_front() {
+        if let Some(thread_id) = state.sync.forgotten.pop_front() {
             return Some(writer::WriteItem::ForgetTerminal(thread_id));
         }
-        if let Some(workspace) = sync.workspace.take() {
+        if let Some(workspace) = state.sync.workspace.take() {
             return Some(writer::WriteItem::Workspace(workspace));
         }
-        let key = sync.grids.keys().next().cloned()?;
-        let grid = sync.grids.remove(&key)?;
+        let key = state.sync.grids.keys().next().cloned()?;
+        let grid = state.sync.grids.remove(&key)?;
         Some(writer::WriteItem::Grid {
             thread_id: key.0,
             terminal: key.1,

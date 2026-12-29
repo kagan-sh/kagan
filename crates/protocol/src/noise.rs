@@ -7,10 +7,18 @@ use zeroize::Zeroizing;
 
 use crate::MAX_FRAME_BYTES;
 use crate::crypto::{Domain, SigningKeypair, VerifyingPubkey};
-use crate::encode_line;
+use crate::{FrameReader, encode_line};
 
+#[cfg(feature = "tokio")]
+mod async_io;
 mod cipher;
 use cipher::CipherState;
+
+#[cfg(feature = "tokio")]
+pub use async_io::{
+    NoiseAsyncReader, NoiseAsyncWriter, accept_noise_async, connect_ik_async, read_handshake_frame,
+    write_handshake_frame,
+};
 
 const IK_PATTERN: &str = "Noise_IK_25519_ChaChaPoly_SHA256";
 const XX_PATTERN: &str = "Noise_XX_25519_ChaChaPoly_SHA256";
@@ -57,21 +65,28 @@ fn build_state(
     }
 }
 
+fn eof(filled: usize) -> io::Result<bool> {
+    if filled == 0 {
+        return Ok(false);
+    }
+    Err(io::Error::new(
+        io::ErrorKind::UnexpectedEof,
+        "the peer closed the connection inside a frame",
+    ))
+}
+
 fn read_exact_or_eof(stream: &mut impl Read, buf: &mut [u8]) -> io::Result<bool> {
     let mut filled = 0;
     while filled < buf.len() {
-        match stream.read(&mut buf[filled..]) {
-            Ok(0) if filled == 0 => return Ok(false),
-            Ok(0) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::UnexpectedEof,
-                    "the peer closed the connection inside a frame",
-                ));
-            }
-            Ok(read) => filled += read,
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+        let read = match stream.read(&mut buf[filled..]) {
+            Ok(read) => read,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
             Err(error) => return Err(error),
+        };
+        if read == 0 {
+            return eof(filled);
         }
+        filled += read;
     }
     Ok(true)
 }
@@ -90,6 +105,51 @@ fn read_frame(stream: &mut impl Read) -> io::Result<Option<Vec<u8>>> {
     let mut frame = vec![0u8; usize::from(u16::from_be_bytes(prefix))];
     stream.read_exact(&mut frame)?;
     Ok(Some(frame))
+}
+
+#[derive(Default)]
+struct LineState {
+    pending: Vec<u8>,
+    offset: usize,
+}
+
+impl LineState {
+    fn needs_message(&self) -> bool {
+        self.offset >= self.pending.len()
+    }
+
+    fn push(&mut self, mut message: Vec<u8>) -> bool {
+        if message.is_empty() {
+            return false;
+        }
+        if message.last() != Some(&b'\n') {
+            message.push(b'\n');
+        }
+        self.pending = message;
+        self.offset = 0;
+        true
+    }
+
+    fn next_line(&mut self, frames: &mut FrameReader) -> io::Result<Option<String>> {
+        let (take, line) = frames.take_line(&self.pending[self.offset..])?;
+        self.offset += take;
+        if self.offset >= self.pending.len() {
+            self.pending.clear();
+            self.offset = 0;
+        }
+        Ok(line)
+    }
+
+    fn finish(frames: &mut FrameReader) -> io::Result<Option<String>> {
+        frames.take_line(&[]).map(|(_, line)| line)
+    }
+}
+
+fn frame_line(frame: &impl Serialize) -> io::Result<String> {
+    let mut line = encode_line(frame)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?;
+    line.push('\n');
+    Ok(line)
 }
 
 fn write_handshake(stream: &mut impl Write, state: &mut NoiseHandshake) -> io::Result<()> {
@@ -415,6 +475,8 @@ pub struct NoiseStream<S> {
     stream: S,
     reader: NoiseReader,
     writer: NoiseWriter,
+    lines: LineState,
+    frames: FrameReader,
     handshake_hash: [u8; 32],
     remote_static: Option<[u8; 32]>,
 }
@@ -436,6 +498,8 @@ fn finish<S>(stream: S, session: NoiseSession) -> NoiseStream<S> {
         stream,
         reader,
         writer,
+        lines: LineState::default(),
+        frames: FrameReader::new(MAX_FRAME_BYTES),
         handshake_hash,
         remote_static,
     }
@@ -518,20 +582,27 @@ impl<S: Read + Write> NoiseStream<S> {
     /// # Errors
     /// Returns an I/O error when encoding, encrypting, or writing the frame fails.
     pub fn write_frame_line(&mut self, frame: &impl Serialize) -> io::Result<()> {
-        let line = encode_line(frame)
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?;
+        let line = frame_line(frame)?;
         self.write_message(line.as_bytes())
     }
 
     /// # Errors
     /// Returns an I/O error when reading or decrypting fails or the line is not UTF-8.
     pub fn read_frame_line(&mut self) -> io::Result<Option<String>> {
-        let Some(bytes) = self.read_message(MAX_FRAME_BYTES.saturating_add(2))? else {
-            return Ok(None);
-        };
-        String::from_utf8(bytes)
-            .map(Some)
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+        loop {
+            if self.lines.needs_message() {
+                let limit = self.frames.max_frame_bytes().saturating_add(2);
+                let Some(message) = self.read_message(limit)? else {
+                    return LineState::finish(&mut self.frames);
+                };
+                if !self.lines.push(message) {
+                    continue;
+                }
+            }
+            if let Some(line) = self.lines.next_line(&mut self.frames)? {
+                return Ok(Some(line));
+            }
+        }
     }
 
     #[cfg(test)]

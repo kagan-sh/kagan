@@ -95,20 +95,38 @@ fn capture_ui_jobs(
     jobs
 }
 
-#[kg_test]
-async fn a_local_preview_asks_the_host_window_for_its_tab(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
+async fn show_preview(
+    fixture: &Fixture,
+    cx: &mut TestAppContext,
+    remote: bool,
+) -> (
+    ThreadId,
+    std::sync::Arc<std::sync::Mutex<Vec<crate::UiJob>>>,
+) {
     std::fs::write(fixture.dir.path().join("notes.txt"), "one\n").unwrap();
-    let thread = preview_thread(&fixture, cx).await;
-    let jobs = capture_ui_jobs(&fixture, cx);
+    let thread = preview_thread(fixture, cx).await;
+    let jobs = capture_ui_jobs(fixture, cx);
     let (_gone, gone) = async_channel::bounded::<()>(1);
     let socket = Op::Preview(PreviewOp::Show {
         thread_id: Some(thread.clone()),
         path: "notes.txt".into(),
     });
-    cx.update(|cx| crate::Workspace::dispatch_for(socket, Some(crate::Requester::new(gone)), cx))
+    let requester = crate::Requester::new(gone);
+    let requester = if remote {
+        requester.remote()
+    } else {
+        requester
+    };
+    cx.update(|cx| crate::Workspace::dispatch_for(socket, Some(requester), cx))
         .await
         .unwrap();
+    (thread, jobs)
+}
+
+#[kg_test]
+async fn a_local_preview_asks_the_host_window_for_its_tab(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let (thread, jobs) = show_preview(&fixture, cx, false).await;
     let shown = jobs.lock().unwrap().clone();
     assert!(
         matches!(
@@ -123,19 +141,7 @@ async fn a_local_preview_asks_the_host_window_for_its_tab(cx: &mut TestAppContex
 #[kg_test]
 async fn a_remote_preview_never_asks_the_host_window_for_a_tab(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    std::fs::write(fixture.dir.path().join("notes.txt"), "one\n").unwrap();
-    let thread = preview_thread(&fixture, cx).await;
-    let jobs = capture_ui_jobs(&fixture, cx);
-    let (_gone, gone) = async_channel::bounded::<()>(1);
-    let socket = Op::Preview(PreviewOp::Show {
-        thread_id: Some(thread.clone()),
-        path: "notes.txt".into(),
-    });
-    cx.update(|cx| {
-        crate::Workspace::dispatch_for(socket, Some(crate::Requester::new(gone).remote()), cx)
-    })
-    .await
-    .unwrap();
+    let (thread, jobs) = show_preview(&fixture, cx, true).await;
     preview(Some(&thread), "notes.txt", cx).await.unwrap();
     assert!(jobs.lock().unwrap().is_empty());
 }

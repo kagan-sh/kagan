@@ -927,31 +927,7 @@ async fn control_frame(session: &Arc<Session>, host: &Arc<dyn Host>, frame: Clie
             }
         }
         ClientFrame::Unsubscribe { topics } => {
-            let mut removed_terminals = Vec::new();
-            let mut removed_threads = Vec::new();
-            {
-                let mut set = kg_process::lock(&session.topics);
-                for topic in topics {
-                    match &topic {
-                        Topic::TerminalScreen { thread_id } => {
-                            if set.screen(thread_id) {
-                                removed_terminals.push(thread_id.clone());
-                            }
-                        }
-                        Topic::ThreadEvents { thread_id } => {
-                            removed_threads.push(thread_id.clone());
-                        }
-                        _ => {}
-                    }
-                    set.remove(topic);
-                }
-            }
-            for thread_id in removed_threads {
-                session.clear_thread_delivery(&thread_id);
-            }
-            for thread_id in removed_terminals {
-                session.forget_terminal(&thread_id);
-            }
+            session.unsubscribe(topics);
         }
         _ => {}
     }

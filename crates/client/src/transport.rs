@@ -406,7 +406,6 @@ impl Supervisor {
     fn install(&mut self, parts: ConnectionParts) {
         let ConnectionParts {
             receiver,
-            write,
             writer,
             handshake_hash,
             host_id,
@@ -414,7 +413,7 @@ impl Supervisor {
         let (event_tx, events) = mpsc::unbounded_channel();
         let (writer_tx, writer_rx) = mpsc::unbounded_channel();
         let reader = tokio::spawn(reader_task(receiver, event_tx.clone()));
-        let writer_task = tokio::spawn(writer_task(write, writer, writer_rx, event_tx));
+        let writer_task = tokio::spawn(writer_task(writer, writer_rx, event_tx));
         self.connection = Some(Connection {
             writer: writer_tx,
             events,

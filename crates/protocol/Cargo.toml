@@ -15,7 +15,11 @@ serde_json.workspace = true
 sha2.workspace = true
 snow.workspace = true
 thiserror.workspace = true
+tokio = { workspace = true, features = ["io-util"], optional = true }
 zeroize.workspace = true
+
+[features]
+tokio = ["dep:tokio"]
 
 [lints]
 workspace = true
