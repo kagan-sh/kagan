@@ -7,7 +7,7 @@ pub(super) use crate::tests::acp_common::{
     wait_for_users, waiting, write_initialize,
 };
 #[cfg(unix)]
-pub(super) use crate::tests::acp_common::{model_choice, steer_text};
+pub(super) use crate::tests::acp_extras::{model_choice, steer_text};
 use crate::tests::test_support::{TestAppContext, kg_test};
 use kg_domain::*;
 use serde_json::{Value, json};

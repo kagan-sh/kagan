@@ -10,12 +10,19 @@ pub(crate) const FAKE_AGENT_TEST: &str = "tests::acp::fake_agent";
 
 #[path = "../tests/common/acp.rs"]
 mod acp_common;
+#[cfg(unix)]
+#[path = "../tests/common/acp_extras.rs"]
+mod acp_extras;
 #[path = "../tests/common/acp_shared.rs"]
 mod acp_shared;
 #[path = "../tests/common/mod.rs"]
 mod common;
+#[path = "../tests/common/process.rs"]
+mod process_common;
 #[path = "../tests/common/public.rs"]
 mod public_common;
+#[path = "../tests/common/screen.rs"]
+mod screen_common;
 
 #[cfg(test)]
 pub(crate) use crate::test_support;
@@ -60,16 +67,21 @@ use crate::tests::test_support::kg_test;
 use kg_domain::*;
 use serde_json::json;
 
+#[cfg(unix)]
+pub(crate) use acp_extras::{busy_of, expect_threads, read_json, worktree_run};
 pub(crate) use acp_shared::*;
+#[cfg(unix)]
+pub(crate) use common::open_at;
 pub(crate) use common::{
-    Fixture, Reap, expect_thread, git_in, op, pid_of, program, run_in, started, thread,
-    wait_for_status,
+    Fixture, expect_thread, git_in, op, program, run_in, thread, wait_for_status,
 };
 #[cfg(unix)]
-pub(crate) use common::{open_at, script};
+pub(crate) use process_common::script;
+pub(crate) use process_common::{Reap, pid_of, started};
 #[cfg(unix)]
 pub(crate) use public_common::install_plugin;
 pub(crate) use public_common::{idle_thread, wait_saved};
+pub(crate) use screen_common::{screen, screen_with};
 
 pub(crate) fn run_self(test: &str, env: &[(&str, &str)], remove: &[&str]) {
     let mut command = std::process::Command::new(std::env::current_exe().unwrap());

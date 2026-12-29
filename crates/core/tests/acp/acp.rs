@@ -8,10 +8,11 @@ use serde_json::{Value, json};
 
 use crate::acp_common::{
     Agent, answer_question, count, dispatch_edit_sent, edit_sent, failed, fork_agent, forks_of,
-    holding, image_attachment, kagan_said, model_choice, pending_once, rows, run_fake_agent, said,
-    seconds, send, started, steer_text, turn, under, user_rows, users, wait_for_first_turn,
-    wait_for_points, wait_for_turn, wait_for_users, waiting, write_initialize,
+    holding, image_attachment, kagan_said, pending_once, rows, run_fake_agent, said, seconds, send,
+    started, turn, under, user_rows, users, wait_for_first_turn, wait_for_points, wait_for_turn,
+    wait_for_users, waiting, write_initialize,
 };
+use crate::acp_extras::{model_choice, steer_text};
 use crate::{
     Fixture, agent_said, alive, archive, ask_options, assert_quit_leaves_the_turn, drive, ended,
     events, expect_project, expect_thread, finish_quit, gone, kinds_of, op, read_json, stop,

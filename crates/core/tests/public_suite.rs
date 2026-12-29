@@ -16,15 +16,18 @@ mod tests {
 }
 
 mod common;
+#[cfg(unix)]
+#[path = "common/process.rs"]
+mod process_common;
 #[path = "common/public.rs"]
 mod public_common;
 #[path = "common/suite.rs"]
 mod suite_common;
 
-#[cfg(unix)]
-use common::script;
-use common::{Fixture, expect_thread, git_in, op, program, started, wait_for_status};
+use common::{Fixture, expect_thread, git_in, op, program, wait_for_status};
 use kg_domain::{Plugin, PluginId};
+#[cfg(unix)]
+use process_common::{script, started};
 #[cfg(unix)]
 use public_common::install_plugin;
 use public_common::{idle_thread, wait_saved};

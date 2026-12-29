@@ -87,15 +87,6 @@ impl Agent {
     pub(crate) fn path(&self, name: &str) -> PathBuf {
         self.dir.path().join(name)
     }
-
-    // What the agent answers `session/new` or `session/load` with, besides the session id.
-    pub(crate) fn answering(&self, which: &str, answer: &Value) {
-        std::fs::write(
-            self.path(&format!("answer-{which}.json")),
-            answer.to_string(),
-        )
-        .unwrap();
-    }
 }
 
 pub(crate) async fn started(fixture: &Fixture, agent: &Agent, cx: &mut TestAppContext) -> ThreadId {
@@ -972,36 +963,6 @@ pub(crate) fn run_fake_agent() {
             _ => {}
         }
     }
-}
-
-pub(crate) async fn steer_text(id: &ThreadId, text: &str, cx: &mut TestAppContext) -> OpResult {
-    op(
-        Op::Thread(ThreadOp::Steer {
-            id: id.clone(),
-            text: Some(text.into()),
-            message: None,
-            attachments: Vec::new(),
-        }),
-        cx,
-    )
-    .await
-    .unwrap()
-}
-
-pub(crate) fn model_choice(current: &str) -> Value {
-    json!({
-        "configOptions": [{
-            "id": "model",
-            "name": "Model",
-            "category": "model",
-            "type": "select",
-            "currentValue": current,
-            "options": [
-                {"value": "sonnet", "name": "Sonnet 5.5"},
-                {"value": "opus", "name": "Opus 5.5"},
-            ],
-        }],
-    })
 }
 
 pub(crate) fn seconds(cx: &mut TestAppContext, count: u64) {

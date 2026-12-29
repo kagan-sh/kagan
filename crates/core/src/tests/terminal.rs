@@ -357,7 +357,6 @@ async fn a_terminal_thread_holds_no_waiting_messages(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
-#[cfg(unix)]
 async fn send_and_expect_echo(id: &ThreadId, text: &str, cx: &mut TestAppContext) {
     op(
         Op::Thread(ThreadOp::Send {

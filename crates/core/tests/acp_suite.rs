@@ -21,29 +21,37 @@ mod tests {
 
 #[path = "common/acp.rs"]
 mod acp_common;
+#[path = "common/acp_extras.rs"]
+mod acp_extras;
 #[path = "common/acp_shared.rs"]
 mod acp_shared;
 mod common;
+#[path = "common/process.rs"]
+mod process_common;
+#[cfg(unix)]
+#[path = "common/screen.rs"]
+mod screen_common;
 #[path = "common/suite.rs"]
 mod suite_common;
 
 use std::path::Path;
 
+use acp_extras::{busy_of, expect_threads, read_json, worktree_run};
+#[cfg(unix)]
+use acp_shared::sent_text;
 use acp_shared::{
     agent_said, alive, answer_approve, approve_pending, archive, ask_options,
-    assert_quit_leaves_the_turn, busy_of, dispatch_delete, drive, empty_repo, ended,
-    environment_of, events, expect_project, expect_threads, finish_quit, first_approval, gone,
-    kinds_of, pending, pending_delete, personal_run, read_json, stop, stop_and_wait, thread_list,
-    unarchive, wait_for, wake_shown, worktree_run,
+    assert_quit_leaves_the_turn, dispatch_delete, drive, empty_repo, ended, environment_of, events,
+    expect_project, finish_quit, first_approval, gone, kinds_of, pending, pending_delete,
+    personal_run, stop, stop_and_wait, thread_list, unarchive, wait_for, wake_shown,
 };
-#[cfg(unix)]
-use acp_shared::{screen_with, sent_text};
-#[cfg(unix)]
-use common::script;
-use common::{
-    Fixture, Result, expect_thread, op, open_at, pid_of, program, started, thread, wait_for_status,
-};
+use common::{Fixture, Result, expect_thread, op, open_at, program, thread, wait_for_status};
 use kg_domain::*;
+#[cfg(unix)]
+use process_common::script;
+use process_common::{pid_of, started};
+#[cfg(unix)]
+use screen_common::screen_with;
 use suite_common::diff_paths;
 
 #[path = "acp/acp.rs"]
