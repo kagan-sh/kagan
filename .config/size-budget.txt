@@ -4,7 +4,7 @@
 allow_expect 59
 vendor_ceiling 42959
 crate client 2547
-crate core 36108
+crate core 36119
 crate domain 6292
 crate kg 15651
 crate plugins 18279
