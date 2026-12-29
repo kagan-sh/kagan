@@ -1,15 +1,13 @@
 use gpui::{Keystroke, Modifiers};
 use kg_domain::KeyPlatform;
 
-pub(crate) fn bytes(keystroke: &Keystroke, app_cursor: bool) -> Option<String> {
+#[must_use]
+pub fn bytes(keystroke: &Keystroke, app_cursor: bool) -> Option<String> {
     bytes_on(keystroke, app_cursor, KeyPlatform::host())
 }
 
-pub(crate) fn bytes_on(
-    keystroke: &Keystroke,
-    app_cursor: bool,
-    platform: KeyPlatform,
-) -> Option<String> {
+#[must_use]
+pub fn bytes_on(keystroke: &Keystroke, app_cursor: bool, platform: KeyPlatform) -> Option<String> {
     let mods = keystroke.modifiers;
     if mods.platform {
         return None;
@@ -25,7 +23,6 @@ pub(crate) fn bytes_on(
         if let Some(text) = &keystroke.key_char {
             return Some(text.clone());
         }
-        // Windows reports AltGr as Ctrl and Alt. With no character, the chord is a control code.
         if platform != KeyPlatform::Windows {
             return None;
         }
@@ -33,7 +30,6 @@ pub(crate) fn bytes_on(
     let text = if mods.control {
         control(key)?.to_string()
     } else if mods.alt {
-        // Elsewhere Alt is Meta: the key's own character follows an Escape.
         let mut chars = key.chars();
         let (Some(c), None) = (chars.next(), chars.next()) else {
             return None;
@@ -53,8 +49,6 @@ pub(crate) fn bytes_on(
     Some(meta(mods, &text))
 }
 
-// Whether these modifiers type the character the keyboard made: Option on `macOS`, and `AltGr` on
-// Windows, which reports it as Ctrl and Alt together.
 fn types_text(mods: Modifiers, platform: KeyPlatform) -> bool {
     match platform {
         KeyPlatform::Mac => mods.alt && !mods.control,
@@ -63,8 +57,6 @@ fn types_text(mods: Modifiers, platform: KeyPlatform) -> bool {
     }
 }
 
-// Copy, paste and scroll belong to the window. Off macOS, Ctrl+Shift takes the copy and paste
-// chords, since a bare Ctrl chord goes to the program.
 fn is_window_chord(key: &str, mods: Modifiers, platform: KeyPlatform) -> bool {
     let scroll = mods.shift && matches!(key, "pageup" | "pagedown");
     let copy_paste =
@@ -158,4 +150,5 @@ fn meta(mods: Modifiers, text: &str) -> String {
 }
 
 #[cfg(test)]
+#[path = "keys_test.rs"]
 mod tests;

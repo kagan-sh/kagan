@@ -8,6 +8,7 @@
 pub mod approval;
 pub mod brand;
 pub mod chat;
+pub mod client;
 pub mod design;
 pub mod details;
 pub mod terminal;

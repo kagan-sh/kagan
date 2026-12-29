@@ -8,8 +8,9 @@ use kg_domain::{Grid, Motion, Mouse, Op, OpResult, PreferenceOp, SelectMode, Thr
 use serde_json::Value;
 
 use super::mouse::{Button, Phase, Spot};
-use super::{TerminalView, dispatch, steps};
+use super::{TerminalView, dispatch};
 use crate::terminal::events::TerminalEvent;
+use kg_ui_shared::terminal::steps;
 
 impl TerminalView {
     // A program that asked for mouse reports gets the press, unless Shift is held: then the press
@@ -136,17 +137,10 @@ impl TerminalView {
         if height <= px(0.) {
             return;
         }
-        let mut rest = self.pointer.wheel + event.delta.pixel_delta(height).y;
-        let mut lines = 0_i32;
-        while rest >= height {
-            rest -= height;
-            lines += 1;
-        }
-        while rest <= -height {
-            rest += height;
-            lines -= 1;
-        }
-        self.pointer.wheel = rest;
+        let lines = self
+            .pointer
+            .wheel
+            .lines(event.delta.pixel_delta(height).y, height);
         if lines == 0 {
             return;
         }

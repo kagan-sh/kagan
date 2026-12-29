@@ -9,6 +9,7 @@ use kg_domain::{
 use serde_json::json;
 
 use super::HostClient;
+use kg_ui_shared::client::UiClient as _;
 
 struct Listener {
     events: Vec<WorkspaceEvent>,

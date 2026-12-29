@@ -548,7 +548,7 @@ impl ChatView {
         }
         self.notice = None;
         cx.notify();
-        let remote = crate::HostClient::global(cx).is_remote();
+        let remote = kg_ui_shared::client::UiClient::is_remote(&crate::HostClient::global(cx));
         let read = cx.background_spawn(async move {
             let mut staged = Vec::new();
             let mut refused = None;

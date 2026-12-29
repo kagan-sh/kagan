@@ -163,10 +163,10 @@ impl ChatView {
             this.sync_in(window, cx);
         });
         let events = watch_workspace(window, cx);
-        crate::HostClient::global(cx).watch_thread(&thread);
+        kg_ui_shared::client::UiClient::watch_thread(&crate::HostClient::global(cx), &thread);
         let release = cx.on_release(|this, cx| {
             if let Some(client) = crate::HostClient::try_global(cx) {
-                client.unwatch_thread(&this.thread);
+                kg_ui_shared::client::UiClient::unwatch_thread(&client, &this.thread);
             }
         });
         let folder_key = crate::kagan::ThreadKey::of(thread.clone(), cx);

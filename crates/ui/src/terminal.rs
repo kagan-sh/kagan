@@ -1,29 +1,30 @@
 use crate::terminal::events::{TerminalEvent, share_copy};
 use crate::theme::{SpaceStep, TypeScale as _, space};
-mod glyphs;
-mod keys;
 mod mouse;
 mod pointer;
 
 use std::sync::Arc;
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    App, AppContext as _, BorderStyle, Bounds, Context, CursorStyle, ElementId, Entity,
-    EventEmitter, FocusHandle, Focusable, Font, InteractiveElement as _, IntoElement, KeyDownEvent,
-    MouseButton, ParentElement as _, Pixels, Render, Role, Styled as _, Subscription, Task, Window,
-    actions, canvas, div, fill, outline, point, px,
+    App, AppContext as _, Context, CursorStyle, ElementId, Entity, EventEmitter, FocusHandle,
+    Focusable, Font, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton,
+    ParentElement as _, Pixels, Render, Role, Styled as _, Subscription, Task, Window, actions,
+    canvas, div, px,
 };
 use kg_core::WorkspaceEvent;
 use kg_domain::{Grid, Op, ThreadId, ThreadOp};
 use kg_kit::component::ActiveTheme as _;
 
-use crate::terminal::glyphs::Glyphs;
 use crate::terminal::pointer::state::{Geometry, Pointer};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
-use kg_ui_shared::terminal::{
-    cell_size_from, dimensions, draws_cursor, paint_grid, scoped_id, steps,
-};
+use kg_ui_shared::client::UiClient;
+use kg_ui_shared::terminal::keys::bytes;
+use kg_ui_shared::terminal::render::{GridRenderer, TerminalPaint};
+use kg_ui_shared::terminal::soft_keys::{SoftKey, soft_keybar};
+use kg_ui_shared::terminal::touch::ScrollSteps;
+use kg_ui_shared::terminal::{cell_size_from, dimensions, scoped_id};
 
 actions!(
     terminal,
@@ -47,8 +48,9 @@ fn is_new_fit(sent: Option<(u16, u16)>, cols: u16, rows: u16) -> bool {
 pub(crate) struct TerminalView {
     thread: ThreadId,
     terminal: Option<u32>,
+    client: crate::HostClient,
     grid: Arc<Grid>,
-    glyphs: Option<Glyphs>,
+    renderer: GridRenderer,
     size: Option<(u16, u16)>,
     font_size: u8,
     focus: FocusHandle,
@@ -58,6 +60,8 @@ pub(crate) struct TerminalView {
     _screens: Subscription,
     notice: Option<String>,
     held: Option<(String, async_channel::Sender<bool>)>,
+    soft_keys: bool,
+    soft_ctrl: bool,
     #[cfg(test)]
     reads: usize,
 }
@@ -71,22 +75,23 @@ impl TerminalView {
         font_size: u8,
         cx: &mut Context<Self>,
     ) -> Self {
-        crate::HostClient::global(cx).watch_terminal(&thread, terminal, cx);
-        let screens =
-            crate::HostClient::global(cx).subscribe_workspace(cx, |this, event, cx| match event {
-                WorkspaceEvent::Screen(id, terminal)
-                    if *id == this.thread && *terminal == this.terminal =>
-                {
-                    this.refresh(cx);
-                }
-                WorkspaceEvent::Changed => Self::refresh_copy_on_select(cx),
-                _ => {}
-            });
+        let client = crate::HostClient::global(cx);
+        UiClient::watch_terminal(&client, &thread, terminal, cx);
+        let screens = client.subscribe_workspace(cx, |this, event, cx| match event {
+            WorkspaceEvent::Screen(id, terminal)
+                if *id == this.thread && *terminal == this.terminal =>
+            {
+                this.refresh(cx);
+            }
+            WorkspaceEvent::Changed => Self::refresh_copy_on_select(cx),
+            _ => {}
+        });
         let mut this = Self {
             thread,
             terminal,
+            client,
             grid: Arc::default(),
-            glyphs: None,
+            renderer: GridRenderer::default(),
             size: None,
             font_size,
             focus: cx.focus_handle(),
@@ -96,13 +101,15 @@ impl TerminalView {
                 selecting: false,
                 dragged: false,
                 last: None,
-                wheel: px(0.),
+                wheel: ScrollSteps::new(),
             },
             copy_on_select: true,
             hover_link: None,
             _screens: screens,
             notice: None,
             held: None,
+            soft_keys: cfg!(any(target_os = "ios", target_os = "android")),
+            soft_ctrl: false,
             #[cfg(test)]
             reads: 0,
         };
@@ -152,7 +159,7 @@ impl TerminalView {
         {
             self.reads += 1;
         }
-        let Some(grid) = crate::kagan::dispatch::grid(&self.thread, self.terminal, cx) else {
+        let Some(grid) = UiClient::grid(&self.client, &self.thread, self.terminal) else {
             return;
         };
         if !Arc::ptr_eq(&self.grid, &grid) {
@@ -162,7 +169,13 @@ impl TerminalView {
     }
 
     fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(text) = keys::bytes(&event.keystroke, self.grid.app_cursor) {
+        let mut keystroke = event.keystroke.clone();
+        if self.soft_ctrl {
+            keystroke.modifiers.control = true;
+            self.soft_ctrl = false;
+            cx.notify();
+        }
+        if let Some(text) = bytes(&keystroke, self.grid.app_cursor) {
             cx.stop_propagation();
             self.send(text, cx);
         }
@@ -257,6 +270,18 @@ impl TerminalView {
         cx.emit(TerminalEvent::Typed);
     }
 
+    fn soft_key(&mut self, key: SoftKey, cx: &mut Context<Self>) {
+        if key == SoftKey::Ctrl {
+            self.soft_ctrl = !self.soft_ctrl;
+            cx.notify();
+            return;
+        }
+        if let Some(bytes) = key.bytes(self.soft_ctrl, self.grid.app_cursor) {
+            self.soft_ctrl = false;
+            self.send(bytes, cx);
+        }
+    }
+
     // Input and paste can be refused, for example by a program that has ended. The person is told why.
     fn submit(op: ThreadOp, cx: &mut Context<Self>) -> Task<bool> {
         let sent = crate::kagan::dispatch::send(Op::Thread(op), cx);
@@ -349,56 +374,32 @@ impl TerminalView {
                                 (font, cell)
                             },
                             move |bounds, (font, cell), window, cx| {
-                                paint_grid(&grid, bounds, cell, cx.theme().selection, window, cx);
                                 if paint_view.read(cx).hover_link.is_some() {
                                     window.set_window_cursor_style(CursorStyle::PointingHand);
                                 }
-                                if draws_cursor(live, grid.cursor.is_some())
-                                    && let Some(cursor) = grid.cursor
-                                {
-                                    let origin = bounds.origin
-                                        + point(
-                                            cell.width * steps(cursor.column),
-                                            cell.height * steps(cursor.line),
-                                        );
-                                    let bounds = Bounds::new(origin, cell);
-                                    let color = crate::theme::cursor_color(cx)
-                                        .opacity(crate::design::alpha::CURSOR_REST);
-                                    window.paint_quad(
-                                        if focus.is_focused(window) && window.is_window_active() {
-                                            fill(bounds, color)
-                                        } else {
-                                            outline(bounds, color, BorderStyle::Solid)
-                                        },
-                                    );
-                                }
+                                let focused = focus.is_focused(window);
+                                let window_active = window.is_window_active();
                                 paint_view.update(cx, |terminal, cx| {
-                                    terminal.paint_glyphs(&grid, bounds, &font, cell, window, cx);
+                                    terminal.renderer.paint(
+                                        &TerminalPaint {
+                                            grid: &grid,
+                                            bounds,
+                                            cell,
+                                            font: &font,
+                                            font_size,
+                                            live,
+                                            focused,
+                                            window_active,
+                                        },
+                                        window,
+                                        cx,
+                                    );
                                 });
                             },
                         )
                         .size_full(),
                     ),
             )
-    }
-}
-
-impl TerminalView {
-    fn paint_glyphs(
-        &mut self,
-        grid: &Arc<Grid>,
-        bounds: Bounds<Pixels>,
-        font: &Font,
-        cell: gpui::Size<Pixels>,
-        window: &mut Window,
-        cx: &mut gpui::Context<Self>,
-    ) {
-        let font_size = px(f32::from(self.font_size));
-        let terminal = kg_ui_shared::theme::palette(cx).terminal();
-        let glyphs = self
-            .glyphs
-            .get_or_insert_with(|| Glyphs::new(grid, font, font_size, terminal, cell.width));
-        glyphs.paint(grid, bounds, font, cell, window, cx);
     }
 }
 
@@ -441,7 +442,17 @@ impl Render for TerminalView {
             .on_mouse_move(cx.listener(Self::mouse_move))
             .on_scroll(cx.listener(Self::scrolled))
             .on_mouse_exit(cx.listener(Self::mouse_exit))
-            .child(self.screen(view, cx))
+            .child(self.screen(view.clone(), cx))
+            .when(self.soft_keys, |terminal| {
+                let weak = view.downgrade();
+                terminal.child(soft_keybar(
+                    self.soft_ctrl,
+                    move |key, cx| {
+                        _ = weak.update(cx, |terminal, cx| terminal.soft_key(key, cx));
+                    },
+                    cx,
+                ))
+            })
             .children(self.notice.as_ref().map(|notice| {
                 bottom_banner(
                     scoped_id(self.terminal, "terminal-notice"),
@@ -469,6 +480,12 @@ fn bottom_banner(id: ElementId, text: String, cx: &App) -> impl IntoElement {
         .type_caption(cx)
         .text_color(cx.theme().muted_foreground)
         .child(text)
+}
+
+impl Drop for TerminalView {
+    fn drop(&mut self) {
+        UiClient::unwatch_terminal(&self.client, &self.thread, self.terminal);
+    }
 }
 
 pub(super) fn dispatch(op: ThreadOp, cx: &mut App) {

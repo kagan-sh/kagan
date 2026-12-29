@@ -1,30 +1,27 @@
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
-    WeakEntity, div, px,
+    ParentElement as _, Role, Styled as _, WeakEntity, div,
 };
-use kg_domain::{AutomationOp, Op, ProjectId, ProjectKind, SettingsOp};
-use kg_kit::component::ActiveTheme as _;
+use gpui::{ClickEvent, Window};
+use kg_domain::{AutomationOp, Op, ProjectId, SettingsOp};
 use kg_kit::component::menu::{PopupMenu, PopupMenuItem, ShowContextMenu};
-use kg_kit::component::{Icon, IconName, Sizable as _, h_flex};
+use kg_kit::component::{Icon, IconName, h_flex};
 
-use crate::design::{Glyph as SealGlyph, IconButton, Seal};
+use crate::design::IconButton;
 use crate::kagan::actions::{
     ArchiveThread, CopyThreadId, MoveThread, NewThread, RenameThread, ThreadActions, TogglePinned,
 };
 use crate::kagan::shown::state::ThreadPick;
 
-use crate::kagan::controls::{control, menu_popup, state_mark, tip};
-use crate::theme::Tone;
+use crate::kagan::controls::{control, menu_popup, tip};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
 use crate::kagan::sidebar::state::{
     ActivateRow, Collapse, EnterRow, Event, Expand, FocusNextRow, FocusPreviousRow, Fold, Kind,
-    Row, Sidebar,
+    Sidebar,
 };
-use gpui::{ClickEvent, Window};
 
 pub(super) fn activate_event(kind: &Kind) -> Event {
     match kind {
@@ -125,43 +122,6 @@ pub(super) fn row_actions<E: gpui::StatefulInteractiveElement + gpui::prelude::F
         }))
     })
     .on_click(cx.listener(move |_, _, _, cx| cx.emit(activate_event(&click))))
-}
-
-// At the narrowest sidebar a row is 175 points wide. Past three levels the indent alone would push
-// the row's actions off the edge, so deeper threads share the third level's indent.
-const MAX_INDENT_LEVELS: u16 = 3;
-
-pub(super) fn thread_indent(kind: &Kind) -> Option<f32> {
-    match kind {
-        Kind::Thread { depth, .. } if *depth > 0 => {
-            Some(crate::design::fixed::CHILD_INDENT * f32::from((*depth).min(MAX_INDENT_LEVELS)))
-        }
-        _ => None,
-    }
-}
-
-const PERSONAL_TIP: &str = "Threads that are not in a project. Each one gets its own folder.";
-
-pub(super) fn row_tip(row: &Row) -> SharedString {
-    match &row.kind {
-        Kind::Project {
-            kind: ProjectKind::Personal,
-            ..
-        } => PERSONAL_TIP.into(),
-        Kind::Project { name, path, .. } if path.as_os_str().is_empty() => name.clone(),
-        Kind::Project { name, path, .. } => format!("{name} · {}", path.display()).into(),
-        Kind::Thread { .. } => row.label.clone(),
-    }
-}
-
-pub(super) fn project_text_ids(kind: &Kind, detail: bool) -> (Option<String>, Option<String>) {
-    match kind {
-        Kind::Project { id, .. } if detail => (
-            Some(format!("project-name-{id}")),
-            Some(format!("project-suffix-{id}")),
-        ),
-        _ => (None, None),
-    }
 }
 
 pub(super) fn thread_controls(
@@ -321,191 +281,6 @@ pub(super) fn project_menu(
         )
 }
 
-pub(super) fn row_marks(
-    kind: &Kind,
-    cx: &mut App,
-) -> (Option<SharedString>, Option<AnyElement>, Option<AnyElement>) {
-    match kind {
-        Kind::Thread {
-            id,
-            indicator,
-            pinned,
-            muted,
-            agent,
-            link,
-            provider,
-            custom_icon,
-            ..
-        } => (
-            Some(indicator.label().into()),
-            Some(seal(
-                &id.0,
-                crate::kagan::attention::tone(*indicator),
-                *agent,
-                *link,
-                provider,
-                custom_icon.clone(),
-                cx,
-            )),
-            (*pinned || *muted).then(|| {
-                h_flex()
-                    .flex_shrink_0()
-                    .children(pinned.then(|| {
-                        state_mark(
-                            format!("thread-pinned-{id}"),
-                            kg_kit::icons::IconName::Pin,
-                            "Pinned",
-                            cx,
-                        )
-                    }))
-                    .children(muted.then(|| {
-                        state_mark(
-                            format!("thread-muted-{id}"),
-                            kg_kit::icons::IconName::BellMinus,
-                            "Notifications muted",
-                            cx,
-                        )
-                    }))
-                    .into_any_element()
-            }),
-        ),
-        Kind::Project { .. } => (None, None, None),
-    }
-}
-
-// A finished turn the person has not opened shows a small check at the seal's corner, and goes
-// when opening the thread marks it read. Idle keeps the plain seal.
-fn seal(
-    id: &str,
-    tone: Tone,
-    agent: Option<(&'static str, &'static str)>,
-    link: kg_domain::Link,
-    provider: &str,
-    custom_icon: Option<std::sync::Arc<[u8]>>,
-    cx: &mut App,
-) -> AnyElement {
-    let seal = Seal::new(
-        id,
-        tone,
-        seal_glyph(agent, link, custom_icon),
-        seal_name(agent, link, provider, cx),
-    )
-    .build(cx);
-    if tone != Tone::Done {
-        return seal;
-    }
-    let mark = crate::theme::fixed::MARK_SLOT / 2.;
-    div()
-        .relative()
-        .size(px(crate::theme::fixed::MARK_SLOT))
-        .flex_shrink_0()
-        .child(seal)
-        .child(
-            div()
-                .id(ElementId::Name(format!("thread-done-{id}").into()))
-                .absolute()
-                .right(px(-crate::theme::fixed::GAP_TIGHT))
-                .bottom(px(-crate::theme::fixed::GAP_TIGHT))
-                .ui_container()
-                .aria_label("done")
-                .text_color(tone.color(cx))
-                .child(Icon::new(IconName::Check).with_size(px(mark))),
-        )
-        .into_any_element()
-}
-
-fn seal_glyph(
-    agent: Option<(&'static str, &'static str)>,
-    link: kg_domain::Link,
-    custom_icon: Option<std::sync::Arc<[u8]>>,
-) -> SealGlyph {
-    match agent {
-        Some((_, path)) => SealGlyph::Agent(path),
-        None => match custom_icon {
-            Some(bytes) => SealGlyph::Custom(bytes),
-            None if link == kg_domain::Link::Acp => SealGlyph::Chat,
-            None => SealGlyph::Terminal,
-        },
-    }
-}
-
-fn seal_name(
-    agent: Option<(&'static str, &'static str)>,
-    link: kg_domain::Link,
-    provider: &str,
-    cx: &App,
-) -> String {
-    if let Some((command, _)) = agent {
-        kg_domain::program_label(command)
-    } else {
-        if let Some(name) = saved_program_name(provider, cx) {
-            return name;
-        }
-        if link == kg_domain::Link::Acp {
-            "Chat".to_owned()
-        } else {
-            "Terminal".to_owned()
-        }
-    }
-}
-
-fn saved_program_name(provider: &str, cx: &App) -> Option<String> {
-    let client = crate::HostClient::try_global(cx)?;
-    let snapshot = client.snapshot(cx);
-    let mut names = snapshot
-        .saved_programs
-        .iter()
-        .filter(|program| program.line.trim() == provider.trim())
-        .map(|program| &program.name);
-    match (names.next(), names.next()) {
-        (Some(name), None) => Some(name.clone()),
-        _ => None,
-    }
-}
-
-pub(super) fn row_text(
-    name: SharedString,
-    detail: Option<SharedString>,
-    name_id: Option<String>,
-    suffix_id: Option<String>,
-    cx: &App,
-) -> impl IntoElement {
-    let suffix = detail.clone();
-    let name = div().flex_initial().min_w_0().text_ellipsis().child(name);
-    let name = if let Some(id) = name_id {
-        name.id(ElementId::Name(id.into()))
-            .ui_container()
-            .min_w(px(crate::design::geometry::shell::SIDEBAR_ROW_MIN_W))
-            .into_any_element()
-    } else {
-        name.into_any_element()
-    };
-    h_flex()
-        .flex_1()
-        .min_w_0()
-        .child(name)
-        .when_some(detail, |line, detail| {
-            let dot = div()
-                .flex_none()
-                .text_color(cx.theme().muted_foreground)
-                .child("· ");
-            let hint = div()
-                .flex_1()
-                .min_w(px(crate::design::geometry::shell::SIDEBAR_ROW_MIN_W))
-                .text_ellipsis_start()
-                .text_color(cx.theme().muted_foreground)
-                .child(detail);
-            match suffix_id {
-                Some(id) => line.child(dot).child(
-                    hint.id(ElementId::Name(id.into()))
-                        .ui_container()
-                        .aria_label(suffix.unwrap_or_default()),
-                ),
-                None => line.child(dot).child(hint),
-            }
-        })
-}
-
 pub(super) fn icon_command(
     id: String,
     name: String,
@@ -530,35 +305,4 @@ pub(super) fn icon_button(
         // A row is the one Tab stop; its hover controls are reached by hover, click or keys.
         .skip_tab()
         .on_click(on_click)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::seal_glyph;
-    use crate::design::Glyph as SealGlyph;
-
-    #[test]
-    fn a_thread_seal_prefers_the_saved_icon_over_chat_and_terminal() {
-        let icon: std::sync::Arc<[u8]> = std::sync::Arc::from("<svg></svg>".as_bytes());
-        assert!(matches!(
-            seal_glyph(None, kg_domain::Link::Acp, Some(icon.clone())),
-            SealGlyph::Custom(_)
-        ));
-        assert!(matches!(
-            seal_glyph(None, kg_domain::Link::Acp, None),
-            SealGlyph::Chat
-        ));
-        assert!(matches!(
-            seal_glyph(None, kg_domain::Link::Terminal, None),
-            SealGlyph::Terminal
-        ));
-        assert!(matches!(
-            seal_glyph(
-                Some(("claude", "agents/claude.svg")),
-                kg_domain::Link::Acp,
-                Some(icon)
-            ),
-            SealGlyph::Agent(_)
-        ));
-    }
 }

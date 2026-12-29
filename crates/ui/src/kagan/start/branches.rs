@@ -192,7 +192,7 @@ impl Kagan {
             .filter_map(|thread| thread.environment_id.as_ref())
             .filter_map(|id| environments.get(id).map(|path| (*path).to_path_buf()))
             .collect();
-        let remote = crate::HostClient::global(cx).is_remote();
+        let remote = kg_ui_shared::client::UiClient::is_remote(&crate::HostClient::global(cx));
         cx.spawn(async move |this, cx| {
             let busy = cx
                 .background_spawn(async move {

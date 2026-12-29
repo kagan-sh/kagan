@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use gpui::AppContext as _;
 use kg_domain::{ProjectId, ProjectKind};
 
-use super::marks::row_tip;
 use crate::kagan::sidebar::state::{Kind, Row};
+use kg_ui_shared::thread_list::view::row_tip;
 
 fn project(kind: ProjectKind) -> Row {
     Row {
