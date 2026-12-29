@@ -16,6 +16,8 @@ mod presentation;
 mod run_command;
 mod synthetic;
 mod terminal;
+#[cfg(feature = "test")]
+pub mod testing;
 #[cfg(test)]
 mod tests;
 mod theme;

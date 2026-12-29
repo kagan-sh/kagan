@@ -1562,9 +1562,9 @@ def cmd_size_budget(root, out, err, base=None):
 def cmd_crate_boundaries(root, out, err):
     gpui = frozenset({"gpui-fast", "kg-kit"})
     expected = {
-        "kg": {"kg-core", "kg-domain", "kg-plugins", "kg-process", "kg-protocol", "kg-ui", "kg-kit"},
+        "kg": {"kg-client", "kg-core", "kg-domain", "kg-plugins", "kg-process", "kg-protocol", "kg-ui", "kg-kit"},
         "kg-client": {"kg-domain", "kg-protocol"},
-        "kg-ui": {"kg-core", "kg-domain", "kg-kit", "kg-plugins", "kg-ui-shared", "kg-webview"},
+        "kg-ui": {"kg-client", "kg-core", "kg-domain", "kg-kit", "kg-plugins", "kg-ui-shared", "kg-webview"},
         "kg-ui-shared": {"kg-domain", "kg-kit"},
         "kg-plugins": {
             "kg-core",
@@ -1584,7 +1584,7 @@ def cmd_crate_boundaries(root, out, err):
         "kg-test-macro": set(),
     }
     expected_dev = {
-        "kg": {"kg-client", "kg-core"},
+        "kg": {"kg-core", "kg-ui"},
         "kg-client": set(),
         "kg-ui": {"kg-core", "kg-plugins", "kg-store", "kg-kit"},
         "kg-ui-shared": set(),

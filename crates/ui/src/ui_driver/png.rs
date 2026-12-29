@@ -1,7 +1,3 @@
-#![expect(
-    clippy::disallowed_methods,
-    reason = "temporary W0-B allowlist: UI filesystem and process call sites are cleaned up in W5"
-)]
 use kg_domain::OpError;
 use std::path::Path;
 
@@ -14,7 +10,7 @@ pub(crate) fn write_png(image: &image::RgbaImage, path: &Path) -> Result<(), OpE
         Some(parent) if !parent.as_os_str().is_empty() => parent,
         _ => Path::new("."),
     };
-    std::fs::create_dir_all(folder)?;
+    kg_core::local::create_dir_all(folder)?;
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_nanos());
@@ -23,8 +19,8 @@ pub(crate) fn write_png(image: &image::RgbaImage, path: &Path) -> Result<(), OpE
         .save_with_format(&staged, image::ImageFormat::Png)
         .map_err(|error| OpError::Failed(error.to_string()));
     if written.is_err() {
-        let _ = std::fs::remove_file(&staged); // Best effort: the error to report is `written`.
+        let _ = kg_core::local::remove_file(&staged); // Best effort: the error to report is `written`.
         return written;
     }
-    std::fs::rename(&staged, path).map_err(OpError::from)
+    kg_core::local::rename_file(&staged, path).map_err(OpError::from)
 }

@@ -182,9 +182,7 @@ async fn read_import(path: &Path, runtime: &Runtime) -> Result<String> {
                 std::io::stdin().read_to_string(&mut text)?;
                 return Ok(text);
             }
-            let mut text = String::new();
-            std::fs::File::open(&path)?.read_to_string(&mut text)?;
-            Ok(text)
+            Ok(kg_core::local::read_text_file(&path)?)
         })
         .await
 }

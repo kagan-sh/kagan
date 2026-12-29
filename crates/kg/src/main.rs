@@ -95,6 +95,11 @@ enum Command {
         target: String,
         #[arg(long, value_name = "NAME", help = "Save this host under an alias")]
         alias: Option<String>,
+        #[arg(
+            long,
+            help = "Open the desktop window against a paired host alias or pairing URI"
+        )]
+        app: bool,
     },
     #[command(flatten)]
     Op(Box<CliOp>),
@@ -395,6 +400,14 @@ fn main() -> ExitCode {
         Ok(cli) => cli,
         Err(error) => return refuse(&error),
     };
+    if let Some(Command::Connect {
+        target,
+        alias,
+        app: true,
+    }) = &cli.command
+    {
+        return connect_app(&cli, target, alias.as_deref());
+    }
     match launch_mode(&cli, app::no_app_listening) {
         LaunchMode::Headless => {
             return finish(app::run(kg_ui::Presentation::Window, cli.safe_mode, false));
@@ -441,7 +454,11 @@ fn main() -> ExitCode {
                 host::run(&command, cli.json, cli.safe_mode)
             }
         }
-        Command::Connect { target, alias } => {
+        Command::Connect {
+            target,
+            alias,
+            app: _,
+        } => {
             if connect.is_some() || host_alias.is_some() {
                 Err(OpError::Invalid(
                     "--connect and --host cannot be used with `kg connect`".into(),
@@ -468,6 +485,33 @@ fn main() -> ExitCode {
     };
     match reply {
         Ok(()) => ExitCode::SUCCESS,
+        Err(error) => report(&error, cli.json),
+    }
+}
+
+fn connect_app(cli: &Cli, target: &str, alias: Option<&str>) -> ExitCode {
+    if cli.connect.is_some() || cli.host_alias.is_some() {
+        return report(
+            &OpError::Invalid("--connect and --host cannot be used with `kg connect`".into()),
+            cli.json,
+        );
+    }
+    if cli.launch.headless {
+        return report(
+            &OpError::Invalid("kg connect --app cannot run headless".into()),
+            cli.json,
+        );
+    }
+    let presentation = if cli.launch.offscreen {
+        kg_ui::Presentation::Offscreen
+    } else {
+        kg_ui::Presentation::Window
+    };
+    match cli::connect::app_config(target, alias) {
+        Ok((config, data_dir)) => {
+            app::run_remote(presentation, config, data_dir);
+            ExitCode::SUCCESS
+        }
         Err(error) => report(&error, cli.json),
     }
 }

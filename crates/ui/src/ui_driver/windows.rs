@@ -1,7 +1,3 @@
-#![expect(
-    clippy::disallowed_methods,
-    reason = "temporary W0-B allowlist: UI filesystem and process call sites are cleaned up in W5"
-)]
 use crate::ui_driver::crop::{ClientCrop, WindowRect};
 use std::path::Path;
 
@@ -33,7 +29,7 @@ pub(super) fn capture(target: isize, path: &Path) -> Result<(), OpError> {
     let image =
         image::imageops::crop_imm(&full, crop.x, crop.y, crop.width, crop.height).to_image();
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
+        kg_core::local::create_dir_all(parent)?;
     }
     image
         .save(path)

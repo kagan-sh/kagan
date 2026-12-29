@@ -18,6 +18,7 @@ kg-domain.workspace = true
 kg-protocol.workspace = true
 keyring-core.workspace = true
 kg-core.workspace = true
+kg-client.workspace = true
 minisign-verify = "=0.3.2"
 tempfile.workspace = true
 thiserror.workspace = true
@@ -53,8 +54,8 @@ embed-resource = "=3.0.12"
 
 [dev-dependencies]
 gpui-fast = { workspace = true, features = ["test-support"] }
+kg-ui = { workspace = true, features = ["test"] }
 image = { version = "=0.25.10", default-features = false, features = ["png"] }
-kg-client.workspace = true
 kg-core = { workspace = true, features = ["test"] }
 minisign = "=0.11.0"
 sha2.workspace = true

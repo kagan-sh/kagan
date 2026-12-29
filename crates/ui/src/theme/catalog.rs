@@ -1,17 +1,3 @@
-#![cfg_attr(
-    feature = "desktop",
-    expect(
-        clippy::disallowed_types,
-        reason = "temporary W0-B allowlist: UI filesystem and process call sites are cleaned up in W5"
-    )
-)]
-#![cfg_attr(
-    feature = "desktop",
-    expect(
-        clippy::disallowed_methods,
-        reason = "temporary W0-B allowlist: UI filesystem and process call sites are cleaned up in W5"
-    )
-)]
 use crate::theme::state::{
     CatalogEntry, Density, Families, FontPrefs, Notice, Source, ThemeOwner, ThemeState,
 };
@@ -616,18 +602,13 @@ pub(crate) fn new_theme(
     cx.background_spawn(async move {
         let mut text = serde_json::to_vec_pretty(&file)?;
         text.push(b'\n');
-        std::fs::create_dir_all(&dir)?;
-        let mut out = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-            .map_err(|error| match error.kind() {
-                std::io::ErrorKind::AlreadyExists => {
-                    OpError::Invalid(format!("{} already exists", path.display()))
-                }
-                _ => error.into(),
-            })?;
-        std::io::Write::write_all(&mut out, &text)?;
+        kg_core::local::create_dir_all(&dir)?;
+        kg_core::local::write_new_file(&path, &text).map_err(|error| match error.kind() {
+            std::io::ErrorKind::AlreadyExists => {
+                OpError::Invalid(format!("{} already exists", path.display()))
+            }
+            _ => error.into(),
+        })?;
         Ok(OpResult::Files(vec![path]))
     })
 }

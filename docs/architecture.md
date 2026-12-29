@@ -4,7 +4,7 @@ Terms follow [CONTEXT.md](CONTEXT.md). Plugin shape: [plugin-api.md](plugin-api.
 
 ## One program
 
-One process per user holds the window, the database, and the plugin host. With no window open it keeps running; opening the app shows a window in that same process. `kg` run from a shell connects over a local socket (a Unix socket, or a Windows named pipe) and starts the process headless when none is running; on macOS launchd starts it from the app bundle, because a child of an agent's shell keeps that shell's priority ceiling for life and its window would compete with compilers. The local socket and opt-in loopback TCP listener speak the version 1 `kg-protocol` session (`ClientHello` → `ServerHello`, then tagged `ClientFrame`/`HostFrame` lines such as `Dispatch`, `Subscribe`, `Grid`, `PersonAnswer`, `ApproveSetup`, pairing frames, `Reply`, `Waiting`, `Snapshot` and `Event`). A `cli` session never answers as the person and cannot confirm a pairing. The loopback listener on `127.0.0.1` pins a paired device with Noise IK and requires the host token in `<data>/host.token` for unpaired `cli` sessions; an explicit non-loopback bind (`--listen <ip>:<port>`) accepts only Noise IK sessions from paired devices and refuses Noise XX, plaintext and token-only access. Person approvals are answered only in the window or by a paired `ui` device with a signed receipt, never by a `cli` session. The desktop window uses the in-process `HostClient` over `Workspace::dispatch`.
+One process per user holds the window, the database, and the plugin host. With no window open it keeps running; opening the app shows a window in that same process. `kg` run from a shell connects over a local socket (a Unix socket, or a Windows named pipe) and starts the process headless when none is running; on macOS launchd starts it from the app bundle, because a child of an agent's shell keeps that shell's priority ceiling for life and its window would compete with compilers. The local socket and opt-in loopback TCP listener speak the version 1 `kg-protocol` session (`ClientHello` → `ServerHello`, then tagged `ClientFrame`/`HostFrame` lines such as `Dispatch`, `Subscribe`, `Grid`, `PersonAnswer`, `ApproveSetup`, pairing frames, `Reply`, `Waiting`, `Snapshot` and `Event`). A `cli` session never answers as the person and cannot confirm a pairing. The loopback listener on `127.0.0.1` pins a paired device with Noise IK and requires the host token in `<data>/host.token` for unpaired `cli` sessions; an explicit non-loopback bind (`--listen <ip>:<port>`) accepts only Noise IK sessions from paired devices and refuses Noise XX, plaintext and token-only access. Person approvals are answered only in the window or by a paired `ui` device with a signed receipt, never by a `cli` session. The desktop window reaches one `HostClient` seam either in process over `Workspace::dispatch` or with `kg connect --app <alias|uri>` over `kg-client` and loopback Noise IK to a paired host.
 
 ## Async
 
@@ -15,9 +15,9 @@ One process per user holds the window, the database, and the plugin host. With n
 Normal dependencies; `crate-boundaries` checks dev-dependencies separately too. `cargo metadata` is the check. `kg-script` and `kg-kit` are leaves with no kagan edges, beside `domain`.
 
 ```text
-kg ──► kg-core, kg-domain, kg-kit, kg-plugins, kg-process, kg-protocol, kg-ui
+kg ──► kg-client, kg-core, kg-domain, kg-kit, kg-plugins, kg-process, kg-protocol, kg-ui
 kg-client ──► kg-domain, kg-protocol
-kg-ui ──► kg-core, kg-domain, kg-kit, kg-plugins, kg-ui-shared, kg-webview
+kg-ui ──► kg-client, kg-core, kg-domain, kg-kit, kg-plugins, kg-ui-shared, kg-webview
 kg-ui-shared ──► kg-domain, kg-kit
 kg-plugins ──► kg-core, kg-domain, kg-process, kg-script
 kg-script ──►
@@ -32,7 +32,7 @@ kg-kit ──►
 kg-test-macro ──►
 ```
 
-`kg-ui`'s default `desktop` feature enables its optional `kg-plugins` and `kg-webview` dependencies and the shared crate's desktop registry; building it with `--no-default-features` compiles the window without those desktop stacks. `kg-domain`, `kg-store`, `kg-core`, `kg-protocol`, `kg-client` and `kg-ui-shared` declare `#![forbid(unsafe_code)]`; `kg-ui-shared` reaches only `kg-domain` and `kg-kit` (plus GPUI and pure utilities).
+`kg-ui`'s default `desktop` feature enables its optional `kg-plugins` and `kg-webview` dependencies and the shared crate's desktop registry; building it with `--no-default-features` compiles the window without those desktop stacks. `kg-domain`, `kg-store`, `kg-core`, `kg-protocol`, `kg-client` and `kg-ui-shared` declare `#![forbid(unsafe_code)]`; `kg-ui-shared` reaches only `kg-domain` and `kg-kit` (plus GPUI and pure utilities). `kg-ui` reaches a host through `HostClient`, backed by `kg-core`'s workspace in process or by `kg-client`'s Noise IK projection remotely.
 
 Each crate's public items are declared in its `src/lib.rs` (`kg` is `crates/kg/src/main.rs`). Read that file, not a copy here: the workspace lint `unreachable_pub` warns on a `pub` item that no other crate can reach.
 

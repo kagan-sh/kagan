@@ -1,7 +1,10 @@
 use std::ffi::OsStr;
+use std::net::SocketAddr;
+use std::path::PathBuf;
 
+use kg_client::NoiseConfig;
 use kg_domain::OpError;
-use kg_protocol::PairingUri;
+use kg_protocol::{HostId, PairingUri, SigningKeypair, VerifyingPubkey};
 
 use crate::{out, socket::Client};
 
@@ -60,4 +63,44 @@ fn save_address_alias(alias: &str, endpoint: &str, host_id: &str) -> Result<(), 
     };
     crate::socket::hosts::save_alias(&data_dir, alias, record)
         .map_err(|error| OpError::Failed(format!("cannot save host alias: {error}")))
+}
+
+pub(crate) fn app_config(
+    target: &str,
+    alias: Option<&str>,
+) -> Result<(NoiseConfig, PathBuf), OpError> {
+    let data_dir = crate::data_folder::data_dir_from_env()
+        .map_err(|error| OpError::Failed(format!("{error:#}")))?;
+    let (endpoint, host_id) = if target.starts_with("kagan://pair?") {
+        let uri = PairingUri::parse(target)
+            .map_err(|error| OpError::Invalid(format!("invalid pairing uri: {error}")))?;
+        let _ = Client::pair_with_uri(&uri, alias, "kg-desktop")?;
+        let endpoint = uri
+            .endpoints
+            .first()
+            .ok_or_else(|| OpError::Invalid("the pairing uri has no network endpoint".into()))?;
+        (endpoint.clone(), uri.host_id)
+    } else {
+        let record = crate::socket::hosts::load_alias(&data_dir, target).map_err(|_| {
+            OpError::Invalid(format!(
+                "no paired host is named {target}; pass a pairing uri or pair with --alias"
+            ))
+        })?;
+        let host_id = record
+            .host_id
+            .parse::<HostId>()
+            .map_err(|error| OpError::Invalid(format!("invalid host id: {error}")))?;
+        (record.endpoint, host_id)
+    };
+    let addr: SocketAddr = endpoint
+        .parse()
+        .map_err(|_| OpError::Invalid(format!("invalid host endpoint {endpoint}")))?;
+    let host_key = VerifyingPubkey::from_bytes(*host_id.as_pubkey_bytes());
+    let device = crate::socket::identity::DeviceIdentity::load_or_create(&data_dir)
+        .map_err(|error| OpError::Failed(format!("cannot load device identity: {error}")))?;
+    let keypair = SigningKeypair::from_seed(*device.keypair().seed());
+    Ok((
+        NoiseConfig::new(addr.to_string(), keypair, host_key),
+        data_dir,
+    ))
 }

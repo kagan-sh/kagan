@@ -744,7 +744,7 @@ pub(crate) async fn supervise(
                     let _ = ready.send(Err(error));
                     break;
                 }
-                supervisor.drop_connection("connection closed".into());
+                supervisor.drop_connection(format!("connection closed: {error}"));
             }
             Wake::Connection(None) => {
                 if let Some(ready) = ready.take() {

@@ -137,23 +137,29 @@ async fn add_project(client: &Client, folder: &Path) -> Project {
     project
 }
 
+fn shell_run(project_id: ProjectId, title: &str) -> Run {
+    Run {
+        project_id,
+        program: shell_program(),
+        link: Link::Terminal,
+        title: Some(title.into()),
+        environment: EnvironmentSpec::ProjectDefault,
+        visibility: None,
+        parent_thread_id: None,
+        quiet: false,
+        lifecycle_owner_thread_id: None,
+        options: Vec::new(),
+        prompt: None,
+        prompt_file: None,
+        metadata: None,
+    }
+}
+
 async fn run_thread(client: &Client, project_id: ProjectId, title: &str) -> Thread {
     let result = client
-        .dispatch(Op::Thread(ThreadOp::Run(Box::new(Run {
-            project_id,
-            program: shell_program(),
-            link: Link::Terminal,
-            title: Some(title.into()),
-            environment: EnvironmentSpec::ProjectDefault,
-            visibility: None,
-            parent_thread_id: None,
-            quiet: false,
-            lifecycle_owner_thread_id: None,
-            options: Vec::new(),
-            prompt: None,
-            prompt_file: None,
-            metadata: None,
-        }))))
+        .dispatch(Op::Thread(ThreadOp::Run(Box::new(shell_run(
+            project_id, title,
+        )))))
         .await
         .unwrap();
     let OpResult::Thread(thread) = result else {
@@ -507,4 +513,208 @@ async fn client_signed_approval_receipts_verify_on_real_host() {
     assert_eq!(asked.await.unwrap().unwrap(), "approve");
     let _ = wait_snapshot(&client, |snapshot| snapshot.pending.is_empty()).await;
     client.close();
+}
+
+async fn ui_wait(
+    cx: &mut gpui::TestAppContext,
+    what: &str,
+    mut check: impl FnMut(&mut gpui::TestAppContext) -> bool,
+) {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    loop {
+        cx.run_until_parked();
+        if check(cx) {
+            return;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "timed out waiting for {what}"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+fn dispatch_ui(cx: &mut gpui::TestAppContext, op: Op) -> Result<OpResult, OpError> {
+    let task = cx.update(|cx| kg_ui::HostClient::global(cx).dispatch(op, cx));
+    cx.foreground_executor().block_test(task)
+}
+
+fn mount_remote_desktop(client: &Client, data_dir: &Path) -> gpui::TestAppContext {
+    let cx = gpui::TestAppContext::single();
+    cx.executor().allow_parking();
+    let opened = cx.update(|cx| {
+        kg_kit::init(cx);
+        kg_ui::set_presentation(cx, kg_ui::Presentation::Offscreen);
+        kg_ui::HostClient::install_remote(cx, client.clone(), data_dir.to_path_buf());
+        kg_ui::init(cx);
+        kg_ui::open_window(cx)
+    });
+    cx.foreground_executor()
+        .block_test(opened)
+        .expect("the desktop window opens");
+    cx.run_until_parked();
+    assert_eq!(cx.update(|cx| cx.windows().len()), 1);
+    cx
+}
+
+async fn create_remote_thread(
+    cx: &mut gpui::TestAppContext,
+    host: &TestHost,
+) -> (ProjectId, ThreadId) {
+    let folder = new_project_folder(host, "remote-ui");
+    let OpResult::Project(project) =
+        dispatch_ui(cx, Op::Project(ProjectOp::Add { path: folder })).expect("project added")
+    else {
+        panic!("expected a project");
+    };
+    let run = shell_run(project.id.clone(), "Remote window thread");
+    let OpResult::Thread(thread) =
+        dispatch_ui(cx, Op::Thread(ThreadOp::Run(Box::new(run)))).expect("thread started")
+    else {
+        panic!("expected a thread");
+    };
+    ui_wait(cx, "the project and thread rows", |cx| {
+        let elements = cx.update(kg_ui::testing::elements);
+        let has = |needle: &str, text: &str| {
+            elements.iter().any(|element| {
+                element.id.contains(needle)
+                    && (element.label.as_deref() == Some(text)
+                        || element.value.as_deref() == Some(text))
+            })
+        };
+        has(&format!("thread-{}", thread.id.0), "Remote window thread")
+            && elements
+                .iter()
+                .any(|element| element.id.contains(&format!("project-{}", project.id.0)))
+    })
+    .await;
+    ui_wait(cx, "the thread's terminal view", |cx| {
+        cx.update(|cx| kg_ui::testing::click(cx, &format!("thread-{}", thread.id.0)))
+            .is_ok()
+            && cx.update(|cx| kg_ui::testing::terminal_text(cx)).is_some()
+    })
+    .await;
+    (project.id, thread.id)
+}
+
+async fn send_and_wait(
+    cx: &mut gpui::TestAppContext,
+    thread: &ThreadId,
+    message: &str,
+    shown: &str,
+) {
+    let result = dispatch_ui(
+        cx,
+        Op::Thread(ThreadOp::Send {
+            id: thread.clone(),
+            text: Some(message.into()),
+            file: None,
+        }),
+    );
+    assert_eq!(
+        result.unwrap_or_else(|error| panic!("message sent {message}: {error}")),
+        OpResult::Done
+    );
+    ui_wait(cx, "streamed terminal grid text", |cx| {
+        cx.update(|cx| kg_ui::testing::terminal_text(cx))
+            .is_some_and(|text| text.contains(shown))
+    })
+    .await;
+}
+
+async fn approve_remote_action(cx: &mut gpui::TestAppContext, host: &TestHost) {
+    let asked_handle = host.handle.clone();
+    let asked = tokio::spawn(async move {
+        asked_handle
+            .ask_for_person_detail(
+                None,
+                None,
+                "Deploy the remote desk?".into(),
+                None,
+                Workspace::confirm_options("Deploy", kg_core::ConfirmRole::Primary),
+            )
+            .await
+    });
+    ui_wait(cx, "the approval card", |cx| {
+        let client = cx.update(|cx| kg_ui::HostClient::global(cx));
+        let approvals = cx.update(|cx| client.approvals(cx));
+        !approvals.is_empty()
+            && cx.update(kg_ui::testing::elements).iter().any(|element| {
+                element.label.as_deref() == Some("Deploy the remote desk?")
+                    || element.value.as_deref() == Some("Deploy the remote desk?")
+            })
+    })
+    .await;
+    let approval = cx.update(|cx| {
+        kg_ui::HostClient::global(cx)
+            .approvals(cx)
+            .into_iter()
+            .next()
+            .expect("approval waiting")
+    });
+    let answered = cx.update(|cx| {
+        let client = kg_ui::HostClient::global(cx);
+        kg_ui::testing::answer_standalone(&client, approval.id.clone(), "approve".into(), cx)
+    });
+    let result = cx.foreground_executor().block_test(answered);
+    assert_eq!(result.expect("approved"), OpResult::Done);
+    assert_eq!(asked.await.unwrap().unwrap(), "approve");
+    ui_wait(cx, "the approval cleared", |cx| {
+        let client = cx.update(|cx| kg_ui::HostClient::global(cx));
+        cx.update(|cx| client.approvals(cx).is_empty())
+    })
+    .await;
+}
+
+async fn reconnect_and_verify(
+    cx: &mut gpui::TestAppContext,
+    control: &Client,
+    host: &TestHost,
+    thread: &ThreadId,
+) {
+    let mut stream = control.events();
+    control.reconnect().unwrap();
+    let _ = wait_event(&mut stream, |event| {
+        matches!(event, ClientEvent::Disconnected { .. })
+    })
+    .await;
+    let _ = host
+        .dispatch(Op::Thread(ThreadOp::Rename {
+            id: thread.clone(),
+            title: "Reconnected thread".into(),
+        }))
+        .await;
+    let _ = wait_event(&mut stream, |event| {
+        matches!(event, ClientEvent::Connected { .. })
+    })
+    .await;
+    wait_snapshot(control, |snapshot| {
+        snapshot
+            .thread(thread)
+            .is_some_and(|thread| thread.title == "Reconnected thread")
+    })
+    .await;
+    ui_wait(cx, "the reconnected sidebar row", |cx| {
+        cx.update(kg_ui::testing::elements).iter().any(|element| {
+            element.id.contains(&format!("thread-{}", thread.0))
+                && (element.label.as_deref() == Some("Reconnected thread")
+                    || element.value.as_deref() == Some("Reconnected thread"))
+        })
+    })
+    .await;
+    send_and_wait(cx, thread, "echo after-reconnect", "after-reconnect").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn desktop_gpui_mounts_remote_host_over_noise_ik() {
+    let host = TestHost::new();
+    let client = host.client().await;
+    let control = client.clone();
+    let ui_data = tempfile::tempdir().unwrap();
+    let mut cx = mount_remote_desktop(&client, ui_data.path());
+    let (_project, thread) = create_remote_thread(&mut cx, &host).await;
+    send_and_wait(&mut cx, &thread, "echo remote-e2e", "remote-e2e").await;
+    approve_remote_action(&mut cx, &host).await;
+    reconnect_and_verify(&mut cx, &control, &host, &thread).await;
+    control.close();
 }

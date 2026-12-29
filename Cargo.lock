@@ -4289,6 +4289,7 @@ dependencies = [
  "gpui-fast-apple",
  "image",
  "jiff 1.1.1",
+ "kg-client",
  "kg-core",
  "kg-domain",
  "kg-kit",

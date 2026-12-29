@@ -298,6 +298,9 @@ Options:
       --json
           Print compact JSON; failures print the error envelope
 
+      --app
+          Open the desktop window against a paired host alias or pairing URI
+
       --connect <TARGET>
           Send commands to a socket path or 127.0.0.1:<port>
 

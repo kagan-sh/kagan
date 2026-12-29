@@ -1,7 +1,3 @@
-#![expect(
-    clippy::disallowed_methods,
-    reason = "temporary W0-B allowlist: UI filesystem and process call sites are cleaned up in W5"
-)]
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -40,21 +36,18 @@ pub(super) fn spawn(dir: PathBuf, cx: &mut Context<ThemeState>) -> Task<()> {
 }
 
 fn snapshot(dir: &Path) -> BTreeMap<OsString, Stamp> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
+    let Ok(entries) = kg_core::local::read_dir_entries(dir) else {
         return BTreeMap::new();
     };
     entries
-        .flatten()
-        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "json"))
-        .filter_map(|entry| {
-            let meta = entry.metadata().ok()?;
-            Some((entry.file_name(), (meta.len(), meta.modified().ok())))
-        })
+        .into_iter()
+        .filter(|entry| entry.path.extension().is_some_and(|ext| ext == "json"))
+        .map(|entry| (entry.name, (entry.len, entry.modified)))
         .collect()
 }
 
 pub(crate) fn file_stamp(path: &Path) -> Option<Stamp> {
-    let meta = std::fs::metadata(path).ok()?;
+    let meta = kg_core::local::file_meta(path).ok()?;
     Some((meta.len(), meta.modified().ok()))
 }
 
@@ -65,9 +58,9 @@ async fn reload_user(this: &WeakEntity<ThemeState>, dir: PathBuf, cx: &mut Async
 
 pub(super) fn read_user(dir: &Path) -> Vec<CatalogEntry> {
     let mut user = Vec::new();
-    if let Ok(entries) = std::fs::read_dir(dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
+    if let Ok(entries) = kg_core::local::read_dir_entries(dir) {
+        for entry in entries {
+            let path = entry.path;
             if path.extension().is_none_or(|ext| ext != "json") {
                 continue;
             }

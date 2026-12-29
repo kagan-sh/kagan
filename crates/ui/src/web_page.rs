@@ -1,10 +1,3 @@
-#![cfg_attr(
-    any(test, not(target_os = "macos")),
-    expect(
-        clippy::disallowed_methods,
-        reason = "temporary W0-B allowlist: UI filesystem and process call sites are cleaned up in W5"
-    )
-)]
 use std::sync::{
     Arc,
     atomic::{AtomicU64, Ordering::Relaxed},
@@ -78,13 +71,12 @@ pub(crate) fn page_dir(data: &std::path::Path) -> std::io::Result<std::path::Pat
 
 #[cfg(any(test, target_os = "windows"))]
 fn sweep_page_dirs(data: &std::path::Path) {
-    let Ok(entries) = std::fs::read_dir(data) else {
+    let Ok(entries) = kg_core::local::read_dir_entries(data) else {
         return;
     };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        if name.to_string_lossy().starts_with("page-") {
-            let _ = std::fs::remove_dir_all(entry.path()); // Best effort: a folder still in use stays until a later cleanup.
+    for entry in entries {
+        if entry.name.to_string_lossy().starts_with("page-") {
+            let _ = kg_core::local::remove_dir_all(&entry.path); // Best effort: a folder still in use stays until a later cleanup.
         }
     }
 }
@@ -94,9 +86,9 @@ fn private_page_dir(data: &std::path::Path) -> std::io::Result<std::path::PathBu
     let path = data.join("private-pages");
     if !SWEPT.swap(true, std::sync::atomic::Ordering::SeqCst) {
         sweep_page_dirs(data);
-        let _ = std::fs::remove_dir_all(&path);
+        let _ = kg_core::local::remove_dir_all(&path);
     }
-    std::fs::create_dir_all(&path)?;
+    kg_core::local::create_dir_all(&path)?;
     Ok(path)
 }
 
@@ -431,7 +423,7 @@ fn open_browser_surface(
         .ok_or_else(|| failure("a remote host has no local data folder"))?;
     let storage = browser_profile_dir(&data);
     #[cfg(not(target_os = "macos"))]
-    std::fs::create_dir_all(&storage).map_err(|error| failure(&error.to_string()))?;
+    kg_core::local::create_dir_all(&storage).map_err(|error| failure(&error.to_string()))?;
     let builder = configure(browser_builder(kg_webview::WebViewBuilder::new(), &storage));
     let view = new_view(build_view(with_loads(builder, loads), window, cx)?, cx);
     #[cfg(target_os = "linux")]

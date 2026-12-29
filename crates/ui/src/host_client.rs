@@ -1,14 +1,19 @@
-use std::collections::BTreeMap;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::kagan::PersonAction;
 use gpui::{App, AppContext as _, Context, Entity, Global, Subscription, Task, Window};
+use kg_client::{AnswerTarget, ClientError, NoiseClient};
 #[cfg(feature = "desktop")]
 use kg_core::UiDispatch;
 use kg_core::{WorkspaceEvent, WorkspaceHandle, WorkspaceSnapshot};
 use kg_domain::Grid;
-use kg_domain::{Keymap, Op, OpError, OpResult, PendingInteractionId, ProjectId, ThreadId};
+use kg_domain::{
+    Keymap, Op, OpError, OpResult, PendingInteractionId, ProjectId, ThreadId, ThreadOp,
+};
 use serde_json::Value;
 
 mod events;
@@ -16,13 +21,41 @@ mod views;
 
 use events::HostEvents;
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct HostClient {
-    workspace: WorkspaceHandle,
+    link: HostLink,
     events: Entity<HostEvents>,
 }
 
+#[derive(Clone)]
+enum HostLink {
+    InProcess(WorkspaceHandle),
+    Remote(Rc<RemoteHost>),
+}
+
+struct RemoteHost {
+    client: NoiseClient,
+    data_dir: PathBuf,
+    terminals: RefCell<HashSet<(ThreadId, Option<u32>)>>,
+}
+
+impl std::fmt::Debug for HostClient {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("HostClient")
+            .field("remote", &self.remote().is_some())
+            .finish_non_exhaustive()
+    }
+}
+
 impl Global for HostClient {}
+
+fn op_error(error: ClientError) -> OpError {
+    match error {
+        ClientError::Host(error) => error,
+        other => OpError::Failed(other.to_string()),
+    }
+}
 
 impl HostClient {
     #[cfg(test)]
@@ -51,7 +84,28 @@ impl HostClient {
             async {}
         })
         .detach();
-        cx.set_global(Self { workspace, events });
+        cx.set_global(Self {
+            link: HostLink::InProcess(workspace),
+            events,
+        });
+    }
+
+    pub fn install_remote(cx: &mut App, client: NoiseClient, data_dir: PathBuf) {
+        let events = cx.new(|cx| HostEvents::remote(&client, cx));
+        let quit = client.clone();
+        cx.on_app_quit(move |_| {
+            quit.close();
+            async {}
+        })
+        .detach();
+        cx.set_global(Self {
+            link: HostLink::Remote(Rc::new(RemoteHost {
+                client,
+                data_dir,
+                terminals: RefCell::new(HashSet::new()),
+            })),
+            events,
+        });
     }
 
     #[must_use]
@@ -64,16 +118,44 @@ impl HostClient {
         cx.try_global::<Self>().cloned()
     }
 
+    /// # Panics
+    ///
+    /// When the client is connected to a remote host.
     #[must_use]
     pub fn workspace(&self) -> &WorkspaceHandle {
-        &self.workspace
+        match &self.link {
+            HostLink::InProcess(workspace) => workspace,
+            HostLink::Remote(_) => panic!("a remote client has no in-process workspace"),
+        }
+    }
+
+    fn remote(&self) -> Option<&Rc<RemoteHost>> {
+        match &self.link {
+            HostLink::InProcess(_) => None,
+            HostLink::Remote(remote) => Some(remote),
+        }
     }
 
     #[must_use]
     pub(crate) fn snapshot(&self, _cx: &App) -> Arc<WorkspaceSnapshot> {
-        match self.workspace.read(|workspace, _| workspace.snapshot()) {
-            Ok(snapshot) => snapshot,
-            Err(error) => panic!("workspace closed: {error}"),
+        match &self.link {
+            HostLink::InProcess(workspace) => {
+                match workspace.read(|workspace, _| workspace.snapshot()) {
+                    Ok(snapshot) => snapshot,
+                    Err(error) => panic!("workspace closed: {error}"),
+                }
+            }
+            HostLink::Remote(remote) => {
+                let host = remote.client.snapshot();
+                Arc::new(WorkspaceSnapshot {
+                    generation: host.generation,
+                    projects: host.projects,
+                    environments: host.environments,
+                    threads: host.threads,
+                    sections: host.sections,
+                    saved_programs: host.saved_programs,
+                })
+            }
         }
     }
 
@@ -94,6 +176,38 @@ impl HostClient {
         })
     }
 
+    fn remote_result<T: Send + 'static>(
+        &self,
+        task: impl std::future::Future<Output = Result<T, ClientError>> + Send + 'static,
+        cx: &mut App,
+    ) -> Task<Result<T, OpError>> {
+        let (tx, rx) = async_channel::bounded(1);
+        kg_core::tokio_runtime()
+            .spawn(async move {
+                let _ = tx.send(task.await).await;
+            })
+            .detach();
+        self.relay(
+            async move {
+                match rx.recv().await {
+                    Ok(result) => result.map_err(op_error),
+                    Err(_) => Err(OpError::Failed("the host connection closed".into())),
+                }
+            },
+            cx,
+        )
+    }
+
+    fn dispatch_raw(&self, op: Op, cx: &mut App) -> Task<Result<OpResult, OpError>> {
+        match &self.link {
+            HostLink::InProcess(workspace) => self.relay(workspace.dispatch(op), cx),
+            HostLink::Remote(remote) => {
+                let client = remote.client.clone();
+                self.remote_result(async move { client.dispatch(op).await }, cx)
+            }
+        }
+    }
+
     pub fn dispatch(&self, op: Op, cx: &mut App) -> Task<Result<OpResult, OpError>> {
         if kg_core::asks_person(&op) {
             if crate::synthetic::is_synthetic() {
@@ -101,7 +215,7 @@ impl HostClient {
             }
             return Task::ready(Err(OpError::Invalid(kg_domain::UI_PERSON_ONLY.into())));
         }
-        self.relay(self.workspace.dispatch(op), cx)
+        self.dispatch_raw(op, cx)
     }
 
     pub(crate) fn dispatch_person_only(
@@ -110,11 +224,24 @@ impl HostClient {
         _action: &PersonAction,
         cx: &mut App,
     ) -> Task<Result<OpResult, OpError>> {
-        self.relay(self.workspace.dispatch(op), cx)
+        self.dispatch_raw(op, cx)
     }
 
     pub fn wake_shown(&self, id: &ThreadId, cx: &mut App) -> Task<Result<(), OpError>> {
-        self.relay(self.workspace.wake_shown(id), cx)
+        match &self.link {
+            HostLink::InProcess(workspace) => self.relay(workspace.wake_shown(id), cx),
+            HostLink::Remote(remote) => {
+                let client = remote.client.clone();
+                let id = id.clone();
+                let task = async move {
+                    client
+                        .dispatch(Op::Thread(ThreadOp::Wake { thread_id: id }))
+                        .await
+                        .map(|_| ())
+                };
+                self.remote_result(task, cx)
+            }
+        }
     }
 
     pub(crate) fn answer(
@@ -126,11 +253,21 @@ impl HostClient {
         _action: &PersonAction,
         cx: &mut App,
     ) -> Task<Result<OpResult, OpError>> {
-        self.relay(
-            self.workspace
-                .answer_fields(thread_id, interaction_id, option_id, fields),
-            cx,
-        )
+        match &self.link {
+            HostLink::InProcess(workspace) => self.relay(
+                workspace.answer_fields(thread_id, interaction_id, option_id, fields),
+                cx,
+            ),
+            HostLink::Remote(remote) => {
+                let client = remote.client.clone();
+                let target = AnswerTarget::Thread {
+                    thread_id: thread_id.clone(),
+                    interaction_id,
+                };
+                let task = async move { client.answer(target, &option_id, fields).await };
+                self.remote_result(task, cx)
+            }
+        }
     }
 
     pub(crate) fn answer_standalone(
@@ -140,10 +277,17 @@ impl HostClient {
         _action: &PersonAction,
         cx: &mut App,
     ) -> Task<Result<OpResult, OpError>> {
-        self.relay(
-            self.workspace.answer_standalone(interaction_id, option_id),
-            cx,
-        )
+        match &self.link {
+            HostLink::InProcess(workspace) => {
+                self.relay(workspace.answer_standalone(interaction_id, option_id), cx)
+            }
+            HostLink::Remote(remote) => {
+                let client = remote.client.clone();
+                let target = AnswerTarget::Standalone { interaction_id };
+                let task = async move { client.answer(target, &option_id, BTreeMap::new()).await };
+                self.remote_result(task, cx)
+            }
+        }
     }
 
     pub(crate) fn cancel_question(
@@ -153,10 +297,17 @@ impl HostClient {
         _action: &PersonAction,
         cx: &mut App,
     ) -> Task<Result<OpResult, OpError>> {
-        self.relay(
-            self.workspace.cancel_question(thread_id, interaction_id),
-            cx,
-        )
+        match &self.link {
+            HostLink::InProcess(workspace) => {
+                self.relay(workspace.cancel_question(thread_id, interaction_id), cx)
+            }
+            HostLink::Remote(remote) => {
+                let client = remote.client.clone();
+                let thread_id = thread_id.clone();
+                let task = async move { client.cancel_question(thread_id, interaction_id).await };
+                self.remote_result(task, cx)
+            }
+        }
     }
 
     #[must_use]
@@ -166,10 +317,35 @@ impl HostClient {
         terminal: Option<u32>,
         _cx: &App,
     ) -> Option<Arc<Grid>> {
-        self.workspace
-            .read(|workspace, _| workspace.grid(thread_id, terminal))
-            .ok()
-            .flatten()
+        match &self.link {
+            HostLink::InProcess(workspace) => workspace
+                .read(|workspace, _| workspace.grid(thread_id, terminal))
+                .ok()
+                .flatten(),
+            HostLink::Remote(remote) => remote
+                .client
+                .terminal_grid(thread_id, terminal)
+                .map(Arc::new),
+        }
+    }
+
+    pub(crate) fn watch_terminal(&self, thread_id: &ThreadId, terminal: Option<u32>, cx: &mut App) {
+        let HostLink::Remote(remote) = &self.link else {
+            return;
+        };
+        if !remote
+            .terminals
+            .borrow_mut()
+            .insert((thread_id.clone(), terminal))
+        {
+            return;
+        }
+        let client = remote.client.clone();
+        let thread_id = thread_id.clone();
+        cx.spawn(async move |_| {
+            let _ = client.subscribe_terminal(thread_id, terminal).await;
+        })
+        .detach();
     }
 
     pub fn subscribe_workspace<T, F>(&self, cx: &mut Context<T>, mut on_event: F) -> Subscription
@@ -206,16 +382,22 @@ impl HostClient {
 
     #[must_use]
     pub fn freeing_space(&self, _cx: &App) -> Option<bool> {
-        self.workspace
-            .read(|workspace, _| workspace.freeing_space())
-            .ok()
+        match &self.link {
+            HostLink::InProcess(workspace) => workspace
+                .read(|workspace, _| workspace.freeing_space())
+                .ok(),
+            HostLink::Remote(_) => None,
+        }
     }
 
     #[must_use]
     pub fn data_dir(&self, _cx: &App) -> Option<PathBuf> {
-        self.workspace
-            .read(|workspace, _| workspace.data_dir().to_path_buf())
-            .ok()
+        match &self.link {
+            HostLink::InProcess(workspace) => workspace
+                .read(|workspace, _| workspace.data_dir().to_path_buf())
+                .ok(),
+            HostLink::Remote(remote) => Some(remote.data_dir.clone()),
+        }
     }
 
     #[must_use]
@@ -228,13 +410,19 @@ impl HostClient {
 
     #[must_use]
     pub fn keymap(&self, _cx: &App) -> Keymap {
-        self.workspace
-            .read(|workspace, _| workspace.keymap().clone())
-            .unwrap_or_default()
+        match &self.link {
+            HostLink::InProcess(workspace) => workspace
+                .read(|workspace, _| workspace.keymap().clone())
+                .unwrap_or_default(),
+            HostLink::Remote(_) => Keymap::default(),
+        }
     }
 
     pub(crate) fn reload_keymap(&self, cx: &mut App) -> Result<(), OpError> {
-        let result = crate::keymap::reload(&self.workspace);
+        let HostLink::InProcess(workspace) = &self.link else {
+            return Ok(());
+        };
+        let result = crate::keymap::reload(workspace);
         if result.is_ok() {
             self.drain(cx);
         }
@@ -243,27 +431,36 @@ impl HostClient {
 
     #[cfg(feature = "desktop")]
     pub(crate) fn set_ui_driver(&self, dispatch: UiDispatch, _cx: &mut App) -> Result<(), OpError> {
-        self.workspace
-            .update(|workspace, _| workspace.set_ui_driver(dispatch))
-            .map_err(|_| OpError::Failed("workspace is not open".into()))
+        match &self.link {
+            HostLink::InProcess(workspace) => workspace
+                .update(|workspace, _| workspace.set_ui_driver(dispatch))
+                .map_err(|_| OpError::Failed("workspace is not open".into())),
+            HostLink::Remote(_) => Ok(()),
+        }
     }
 
     pub fn stop_for_quit(&self, cx: &mut App) -> Task<Result<(), OpError>> {
-        self.relay(self.workspace.stop_for_quit(), cx)
+        match &self.link {
+            HostLink::InProcess(workspace) => self.relay(workspace.stop_for_quit(), cx),
+            HostLink::Remote(_) => Task::ready(Ok(())),
+        }
     }
 
     pub fn quit_abandoned(&self) {
-        let _ = self
-            .workspace
-            .update(|workspace, _| workspace.quit_abandoned());
+        if let HostLink::InProcess(workspace) = &self.link {
+            let _ = workspace.update(|workspace, _| workspace.quit_abandoned());
+        }
     }
 
     #[must_use]
     pub fn keymap_error(&self, _cx: &App) -> Option<String> {
-        self.workspace
-            .read(|workspace, _| workspace.keymap_error().map(str::to_owned))
-            .ok()
-            .flatten()
+        match &self.link {
+            HostLink::InProcess(workspace) => workspace
+                .read(|workspace, _| workspace.keymap_error().map(str::to_owned))
+                .ok()
+                .flatten(),
+            HostLink::Remote(_) => None,
+        }
     }
 
     pub(crate) fn approve_setup(
@@ -274,69 +471,133 @@ impl HostClient {
         _action: &PersonAction,
         cx: &mut App,
     ) -> Task<Result<(), OpError>> {
-        self.relay(self.workspace.approve_setup(project_id, hash, run), cx)
+        match &self.link {
+            HostLink::InProcess(workspace) => {
+                self.relay(workspace.approve_setup(project_id, hash, run), cx)
+            }
+            HostLink::Remote(remote) => {
+                let client = remote.client.clone();
+                let hash = hash.to_owned();
+                let task = async move {
+                    client
+                        .approve_setup(project_id, &hash, run)
+                        .await
+                        .map(|_| ())
+                };
+                self.remote_result(task, cx)
+            }
+        }
     }
 
     #[must_use]
     pub fn recovery(&self, id: &ThreadId, _cx: &App) -> bool {
-        self.workspace
-            .read(|workspace, _| workspace.recovery(id))
-            .unwrap_or(false)
+        match &self.link {
+            HostLink::InProcess(workspace) => workspace
+                .read(|workspace, _| workspace.recovery(id))
+                .unwrap_or(false),
+            HostLink::Remote(remote) => remote
+                .client
+                .snapshot()
+                .thread_runtimes
+                .get(id)
+                .is_some_and(|runtime| runtime.recovery.is_some()),
+        }
     }
 
     #[must_use]
     pub fn resting(&self, id: &ThreadId, _cx: &App) -> bool {
-        self.workspace
-            .read(|workspace, _| workspace.is_resting(id))
-            .unwrap_or(false)
+        match &self.link {
+            HostLink::InProcess(workspace) => workspace
+                .read(|workspace, _| workspace.is_resting(id))
+                .unwrap_or(false),
+            HostLink::Remote(remote) => remote
+                .client
+                .snapshot()
+                .thread_runtimes
+                .get(id)
+                .is_some_and(|runtime| runtime.resting),
+        }
     }
 
     #[must_use]
     pub fn end_line(&self, id: &ThreadId, _cx: &App) -> Option<String> {
-        self.workspace
-            .read(|workspace, _| workspace.end_line(id))
-            .ok()
-            .flatten()
+        match &self.link {
+            HostLink::InProcess(workspace) => workspace
+                .read(|workspace, _| workspace.end_line(id))
+                .ok()
+                .flatten(),
+            HostLink::Remote(remote) => remote
+                .client
+                .snapshot()
+                .thread_runtimes
+                .get(id)
+                .and_then(|runtime| runtime.end_line.clone()),
+        }
     }
 
     #[must_use]
     pub fn stopped_line(&self, id: &ThreadId, _cx: &App) -> Option<String> {
-        self.workspace
-            .read(|workspace, _| workspace.stopped_line(id))
-            .ok()
-            .flatten()
+        match &self.link {
+            HostLink::InProcess(workspace) => workspace
+                .read(|workspace, _| workspace.stopped_line(id))
+                .ok()
+                .flatten(),
+            HostLink::Remote(remote) => remote
+                .client
+                .snapshot()
+                .thread_runtimes
+                .get(id)
+                .and_then(|runtime| runtime.stopped_line.clone()),
+        }
     }
 
     #[must_use]
     pub fn saved_icon_for_line(&self, line: &str, _cx: &App) -> Option<Arc<[u8]>> {
-        self.workspace
-            .read(|workspace, _| workspace.saved_icon_for_line(line))
-            .ok()
-            .flatten()
+        match &self.link {
+            HostLink::InProcess(workspace) => workspace
+                .read(|workspace, _| workspace.saved_icon_for_line(line))
+                .ok()
+                .flatten(),
+            HostLink::Remote(_) => None,
+        }
     }
 
     #[must_use]
     pub fn saved_icon(&self, path: &Path, _cx: &App) -> Option<Arc<[u8]>> {
-        self.workspace
-            .read(|workspace, _| workspace.saved_icon(path))
-            .ok()
-            .flatten()
+        match &self.link {
+            HostLink::InProcess(workspace) => workspace
+                .read(|workspace, _| workspace.saved_icon(path))
+                .ok()
+                .flatten(),
+            HostLink::Remote(_) => None,
+        }
     }
 
     #[must_use]
     pub fn is_saved_acp(&self, line: &str, _cx: &App) -> bool {
         let line = line.trim();
-        self.workspace
-            .read(|workspace, _| workspace.is_saved_acp(line))
-            .unwrap_or(false)
+        match &self.link {
+            HostLink::InProcess(workspace) => workspace
+                .read(|workspace, _| workspace.is_saved_acp(line))
+                .unwrap_or(false),
+            HostLink::Remote(remote) => remote
+                .client
+                .snapshot()
+                .saved_programs
+                .iter()
+                .any(|saved| saved.acp && saved.line.trim() == line),
+        }
     }
 
     #[must_use]
     pub fn screen_note(&self, id: &ThreadId, _cx: &App) -> Option<&'static str> {
-        self.workspace
-            .read(|workspace, _| workspace.screen_note(id))
-            .ok()
-            .flatten()
+        match &self.link {
+            HostLink::InProcess(workspace) => workspace
+                .read(|workspace, _| workspace.screen_note(id))
+                .ok()
+                .flatten(),
+            HostLink::Remote(_) => None,
+        }
     }
 }
 

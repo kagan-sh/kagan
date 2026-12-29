@@ -1,6 +1,6 @@
 #![expect(
     clippy::disallowed_methods,
-    reason = "temporary W0-B allowlist: UI filesystem and process call sites are cleaned up in W5"
+    reason = "tests create temporary fixture files and run fixture programs"
 )]
 use super::{
     BRIDGE, MARKS, PageMessage, REFUSED_HOST, REFUSED_SCHEME, allowed, allows_navigation, csp,
