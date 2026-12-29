@@ -163,9 +163,6 @@ impl Kagan {
                 );
                 let _ = reply.try_send(Ok(()));
             }
-            HostUiEvent::Comment { reply, .. } => {
-                let _ = reply.try_send(Err("no plugin review is on screen".into()));
-            }
             HostUiEvent::PostPage {
                 plugin,
                 panel,

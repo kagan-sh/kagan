@@ -41,10 +41,6 @@ macro_rules! shared_platform_methods {
             self.raw.load_url(url);
         }
 
-        pub(crate) fn load_html(&mut self, html: &str) {
-            self.raw.load_html(html);
-        }
-
         pub(crate) fn set_visible(&self, visible: bool) -> Result<(), Error> {
             self.raw.set_visible(visible);
             if let Some(surface) = &self.composition {
@@ -151,11 +147,3 @@ pub use view::{Copy, Cut, Paste, SelectAll, WebView, WebViewElement};
 
 #[cfg(test)]
 mod tests;
-
-#[cfg(target_os = "macos")]
-pub fn remove_data_store(
-    identifier: &[u8; 16],
-    done: impl FnOnce(Result<(), Error>) + Send + 'static,
-) {
-    macos::remove_data_store(identifier, done);
-}

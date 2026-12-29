@@ -49,7 +49,7 @@ pub(super) fn panels(cx: &App) -> Vec<Declared> {
             .flat_map(|(plugin, ui)| {
                 ui.panels
                     .iter()
-                    .filter_map(|panel| Declared::from(plugin.clone(), panel))
+                    .map(|panel| Declared::from(plugin.clone(), panel))
                     .collect::<Vec<_>>()
             })
             .collect()

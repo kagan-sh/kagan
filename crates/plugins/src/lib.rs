@@ -42,8 +42,8 @@ pub use manifest::{AgentChoice, Setting, ViewGrant, ViewScheme};
 pub use page::{MESSAGE_CAP, PageFileError, SCHEME, parse_message, read_plugin_file};
 pub use runtime::changes::{subscribe_changes, subscribe_strip_changes};
 pub use ui_host::{
-    HostContext, HostTheme, HostUi, HostUiEvent, HostWindow, ReviewComment, ToastAction, UiCx,
-    WorkbenchColors, WorkbenchTheme, set_host_theme,
+    HostContext, HostTheme, HostUi, HostUiEvent, HostWindow, ToastAction, UiCx, WorkbenchColors,
+    WorkbenchTheme, set_host_theme,
 };
 pub use watchdog::PluginStatus;
 

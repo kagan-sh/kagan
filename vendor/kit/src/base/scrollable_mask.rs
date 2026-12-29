@@ -1,10 +1,7 @@
-use std::cell::{Cell, RefCell};
-use std::rc::Rc;
-
-use std::time::Instant;
+use std::{cell::RefCell, rc::Rc};
 
 use gpui::{
-    App, Axis, Bounds, ContentMask, Element, ElementId, GlobalElementId, Hitbox, Hsla,
+    App, Axis, Bounds, ContentMask, Element, ElementId, GlobalElementId, Hitbox,
     InteractiveElement as _, IntoElement, IsZero as _, LayoutId, OngoingScroll, ParentElement as _,
     Point, Position, ScrollDelta, ScrollEvent, ScrollHandle, StatefulInteractiveElement as _,
     Style, StyleRefinement, Styled as _, Window, div, px, relative,
@@ -12,33 +9,6 @@ use gpui::{
 use gpui::{Corners, Pixels};
 
 use crate::base::{AxisExt, OngoingScrollExt as _, ScrollbarHandle, StyledExt as _};
-
-thread_local! {
-    static LAST_HORIZONTAL_SCROLL_CLAIM: Cell<Option<HorizontalScrollClaim>> =
-        const { Cell::new(None) };
-}
-
-const CLAIM_EPSILON: Pixels = px(0.5);
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct HorizontalScrollClaim {
-    at: Instant,
-    delta_x: Pixels,
-}
-
-impl HorizontalScrollClaim {
-    pub fn at(&self) -> Instant {
-        self.at
-    }
-
-    pub fn delta_x(&self) -> Pixels {
-        self.delta_x
-    }
-}
-
-pub fn last_horizontal_scroll_claim() -> Option<HorizontalScrollClaim> {
-    LAST_HORIZONTAL_SCROLL_CLAIM.get()
-}
 
 #[inline]
 #[track_caller]
@@ -61,8 +31,6 @@ pub(crate) fn horizontal_scroll_area(
             bottom_left: style.corner_radii.bottom_left,
             bottom_right: style.corner_radii.bottom_right,
         },
-        backdrop: None,
-        frame_border: px(0.),
     };
 
     div()
@@ -83,34 +51,6 @@ pub(crate) fn horizontal_scroll_area(
 
 pub struct RoundedFrameCover {
     corner_radii: Corners<Option<gpui::AbsoluteLength>>,
-    backdrop: Option<Hsla>,
-    frame_border: Pixels,
-}
-
-impl RoundedFrameCover {
-    pub fn uniform(radius: Pixels) -> Self {
-        let radius = Some(radius.into());
-        Self {
-            corner_radii: Corners {
-                top_left: radius,
-                top_right: radius,
-                bottom_left: radius,
-                bottom_right: radius,
-            },
-            backdrop: None,
-            frame_border: px(0.),
-        }
-    }
-
-    pub fn frame_border(mut self, width: Pixels) -> Self {
-        self.frame_border = width;
-        self
-    }
-
-    pub fn backdrop(mut self, color: Hsla) -> Self {
-        self.backdrop = Some(color);
-        self
-    }
 }
 
 impl Element for RoundedFrameCover {
@@ -172,13 +112,7 @@ impl Element for RoundedFrameCover {
     ) {
         use crate::base::theme::ActiveTheme as _;
 
-        let mut bounds = *cover_bounds;
-        if !self.frame_border.is_zero() {
-            bounds.origin.x -= self.frame_border;
-            bounds.origin.y -= self.frame_border;
-            bounds.size.width += self.frame_border * 2.;
-            bounds.size.height += self.frame_border * 2.;
-        }
+        let bounds = *cover_bounds;
         let rem_size = window.rem_size();
         let resolve = |corner: Option<gpui::AbsoluteLength>| {
             corner
@@ -199,7 +133,7 @@ impl Element for RoundedFrameCover {
             return;
         }
 
-        let backdrop = self.backdrop.unwrap_or(cx.theme().tokens.colors.background);
+        let backdrop = cx.theme().tokens.colors.background;
         let corners = [
             (bounds.origin, 1., 1., radii.top_left),
             (bounds.top_right(), -1., 1., radii.top_right),
@@ -430,20 +364,6 @@ impl<H: ScrollbarHandle + Clone> Element for ScrollableMask<H> {
                         cx.notify(view_id);
                         cx.stop_propagation();
                         return;
-                    }
-
-                    if !delta.x.is_zero() {
-                        let axis_max = (scroll_handle.content_size().width
-                            - scroll_handle.viewport_bounds().size.width)
-                            .max(px(0.));
-                        let current = offset.x.clamp(-axis_max, px(0.));
-                        let moved = (offset.x + delta.x).clamp(-axis_max, px(0.)) - current;
-                        if moved.abs() >= CLAIM_EPSILON {
-                            LAST_HORIZONTAL_SCROLL_CLAIM.set(Some(HorizontalScrollClaim {
-                                at: Instant::now(),
-                                delta_x: moved,
-                            }));
-                        }
                     }
 
                     offset.x += delta.x;

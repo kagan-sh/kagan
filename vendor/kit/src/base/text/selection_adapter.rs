@@ -143,14 +143,10 @@ impl TextViewSelectionAdapter {
                             if snapshot.is_none() || changed {
                                 state.preserve_inline_selection = false;
                             }
-                            let was_selecting = state.is_selecting;
                             state.is_selecting =
                                 snapshot.is_some_and(|snapshot| snapshot.is_selecting());
                             if state.is_selecting {
                                 state.end_multi_click_selection(cx);
-                            }
-                            if (was_selecting && !state.is_selecting) || snapshot.is_none() {
-                                state.mark_selection_for_report();
                             }
                             cx.notify();
                         });

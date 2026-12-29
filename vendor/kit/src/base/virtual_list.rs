@@ -117,20 +117,6 @@ where
     virtual_list(view, id, Axis::Vertical, item_sizes, f)
 }
 
-#[inline]
-pub fn h_virtual_list<R, V>(
-    view: Entity<V>,
-    id: impl Into<ElementId>,
-    item_sizes: Rc<Vec<Size<Pixels>>>,
-    f: impl 'static + Fn(&mut V, Range<usize>, &mut Window, &mut Context<V>) -> Vec<R>,
-) -> VirtualList
-where
-    R: IntoElement,
-    V: Render,
-{
-    virtual_list(view, id, Axis::Horizontal, item_sizes, f)
-}
-
 #[doc(hidden)]
 pub fn virtual_list<R, V>(
     view: Entity<V>,

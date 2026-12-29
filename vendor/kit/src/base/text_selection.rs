@@ -85,11 +85,7 @@ impl TextSelectionEndpoint {
         self.entity_id
     }
 
-    pub const fn content_point(&self) -> Point<Pixels> {
-        self.point
-    }
-
-    pub const fn content_key(&self) -> Option<TextSelectionContentKey> {
+    pub(crate) fn content_key(&self) -> Option<TextSelectionContentKey> {
         self.content_key
     }
 }
@@ -256,10 +252,6 @@ impl TextSelectionRegistration {
         self
     }
 
-    pub fn hitbox(&self) -> &Hitbox {
-        &self.hitbox
-    }
-
     pub const fn bounds(&self) -> Bounds<Pixels> {
         self.bounds
     }
@@ -274,10 +266,6 @@ impl TextSelectionRegistration {
 
     pub const fn document_order(&self) -> u64 {
         self.document_order
-    }
-
-    pub fn text_bounds(&self) -> &[Bounds<Pixels>] {
-        &self.text_bounds
     }
 }
 

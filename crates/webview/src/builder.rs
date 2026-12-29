@@ -48,8 +48,6 @@ pub struct WebViewBuilder {
     pub(crate) drag_drop: Allowed,
     pub(crate) incognito: bool,
     pub(crate) data_directory: Option<PathBuf>,
-    #[cfg(target_os = "macos")]
-    pub(crate) data_store_identifier: Option<[u8; 16]>,
     pub(crate) handlers: PageHandlers,
     pub(crate) initialization_scripts: Vec<String>,
     pub(crate) ipc_handler: Option<Box<dyn Fn(IpcRequest)>>,
@@ -94,8 +92,6 @@ impl WebViewBuilder {
             drag_drop: Allowed::Yes,
             incognito: false,
             data_directory: None,
-            #[cfg(target_os = "macos")]
-            data_store_identifier: None,
             handlers: PageHandlers {
                 navigation: None,
                 new_window: None,
@@ -154,13 +150,6 @@ impl WebViewBuilder {
     #[must_use]
     pub fn with_data_directory(mut self, directory: impl Into<PathBuf>) -> Self {
         self.data_directory = Some(directory.into());
-        self
-    }
-
-    #[cfg(target_os = "macos")]
-    #[must_use]
-    pub fn with_data_store_identifier(mut self, identifier: [u8; 16]) -> Self {
-        self.data_store_identifier = Some(identifier);
         self
     }
 

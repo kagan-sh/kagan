@@ -20,8 +20,8 @@ use crate::base::{
     async_util::{Receiver, Sender, unbounded},
     input::{self, SelectAll, a11y_text::A11yTextRuns},
     text::{
-        CodeBlockActionsFn, CodeBlockHighlighterFn, LinkClickHandlerFn, LinkFn, MarkdownExtensions,
-        TableActionsFn, TaskToggleHandlerFn, TextViewStyle,
+        CodeBlockActionsFn, LinkClickHandlerFn, LinkFn, MarkdownExtensions, TableActionsFn,
+        TextViewStyle,
         document::ParsedDocument,
         format,
         node::{self, NodeContext},
@@ -138,18 +138,13 @@ pub struct TextViewState {
     pub(super) clamped: bool,
     pub(super) text_view_style: Arc<TextViewStyle>,
     pub(super) code_block_actions: Option<std::sync::Arc<CodeBlockActionsFn>>,
-    pub(super) code_block_highlighter: Option<std::sync::Arc<CodeBlockHighlighterFn>>,
     pub(super) table_actions: Option<std::sync::Arc<TableActionsFn>>,
     pub(super) image_source: Option<std::sync::Arc<super::text_view::ImageSourceFn>>,
     pub(super) link_click_handler: Option<std::sync::Arc<LinkClickHandlerFn>>,
-    reports_selection: bool,
-    pub(super) selection_report_pending: bool,
-    reported_selection: bool,
     pub(super) link_hook: Option<std::sync::Arc<LinkFn>>,
     pub(super) link_tooltip: Option<std::sync::Arc<super::text_view::LinkTooltipFn>>,
     pub(super) hovered_link_tooltip: Option<(SharedString, gpui::AnyView)>,
     pub(super) link_tooltip_target: Option<((usize, Bounds<gpui::Pixels>), SharedString)>,
-    pub(super) task_toggle_handler: Option<std::sync::Arc<TaskToggleHandlerFn>>,
     pub(super) markdown_extensions: Arc<MarkdownExtensions>,
 
     pub(super) is_selecting: bool,
@@ -241,17 +236,12 @@ impl TextViewState {
             list_state: ListState::new(0, gpui::ListAlignment::Top, px(1000.)).measure_all(),
             text_view_style: Arc::default(),
             code_block_actions: None,
-            code_block_highlighter: None,
             table_actions: None,
             link_click_handler: None,
-            reports_selection: false,
-            selection_report_pending: false,
-            reported_selection: false,
             link_hook: None,
             link_tooltip: None,
             hovered_link_tooltip: None,
             link_tooltip_target: None,
-            task_toggle_handler: None,
             image_source: None,
             markdown_extensions,
             is_selecting: false,
@@ -292,40 +282,14 @@ impl TextViewState {
         self
     }
 
-    pub fn set_selectable(&mut self, selectable: bool, cx: &mut Context<Self>) {
-        self.selectable = selectable;
-        cx.notify();
-    }
-
     pub fn selection_format(mut self, selection_format: SelectionFormat) -> Self {
         self.selection_format = selection_format;
         self
     }
 
-    pub fn set_selection_format(
-        &mut self,
-        selection_format: SelectionFormat,
-        cx: &mut Context<Self>,
-    ) {
-        self.selection_format = selection_format;
-        cx.notify();
-    }
-
     pub fn scrollable(mut self, scrollable: bool) -> Self {
         self.scrollable = scrollable;
         self
-    }
-
-    pub fn set_scrollable(&mut self, scrollable: bool, cx: &mut Context<Self>) {
-        if !scrollable {
-            self.reset_selection_and_adapter(cx);
-        }
-        self.scrollable = scrollable;
-        cx.notify();
-    }
-
-    pub fn is_clamped(&self) -> bool {
-        self.clamped
     }
 
     pub fn set_text(&mut self, text: &str, cx: &mut Context<Self>) {
@@ -423,11 +387,6 @@ impl TextViewState {
         if count > 0 {
             self.list_state.remeasure_items(0..count);
         }
-    }
-
-    pub fn invalidate_inline_layout(&mut self, cx: &mut Context<Self>) {
-        self.preserve_selection_for_reflow();
-        cx.notify();
     }
 
     pub(super) fn preserve_selection_for_reflow(&mut self) {
@@ -538,10 +497,6 @@ impl TextViewState {
         Some(runs)
     }
 
-    pub fn is_parsing(&self) -> bool {
-        self.committed_revision < self.full_update_revision && self.parsed_error.is_none()
-    }
-
     fn splice_appended_blocks(&self, new: &ParsedDocument) {
         let old = &self.parsed_content.document.blocks;
         let (old_count, new_count) = (old.len(), new.blocks.len());
@@ -622,9 +577,6 @@ impl TextViewState {
     }
 
     pub(super) fn reset_selection(&mut self) {
-        if self.reported_selection {
-            self.mark_selection_for_report();
-        }
         self.preserve_inline_selection = false;
         self.multi_click_selection = None;
         self.selected_text_override = None;
@@ -657,7 +609,6 @@ impl TextViewState {
         self.selected_text_override = None;
         self.select_all = true;
         self.is_selecting = false;
-        self.mark_selection_for_report();
         self.auto_scroll.stop();
         self.selection_adapter.set_local_selection(true, cx);
         cx.notify();
@@ -682,7 +633,6 @@ impl TextViewState {
         self.selected_text_override = Some(selected_text);
         self.select_all = false;
         self.is_selecting = false;
-        self.mark_selection_for_report();
         self.auto_scroll.stop();
         self.selection_adapter.set_local_selection(true, cx);
         let click_count = match kind {
@@ -776,56 +726,6 @@ impl TextViewState {
         self.select_all
     }
 
-    pub(super) fn set_selection_reporting(&mut self, enabled: bool) {
-        let attached = enabled && !self.reports_selection;
-        self.reports_selection = enabled;
-        if attached {
-            self.mark_selection_for_report();
-        } else if !enabled {
-            self.selection_report_pending = false;
-            self.reported_selection = false;
-        }
-    }
-
-    pub(super) fn mark_selection_for_report(&mut self) {
-        self.selection_report_pending = self.reports_selection;
-    }
-
-    pub(super) fn take_selection_report(
-        &mut self,
-        cx: &App,
-    ) -> Option<Option<super::text_view::TextViewSelection>> {
-        if !std::mem::take(&mut self.selection_report_pending) {
-            return None;
-        }
-        let selection = if self.selectable && !self.is_selecting {
-            let copied = self.selection_adapter.selected_text(self, cx);
-            let text = copied.trim();
-            (!text.is_empty()).then(|| super::text_view::TextViewSelection {
-                text: text.to_owned(),
-                source_range: if self.committed_revision >= self.full_update_revision {
-                    self.selected_source_range()
-                } else {
-                    None
-                },
-                position: if self.select_all {
-                    None
-                } else {
-                    self.selection_points(cx)
-                        .map(|(_, cursor)| cursor)
-                        .or_else(|| self.multi_click_selection().map(|click| click.pos))
-                },
-            })
-        } else {
-            None
-        };
-        if selection.is_none() && !self.reported_selection {
-            return None;
-        }
-        self.reported_selection = selection.is_some();
-        Some(selection)
-    }
-
     pub(crate) fn multi_click_selection(&self) -> Option<TextViewMultiClickSelection> {
         let scroll_offset = self.scroll_offset();
         self.multi_click_selection.map(|selection| {
@@ -895,11 +795,9 @@ impl Render for TextViewState {
             footnotes: Default::default(),
             style: self.text_view_style.clone(),
             code_block_actions: self.code_block_actions.clone(),
-            code_block_highlighter: self.code_block_highlighter.clone(),
             table_actions: self.table_actions.clone(),
             link_click_handler: self.link_click_handler.clone(),
             link_hook: self.link_hook.clone(),
-            task_toggle_handler: self.task_toggle_handler.clone(),
             image_source: self.image_source.clone(),
             markdown_extensions: self.markdown_extensions.clone(),
             body_font_size,

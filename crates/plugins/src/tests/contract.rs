@@ -409,14 +409,13 @@ fn the_host_surface_round_trips_and_refuses_what_is_not_granted() {
             let ui = crate::HostUi::global(cx).unwrap();
             ui.on_event(move |event| {
                 use crate::HostUiEvent::{
-                    Comment, LoadPage, OpenNewThread, OpenPanel, OpenThread, PostPage, Toast,
+                    LoadPage, OpenNewThread, OpenPanel, OpenThread, PostPage, Toast,
                 };
                 let (label, reply) = match event {
                     OpenThread { reply, .. } => ("openThread", reply),
                     OpenNewThread { reply, .. } => ("openNewThread", reply),
                     OpenPanel { reply, .. } => ("openPanel", reply),
                     Toast { reply, .. } => ("toast", reply),
-                    Comment { reply, .. } => ("addComment", reply),
                     PostPage { reply, .. } => ("postPage", reply),
                     LoadPage { reply, .. } => ("loadPage", reply),
                 };
@@ -426,14 +425,7 @@ fn the_host_surface_round_trips_and_refuses_what_is_not_granted() {
         });
 
         let host = tool(cx, "host", Value::Null);
-        for key in [
-            "log",
-            "openThread",
-            "openNewThread",
-            "openPanel",
-            "toast",
-            "addComment",
-        ] {
+        for key in ["log", "openThread", "openNewThread", "openPanel", "toast"] {
             assert_ok(&host, key);
         }
         for key in [
@@ -455,13 +447,7 @@ fn the_host_surface_round_trips_and_refuses_what_is_not_granted() {
         assert!(host["context"].is_object(), "{host}");
         assert!(host["theme"].is_object(), "{host}");
         let labels = seen.lock().unwrap().clone();
-        for expected in [
-            "openThread",
-            "openNewThread",
-            "openPanel",
-            "toast",
-            "addComment",
-        ] {
+        for expected in ["openThread", "openNewThread", "openPanel", "toast"] {
             assert!(labels.iter().any(|label| label == expected), "{labels:?}");
         }
 

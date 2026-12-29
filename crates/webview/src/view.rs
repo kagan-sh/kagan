@@ -11,24 +11,10 @@ use crate::{CaptureError, Error, Image, Platform, Theme, WebViewBuilder};
 
 actions!(webview, [Cut, Copy, Paste, SelectAll]);
 
-pub(crate) fn apply_zoom(
-    current: &Cell<f64>,
-    zoom: f64,
-    apply: impl FnOnce(f64) -> Result<(), Error>,
-) -> Result<(), Error> {
-    if !zoom.is_finite() || zoom <= 0.0 {
-        return Err(Error::io("the page zoom must be positive"));
-    }
-    apply(zoom)?;
-    current.set(zoom);
-    Ok(())
-}
-
 impl std::fmt::Debug for WebView {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("WebView")
             .field("visible", &self.visible.get())
-            .field("zoom", &self.zoom.get())
             .field("bounds", &self.bounds)
             .finish_non_exhaustive()
     }
@@ -48,7 +34,6 @@ pub struct WebView {
     bounds: Bounds<Pixels>,
     clip: Cell<Bounds<Pixels>>,
     window: AnyWindowHandle,
-    zoom: Cell<f64>,
     geometry_failed: Cell<bool>,
     applied: Cell<Option<Geometry>>,
 }
@@ -74,7 +59,6 @@ impl WebView {
             bounds: Bounds::default(),
             clip: Cell::new(Bounds::default()),
             window: handle,
-            zoom: Cell::new(1.0),
             geometry_failed: Cell::new(false),
             applied: Cell::new(None),
         })
@@ -82,10 +66,6 @@ impl WebView {
 
     pub fn load_url(&mut self, url: &str) {
         self.platform.load_url(url);
-    }
-
-    pub fn load_html(&mut self, html: &str) {
-        self.platform.load_html(html);
     }
 
     /// Runs a script in the page.
@@ -130,25 +110,6 @@ impl WebView {
     The platform web engine could not change the background color. */
     pub fn set_background_color(&self, color: [u8; 4]) -> Result<(), Error> {
         self.platform.set_background_color(color)
-    }
-
-    /// Sets the page zoom factor.
-    ///
-    /// # Errors
-    /// The platform web engine could not change the zoom.
-    pub fn set_zoom(&self, zoom: f64) -> Result<(), Error> {
-        #[cfg(target_os = "windows")]
-        return apply_zoom(&self.zoom, zoom, |zoom| self.platform.set_zoom(zoom));
-        #[cfg(not(target_os = "windows"))]
-        apply_zoom(&self.zoom, zoom, |zoom| {
-            self.platform.set_zoom(zoom);
-            Ok(())
-        })
-    }
-
-    #[must_use]
-    pub fn zoom(&self) -> f64 {
-        self.zoom.get()
     }
 
     pub fn capture(&self) -> gpui::Task<Result<Image, CaptureError>> {
@@ -252,11 +213,6 @@ impl WebView {
     #[cfg(target_os = "windows")]
     pub fn quiet_dialogs(&self) -> Result<(), Error> {
         self.platform.quiet_dialogs()
-    }
-
-    #[cfg(target_os = "windows")]
-    pub fn remove_user_data_when_closed(&mut self, path: std::path::PathBuf) {
-        self.platform.remove_user_data_when_closed(path);
     }
 
     fn set_visible(&self, visible: bool) -> Result<(), Error> {

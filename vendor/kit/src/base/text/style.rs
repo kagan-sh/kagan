@@ -131,11 +131,6 @@ impl TextViewStyle {
         self
     }
 
-    pub fn with_paragraph_gap(mut self, gap: Rems) -> Self {
-        self.paragraph_gap = gap;
-        self
-    }
-
     pub fn with_heading<F>(mut self, heading: F) -> Self
     where
         F: Fn(u8) -> StyleRefinement + Send + Sync + 'static,
@@ -176,11 +171,6 @@ impl TextViewStyle {
 
     pub fn with_table_head(mut self, style: StyleRefinement) -> Self {
         self.table_head = style;
-        self
-    }
-
-    pub fn with_table_cell(mut self, style: StyleRefinement) -> Self {
-        self.table_cell = style;
         self
     }
 

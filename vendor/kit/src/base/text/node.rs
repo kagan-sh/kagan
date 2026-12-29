@@ -20,8 +20,8 @@ use crate::base::{
     GlobalState, ScrollableMask, Scrollbar, StyledExt, h_flex,
     scrollable_mask::horizontal_scroll_area,
     text::{
-        CodeBlockActionsFn, CodeBlockHighlighterFn, Link, LinkClickHandlerFn, LinkFn,
-        MarkdownExtensions, MarkdownNode, TableActionsFn, TaskToggleEvent, TaskToggleHandlerFn,
+        CodeBlockActionsFn, Link, LinkClickHandlerFn, LinkFn, MarkdownExtensions, MarkdownNode,
+        TableActionsFn,
         document::{NodeRenderOptions, PrevBlock, flow_position},
         inline::{
             Inline, InlineHighlight, InlineState, code_insets, combine_highlights,
@@ -2191,22 +2191,8 @@ pub struct CodeBlock {
     lang: Option<SharedString>,
     meta: Option<SharedString>,
     state: Arc<Mutex<InlineState>>,
-    highlight_cache: Arc<Mutex<Option<CachedCodeBlockHighlights>>>,
     pub(crate) source_segments: Vec<SourceSegment>,
     pub span: Option<Span>,
-}
-
-struct CachedCodeBlockHighlights {
-    highlighter: Arc<CodeBlockHighlighterFn>,
-    styles: Vec<(Range<usize>, HighlightStyle)>,
-}
-
-impl std::fmt::Debug for CachedCodeBlockHighlights {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("CachedCodeBlockHighlights")
-            .field("styles", &self.styles)
-            .finish_non_exhaustive()
-    }
 }
 
 impl PartialEq for CodeBlock {
@@ -2257,7 +2243,6 @@ impl CodeBlock {
             lang,
             meta: None,
             state,
-            highlight_cache: Arc::new(Mutex::new(None)),
             source_segments: vec![],
             span: span.map(|s| s.into()),
         }
@@ -2275,7 +2260,6 @@ impl CodeBlock {
             lang: self.lang.clone(),
             meta: self.meta.clone(),
             state: Arc::new(Mutex::new(state)),
-            highlight_cache: Arc::new(Mutex::new(None)),
             source_segments: self.source_segments.clone(),
             span: self.span,
         }
@@ -2294,31 +2278,6 @@ impl CodeBlock {
         source_range_for_segments(&self.source_segments, selection.start..selection.end)
             .map(SourceRangeSelection::Mapped)
             .unwrap_or(SourceRangeSelection::Unmapped)
-    }
-
-    fn highlighted_styles(
-        &self,
-        highlighter: &Arc<CodeBlockHighlighterFn>,
-    ) -> Vec<(Range<usize>, HighlightStyle)> {
-        if let Ok(cache) = self.highlight_cache.lock()
-            && let Some(cache) = cache.as_ref()
-            && Arc::ptr_eq(&cache.highlighter, highlighter)
-        {
-            return cache.styles.clone();
-        }
-
-        let code_len = self.code().len();
-        let styles = highlighter(self)
-            .into_iter()
-            .filter(|(range, _)| range.start <= range.end && range.end <= code_len)
-            .collect::<Vec<_>>();
-        if let Ok(mut cache) = self.highlight_cache.lock() {
-            *cache = Some(CachedCodeBlockHighlights {
-                highlighter: highlighter.clone(),
-                styles: styles.clone(),
-            });
-        }
-        styles
     }
 
     pub(super) fn selected_text(&self) -> String {
@@ -2404,14 +2363,7 @@ impl CodeBlock {
             .child(Inline::new(
                 self.state.clone(),
                 vec![],
-                node_cx
-                    .code_block_highlighter
-                    .as_ref()
-                    .map(|highlighter| self.highlighted_styles(highlighter))
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|(range, style)| (range, InlineHighlight::from(style)))
-                    .collect(),
+                vec![],
                 node_cx.link_click_handler.clone(),
             ));
         let actions = node_cx.code_block_actions.clone().map(|actions| {
@@ -2475,12 +2427,10 @@ pub(crate) struct NodeContext {
     pub(crate) footnotes: super::format::markdown::Footnotes,
     pub(crate) style: Arc<TextViewStyle>,
     pub(crate) code_block_actions: Option<Arc<CodeBlockActionsFn>>,
-    pub(crate) code_block_highlighter: Option<Arc<CodeBlockHighlighterFn>>,
     pub(crate) table_actions: Option<Arc<TableActionsFn>>,
     pub(crate) image_source: Option<Arc<super::text_view::ImageSourceFn>>,
     pub(crate) link_click_handler: Option<Arc<LinkClickHandlerFn>>,
     pub(crate) link_hook: Option<Arc<LinkFn>>,
-    pub(crate) task_toggle_handler: Option<Arc<TaskToggleHandlerFn>>,
     pub(crate) markdown_extensions: Arc<MarkdownExtensions>,
     pub(crate) body_font_size: Pixels,
 }
@@ -3299,7 +3249,6 @@ impl BlockNode {
         ix: usize,
         options: NodeRenderOptions,
         checked: Option<bool>,
-        task_toggle: Option<(Arc<TaskToggleHandlerFn>, TaskToggleEvent)>,
         style: &TextViewStyle,
         line_height: Pixels,
         indent: Pixels,
@@ -3370,17 +3319,7 @@ impl BlockNode {
                                     )
                                 }),
                         )
-                        .map(|checkbox| match task_toggle {
-                            Some((handler, event)) => checkbox
-                                .id(("task-toggle", event.item_range().start))
-                                .on_click(move |_, window, cx| {
-                                    crate::base::TextSelection::end(window, cx);
-                                    cx.stop_propagation();
-                                    handler(&event, window, cx);
-                                })
-                                .into_any_element(),
-                            None => checkbox.into_any_element(),
-                        }),
+                        .into_any_element(),
                 )
             })
             .child(
@@ -3408,22 +3347,10 @@ impl BlockNode {
                 children,
                 spread,
                 checked,
-                task_marker,
-                span,
+                ..
             } => {
                 let body = body_font_size(node_cx, window);
                 let indent = body * 1.4;
-                let task_toggle = match (&node_cx.task_toggle_handler, checked, span, task_marker) {
-                    (Some(handler), Some(checked), Some(item), Some(marker)) => Some((
-                        handler.clone(),
-                        TaskToggleEvent::new(
-                            !checked,
-                            item.start..item.end,
-                            marker.start..marker.end,
-                        ),
-                    )),
-                    _ => None,
-                };
                 div()
                     .w_full()
                     .min_w_0()
@@ -3486,7 +3413,6 @@ impl BlockNode {
                                         ix,
                                         options,
                                         *checked,
-                                        task_toggle.clone(),
                                         &node_cx.style,
                                         window.line_height(),
                                         indent,
@@ -3531,7 +3457,6 @@ impl BlockNode {
                                             ix,
                                             options,
                                             *checked,
-                                            task_toggle.clone(),
                                             &node_cx.style,
                                             window.line_height(),
                                             indent,

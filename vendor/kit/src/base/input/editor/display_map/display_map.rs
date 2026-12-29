@@ -20,11 +20,6 @@ impl DisplayMap {
     }
 
     #[inline]
-    pub fn version(&self) -> usize {
-        self.wrap_map.wrapper().version()
-    }
-
-    #[inline]
     pub fn display_row_count(&self) -> usize {
         self.wrap_map.wrap_row_count()
     }
@@ -84,10 +79,6 @@ impl DisplayMap {
 
     pub fn ensure_text_prepared(&mut self, text: &Rope, cx: &mut App) {
         self.wrap_map.ensure_text_prepared(text, cx);
-    }
-
-    pub fn set_text(&mut self, text: &Rope, cx: &mut App) {
-        self.wrap_map.set_text(text, cx);
     }
 
     #[inline]
@@ -150,11 +141,6 @@ impl DisplayMap {
     #[inline]
     pub(crate) fn line(&self, row: usize) -> Option<&LineItem> {
         self.wrap_map.line(row)
-    }
-
-    #[inline]
-    pub fn text(&self) -> &Rope {
-        self.wrap_map.text()
     }
 
     #[inline]

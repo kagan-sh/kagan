@@ -1,4 +1,4 @@
-pub use crate::base::{FocusableExt, RoleOverride, StyledExt, box_shadow, h_flex, v_flex};
+pub use crate::base::{FocusableExt, RoleOverride, StyledExt, h_flex, v_flex};
 pub use crate::component::sizing::{Sizable, Size, StyleSized};
 use gpui::{
     App, Bounds, BoxShadow, Corners, Edges, Hsla, InteractiveElement as _, ParentElement, Pixels,

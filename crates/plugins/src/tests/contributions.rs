@@ -81,7 +81,7 @@ fn a_manifest_for_a_spot_kagan_does_not_draw_is_refused() {
         "web": "ui/notes.html",
         "placement": "bottom"
     }]);
-    refused(declared, "bottom panels are not in this version of kagan");
+    refused(declared, "unknown variant `bottom`");
     let mut declared = sample_manifest();
     declared["ui"]["panels"] = json!([{
         "id": "notes",

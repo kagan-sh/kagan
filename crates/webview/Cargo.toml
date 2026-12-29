@@ -41,9 +41,5 @@ objc2-foundation = { workspace = true, features = ["NSRunLoop"] }
 name = "macos_webview_keys"
 harness = false
 
-[[test]]
-name = "macos_remove_data_store"
-harness = false
-
 [lints]
 workspace = true

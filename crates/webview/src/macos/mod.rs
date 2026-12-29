@@ -12,8 +12,6 @@ mod page;
 pub(crate) mod scheme;
 mod webview;
 
-pub(crate) use webview::remove_data_store;
-
 use composition::NativeWebViewSurface;
 use input::PageClicks;
 use keys::PageKeys;
@@ -88,10 +86,6 @@ impl Platform {
 
     pub(crate) fn set_theme(&self, theme: Theme) -> Result<(), Error> {
         self.raw.set_theme(theme)
-    }
-
-    pub(crate) fn set_zoom(&self, zoom: f64) {
-        self.raw.zoom(zoom);
     }
 
     pub(crate) fn perform_edit_command(&self, command: Sel) {

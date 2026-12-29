@@ -1,6 +1,4 @@
-use std::cell::RefCell;
 use std::rc::Weak;
-use std::sync::Once;
 
 use block2::RcBlock;
 use objc2::{
@@ -13,8 +11,8 @@ use objc2_app_kit::{
     NSColor, NSTitlebarSeparatorStyle, NSView,
 };
 use objc2_foundation::{
-    NSDate, NSError, NSNumber, NSObjectNSKeyValueCoding as _, NSProcessInfo, NSString, NSURL,
-    NSURLRequest, NSUUID, ns_string,
+    NSDate, NSNumber, NSObjectNSKeyValueCoding as _, NSProcessInfo, NSString, NSURL, NSURLRequest,
+    ns_string,
 };
 use objc2_web_kit::{
     WKAudiovisualMediaTypes, WKUserContentController, WKUserScript, WKUserScriptInjectionTime,
@@ -68,7 +66,6 @@ impl RawWebView {
             drag_drop,
             incognito,
             data_directory: _,
-            data_store_identifier,
             handlers,
             initialization_scripts,
             ipc_handler,
@@ -84,7 +81,6 @@ impl RawWebView {
             &ConfigOptions {
                 background,
                 incognito,
-                data_store_identifier,
             },
         );
         let scheme_handler = custom_protocol
@@ -184,11 +180,6 @@ impl RawWebView {
 
     pub(super) fn url(&self) -> String {
         url_from_webview(&self.webview).unwrap_or_default()
-    }
-
-    pub(super) fn zoom(&self, zoom: f64) {
-        // SAFETY: the webview is live on the main thread.
-        unsafe { self.webview.setPageZoom(zoom) };
     }
 
     pub(super) fn set_theme(&self, theme: Theme) -> Result<(), Error> {
@@ -369,7 +360,6 @@ fn paint_background(
 struct ConfigOptions {
     background: Option<[u8; 4]>,
     incognito: bool,
-    data_store_identifier: Option<[u8; 16]>,
 }
 
 fn create_configuration(
@@ -383,11 +373,6 @@ fn create_configuration(
     let data_store = unsafe {
         if options.incognito {
             WKWebsiteDataStore::nonPersistentDataStore(mtm)
-        } else if let Some(identifier) = options
-            .data_store_identifier
-            .filter(|_| version.majorVersion >= 14)
-        {
-            WKWebsiteDataStore::dataStoreForIdentifier(&NSUUID::from_bytes(identifier), mtm)
         } else {
             WKWebsiteDataStore::defaultDataStore(mtm)
         }
@@ -460,48 +445,5 @@ impl Drop for RawWebView {
             }
             self.host.removeFromSuperview();
         }
-    }
-}
-
-pub(crate) fn remove_data_store(
-    identifier: &[u8; 16],
-    done: impl FnOnce(Result<(), Error>) + Send + 'static,
-) {
-    static WEBKIT_READY: Once = Once::new();
-
-    let Some(mtm) = MainThreadMarker::new() else {
-        done(Err(Error::NotMainThread));
-        return;
-    };
-    if NSProcessInfo::processInfo()
-        .operatingSystemVersion()
-        .majorVersion
-        < 14
-    {
-        done(Ok(()));
-        return;
-    }
-    let identifier = NSUUID::from_bytes(*identifier);
-    let callback = RefCell::new(Some(done));
-    let block = RcBlock::new(move |error: *mut NSError| {
-        let result = if error.is_null() {
-            Ok(())
-        } else {
-            Err(Error::DataStoreInUse)
-        };
-        if let Some(callback) = callback.borrow_mut().take() {
-            callback(result);
-        }
-    });
-    // SAFETY: main-thread objects; nonPersistentDataStore initializes WebKit's main RunLoop before the IO queue dispatches back.
-    unsafe {
-        WEBKIT_READY.call_once(|| {
-            let _ = WKWebsiteDataStore::nonPersistentDataStore(mtm);
-        });
-        WKWebsiteDataStore::removeDataStoreForIdentifier_completionHandler(
-            &identifier,
-            &block,
-            mtm,
-        );
     }
 }

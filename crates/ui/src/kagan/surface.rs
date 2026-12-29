@@ -171,14 +171,14 @@ pub(crate) fn bindings() -> Vec<KeyBinding> {
 
 impl Declared {
     #[cfg(feature = "desktop")]
-    pub(super) fn from(plugin: PluginId, panel: &kg_plugins::PanelContribution) -> Option<Self> {
-        Some(Self {
+    pub(super) fn from(plugin: PluginId, panel: &kg_plugins::PanelContribution) -> Self {
+        Self {
             plugin,
             id: panel.id.clone(),
             title: panel.title.clone(),
-            placement: drawn(panel.placement)?,
+            placement: drawn(panel.placement),
             follows_thread: matches!(panel.follows, Some(Follows::Thread)),
-        })
+        }
     }
 
     fn surface_id(&self) -> String {
@@ -263,12 +263,11 @@ pub(super) fn plugin_title(plugin: &PluginId, cx: &App) -> String {
 }
 
 #[cfg(feature = "desktop")]
-fn drawn(placement: Placement) -> Option<SurfacePlacement> {
+fn drawn(placement: Placement) -> SurfacePlacement {
     match placement {
-        Placement::Left => Some(SurfacePlacement::Left),
-        Placement::Center => Some(SurfacePlacement::Center),
-        Placement::Right => Some(SurfacePlacement::Right),
-        Placement::Bottom => None,
+        Placement::Left => SurfacePlacement::Left,
+        Placement::Center => SurfacePlacement::Center,
+        Placement::Right => SurfacePlacement::Right,
     }
 }
 

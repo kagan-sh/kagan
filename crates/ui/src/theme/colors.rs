@@ -87,7 +87,6 @@ pub(super) fn config(file: &ThemeFile, mode: ThemeMode, families: &Families) -> 
     theme.mono_font_family = families.mono.clone();
     theme.radius = px(f32::from(file.look.radius.radius));
     theme.radius_lg = px(f32::from(file.look.radius.radius));
-    theme.shadow = true;
     theme.focus_ring = true;
     theme
 }
