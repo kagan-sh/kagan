@@ -5,6 +5,7 @@ use std::{
         Arc, Mutex, MutexGuard,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
+    time::Duration,
 };
 
 use kg_domain::{
@@ -12,7 +13,7 @@ use kg_domain::{
     PendingInteractionId, ProjectId, ThreadId,
 };
 use kg_protocol::{
-    AnswerTarget, ApprovalReceipt, ClientFrame, CompactGrid, HostId, SigningKeypair,
+    AnswerTarget, ApprovalReceipt, ClientFrame, CompactGrid, HostId, PairingUri, SigningKeypair,
     approval_digests, detail_digest, setup_interaction_id, setup_option_id, setup_prompt,
 };
 use serde_json::Value;
@@ -20,12 +21,13 @@ use tokio::sync::{broadcast, mpsc, oneshot, watch};
 
 use crate::{
     error::ClientError,
-    noise::{NoiseConfig, StoredConfig},
+    noise::{NoiseConfig, PairOutcome, StoredConfig},
     state::ClientState,
     transport::{self, ClientEvent, Command, EventStream},
 };
 
 const EVENT_CAPACITY: usize = 256;
+const PAIR_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Copy, Debug)]
 pub struct ReceiptScope<'a> {
@@ -84,10 +86,45 @@ impl fmt::Debug for NoiseClient {
 }
 
 impl NoiseClient {
+    /// Redeems a pairing URI at the first reachable endpoint.
+    /// # Errors
+    /// Returns an error when no endpoint accepts the pairing or the host refuses it.
+    pub async fn pair(
+        uri: &PairingUri,
+        device: &SigningKeypair,
+        label: &str,
+    ) -> Result<PairOutcome, ClientError> {
+        Self::pair_with_timeout(uri, device, label, PAIR_TIMEOUT).await
+    }
+
+    /// Redeems a pairing URI, trying every endpoint with a per-endpoint timeout.
+    /// # Errors
+    /// Returns an error when no endpoint accepts the pairing or the host refuses it.
+    pub async fn pair_with_timeout(
+        uri: &PairingUri,
+        device: &SigningKeypair,
+        label: &str,
+        timeout: Duration,
+    ) -> Result<PairOutcome, ClientError> {
+        if uri.endpoints.is_empty() {
+            return Err(ClientError::NoEndpoint);
+        }
+        let mut last = ClientError::NoEndpoint;
+        for endpoint in &uri.endpoints {
+            match crate::noise::pair_endpoint(uri, device, label, endpoint, timeout).await {
+                Ok(outcome) => return Ok(outcome),
+                Err(error @ ClientError::Host(_)) => return Err(error),
+                Err(error) => last = error,
+            }
+        }
+        Err(last)
+    }
+
     /// Connects to a paired host over a pinned `Noise_IK` TCP session.
     /// # Errors
     /// Returns an error when the handshake, host identity check, or first snapshot fails.
     pub async fn connect_noise(config: NoiseConfig) -> Result<Self, ClientError> {
+        let connect_timeout = config.connect_timeout;
         let (commands, incoming) = mpsc::unbounded_channel();
         let (events, _) = broadcast::channel(EVENT_CAPACITY);
         let (shutdown, _) = watch::channel(false);
@@ -102,7 +139,13 @@ impl NoiseClient {
         });
         let (ready, ready_rx) = oneshot::channel();
         let _supervisor = tokio::spawn(transport::supervise(Arc::clone(&inner), incoming, ready));
-        ready_rx.await.map_err(|_| ClientError::Closed)??;
+        let ready = if let Ok(result) = tokio::time::timeout(connect_timeout, ready_rx).await {
+            result.map_err(|_| ClientError::Closed)?
+        } else {
+            let _ = inner.shutdown.send_replace(true);
+            return Err(ClientError::Timeout);
+        };
+        ready?;
         Ok(Self { inner, commands })
     }
 
@@ -154,9 +197,43 @@ impl NoiseClient {
     /// Drops the current connection and reconnects with the saved subscriptions.
     /// # Errors
     /// Returns an error when the client is already closed.
-    #[cfg(any(test, feature = "test"))]
     pub fn reconnect(&self) -> Result<(), ClientError> {
         self.send_command(Command::Reconnect)
+    }
+
+    /// Drops the connection and stops reconnecting until [`Self::resume`].
+    /// # Errors
+    /// Returns an error when the client is already closed.
+    pub fn suspend(&self) -> Result<(), ClientError> {
+        self.send_command(Command::Suspend)
+    }
+
+    /// Reconnects after [`Self::suspend`].
+    /// # Errors
+    /// Returns an error when the client is already closed.
+    pub fn resume(&self) -> Result<(), ClientError> {
+        self.send_command(Command::Resume)
+    }
+
+    /// Stops a thread subscription and its replay cursor.
+    /// # Errors
+    /// Returns an error when the client is already closed.
+    pub fn unsubscribe_thread(&self, thread_id: ThreadId) -> Result<(), ClientError> {
+        self.send_command(Command::UnsubscribeThread { thread_id })
+    }
+
+    /// Stops a terminal subscription and drops its cached grid.
+    /// # Errors
+    /// Returns an error when the client is already closed.
+    pub fn unsubscribe_terminal(
+        &self,
+        thread_id: ThreadId,
+        terminal: Option<u32>,
+    ) -> Result<(), ClientError> {
+        self.send_command(Command::UnsubscribeTerminal {
+            thread_id,
+            terminal,
+        })
     }
 
     /// Subscribes to a thread's event log, replaying events after `since_seq`.

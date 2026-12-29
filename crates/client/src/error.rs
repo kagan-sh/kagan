@@ -20,6 +20,10 @@ pub enum ClientError {
     ProtocolVersion { found: u32 },
     #[error("connection timed out")]
     Timeout,
+    #[error("the client outbound queue is full")]
+    QueueFull,
+    #[error("the pairing uri has no network endpoint")]
+    NoEndpoint,
     #[error(transparent)]
     Io(#[from] io::Error),
     #[error(transparent)]

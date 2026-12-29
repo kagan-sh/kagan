@@ -4,7 +4,7 @@ use ed25519_dalek::SigningKey;
 
 use crate::{
     ApprovalReceipt, CryptoError, DeviceId, Domain, HostId, PairingUri, SigningKeypair,
-    VerifyingPubkey, approval_digests,
+    VerifyingPubkey, approval_digests, redeem_payload,
 };
 
 fn sample_keypair(seed: u8) -> SigningKeypair {
@@ -263,6 +263,28 @@ fn approval_receipts_verify_and_reject_tampering() {
     let encoded = serde_json::to_string(&receipt).unwrap();
     let decoded: ApprovalReceipt = serde_json::from_str(&encoded).unwrap();
     assert_eq!(decoded, receipt);
+}
+
+#[test]
+fn redeem_payload_binds_hash_ticket_key_and_label() {
+    let key = sample_keypair(7);
+    let id = key.verifying_key().device_id();
+    let payload = redeem_payload(&[1; 32], "00ff", &id, "phone");
+    let mut expected = vec![1; 32];
+    expected.extend_from_slice(id.as_pubkey_bytes());
+    expected.extend_from_slice(&4_u32.to_be_bytes());
+    expected.extend_from_slice(b"00ff");
+    expected.extend_from_slice(b"phone");
+    assert_eq!(payload, expected);
+    let signature = key.sign(Domain::PairRedeem, &payload);
+    assert!(
+        key.verifying_key()
+            .verify_strict(Domain::PairRedeem, &payload, &signature)
+            .is_ok()
+    );
+    assert_ne!(payload, redeem_payload(&[2; 32], "00ff", &id, "phone"));
+    assert_ne!(payload, redeem_payload(&[1; 32], "00fe", &id, "phone"));
+    assert_ne!(payload, redeem_payload(&[1; 32], "00ff", &id, "tablet"));
 }
 
 #[test]

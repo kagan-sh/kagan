@@ -120,6 +120,7 @@ Commands:
   status     Show whether the local host socket and service are available
   token      Print the host token, or rotate it
   pair       Create a pairing URI for a new device
+  confirm    Confirm a redeemed device waiting for approval
   devices    List paired devices
   revoke     Revoke a paired device and disconnect its sessions
   help       Print this message or the help of the given subcommand(s)
@@ -152,6 +153,9 @@ Options:
       --listen <ADDR>
           Listen on 127.0.0.1:<port> or <ip>:<port> (0 picks a free port)
 
+      --advertise <HOST:PORT>
+          Advertise this endpoint in pairing URIs instead of the bound address
+
   -h, --help
           Print help
 ```
@@ -166,6 +170,9 @@ Usage: kg host install [OPTIONS]
 Options:
       --listen <ADDR>
           Pass --listen <port|ip:port> to the installed host
+
+      --advertise <HOST:PORT>
+          Pass --advertise <host:port> to the installed host
 
   -h, --help
           Print help
@@ -248,6 +255,28 @@ Options:
       --code
           Also print a 6-digit pairing code
 
+      --advertise <HOST:PORT>
+          Put this endpoint in the pairing URI
+
+      --auto-confirm
+          Confirm the device automatically when it redeems the ticket
+
+  -h, --help
+          Print help
+```
+
+## `kg host confirm`
+
+```text
+Confirm a redeemed device waiting for approval
+
+Usage: kg host confirm <CODE_OR_DEVICE_ID>
+
+Arguments:
+  <CODE_OR_DEVICE_ID>
+          Pending pairing code or device id shown by `kg connect`
+
+Options:
   -h, --help
           Print help
 ```

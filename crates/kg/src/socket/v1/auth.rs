@@ -56,8 +56,17 @@ impl HostAuth {
             .cloned()
     }
 
+    #[cfg(test)]
     pub(crate) fn start_pairing(&self, label: &str) -> io::Result<PairingChallenge> {
-        kg_process::lock(&self.paired).start_pairing(label, Instant::now())
+        self.start_pairing_with(label, false)
+    }
+
+    pub(crate) fn start_pairing_with(
+        &self,
+        label: &str,
+        auto_confirm: bool,
+    ) -> io::Result<PairingChallenge> {
+        kg_process::lock(&self.paired).start_pairing_with(label, auto_confirm, Instant::now())
     }
 
     pub(crate) fn confirm_pairing(&self, code: &str) -> io::Result<(PairedDevice, String)> {

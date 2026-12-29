@@ -348,6 +348,23 @@ impl VerifyingPubkey {
     }
 }
 
+#[must_use]
+pub fn redeem_payload(
+    handshake_hash: &[u8; 32],
+    ticket: &str,
+    device_id: &DeviceId,
+    label: &str,
+) -> Vec<u8> {
+    let mut payload = Vec::new();
+    payload.extend_from_slice(handshake_hash);
+    payload.extend_from_slice(device_id.as_pubkey_bytes());
+    let len = u32::try_from(ticket.len()).unwrap_or(u32::MAX);
+    payload.extend_from_slice(&len.to_be_bytes());
+    payload.extend_from_slice(ticket.as_bytes());
+    payload.extend_from_slice(label.as_bytes());
+    payload
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PairingUri {
     pub host_id: HostId,

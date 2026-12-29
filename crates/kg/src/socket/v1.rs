@@ -21,9 +21,9 @@ pub(crate) use auth::HostAuth;
 use events::spawn_events;
 pub(crate) use host::{EventSnapshot, Host, HostSnapshot};
 use replies::{WINDOW_ONLY, allow_person, error_reply};
-use session::{Session, SessionOptions, SessionPeer, spawn_job};
+use session::{Permissions, Session, SessionOptions, SessionPeer, spawn_job};
 pub(crate) use transport::Transport;
-use transport::{Incoming, NoiseInfo, Outgoing, spawn_blocking};
+use transport::{Incoming, NoiseInfo, Outgoing, spawn_blocking, spawn_task};
 
 const MAX_TOPICS: usize = 1024;
 
@@ -35,9 +35,7 @@ pub(crate) enum Exposure {
 }
 
 struct Access {
-    can_answer: bool,
-    can_pair: bool,
-    can_manage_pair: bool,
+    permissions: Permissions,
     peer: SessionPeer,
 }
 
@@ -157,9 +155,7 @@ async fn serve(
     let (session, event_stopped) = Session::open(
         outgoing,
         SessionOptions {
-            can_answer: access.can_answer,
-            can_pair: access.can_pair,
-            can_manage_pair: access.can_manage_pair,
+            permissions: access.permissions,
             capabilities: hello.capabilities.clone(),
             peer: access.peer,
             active: auth.map(|auth| Arc::clone(auth.active_sessions())),
@@ -277,12 +273,16 @@ async fn authorize(
     match hello.role {
         ClientRole::Cli => {
             if exposure == Exposure::Remote {
+                let permissions = if by_noise
+                    .as_ref()
+                    .is_some_and(|device| device.scope != DeviceScope::Viewer)
+                {
+                    Permissions::MANAGE_PAIR
+                } else {
+                    Permissions::NONE
+                };
                 return Ok(Some(Access {
-                    can_answer: false,
-                    can_pair: false,
-                    can_manage_pair: by_noise
-                        .as_ref()
-                        .is_some_and(|device| device.scope != DeviceScope::Viewer),
+                    permissions,
                     peer: peer_from(by_noise.as_ref(), handshake_hash),
                 }));
             }
@@ -304,10 +304,24 @@ async fn authorize(
                 .as_ref()
                 .is_some_and(|device| device.scope != DeviceScope::Viewer)
                 || (local_socket && token_ok);
+            let permissions = Permissions::NONE
+                .union(if local_socket {
+                    Permissions::PAIR
+                } else {
+                    Permissions::NONE
+                })
+                .union(if local_socket && token_ok {
+                    Permissions::CONFIRM_PAIR
+                } else {
+                    Permissions::NONE
+                })
+                .union(if can_manage_pair {
+                    Permissions::MANAGE_PAIR
+                } else {
+                    Permissions::NONE
+                });
             Ok(Some(Access {
-                can_answer: false,
-                can_pair: local_socket,
-                can_manage_pair,
+                permissions,
                 peer: peer_from(by_noise.as_ref(), handshake_hash),
             }))
         }
@@ -364,9 +378,11 @@ async fn authorize_ui(
         .as_ref()
         .is_none_or(|device| device.scope != DeviceScope::Viewer);
     Ok(Some(Access {
-        can_answer: allowed,
-        can_pair: allowed,
-        can_manage_pair: allowed,
+        permissions: if allowed {
+            Permissions::ALL
+        } else {
+            Permissions::NONE
+        },
         peer: peer_from(paired.as_ref(), handshake_hash),
     }))
 }
@@ -378,9 +394,7 @@ async fn authorize_without_auth(
 ) -> io::Result<Option<Access>> {
     match hello.role {
         ClientRole::Cli if exposure != Exposure::Remote => Ok(Some(Access {
-            can_answer: false,
-            can_pair: false,
-            can_manage_pair: false,
+            permissions: Permissions::NONE,
             peer: SessionPeer::default(),
         })),
         ClientRole::Cli => {
@@ -898,43 +912,18 @@ async fn control_frame(session: &Arc<Session>, host: &Arc<dyn Host>, frame: Clie
             if non_empty {
                 events::send_snapshot(session, host).await;
                 if since_seq.is_some() {
-                    for thread_id in thread_topics {
-                        if session.is_closed() {
-                            return;
-                        }
-                        let after = session.thread_cursor(&thread_id, base);
-                        let subscriber = Arc::clone(host);
-                        let requested = thread_id.clone();
-                        let replayed =
-                            spawn_blocking(move || subscriber.replay_events(&requested, after))
-                                .await;
-                        if let Ok(events) = replayed {
-                            for event in events {
-                                if !wait_for_replay_window(session).await {
-                                    session.abort_replay(&thread_id);
-                                    return;
-                                }
-                                let _ = session.emit_replay_event(&event);
-                            }
-                            loop {
-                                let deferred = session.take_deferred_replay(&thread_id);
-                                if deferred.is_empty() {
-                                    break;
-                                }
-                                for event in deferred {
-                                    if !wait_for_replay_window(session).await {
-                                        session.abort_replay(&thread_id);
-                                        return;
-                                    }
-                                    let _ = session.emit_replay_event(&event);
-                                }
-                            }
-                        } else {
-                            session.abort_replay(&thread_id);
-                            let _ =
-                                session.send(&HostFrame::Event(HostEvent::Lagged { skipped: 0 }));
-                        }
-                    }
+                    let jobs: Vec<(ThreadId, u64)> = thread_topics
+                        .into_iter()
+                        .map(|thread_id| {
+                            let after = session.thread_cursor(&thread_id, base);
+                            (thread_id, after)
+                        })
+                        .collect();
+                    let session = Arc::clone(session);
+                    let host = Arc::clone(host);
+                    spawn_task(async move {
+                        replay_threads(session, host, jobs).await;
+                    });
                 }
             }
         }
@@ -956,6 +945,42 @@ async fn control_frame(session: &Arc<Session>, host: &Arc<dyn Host>, frame: Clie
             }
         }
         _ => {}
+    }
+}
+
+async fn replay_threads(session: Arc<Session>, host: Arc<dyn Host>, jobs: Vec<(ThreadId, u64)>) {
+    for (thread_id, after) in jobs {
+        if session.is_closed() {
+            return;
+        }
+        let subscriber = Arc::clone(&host);
+        let requested = thread_id.clone();
+        let replayed = spawn_blocking(move || subscriber.replay_events(&requested, after)).await;
+        if let Ok(events) = replayed {
+            for event in events {
+                if !wait_for_replay_window(&session).await {
+                    session.abort_replay(&thread_id);
+                    return;
+                }
+                let _ = session.emit_replay_event(&event);
+            }
+            loop {
+                let deferred = session.take_deferred_replay(&thread_id);
+                if deferred.is_empty() {
+                    break;
+                }
+                for event in deferred {
+                    if !wait_for_replay_window(&session).await {
+                        session.abort_replay(&thread_id);
+                        return;
+                    }
+                    let _ = session.emit_replay_event(&event);
+                }
+            }
+        } else {
+            session.abort_replay(&thread_id);
+            let _ = session.send(&HostFrame::Event(HostEvent::Lagged { skipped: 0 }));
+        }
     }
 }
 

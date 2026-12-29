@@ -24,6 +24,59 @@ pub(crate) enum Listen {
     Addr(SocketAddr),
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Advertise(String);
+
+impl Advertise {
+    pub(crate) fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for Advertise {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl FromStr for Advertise {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        if text.is_empty()
+            || text.len() > 255
+            || text.chars().any(|ch| ch.is_control() || ch.is_whitespace())
+        {
+            return Err("--advertise needs <host>:<port>".into());
+        }
+        let (host, port) = if let Some(rest) = text.strip_prefix('[') {
+            let (host, port) = rest
+                .split_once("]:")
+                .ok_or_else(|| "--advertise needs a bracketed IPv6 address and port".to_owned())?;
+            (host, port)
+        } else {
+            let (host, port) = text
+                .rsplit_once(':')
+                .ok_or_else(|| "--advertise needs <host>:<port>".to_owned())?;
+            if host.contains(':') {
+                return Err("--advertise needs brackets around an IPv6 address".into());
+            }
+            (host, port)
+        };
+        let port: u16 = port
+            .parse()
+            .map_err(|_| "--advertise port must be from 1 to 65535".to_owned())?;
+        if host.is_empty()
+            || port == 0
+            || matches!(host, "0.0.0.0" | "::" | "*")
+            || host.eq_ignore_ascii_case("0:0:0:0:0:0:0:0")
+        {
+            return Err("--advertise needs a reachable <host>:<port>".into());
+        }
+        Ok(Self(text.to_owned()))
+    }
+}
+
 impl Listen {
     pub(crate) fn socket_addr(&self) -> SocketAddr {
         match self {
@@ -104,7 +157,7 @@ pub(crate) fn serve_with_auth(
     host: Arc<dyn v1::Host>,
     auth: Arc<v1::HostAuth>,
 ) {
-    serve_with_timeout(listener, host, auth, HANDSHAKE_TIMEOUT);
+    serve_with_timeout(listener, host, auth, HANDSHAKE_TIMEOUT, None);
 }
 
 #[cfg(test)]
@@ -114,7 +167,7 @@ pub(crate) fn serve_with_auth_timeout(
     auth: Arc<v1::HostAuth>,
     timeout: std::time::Duration,
 ) {
-    serve_with_timeout(listener, host, auth, timeout);
+    serve_with_timeout(listener, host, auth, timeout, None);
 }
 
 fn serve_with_timeout(
@@ -122,15 +175,18 @@ fn serve_with_timeout(
     host: Arc<dyn v1::Host>,
     auth: Arc<v1::HostAuth>,
     handshake_timeout: std::time::Duration,
+    advertise: Option<String>,
 ) {
     let serving = Arc::new(AtomicUsize::new(0));
     let exposure = match listener.local_addr() {
         Ok(addr) => {
-            let endpoint = if addr.ip().is_unspecified() {
-                format!("127.0.0.1:{}", addr.port())
-            } else {
-                addr.to_string()
-            };
+            let endpoint = advertise.unwrap_or_else(|| {
+                if addr.ip().is_unspecified() {
+                    format!("127.0.0.1:{}", addr.port())
+                } else {
+                    addr.to_string()
+                }
+            });
             auth.set_endpoint(endpoint);
             if addr.ip().is_loopback() {
                 Exposure::Loopback
@@ -261,5 +317,20 @@ pub(crate) fn start_with_auth(
     let listener = bind(&listen)?;
     let addr = listener.local_addr()?;
     serve_with_auth(listener, host, auth);
+    Ok(addr)
+}
+
+pub(crate) fn start_with_auth_advertise(
+    listen: Listen,
+    host: Arc<dyn v1::Host>,
+    auth: Arc<v1::HostAuth>,
+    advertise: Option<Advertise>,
+) -> io::Result<SocketAddr> {
+    let Some(advertise) = advertise else {
+        return start_with_auth(listen, host, auth);
+    };
+    let listener = bind(&listen)?;
+    let addr = listener.local_addr()?;
+    serve_with_timeout(listener, host, auth, HANDSHAKE_TIMEOUT, Some(advertise.0));
     Ok(addr)
 }

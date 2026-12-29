@@ -15,7 +15,10 @@ use serde::Serialize;
 
 use crate::{
     app, out,
-    socket::{host_listener::Listen, host_token::HostToken},
+    socket::{
+        host_listener::{Advertise, Listen},
+        host_token::HostToken,
+    },
 };
 
 const MACOS_LABEL: &str = "sh.kagan.host";
@@ -32,6 +35,13 @@ pub(crate) enum HostCommand {
             help = "Listen on 127.0.0.1:<port> or <ip>:<port> (0 picks a free port)"
         )]
         listen: Option<Listen>,
+        #[arg(
+            long,
+            value_name = "HOST:PORT",
+            requires = "listen",
+            help = "Advertise this endpoint in pairing URIs instead of the bound address"
+        )]
+        advertise: Option<Advertise>,
     },
     #[command(about = "Install the user-level host service")]
     Install {
@@ -41,6 +51,13 @@ pub(crate) enum HostCommand {
             help = "Pass --listen <port|ip:port> to the installed host"
         )]
         listen: Option<Listen>,
+        #[arg(
+            long,
+            value_name = "HOST:PORT",
+            requires = "listen",
+            help = "Pass --advertise <host:port> to the installed host"
+        )]
+        advertise: Option<Advertise>,
     },
     #[command(about = "Stop and remove the user-level host service")]
     Uninstall,
@@ -61,6 +78,25 @@ pub(crate) enum HostCommand {
         label: Option<String>,
         #[arg(long, help = "Also print a 6-digit pairing code")]
         code: bool,
+        #[arg(
+            long,
+            value_name = "HOST:PORT",
+            help = "Put this endpoint in the pairing URI"
+        )]
+        advertise: Option<Advertise>,
+        #[arg(
+            long,
+            help = "Confirm the device automatically when it redeems the ticket"
+        )]
+        auto_confirm: bool,
+    },
+    #[command(about = "Confirm a redeemed device waiting for approval")]
+    Confirm {
+        #[arg(
+            value_name = "CODE_OR_DEVICE_ID",
+            help = "Pending pairing code or device id shown by `kg connect`"
+        )]
+        target: String,
     },
     #[command(about = "List paired devices")]
     Devices,
@@ -95,30 +131,63 @@ struct HostStatus {
 
 pub(crate) fn run(command: &HostCommand, json: bool, safe_mode: bool) -> Result<(), OpError> {
     match command {
-        HostCommand::Run { listen } => run_host(*listen, safe_mode),
-        HostCommand::Install { listen } => install(*listen),
+        HostCommand::Run { listen, advertise } => run_host(*listen, advertise.as_ref(), safe_mode),
+        HostCommand::Install { listen, advertise } => install(*listen, advertise.as_ref()),
         HostCommand::Uninstall => uninstall(),
         HostCommand::Start => start(),
         HostCommand::Stop => stop(),
         HostCommand::Status => status(json),
         HostCommand::Token { rotate } => token(*rotate, json),
-        HostCommand::Pair { label, code } => pair(label.as_deref(), *code, json, safe_mode),
+        HostCommand::Pair {
+            label,
+            code,
+            advertise,
+            auto_confirm,
+        } => pair(PairOptions {
+            label: label.as_deref(),
+            advertise: advertise.as_ref(),
+            output: if *code {
+                PairOutput::UriAndCode
+            } else {
+                PairOutput::Uri
+            },
+            auto_confirm: *auto_confirm,
+            json,
+            safe_mode,
+        }),
+        HostCommand::Confirm { target } => confirm(target, json, safe_mode),
         HostCommand::Devices => devices(json, safe_mode),
         HostCommand::Revoke { device_id } => revoke(device_id, json, safe_mode),
     }
 }
 
-fn pair(label: Option<&str>, code: bool, json: bool, safe_mode: bool) -> Result<(), OpError> {
-    let label = label.unwrap_or("device");
-    let mut client = crate::socket::Client::connect_cli(safe_mode, None)?;
-    let challenge = client.pair_start(label)?;
+#[derive(Clone, Copy)]
+enum PairOutput {
+    Uri,
+    UriAndCode,
+}
+
+#[derive(Clone, Copy)]
+struct PairOptions<'a> {
+    label: Option<&'a str>,
+    advertise: Option<&'a Advertise>,
+    output: PairOutput,
+    auto_confirm: bool,
+    json: bool,
+    safe_mode: bool,
+}
+
+fn pair(options: PairOptions<'_>) -> Result<(), OpError> {
+    let label = options.label.unwrap_or("device");
+    let mut client = crate::socket::Client::connect_cli(options.safe_mode, None)?;
+    let challenge = client.pair_start(label, options.advertise, options.auto_confirm)?;
     let uri = challenge["uri"]
         .as_str()
         .ok_or_else(|| OpError::Failed("the host returned no pairing URI".into()))?;
     let pairing_code = challenge["code"].as_str();
-    if json {
-        out::line(match (code, pairing_code) {
-            (true, Some(pairing_code)) => serde_json::json!({
+    if options.json {
+        out::line(match (options.output, pairing_code) {
+            (PairOutput::UriAndCode, Some(pairing_code)) => serde_json::json!({
                 "uri": uri,
                 "code": pairing_code,
             }),
@@ -126,9 +195,31 @@ fn pair(label: Option<&str>, code: bool, json: bool, safe_mode: bool) -> Result<
         })?;
     } else {
         out::line(uri)?;
-        if code && let Some(pairing_code) = pairing_code {
+        if matches!(options.output, PairOutput::UriAndCode)
+            && let Some(pairing_code) = pairing_code
+        {
             out::line(pairing_code)?;
         }
+    }
+    Ok(())
+}
+
+fn confirm(target: &str, json: bool, safe_mode: bool) -> Result<(), OpError> {
+    let mut client = crate::socket::Client::connect_cli(safe_mode, None)?;
+    let confirmed = client.pair_confirm(target)?;
+    if json {
+        out::line(serde_json::to_string(&confirmed)?)?;
+        return Ok(());
+    }
+    let id = confirmed["id"].as_str().unwrap_or_default();
+    let label = confirmed["label"].as_str().unwrap_or_default();
+    let scope = confirmed["scope"].as_str().unwrap_or_default();
+    out::line(format!("confirmed {id} ({label}, {scope})"))?;
+    if let Some(token) = confirmed["token"]
+        .as_str()
+        .filter(|token| !token.is_empty())
+    {
+        out::line(token)?;
     }
     Ok(())
 }
@@ -176,8 +267,13 @@ fn revoke(device_id: &str, json: bool, safe_mode: bool) -> Result<(), OpError> {
     Ok(())
 }
 
-fn run_host(listen: Option<Listen>, safe_mode: bool) -> Result<(), OpError> {
-    app::run_headless(safe_mode, listen).map_err(|error| OpError::Failed(format!("{error:#}")))
+fn run_host(
+    listen: Option<Listen>,
+    advertise: Option<&Advertise>,
+    safe_mode: bool,
+) -> Result<(), OpError> {
+    app::run_headless(safe_mode, listen, advertise.cloned())
+        .map_err(|error| OpError::Failed(format!("{error:#}")))
 }
 
 fn token(rotate: bool, json: bool) -> Result<(), OpError> {
@@ -323,11 +419,15 @@ fn platform_service_installed() -> bool {
     }
 }
 
-fn service_args(listen: Option<Listen>) -> Vec<String> {
+fn service_args(listen: Option<Listen>, advertise: Option<&Advertise>) -> Vec<String> {
     let mut args = vec!["host".into(), "run".into()];
     if let Some(listen) = listen {
         args.push("--listen".into());
         args.push(listen.to_string());
+    }
+    if let Some(advertise) = advertise {
+        args.push("--advertise".into());
+        args.push(advertise.to_string());
     }
     args
 }
@@ -461,10 +561,10 @@ fn run_service(program: &str, args: &[String]) -> Result<(), OpError> {
     Err(OpError::Failed(format!("{program} failed: {detail}")))
 }
 
-fn install(listen: Option<Listen>) -> Result<(), OpError> {
+fn install(listen: Option<Listen>, advertise: Option<&Advertise>) -> Result<(), OpError> {
     let program = std::env::current_exe()
         .map_err(|error| OpError::Failed(format!("cannot find the kg program: {error}")))?;
-    let args = service_args(listen);
+    let args = service_args(listen, advertise);
     match platform() {
         Platform::MacOs => {
             let path = launch_agent_path(&home_dir()?);

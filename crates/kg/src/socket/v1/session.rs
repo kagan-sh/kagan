@@ -114,10 +114,44 @@ pub(super) struct SessionPeer {
     pub(super) handshake_hash: Option<[u8; 32]>,
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Permissions(u8);
+
+impl Permissions {
+    pub(super) const NONE: Self = Self(0);
+    pub(super) const ANSWER: Self = Self(1);
+    pub(super) const PAIR: Self = Self(2);
+    pub(super) const CONFIRM_PAIR: Self = Self(4);
+    pub(super) const MANAGE_PAIR: Self = Self(8);
+    pub(super) const ALL: Self = Self(15);
+
+    pub(super) const fn union(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    const fn has(self, permission: Self) -> bool {
+        self.0 & permission.0 != 0
+    }
+
+    pub(super) const fn answer(self) -> bool {
+        self.has(Self::ANSWER)
+    }
+
+    pub(super) const fn pair(self) -> bool {
+        self.has(Self::PAIR)
+    }
+
+    pub(super) const fn confirm_pair(self) -> bool {
+        self.has(Self::CONFIRM_PAIR)
+    }
+
+    pub(super) const fn manage_pair(self) -> bool {
+        self.has(Self::MANAGE_PAIR) || self.answer()
+    }
+}
+
 pub(super) struct SessionOptions {
-    pub(super) can_answer: bool,
-    pub(super) can_pair: bool,
-    pub(super) can_manage_pair: bool,
+    pub(super) permissions: Permissions,
     pub(super) capabilities: Capabilities,
     pub(super) peer: SessionPeer,
     pub(super) active: Option<Arc<ActiveSessions>>,
@@ -127,9 +161,11 @@ impl SessionOptions {
     #[cfg(test)]
     pub(super) fn new(can_answer: bool) -> Self {
         Self {
-            can_answer,
-            can_pair: can_answer,
-            can_manage_pair: can_answer,
+            permissions: if can_answer {
+                Permissions::ALL
+            } else {
+                Permissions::NONE
+            },
             capabilities: Capabilities::default(),
             peer: SessionPeer::default(),
             active: None,
@@ -204,9 +240,7 @@ pub(super) struct Session {
     used_receipts: Mutex<HashSet<[u8; 64]>>,
     dirty: Arc<DirtyScreens>,
     in_flight: AtomicUsize,
-    can_answer: bool,
-    can_pair: bool,
-    can_manage_pair: bool,
+    permissions: Permissions,
     capabilities: Capabilities,
     peer: SessionPeer,
     active: Option<Arc<ActiveSessions>>,
@@ -240,9 +274,7 @@ impl Session {
             used_receipts: Mutex::new(HashSet::new()),
             dirty: Arc::clone(&dirty),
             in_flight: AtomicUsize::new(0),
-            can_answer: options.can_answer,
-            can_pair: options.can_pair,
-            can_manage_pair: options.can_manage_pair,
+            permissions: options.permissions,
             capabilities: options.capabilities,
             peer: options.peer,
             active: options.active,
@@ -272,19 +304,19 @@ impl Session {
     }
 
     pub(super) fn can_answer(&self) -> bool {
-        self.can_answer
+        self.permissions.answer()
     }
 
     pub(super) fn can_pair(&self) -> bool {
-        self.can_pair
+        self.permissions.pair()
     }
 
     pub(super) fn can_confirm_pair(&self) -> bool {
-        self.can_answer
+        self.permissions.confirm_pair()
     }
 
     pub(super) fn can_manage_pair(&self) -> bool {
-        self.can_manage_pair || self.can_answer
+        self.permissions.manage_pair()
     }
 
     pub(super) fn capabilities(&self) -> &Capabilities {

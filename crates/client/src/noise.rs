@@ -2,18 +2,28 @@ use std::{io, time::Duration};
 
 use zeroize::Zeroizing;
 
+use kg_domain::{OpError, OpResult};
 use kg_protocol::{
-    Capabilities, ClientHello, ClientRole, FrameReader, HostFrame, HostId, MAX_FRAME_BYTES,
-    NoiseHandshake, NoiseReader, NoiseWriter, PROTOCOL_VERSION, ServerHello, SigningKeypair,
-    VerifyingPubkey, decode_line, encode_line,
+    Capabilities, ClientFrame, ClientHello, ClientRole, DeviceScope, Domain, FrameReader,
+    HostFrame, HostId, MAX_FRAME_BYTES, NoiseHandshake, NoiseReader, NoiseWriter, PROTOCOL_VERSION,
+    PairingUri, ServerHello, SigningKeypair, VerifyingPubkey, decode_line, encode_line,
+    redeem_payload,
 };
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadHalf, WriteHalf},
-    net::TcpStream,
+    net::{TcpSocket, TcpStream},
     sync::mpsc,
 };
 
 use crate::error::ClientError;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PairOutcome {
+    pub host_id: String,
+    pub device_id: String,
+    pub scope: DeviceScope,
+    pub endpoint: String,
+}
 
 #[derive(Debug)]
 pub struct NoiseConfig {
@@ -23,6 +33,9 @@ pub struct NoiseConfig {
     pub client_name: String,
     pub connect_timeout: Duration,
     pub reconnect_delay: Duration,
+    pub ping_interval: Duration,
+    pub pong_timeout: Duration,
+    pub request_timeout: Duration,
 }
 
 impl NoiseConfig {
@@ -39,6 +52,9 @@ impl NoiseConfig {
             client_name: format!("kg-client/{}", env!("CARGO_PKG_VERSION")),
             connect_timeout: Duration::from_secs(5),
             reconnect_delay: Duration::from_millis(200),
+            ping_interval: Duration::from_secs(15),
+            pong_timeout: Duration::from_secs(5),
+            request_timeout: Duration::from_secs(30),
         }
     }
 }
@@ -51,6 +67,9 @@ pub(crate) struct StoredConfig {
     pub(crate) client_name: String,
     pub(crate) connect_timeout: Duration,
     pub(crate) reconnect_delay: Duration,
+    pub(crate) ping_interval: Duration,
+    pub(crate) pong_timeout: Duration,
+    pub(crate) request_timeout: Duration,
 }
 
 impl From<NoiseConfig> for StoredConfig {
@@ -63,6 +82,9 @@ impl From<NoiseConfig> for StoredConfig {
             client_name: config.client_name,
             connect_timeout: config.connect_timeout,
             reconnect_delay: config.reconnect_delay,
+            ping_interval: config.ping_interval,
+            pong_timeout: config.pong_timeout,
+            request_timeout: config.request_timeout,
         }
     }
 }
@@ -176,10 +198,130 @@ async fn write_noise_line<W: AsyncWrite + Unpin>(
     write.flush().await
 }
 
+async fn connect_stream(endpoint: &str) -> io::Result<TcpStream> {
+    let addrs: Vec<_> = tokio::net::lookup_host(endpoint).await?.collect();
+    let mut last = None;
+    for addr in addrs {
+        let socket = match addr {
+            std::net::SocketAddr::V4(_) => TcpSocket::new_v4()?,
+            std::net::SocketAddr::V6(_) => TcpSocket::new_v6()?,
+        };
+        socket.set_keepalive(true)?;
+        match socket.connect(addr).await {
+            Ok(stream) => {
+                stream.set_nodelay(true)?;
+                return Ok(stream);
+            }
+            Err(error) => last = Some(error),
+        }
+    }
+    Err(last.unwrap_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::NotFound,
+            "the endpoint resolved to no address",
+        )
+    }))
+}
+
+pub(crate) async fn pair_endpoint(
+    uri: &PairingUri,
+    device: &SigningKeypair,
+    label: &str,
+    endpoint: &str,
+    timeout: Duration,
+) -> Result<PairOutcome, ClientError> {
+    tokio::time::timeout(timeout, async {
+        let mut stream = connect_stream(endpoint).await?;
+        let host_key = VerifyingPubkey::from_bytes(*uri.host_id.as_pubkey_bytes());
+        let mut handshake = NoiseHandshake::connect_ik(device, &host_key)?;
+        let first = handshake.write_message()?;
+        write_wire_frame(&mut stream, &first).await?;
+        let second = read_wire_frame(&mut stream).await?.ok_or_else(|| {
+            ClientError::Io(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "the host closed during the noise handshake",
+            ))
+        })?;
+        handshake.read_message(&second)?;
+        let session = handshake.into_session()?;
+        let handshake_hash = session.handshake_hash();
+        let (mut reader, mut writer) = session.split();
+        let device_id = device.verifying_key().device_id();
+        let payload = redeem_payload(&handshake_hash, &uri.ticket, &device_id, label);
+        let signature = kg_domain::hex::encode(&device.sign(Domain::PairRedeem, &payload));
+        let mut line = encode_line(&ClientFrame::PairRedeem {
+            id: 1,
+            ticket: uri.ticket.clone(),
+            device_id: device_id.to_string(),
+            label: label.to_owned(),
+            signature,
+        })?;
+        line.push('\n');
+        let wire = writer.encrypt_message(line.as_bytes())?;
+        stream.write_all(&wire).await?;
+        stream.flush().await?;
+        let reply = loop {
+            let Some(frame) = read_wire_frame(&mut stream).await? else {
+                return Err(ClientError::Io(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "the host closed during pairing",
+                )));
+            };
+            if let Some(message) = reader.accept_frame(&frame, MAX_FRAME_BYTES)? {
+                let text = String::from_utf8(message).map_err(|_| {
+                    ClientError::Io(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "the pairing reply is not UTF-8",
+                    ))
+                })?;
+                break decode_line::<HostFrame>(&text)?;
+            }
+        };
+        match reply {
+            HostFrame::PairRedeemed {
+                id: 1,
+                host_id,
+                device_id: returned,
+                scope,
+            } => {
+                if host_id != uri.host_id.to_string() {
+                    return Err(ClientError::Io(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "the host answered with another host id",
+                    )));
+                }
+                if returned != device_id.to_string() {
+                    return Err(ClientError::Io(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "the host answered with another device id",
+                    )));
+                }
+                Ok(PairOutcome {
+                    host_id,
+                    device_id: returned,
+                    scope,
+                    endpoint: endpoint.to_owned(),
+                })
+            }
+            HostFrame::Reply { result, .. } => {
+                let result: Result<Box<OpResult>, OpError> = result.into();
+                Err(ClientError::Host(result.err().unwrap_or_else(|| {
+                    OpError::Failed("pairing was refused".into())
+                })))
+            }
+            _ => Err(ClientError::Io(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "unexpected pairing reply",
+            ))),
+        }
+    })
+    .await
+    .map_err(|_| ClientError::Timeout)?
+}
+
 pub(crate) async fn open_connection(config: &StoredConfig) -> Result<ConnectionParts, ClientError> {
     tokio::time::timeout(config.connect_timeout, async {
-        let mut stream = TcpStream::connect(&config.endpoint).await?;
-        stream.set_nodelay(true)?;
+        let mut stream = connect_stream(&config.endpoint).await?;
         let device = SigningKeypair::from_seed(*config.device_seed);
         let mut handshake = NoiseHandshake::connect_ik(&device, &config.host_key)?;
         let first = handshake.write_message()?;

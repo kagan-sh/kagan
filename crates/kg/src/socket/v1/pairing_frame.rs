@@ -8,6 +8,7 @@ use kg_domain::{OpError, OpResult};
 use kg_protocol::{ClientFrame, FrameResult, HostFrame, PairingUri};
 use serde_json::{Value, json};
 
+use crate::socket::host_listener::Advertise;
 use crate::socket::pairing::PAIRING_TTL;
 use crate::socket::v1::auth::HostAuth;
 use crate::socket::v1::replies::{allow_pair, allow_pair_confirm, allow_pair_manage, error_reply};
@@ -15,10 +16,23 @@ use crate::socket::v1::session::{Session, spawn_job};
 
 pub(super) fn run(session: &Arc<Session>, auth: Option<&Arc<HostAuth>>, frame: ClientFrame) {
     match frame {
-        ClientFrame::PairStart { id, label } => {
+        ClientFrame::PairStart {
+            id,
+            label,
+            advertise,
+            auto_confirm,
+        } => {
             pairing_job(session, auth, id, move |auth| {
-                let challenge = auth.start_pairing(&label)?;
-                let endpoints = auth.endpoints();
+                let advertised = advertise
+                    .map(|text| {
+                        text.parse::<Advertise>()
+                            .map(|advertise| advertise.as_str().to_owned())
+                            .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))
+                    })
+                    .transpose()?;
+                let challenge = auth.start_pairing_with(&label, auto_confirm)?;
+                let endpoints =
+                    advertised.map_or_else(|| auth.endpoints(), |endpoint| vec![endpoint]);
                 let uri = PairingUri {
                     host_id: auth.host_id(),
                     ticket: challenge.ticket.clone(),
@@ -34,6 +48,7 @@ pub(super) fn run(session: &Arc<Session>, auth: Option<&Arc<HostAuth>>, frame: C
                     "host_id": auth.host_id().to_string(),
                     "endpoints": endpoints,
                     "uri": uri,
+                    "auto_confirm": auto_confirm,
                 }))
             });
         }
