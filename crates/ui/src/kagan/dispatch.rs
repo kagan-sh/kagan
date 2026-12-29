@@ -3,9 +3,11 @@ use std::sync::Arc;
 use gpui::{App, AppContext as _, Task};
 use kg_domain::{EnvironmentSpec, Grid, Link, ProjectId, Run};
 use kg_domain::{Op, OpError, OpResult, ThreadId};
+use kg_ui_shared::client::UiClient;
 
 pub(crate) fn send(op: Op, cx: &mut App) -> Task<Result<OpResult, OpError>> {
-    crate::HostClient::global(cx).dispatch(op, cx)
+    let client = crate::HostClient::global(cx);
+    UiClient::dispatch(&client, op, cx)
 }
 
 pub(crate) fn send_person_only(
@@ -17,7 +19,8 @@ pub(crate) fn send_person_only(
 }
 
 pub(crate) fn grid(thread: &ThreadId, terminal: Option<u32>, cx: &App) -> Option<Arc<Grid>> {
-    crate::HostClient::global(cx).grid(thread, terminal, cx)
+    let client = crate::HostClient::global(cx);
+    UiClient::grid(&client, thread, terminal)
 }
 
 pub(crate) fn wake_shown(id: &ThreadId, cx: &mut App) {

@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -51,7 +51,7 @@ struct RemoteHost {
     client: NoiseClient,
     local_dir: PathBuf,
     prefs: RefCell<BTreeMap<String, Value>>,
-    terminals: RefCell<HashSet<(ThreadId, Option<u32>)>>,
+    terminals: RefCell<HashMap<(ThreadId, Option<u32>), usize>>,
     threads: RefCell<HashMap<ThreadId, usize>>,
 }
 
@@ -122,7 +122,7 @@ impl HostClient {
                 client,
                 local_dir: data_dir,
                 prefs: RefCell::new(BTreeMap::new()),
-                terminals: RefCell::new(HashSet::new()),
+                terminals: RefCell::new(HashMap::new()),
                 threads: RefCell::new(HashMap::new()),
             })),
             events,
@@ -146,8 +146,7 @@ impl HostClient {
         }
     }
 
-    #[must_use]
-    pub(crate) fn is_remote(&self) -> bool {
+    fn is_remote_link(&self) -> bool {
         self.remote().is_some()
     }
 
@@ -193,6 +192,10 @@ impl HostClient {
     /// Panics when the in-process workspace is closed.
     #[must_use]
     pub fn snapshot(&self, _cx: &App) -> Arc<HostProjection> {
+        self.snapshot_now()
+    }
+
+    fn snapshot_now(&self) -> Arc<HostProjection> {
         match &self.link {
             HostLink::InProcess(host) => host
                 .workspace
@@ -397,6 +400,10 @@ impl HostClient {
         terminal: Option<u32>,
         _cx: &App,
     ) -> Option<Arc<Grid>> {
+        self.grid_now(thread_id, terminal)
+    }
+
+    fn grid_now(&self, thread_id: &ThreadId, terminal: Option<u32>) -> Option<Arc<Grid>> {
         match &self.link {
             HostLink::InProcess(workspace) => workspace
                 .read(|workspace, _| workspace.grid(thread_id, terminal))
@@ -459,27 +466,61 @@ impl HostClient {
         let HostLink::Remote(remote) = &self.link else {
             return;
         };
-        if !remote
-            .terminals
-            .borrow_mut()
-            .insert((thread_id.clone(), terminal))
-        {
+        let watched = (thread_id.clone(), terminal);
+        let first = {
+            let mut terminals = remote.terminals.borrow_mut();
+            let count = terminals.entry(watched.clone()).or_insert(0);
+            *count += 1;
+            *count == 1
+        };
+        if !first {
             return;
         }
         let client = remote.client.clone();
         let remote = Rc::clone(remote);
         let thread_id = thread_id.clone();
-        let watched = (thread_id.clone(), terminal);
         cx.spawn(async move |_| {
             if client
                 .subscribe_terminal(thread_id, terminal)
                 .await
                 .is_err()
             {
-                remote.terminals.borrow_mut().remove(&watched);
+                let mut terminals = remote.terminals.borrow_mut();
+                if let Some(count) = terminals.get_mut(&watched) {
+                    *count = count.saturating_sub(1);
+                    if *count == 0 {
+                        terminals.remove(&watched);
+                    }
+                }
             }
         })
         .detach();
+    }
+
+    pub(crate) fn unwatch_terminal(&self, thread_id: &ThreadId, terminal: Option<u32>) {
+        let HostLink::Remote(remote) = &self.link else {
+            return;
+        };
+        let watched = (thread_id.clone(), terminal);
+        let last = {
+            let mut terminals = remote.terminals.borrow_mut();
+            match terminals.get_mut(&watched) {
+                Some(count) if *count > 1 => {
+                    *count -= 1;
+                    false
+                }
+                Some(_) => {
+                    terminals.remove(&watched);
+                    true
+                }
+                None => false,
+            }
+        };
+        if last {
+            let _ = remote
+                .client
+                .unsubscribe_terminal(thread_id.clone(), terminal);
+        }
     }
 
     pub fn subscribe_workspace<T, F>(&self, cx: &mut Context<T>, mut on_event: F) -> Subscription
@@ -735,6 +776,40 @@ impl HostClient {
                 .flatten(),
             HostLink::Remote(_) => None,
         }
+    }
+}
+
+impl kg_ui_shared::client::UiClient for HostClient {
+    fn snapshot(&self) -> Arc<HostProjection> {
+        self.snapshot_now()
+    }
+
+    fn grid(&self, thread_id: &ThreadId, terminal: Option<u32>) -> Option<Arc<Grid>> {
+        self.grid_now(thread_id, terminal)
+    }
+
+    fn is_remote(&self) -> bool {
+        self.is_remote_link()
+    }
+
+    fn dispatch(&self, op: Op, cx: &mut App) -> Task<Result<OpResult, OpError>> {
+        HostClient::dispatch(self, op, cx)
+    }
+
+    fn watch_thread(&self, thread_id: &ThreadId) {
+        HostClient::watch_thread(self, thread_id);
+    }
+
+    fn unwatch_thread(&self, thread_id: &ThreadId) {
+        HostClient::unwatch_thread(self, thread_id);
+    }
+
+    fn watch_terminal(&self, thread_id: &ThreadId, terminal: Option<u32>, cx: &mut App) {
+        HostClient::watch_terminal(self, thread_id, terminal, cx);
+    }
+
+    fn unwatch_terminal(&self, thread_id: &ThreadId, terminal: Option<u32>) {
+        HostClient::unwatch_terminal(self, thread_id, terminal);
     }
 }
 

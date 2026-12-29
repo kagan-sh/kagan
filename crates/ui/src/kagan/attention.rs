@@ -1,7 +1,6 @@
-use crate::theme::Tone;
 use gpui::{App, AppContext as _, Context, Entity, Global, Subscription, Task};
 use kg_core::WorkspaceEvent;
-use kg_domain::{EventKind, PendingInteraction, Thread, ThreadIndicator};
+use kg_domain::{EventKind, PendingInteraction, Thread};
 
 use crate::HostClient;
 
@@ -93,17 +92,6 @@ impl Attention {
 #[cfg(any(target_os = "macos", test))]
 pub(crate) fn count(cx: &App) -> usize {
     HostClient::global(cx).needs_count(cx)
-}
-
-pub(crate) fn tone(indicator: ThreadIndicator) -> Tone {
-    match indicator {
-        ThreadIndicator::Needs => Tone::Needs,
-        ThreadIndicator::Failed => Tone::Failed,
-        ThreadIndicator::Working => Tone::Busy,
-        ThreadIndicator::Ended => Tone::Ended,
-        ThreadIndicator::Unread => Tone::Done,
-        ThreadIndicator::Idle => Tone::Idle,
-    }
 }
 
 #[cfg(test)]

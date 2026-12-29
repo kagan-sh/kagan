@@ -2,7 +2,11 @@ use gpui::{App, Bounds, ElementId, Hsla, Pixels, Window, fill, point, px, size};
 use kg_domain::{Grid, GridColor, TERMINAL_COLS, TERMINAL_ROWS};
 
 pub mod glyphs;
+pub mod keys;
 pub mod mouse;
+pub mod render;
+pub mod soft_keys;
+pub mod touch;
 
 use glyphs::background_spans;
 pub use glyphs::steps;
