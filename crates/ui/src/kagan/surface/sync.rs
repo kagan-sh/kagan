@@ -46,6 +46,7 @@ impl Kagan {
             .filter(|item| item.placement == SurfacePlacement::Right)
             .collect();
         let tool_held = holds_focus(self.slots.tool.as_ref(), window, cx);
+        let footer_held = holds_focus(self.slots.footer.as_ref(), window, cx);
         let page_held = holds_focus(self.screen.page(), window, cx);
         let right_held = self
             .right
@@ -67,14 +68,27 @@ impl Kagan {
             window,
             cx,
         );
+        if footer_held && footer_changed {
+            if let Some(slot) = self.slots.footer.as_ref() {
+                window.focus(&slot.focus, cx);
+            } else {
+                self.focus_work(window, cx);
+            }
+        }
         if right_held && right_changed {
             crate::kagan::right::tab::focus_right_tab(self, window, cx);
         }
     }
 
     #[cfg(feature = "desktop")]
-    fn refresh_slot(slot: &super::Slot, window: &mut Window, cx: &mut Context<Self>) -> SlotSync {
-        let declared = find_declared(&slot.plugin, &slot.contribution, cx);
+    fn refresh_slot(
+        slot: &super::Slot,
+        expected: Option<SurfacePlacement>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> SlotSync {
+        let declared = find_declared(&slot.plugin, &slot.contribution, cx)
+            .filter(|item| expected.is_none_or(|placement| item.placement == placement));
         let stale = PluginHost::try_global(cx).is_none_or(|host| {
             host.read(cx)
                 .mount_stale(&slot.plugin, slot.generation, slot.error.as_deref())
@@ -99,7 +113,7 @@ impl Kagan {
         }) else {
             return false;
         };
-        let next = match Self::refresh_slot(slot, window, cx) {
+        let next = match Self::refresh_slot(slot, None, window, cx) {
             SlotSync::Keep => return false,
             SlotSync::Replace(next) => Some(*next),
             SlotSync::Clear => None,
@@ -122,7 +136,7 @@ impl Kagan {
         let Some(slot) = self.slots.footer.as_ref() else {
             return false;
         };
-        match Self::refresh_slot(slot, window, cx) {
+        match Self::refresh_slot(slot, Some(SurfacePlacement::Footer), window, cx) {
             SlotSync::Keep => return false,
             SlotSync::Replace(next) => self.slots.footer = Some(*next),
             SlotSync::Clear => self.slots.footer = None,

@@ -127,6 +127,7 @@ pub(in crate::kagan) fn fill_mount(
         .slots
         .tool
         .iter_mut()
+        .chain(kagan.slots.footer.iter_mut())
         .chain(kagan.screen.page_mut())
         .chain(kagan.right.slots.iter_mut())
     {
@@ -159,11 +160,19 @@ pub(super) fn matching_slot<'a>(
     }
 }
 
-pub(super) fn focus_for(placement: SurfacePlacement, open: bool) -> Focus {
-    match (placement, open) {
+pub(in crate::kagan) fn footer_row_id(plugin: &PluginId, id: &str) -> String {
+    format!("footer-door-{plugin}-{id}")
+}
+
+pub(super) fn focus_for(declared: &Declared, open: bool) -> Focus {
+    match (declared.placement, open) {
         (SurfacePlacement::Center, true) => Focus::Page,
         (SurfacePlacement::Center, false) => Focus::Work,
-        (SurfacePlacement::Left | SurfacePlacement::Footer, _) => Focus::Tool,
+        (SurfacePlacement::Left, _) => Focus::Tool,
+        (SurfacePlacement::Footer, true) => Focus::Footer,
+        (SurfacePlacement::Footer, false) => {
+            Focus::FooterClose(footer_row_id(&declared.plugin, &declared.id))
+        }
         (SurfacePlacement::Right, _) => Focus::Right,
     }
 }
@@ -183,7 +192,7 @@ pub(super) fn expect_of(
         plugin: if open { plugin } else { None },
         #[cfg(feature = "desktop")]
         props: if open { props } else { None },
-        focus: focus_for(declared.placement, open),
+        focus: focus_for(declared, open),
     }
 }
 

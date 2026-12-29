@@ -56,6 +56,8 @@ pub(super) struct Expect {
 pub(super) enum Focus {
     Page,
     Tool,
+    Footer,
+    FooterClose(String),
     Right,
     Work,
 }

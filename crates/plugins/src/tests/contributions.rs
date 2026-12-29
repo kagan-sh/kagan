@@ -93,6 +93,10 @@ fn a_manifest_for_a_spot_kagan_does_not_draw_is_refused() {
     }]);
     write_plugin(plugin.path(), &declared);
     assert!(read_manifest(plugin.path()).is_ok());
+    let mut legacy_clip = sample_manifest();
+    legacy_clip["powers"]["clipboard"] = json!({ "read": false, "write": true });
+    write_plugin(plugin.path(), &legacy_clip);
+    assert!(read_manifest(plugin.path()).is_ok());
 }
 
 #[test]

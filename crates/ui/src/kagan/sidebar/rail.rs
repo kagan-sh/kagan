@@ -564,7 +564,7 @@ fn footer_button(
         .and_then(|item| item.tooltip.clone())
         .unwrap_or_else(|| panel.title.clone())
         .into();
-    let id = format!("footer-door-{}-{}", panel.plugin, panel.id);
+    let id = crate::kagan::surface::footer_row_id(&panel.plugin, &panel.id);
     let focus = crate::design::tab_stop(window, cx, ElementId::Name(format!("{id}-focus").into()));
     sidebar.row_focus.insert(id.clone(), focus.clone());
     let trigger = DoorTrigger {
@@ -576,6 +576,7 @@ fn footer_button(
         plugin: panel.plugin.clone(),
         id: panel.id.clone(),
     };
+    let toggle_ref = surface_ref.clone();
     let mut popover = Popover::new(ElementId::Name(format!("{id}-popover").into()))
         .anchor(gpui::Anchor::BottomLeft)
         .appearance(false)
@@ -598,12 +599,30 @@ fn footer_button(
                 .unwrap_or_else(|| div().into_any_element())
         });
     }
+    let toggle_activate = toggle_ref.clone();
     div()
         .id(ElementId::Name(id.into()))
         .flex_shrink_0()
         .key_context("SidebarRow")
         .track_focus(&focus)
         .rounded(px(radius(cx)))
+        .border(px(crate::theme::FOCUS_WIDTH))
+        .border_color(cx.theme().transparent)
+        .focus_visible(|el| el.border_color(cx.theme().ring))
+        .on_action(cx.listener(move |_, _: &ActivateRow, _, cx| {
+            if open {
+                cx.emit(Event::CloseSurface(toggle_activate.clone()));
+            } else {
+                cx.emit(Event::OpenSurface(toggle_activate.clone()));
+            }
+        }))
+        .on_action(cx.listener(move |_, _: &EnterRow, _, cx| {
+            if open {
+                cx.emit(Event::CloseSurface(toggle_ref.clone()));
+            } else {
+                cx.emit(Event::OpenSurface(toggle_ref.clone()));
+            }
+        }))
         .tooltip(move |window, cx| Tooltip::new(tip_text.clone()).build(window, cx))
         .ui_observe_as(Facts {
             focus: Some(focus),

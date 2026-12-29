@@ -31,6 +31,19 @@ impl Kagan {
             cx.notify();
             return Ok(Commit::Ready(Box::new(OpResult::Done)));
         }
+        if self.slots.surface_check.as_ref().is_some_and(|check| {
+            matches!(check.expect.focus, Focus::Footer | Focus::FooterClose(_))
+        }) && matches!(
+            &op,
+            SurfaceOp::Open { plugin, id } | SurfaceOp::Close { plugin, id }
+                if find_declared(plugin, id, cx)
+                    .is_some_and(|item| item.placement == SurfacePlacement::Footer)
+        ) {
+            crate::kagan::surface::ops::supersede_surface(self);
+            self.slots.surface_check = None;
+            self.slots.surface_hold = false;
+            self.screen.commit();
+        }
         if self.slots.surface_check.is_some() {
             return Err(OpError::Failed(
                 "a surface change is already waiting for its frame".into(),
@@ -112,6 +125,22 @@ impl Kagan {
             match expect.focus {
                 Focus::Page => window.focus(&self.surface_close_focus, cx),
                 Focus::Tool => self.focus_tool_or_work(window, cx),
+                Focus::Footer => {
+                    if let Some(slot) = self.slots.footer.as_ref() {
+                        window.focus(&slot.focus, cx);
+                    }
+                }
+                Focus::FooterClose(door_id) => {
+                    let handle = self.sidebar.read(cx).row_focus(&door_id).cloned();
+                    if self.panes.left
+                        && !self.in_settings()
+                        && let Some(handle) = handle
+                    {
+                        window.focus(&handle, cx);
+                    } else {
+                        self.focus_work(window, cx);
+                    }
+                }
                 Focus::Right => crate::kagan::right::tab::focus_right_tab(self, window, cx),
                 Focus::Work => {
                     self.return_focus(crate::kagan::screen::FocusReturn::Center, window, cx);

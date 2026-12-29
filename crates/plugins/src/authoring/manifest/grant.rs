@@ -165,6 +165,7 @@ impl Grant {
                     .collect(),
                 clipboard: Clipboard {
                     write: mine.clipboard.write && theirs.clipboard.write,
+                    _read: false,
                 },
                 areas: mine.areas.intersection(&theirs.areas).copied().collect(),
                 read: theirs

@@ -331,6 +331,8 @@ fn explicit_loopback_port(raw: &str) -> Result<u16, FetchError> {
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct Clipboard {
     pub(crate) write: bool,
+    #[serde(default, skip_serializing, rename = "read")]
+    pub(crate) _read: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]

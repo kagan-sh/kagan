@@ -90,12 +90,21 @@ pub(crate) fn paint_then_settle(
     window: &mut Window,
     cx: &mut App,
 ) -> Result<OpResult, OpError> {
-    #[cfg(feature = "desktop")]
-    crate::ui_dispatch::render_frame(window, cx);
-    #[cfg(not(feature = "desktop"))]
-    {
-        window.refresh();
-        window.draw(cx).clear(cx);
+    let extra_frame = kagan
+        .read(cx)
+        .slots
+        .surface_check
+        .as_ref()
+        .is_some_and(|check| matches!(check.expect.focus, state::Focus::Footer));
+    let frames = if extra_frame { 2 } else { 1 };
+    for _ in 0..frames {
+        #[cfg(feature = "desktop")]
+        crate::ui_dispatch::render_frame(window, cx);
+        #[cfg(not(feature = "desktop"))]
+        {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        }
     }
     let settled = kagan.update(cx, |kagan, cx| kagan.settle(window, cx));
     if settled.is_err() {
@@ -305,4 +314,6 @@ pub(super) mod slot;
 pub(super) mod state;
 mod sync;
 
+#[cfg(feature = "desktop")]
+pub(super) use mount::footer_row_id;
 pub(super) use mount::{footer_region, mount, page, tool_region};
