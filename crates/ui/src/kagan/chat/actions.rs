@@ -215,17 +215,27 @@ impl ChatView {
         true
     }
 
+    pub(super) fn take_submission<F: FnOnce() -> Option<crate::kagan::PersonAction>>(
+        &mut self,
+        action: F,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<(String, Vec<Attachment>, F)> {
+        if self.handoff.is_some() {
+            self.submit_handoff(action, window, cx);
+            return None;
+        }
+        let (text, attachments) = self.composition(cx)?;
+        Some((text, attachments, action))
+    }
+
     pub(super) fn submit(
         &mut self,
         action: impl FnOnce() -> Option<crate::kagan::PersonAction>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.handoff.is_some() {
-            self.submit_handoff(action, window, cx);
-            return;
-        }
-        let Some((text, attachments)) = self.composition(cx) else {
+        let Some((text, attachments, action)) = self.take_submission(action, window, cx) else {
             return;
         };
         if !self.turn_open(cx) {

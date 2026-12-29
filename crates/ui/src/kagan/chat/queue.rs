@@ -159,11 +159,7 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.handoff.is_some() {
-            self.submit_handoff(action, window, cx);
-            return;
-        }
-        let Some((text, attachments)) = self.composition(cx) else {
+        let Some((text, attachments, action)) = self.take_submission(action, window, cx) else {
             return;
         };
         if !crate::synthetic::is_synthetic()
