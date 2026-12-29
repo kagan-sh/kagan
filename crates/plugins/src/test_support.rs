@@ -1,111 +1,79 @@
-#![expect(
-    clippy::disallowed_types,
-    reason = "temporary W0-B allowlist: std::process::Command call sites are cleaned up in W1 and W2"
-)]
-use std::path::Path;
-use std::process::Command;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
+const FAKE_SSH: &str = "#!/bin/sh\ncmd=\"\"\nfor arg in \"$@\"; do\n  cmd=\"$arg\"\ndone\ncase \"$cmd\" in\n  git-receive-pack*) exec git receive-pack \"$KAGAN_TEST_GIT_REPO\" ;;\n  *) exec git upload-pack \"$KAGAN_TEST_GIT_REPO\" ;;\nesac\n";
+
+fn find_in_path(name: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    let suffixes: &[&str] = if cfg!(windows) {
+        &[".exe", ".cmd", ".bat", ""]
+    } else {
+        &[""]
+    };
+    for folder in std::env::split_paths(&path) {
+        for suffix in suffixes {
+            let candidate = folder.join(format!("{name}{suffix}"));
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+fn shell() -> Option<PathBuf> {
+    if let Some(sh) = find_in_path("sh") {
+        return Some(sh);
+    }
+    if let Some(sh) = Path::new("/bin/sh")
+        .is_file()
+        .then(|| PathBuf::from("/bin/sh"))
+    {
+        return Some(sh);
+    }
+    let git = find_in_path("git")?;
+    let root = git.parent()?.parent()?;
+    ["bin/sh.exe", "usr/bin/sh.exe"]
+        .into_iter()
+        .map(|relative| root.join(relative))
+        .find(|candidate| candidate.is_file())
+}
+
+fn install_fake_ssh() -> Option<()> {
+    static INSTALLED: OnceLock<bool> = OnceLock::new();
+    let ok = *INSTALLED.get_or_init(|| {
+        let Some(sh) = shell() else {
+            return false;
+        };
+        let Ok(dir) = tempfile::Builder::new()
+            .prefix("kagan-fake-ssh-")
+            .tempdir_in(std::env::temp_dir())
+        else {
+            return false;
+        };
+        let script = dir.keep().join("ssh.sh");
+        if std::fs::write(&script, FAKE_SSH).is_err() {
+            return false;
+        }
+        let quote = |path: &Path| path.display().to_string().replace('\\', "/");
+        let command = format!("\"{}\" \"{}\"", quote(&sh), quote(&script));
+        // SAFETY: nextest runs each test in its own process.
+        unsafe {
+            std::env::set_var("GIT_SSH_COMMAND", command);
+        }
+        true
+    });
+    ok.then_some(())
+}
+
+#[must_use]
 pub fn git_daemon_url(repo: &Path) -> Option<String> {
-    use std::collections::HashMap;
-    use std::sync::{Mutex, OnceLock};
-
-    static URLS: OnceLock<Mutex<HashMap<std::path::PathBuf, String>>> = OnceLock::new();
     let path = dunce::canonicalize(repo).ok()?;
-    let urls = URLS.get_or_init(|| Mutex::new(HashMap::new()));
-    let mut urls = urls.lock().ok()?;
-    if let Some(url) = urls.get(&path) {
-        return Some(url.clone());
+    install_fake_ssh()?;
+    // SAFETY: nextest runs each test in its own process.
+    unsafe {
+        std::env::set_var("KAGAN_TEST_GIT_REPO", &path);
     }
     let name = path.file_name()?.to_string_lossy().into_owned();
-    let port = start_git_daemon(&path)?;
-    let url = format!("git://127.0.0.1:{port}/{name}");
-    urls.insert(path, url.clone());
-    Some(url)
-}
-
-#[cfg(unix)]
-fn start_git_daemon(path: &Path) -> Option<u16> {
-    use std::os::fd::OwnedFd;
-    use std::process::Stdio;
-
-    let parent = path.parent()?.to_path_buf();
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
-    let port = listener.local_addr().ok()?.port();
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(stream) = stream else { continue };
-            let parent = parent.clone();
-            std::thread::spawn(move || {
-                let Ok(input) = stream.try_clone() else {
-                    return;
-                };
-                let input: OwnedFd = input.into();
-                let output: OwnedFd = stream.into();
-                let _ = Command::new("git")
-                    .args([
-                        "daemon",
-                        "--inetd",
-                        "--export-all",
-                        &format!("--base-path={}", parent.display()),
-                    ])
-                    .stdin(Stdio::from(input))
-                    .stdout(Stdio::from(output))
-                    .stderr(Stdio::null())
-                    .status();
-            });
-        }
-    });
-    Some(port)
-}
-
-#[cfg(windows)]
-fn start_git_daemon(path: &Path) -> Option<u16> {
-    use std::net::Shutdown;
-    use std::process::Stdio;
-
-    let parent = path.parent()?.to_path_buf();
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
-    let port = listener.local_addr().ok()?.port();
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut write_stream) = stream else {
-                continue;
-            };
-            let parent = parent.clone();
-            std::thread::spawn(move || {
-                let Ok(mut read_stream) = write_stream.try_clone() else {
-                    return;
-                };
-                let Ok(mut child) = Command::new("git")
-                    .args([
-                        "daemon",
-                        "--inetd",
-                        "--export-all",
-                        &format!("--base-path={}", parent.display()),
-                    ])
-                    .stdin(Stdio::piped())
-                    .stdout(Stdio::piped())
-                    .stderr(Stdio::null())
-                    .spawn()
-                else {
-                    return;
-                };
-                let (Some(mut stdin), Some(mut stdout)) = (child.stdin.take(), child.stdout.take())
-                else {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return;
-                };
-                let pump_in = std::thread::spawn(move || {
-                    let _ = std::io::copy(&mut read_stream, &mut stdin);
-                });
-                let _ = std::io::copy(&mut stdout, &mut write_stream);
-                let _ = write_stream.shutdown(Shutdown::Write);
-                let _ = child.wait();
-                let _ = write_stream.shutdown(Shutdown::Read);
-                let _ = pump_in.join();
-            });
-        }
-    });
-    Some(port)
+    Some(format!("ssh://git@127.0.0.1/{name}"))
 }

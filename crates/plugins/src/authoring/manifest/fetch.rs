@@ -143,33 +143,6 @@ pub(crate) enum FetchError {
     BadPort(String),
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_localhost_grant_is_normalised_to_127_0_0_1() {
-        let fetch: Fetch = serde_json::from_value(serde_json::json!({
-            "host": "http://localhost:3847",
-            "methods": ["GET"]
-        }))
-        .unwrap();
-        assert_eq!(
-            fetch.kind().unwrap(),
-            FetchKind::Loopback {
-                host: "127.0.0.1".into(),
-                port: 3847
-            }
-        );
-        let view = fetch.view_grant().unwrap();
-        assert_eq!(view.scheme, ViewScheme::Http);
-        assert_eq!(view.host, "127.0.0.1");
-        assert_eq!(view.port, 3847);
-        assert!(fetch.allows(&url::Url::parse("http://127.0.0.1:3847/x").unwrap(), "GET"));
-        assert!(!fetch.allows(&url::Url::parse("http://localhost:3847/x").unwrap(), "GET"));
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Fetch {

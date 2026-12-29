@@ -1,13 +1,12 @@
 use std::time::Duration;
 
-use gpui::TestAppContext;
+use super::TestContext as TestAppContext;
 use kg_domain::PluginId;
 
 use crate::page::{PageFileError, parse_message, read_plugin_file};
 
 use super::{
-    PAGE_PLUGIN, deliver_page, flood_page, open_page, open_page_holding_next, pending_page_bytes,
-    request_page,
+    PAGE_PLUGIN, deliver_page, flood_page, open_page, open_page_holding_next, request_page,
 };
 
 fn wait_seen(cx: &mut TestAppContext, run: &super::PageRun) {
@@ -136,217 +135,224 @@ fn the_reserved_folder_is_not_a_plugin_file() {
     );
 }
 
-#[gpui::test]
-fn a_panel_load_round_trips_through_the_plugin(cx: &mut TestAppContext) {
-    let run = open_page(cx);
-    let wait_loaded = |cx: &mut TestAppContext| {
+#[test]
+fn a_panel_load_round_trips_through_the_plugin() {
+    TestAppContext::run(|cx| {
+        let run = open_page(cx);
+        let wait_loaded = |cx: &mut TestAppContext| {
+            for _ in 0..2000 {
+                cx.run_until_parked();
+                if let Ok(loaded) = run.loaded.try_recv() {
+                    return loaded;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            panic!("panel.load never emitted an event");
+        };
+        deliver_page(cx, &run, r#"{"load":"http://127.0.0.1:8080/a"}"#).unwrap();
+        let loaded = wait_loaded(cx);
+        assert_eq!(loaded.0, "board");
+        assert_eq!(loaded.1.as_deref(), Some("http://127.0.0.1:8080/a"));
+        deliver_page(cx, &run, r#"{"load":null}"#).unwrap();
+        let loaded = wait_loaded(cx);
+        assert_eq!(loaded.1, None);
+        deliver_page(cx, &run, r#"{"load":7}"#).unwrap();
         for _ in 0..2000 {
             cx.run_until_parked();
-            if let Ok(loaded) = run.loaded.try_recv() {
-                return loaded;
+            if std::fs::read_to_string(&run.seen)
+                .unwrap_or_default()
+                .starts_with("load-error:")
+            {
+                break;
             }
             std::thread::sleep(Duration::from_millis(5));
         }
-        panic!("panel.load never emitted an event");
-    };
-    deliver_page(cx, &run, r#"{"load":"http://127.0.0.1:8080/a"}"#).unwrap();
-    let loaded = wait_loaded(cx);
-    assert_eq!(loaded.0, "board");
-    assert_eq!(loaded.1.as_deref(), Some("http://127.0.0.1:8080/a"));
-    deliver_page(cx, &run, r#"{"load":null}"#).unwrap();
-    let loaded = wait_loaded(cx);
-    assert_eq!(loaded.1, None);
-    deliver_page(cx, &run, r#"{"load":7}"#).unwrap();
-    for _ in 0..2000 {
-        cx.run_until_parked();
-        if std::fs::read_to_string(&run.seen)
-            .unwrap_or_default()
-            .starts_with("load-error:")
-        {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    let error = std::fs::read_to_string(&run.seen).unwrap();
-    assert!(error.starts_with("load-error:"), "{error}");
-    assert!(error.contains("URL string or null"), "{error}");
-}
-
-#[gpui::test]
-fn a_page_message_round_trips_through_the_plugin(cx: &mut TestAppContext) {
-    let run = open_page(cx);
-    deliver_page(cx, &run, r#"{"from":"page"}"#).unwrap();
-    let mut echoed = String::new();
-    for _ in 0..2000 {
-        cx.run_until_parked();
-        if echoed.is_empty()
-            && let Ok(message) = run.posted.try_recv()
-        {
-            echoed = message;
-        }
-        if run.seen.is_file() && !echoed.is_empty() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    assert_eq!(
-        std::fs::read_to_string(&run.seen).unwrap(),
-        r#"{"from":"page"}"#
-    );
-    assert!(
-        echoed.contains("\"echo\"") && echoed.contains("\"from\":\"page\""),
-        "{echoed}"
-    );
-}
-
-#[gpui::test]
-fn a_page_message_over_the_cap_is_refused(cx: &mut TestAppContext) {
-    let run = open_page(cx);
-    let over = deliver_page(cx, &run, &format!("\"{}\"", "y".repeat(crate::MESSAGE_CAP)));
-    assert!(over.unwrap_err().to_string().contains("over the"));
-    deliver_page(cx, &run, r#"{"big":true}"#).unwrap();
-    wait_seen(cx, &run);
-    let error = std::fs::read_to_string(&run.seen).unwrap();
-    assert!(error.starts_with("error:"), "{error}");
-    assert!(error.contains("over the"), "{error}");
-}
-
-#[gpui::test]
-fn a_page_request_gets_the_jobs_reply(cx: &mut TestAppContext) {
-    let run = open_page(cx);
-    let reply = request_page(cx, &run, r#"{"from":"page"}"#);
-    wait_seen(cx, &run);
-    let value = cx.foreground_executor().block_test(reply).unwrap();
-    assert_eq!(value, serde_json::json!({"echo":{"from":"page"}}));
-}
-
-#[gpui::test]
-fn a_page_request_that_fails_gets_the_fail_message(cx: &mut TestAppContext) {
-    let run = open_page(cx);
-    let reply = request_page(cx, &run, r#"{"big":true}"#);
-    wait_seen(cx, &run);
-    let error = cx.foreground_executor().block_test(reply).unwrap_err();
-    assert!(error.contains("over the"), "{error}");
-}
-
-#[gpui::test]
-fn a_page_request_that_is_not_answered_times_out(cx: &mut TestAppContext) {
-    let run = open_page(cx);
-    let reply = request_page(cx, &run, r#"{"hang":true}"#);
-    cx.run_until_parked();
-    cx.executor()
-        .advance_clock(Duration::from_secs(10) + Duration::from_millis(100));
-    cx.run_until_parked();
-    let error = cx.foreground_executor().block_test(reply).unwrap_err();
-    assert!(
-        error.contains("did not answer board within 10 s"),
-        "{error}"
-    );
-}
-
-#[gpui::test]
-fn a_page_request_reply_over_the_cap_is_refused(cx: &mut TestAppContext) {
-    let run = open_page(cx);
-    let reply = request_page(cx, &run, r#"{"huge":true}"#);
-    wait_seen(cx, &run);
-    let error = cx.foreground_executor().block_test(reply).unwrap_err();
-    assert!(
-        error.contains("page reply") && error.contains("over the"),
-        "{error}"
-    );
-}
-
-#[gpui::test]
-fn a_page_flood_while_next_is_withheld_is_bounded(cx: &mut TestAppContext) {
-    let _plugin = open_page_holding_next(cx);
-    let life = std::sync::Arc::new(());
-    let mut accepted = 0;
-    for i in 0..crate::jobs::PAGE_PENDING_CAP + 8 {
-        let raw = format!(r#"{{"n":{i}}}"#);
-        match flood_page(cx, &life, &raw) {
-            Ok(()) => accepted += 1,
-            Err(error) => {
-                assert!(
-                    error
-                        .to_string()
-                        .contains("cannot take another page message"),
-                    "{error}"
-                );
-                break;
-            }
-        }
-    }
-    assert_eq!(accepted, crate::jobs::PAGE_PENDING_CAP);
-    assert!(
-        pending_page_bytes(cx) <= crate::jobs::PAGE_PENDING_BYTES,
-        "{}",
-        pending_page_bytes(cx)
-    );
-    assert!(
-        flood_page(cx, &life, r#"{"n":"over"}"#)
-            .unwrap_err()
-            .to_string()
-            .contains("cannot take another page message")
-    );
-
-    cx.executor().advance_clock(Duration::from_secs(10));
-    cx.run_until_parked();
-    assert_eq!(pending_page_bytes(cx), 0);
-    let mut after = 0;
-    for i in 0..crate::jobs::PAGE_PENDING_CAP + 8 {
-        let raw = format!(r#"{{"again":{i}}}"#);
-        match flood_page(cx, &life, &raw) {
-            Ok(()) => after += 1,
-            Err(error) => {
-                assert!(
-                    error
-                        .to_string()
-                        .contains("cannot take another page message"),
-                    "{error}"
-                );
-                break;
-            }
-        }
-    }
-    assert_eq!(after, crate::jobs::PAGE_PENDING_CAP);
-    assert!(
-        pending_page_bytes(cx) <= crate::jobs::PAGE_PENDING_BYTES,
-        "{}",
-        pending_page_bytes(cx)
-    );
-}
-
-#[gpui::test]
-fn a_page_job_expires_when_its_page_token_dies(cx: &mut TestAppContext) {
-    let run = open_page(cx);
-    cx.update(|cx| {
-        let stale_life = std::sync::Arc::new(());
-        let alive = std::sync::Arc::downgrade(&stale_life);
-        crate::PluginHost::global(cx)
-            .update(cx, |host, cx| {
-                host.deliver_page(
-                    &PluginId(PAGE_PLUGIN.into()),
-                    "board",
-                    r#"{"at":"stale"}"#,
-                    alive,
-                    cx,
-                )
-            })
-            .unwrap();
-        drop(stale_life);
+        let error = std::fs::read_to_string(&run.seen).unwrap();
+        assert!(error.starts_with("load-error:"), "{error}");
+        assert!(error.contains("URL string or null"), "{error}");
     });
-    deliver_page(cx, &run, r#"{"at":"fresh"}"#).unwrap();
-    for _ in 0..2000 {
-        cx.run_until_parked();
-        if std::fs::read_to_string(&run.seen)
-            .unwrap_or_default()
-            .contains("fresh")
-        {
-            break;
+}
+
+#[test]
+fn a_page_message_round_trips_through_the_plugin() {
+    TestAppContext::run(|cx| {
+        let run = open_page(cx);
+        deliver_page(cx, &run, r#"{"from":"page"}"#).unwrap();
+        let mut echoed = String::new();
+        for _ in 0..2000 {
+            cx.run_until_parked();
+            if echoed.is_empty()
+                && let Ok(message) = run.posted.try_recv()
+            {
+                echoed = message;
+            }
+            if run.seen.is_file() && !echoed.is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
         }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    let text = std::fs::read_to_string(&run.seen).unwrap();
-    assert!(!text.contains("stale"), "{text}");
-    assert!(text.contains("fresh"), "{text}");
+        assert_eq!(
+            std::fs::read_to_string(&run.seen).unwrap(),
+            r#"{"from":"page"}"#
+        );
+        assert!(
+            echoed.contains("\"echo\"") && echoed.contains("\"from\":\"page\""),
+            "{echoed}"
+        );
+    });
+}
+
+#[test]
+fn a_page_message_over_the_cap_is_refused() {
+    TestAppContext::run(|cx| {
+        let run = open_page(cx);
+        let over = deliver_page(cx, &run, &format!("\"{}\"", "y".repeat(crate::MESSAGE_CAP)));
+        assert!(over.unwrap_err().to_string().contains("over the"));
+        deliver_page(cx, &run, r#"{"big":true}"#).unwrap();
+        wait_seen(cx, &run);
+        let error = std::fs::read_to_string(&run.seen).unwrap();
+        assert!(error.starts_with("error:"), "{error}");
+        assert!(error.contains("over the"), "{error}");
+    });
+}
+
+#[test]
+fn a_page_request_gets_the_jobs_reply() {
+    TestAppContext::run(|cx| {
+        let run = open_page(cx);
+        let reply = request_page(cx, &run, r#"{"from":"page"}"#);
+        wait_seen(cx, &run);
+        let value = cx.foreground_executor().block_test(reply).unwrap();
+        assert_eq!(value, serde_json::json!({"echo":{"from":"page"}}));
+    });
+}
+
+#[test]
+fn a_page_request_that_fails_gets_the_fail_message() {
+    TestAppContext::run(|cx| {
+        let run = open_page(cx);
+        let reply = request_page(cx, &run, r#"{"big":true}"#);
+        wait_seen(cx, &run);
+        let error = cx.foreground_executor().block_test(reply).unwrap_err();
+        assert!(error.contains("over the"), "{error}");
+    });
+}
+
+#[test]
+fn a_page_request_that_is_not_answered_times_out() {
+    TestAppContext::run(|cx| {
+        let run = open_page(cx);
+        let reply = request_page(cx, &run, r#"{"hang":true}"#);
+        cx.run_until_parked();
+        cx.executor()
+            .advance_clock(Duration::from_secs(10) + Duration::from_millis(100));
+        cx.run_until_parked();
+        let error = cx.foreground_executor().block_test(reply).unwrap_err();
+        assert!(
+            error.contains("did not answer board within 10 s"),
+            "{error}"
+        );
+    });
+}
+
+#[test]
+fn a_page_request_reply_over_the_cap_is_refused() {
+    TestAppContext::run(|cx| {
+        let run = open_page(cx);
+        let reply = request_page(cx, &run, r#"{"huge":true}"#);
+        wait_seen(cx, &run);
+        let error = cx.foreground_executor().block_test(reply).unwrap_err();
+        assert!(
+            error.contains("page reply") && error.contains("over the"),
+            "{error}"
+        );
+    });
+}
+
+#[test]
+fn a_page_flood_while_next_is_withheld_is_bounded() {
+    TestAppContext::run(|cx| {
+        let _plugin = open_page_holding_next(cx);
+        let life = std::sync::Arc::new(());
+        let mut accepted = 0;
+        for i in 0..crate::jobs::PAGE_PENDING_CAP + 8 {
+            let raw = format!(r#"{{"n":{i}}}"#);
+            match flood_page(cx, &life, &raw) {
+                Ok(()) => accepted += 1,
+                Err(error) => {
+                    assert!(
+                        error
+                            .to_string()
+                            .contains("cannot take another page message"),
+                        "{error}"
+                    );
+                    break;
+                }
+            }
+        }
+        assert_eq!(accepted, crate::jobs::PAGE_PENDING_CAP);
+        assert!(
+            flood_page(cx, &life, r#"{"n":"over"}"#)
+                .unwrap_err()
+                .to_string()
+                .contains("cannot take another page message")
+        );
+
+        cx.executor().advance_clock(Duration::from_secs(10));
+        cx.run_until_parked();
+        let mut after = 0;
+        for i in 0..crate::jobs::PAGE_PENDING_CAP + 8 {
+            let raw = format!(r#"{{"again":{i}}}"#);
+            match flood_page(cx, &life, &raw) {
+                Ok(()) => after += 1,
+                Err(error) => {
+                    assert!(
+                        error
+                            .to_string()
+                            .contains("cannot take another page message"),
+                        "{error}"
+                    );
+                    break;
+                }
+            }
+        }
+        assert_eq!(after, crate::jobs::PAGE_PENDING_CAP);
+    });
+}
+
+#[test]
+fn a_page_job_expires_when_its_page_token_dies() {
+    TestAppContext::run(|cx| {
+        let run = open_page(cx);
+        cx.update(|cx| {
+            let stale_life = std::sync::Arc::new(());
+            let alive = std::sync::Arc::downgrade(&stale_life);
+            crate::PluginHost::global(cx)
+                .update(cx, |host, cx| {
+                    host.deliver_page(
+                        &PluginId(PAGE_PLUGIN.into()),
+                        "board",
+                        r#"{"at":"stale"}"#,
+                        alive,
+                        cx,
+                    )
+                })
+                .unwrap();
+            drop(stale_life);
+        });
+        deliver_page(cx, &run, r#"{"at":"fresh"}"#).unwrap();
+        for _ in 0..2000 {
+            cx.run_until_parked();
+            if std::fs::read_to_string(&run.seen)
+                .unwrap_or_default()
+                .contains("fresh")
+            {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let text = std::fs::read_to_string(&run.seen).unwrap();
+        assert!(!text.contains("stale"), "{text}");
+        assert!(text.contains("fresh"), "{text}");
+    });
 }

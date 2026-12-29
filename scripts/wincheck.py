@@ -40,6 +40,44 @@ def source_lines(path):
     i = 0
     n = len(text)
     while i < n:
+        if i == 0 or text[i - 1] == "\n":
+            j = i
+            while j < n and text[j] in " \t":
+                j += 1
+            if text.startswith(("#[", "#!["), j):
+                out.append(text[i:j])
+                i = j
+                depth = 0
+                while i < n:
+                    ch = text[i]
+                    if ch == '"':
+                        out.append(ch)
+                        i += 1
+                        while i < n:
+                            out.append(text[i])
+                            if text[i] == "\\" and i + 1 < n:
+                                i += 1
+                                out.append(text[i])
+                            elif text[i] == '"':
+                                i += 1
+                                break
+                            i += 1
+                        continue
+                    if ch == "[":
+                        depth += 1
+                        out.append(ch)
+                        i += 1
+                        continue
+                    if ch == "]":
+                        depth -= 1
+                        out.append(ch)
+                        i += 1
+                        if depth == 0:
+                            break
+                        continue
+                    out.append(ch)
+                    i += 1
+                continue
         c = text[i]
         if c == "/" and i + 1 < n and text[i + 1] == "/":
             i += 2

@@ -1,7 +1,7 @@
-use rusqlite::{Error, ErrorCode, Statement};
+use rusqlite::{Error, ErrorCode, Statement as SqlStatement};
 use serde_json::Value;
 
-use super::{in_transaction, open};
+use super::{Request, Statement, execute, in_transaction, open};
 
 const CONTROL: [&str; 8] = [
     "BEGIN",
@@ -14,7 +14,7 @@ const CONTROL: [&str; 8] = [
     "ROLLBACK TO s",
 ];
 
-fn denied(prepared: &rusqlite::Result<Statement<'_>>) -> bool {
+fn denied(prepared: &rusqlite::Result<SqlStatement<'_>>) -> bool {
     matches!(prepared, Err(Error::SqliteFailure(error, _))
         if error.code == ErrorCode::AuthorizationForStatementDenied)
 }
@@ -38,4 +38,52 @@ fn plugin_statements_cannot_begin_or_end_a_transaction() {
         .unwrap();
         assert!(refused, "inside a transaction: {sql}");
     }
+}
+
+#[test]
+fn blob_and_row_limits_refuse_oversized_queries() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("database.sqlite3");
+    let blob = execute(
+        &path,
+        Request::Query(Statement {
+            sql: "SELECT zeroblob(64 * 1024 * 1024)".into(),
+            params: Vec::new(),
+        }),
+    )
+    .unwrap_err();
+    assert!(
+        blob.to_string().contains("too big") || blob.to_string().contains("too large"),
+        "{blob}"
+    );
+    let rows = execute(
+        &path,
+        Request::Query(Statement {
+            sql: "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 10001) SELECT x FROM n".into(),
+            params: Vec::new(),
+        }),
+    )
+    .unwrap_err();
+    assert!(rows.to_string().contains("10000"), "{rows}");
+}
+
+#[test]
+fn a_runaway_recursive_query_is_interrupted() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("database.sqlite3");
+    let started = std::time::Instant::now();
+    let error = execute(
+        &path,
+        Request::Query(Statement {
+            sql: "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n) SELECT count(*) FROM n".into(),
+            params: Vec::new(),
+        }),
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("interrupt"), "{error}");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(2),
+        "runaway query took {:?}",
+        started.elapsed()
+    );
 }

@@ -128,10 +128,6 @@ impl PageBounds {
         used.0 = used.0.saturating_sub(1);
         used.1 = used.1.saturating_sub(bytes);
     }
-
-    fn bytes(&self) -> usize {
-        kg_process::lock(&self.used).1
-    }
 }
 
 struct PageTicket {
@@ -175,10 +171,6 @@ impl Jobs {
             }),
             next: AtomicU64::new(1),
         })
-    }
-
-    pub(crate) fn pending_page_bytes(&self) -> usize {
-        self.bounds.bytes()
     }
 
     /// Queues `job` and returns its id and where its reply arrives. The reply channel
@@ -358,7 +350,7 @@ mod tests {
             thread.join().unwrap();
         }
         assert_eq!(accepted.load(Ordering::SeqCst), 1);
-        assert_eq!(bounds.bytes(), PAGE_PENDING_BYTES);
+        assert_eq!(kg_process::lock(&bounds.used).1, PAGE_PENDING_BYTES);
     }
 
     #[test]
@@ -374,14 +366,14 @@ mod tests {
             let (id, _reply) = jobs
                 .send_page(&job, Arc::downgrade(&life), 64)
                 .expect("page job");
-            assert_eq!(jobs.pending_page_bytes(), 64);
+            assert_eq!(kg_process::lock(&jobs.bounds.used).1, 64);
             let outcome = if index % 2 == 0 {
                 jobs.settle(&id, Ok(Value::Null))
             } else {
                 jobs.settle(&id, Err("no".into()))
             };
             outcome.expect("settle");
-            assert_eq!(jobs.pending_page_bytes(), 0);
+            assert_eq!(kg_process::lock(&jobs.bounds.used).1, 0);
         }
     }
 }

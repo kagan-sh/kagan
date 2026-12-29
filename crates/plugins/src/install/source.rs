@@ -257,11 +257,6 @@ pub(crate) fn remote_commit(
 
 // Checks the host when it is not ssh, and says whether ssh needs a connect timeout.
 fn remote_rules(url: &str) -> Result<bool> {
-    let ssh = url.starts_with("ssh://")
-        || (!url.contains("://")
-            && url
-                .split_once(':')
-                .is_some_and(|(host, _)| host.len() > 1 && !host.contains('/')));
     let proxy = [
         "HTTPS_PROXY",
         "https_proxy",
@@ -273,12 +268,30 @@ fn remote_rules(url: &str) -> Result<bool> {
     .iter()
     .any(|key| std::env::var_os(key).is_some_and(|value| !value.is_empty()))
         || git_config("http.proxy");
+    let ssh_command =
+        std::env::var_os("GIT_SSH_COMMAND").is_some() || git_config("core.sshCommand");
+    decide_remote(url, proxy, ssh_command, check_host)
+}
+
+fn is_ssh_url(url: &str) -> bool {
+    url.starts_with("ssh://")
+        || (!url.contains("://")
+            && url
+                .split_once(':')
+                .is_some_and(|(host, _)| host.len() > 1 && !host.contains('/')))
+}
+
+fn decide_remote(
+    url: &str,
+    proxy: bool,
+    ssh_command: bool,
+    check_host: impl FnOnce(&str, Duration, bool) -> Result<()>,
+) -> Result<bool> {
+    let ssh = is_ssh_url(url);
     if !ssh {
         check_host(url, Duration::from_secs(15), proxy)?;
     }
-    let ssh_timeout =
-        ssh && std::env::var_os("GIT_SSH_COMMAND").is_none() && !git_config("core.sshCommand");
-    Ok(ssh_timeout)
+    Ok(ssh && !ssh_command)
 }
 
 fn check_host(source: &str, timeout: Duration, proxy: bool) -> Result<()> {
@@ -312,17 +325,22 @@ fn check_host(source: &str, timeout: Duration, proxy: bool) -> Result<()> {
     }
 }
 
+const GIT_CONFIG: [&str; 5] = [
+    "core.fsmonitor=false",
+    "protocol.ext.allow=never",
+    "core.hooksPath=/dev/null",
+    "filter.lfs.smudge=",
+    "core.symlinks=false",
+];
+
 fn git_program() -> Command {
     let mut command = Command::new("git");
-    command.args([
-        "-c",
-        "core.fsmonitor=false",
-        "-c",
-        "protocol.ext.allow=never",
-    ]);
+    for setting in GIT_CONFIG {
+        command.args(["-c", setting]);
+    }
     command
         .env("GIT_TERMINAL_PROMPT", "0")
-        .env("GIT_ALLOW_PROTOCOL", "https:ssh:git");
+        .env("GIT_ALLOW_PROTOCOL", "https:ssh");
     command
 }
 
@@ -504,3 +522,7 @@ pub(crate) fn redact(text: &str) -> String {
     out.push_str(rest);
     out
 }
+
+#[cfg(test)]
+#[path = "source_test.rs"]
+mod tests;

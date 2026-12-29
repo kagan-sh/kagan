@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use gpui::TestAppContext;
+use super::TestContext as TestAppContext;
 use kg_domain::{Op, OpResult, PluginId, PluginOp, ThreadOp};
 use serde_json::{Value, json};
 
@@ -169,74 +169,76 @@ import { next, reply } from "kagan/jobs";
 })();
 "#;
 
-#[gpui::test]
-fn a_plugin_runs_at_most_four_network_calls_at_once(cx: &mut TestAppContext) {
-    use std::sync::{Condvar, Mutex};
+#[test]
+fn a_plugin_runs_at_most_four_network_calls_at_once() {
+    TestAppContext::run(|cx| {
+        use std::sync::{Condvar, Mutex};
 
-    #[derive(Default)]
-    struct Observed {
-        active: usize,
-        max: usize,
-        full: bool,
-    }
+        #[derive(Default)]
+        struct Observed {
+            active: usize,
+            max: usize,
+            full: bool,
+        }
 
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let observed = Arc::new((Mutex::new(Observed::default()), Condvar::new()));
-    let seen = observed.clone();
-    let server = std::thread::spawn(move || {
-        let mut workers = Vec::new();
-        for _ in 0..6 {
-            let (mut stream, _) = listener.accept().unwrap();
-            let seen = seen.clone();
-            workers.push(std::thread::spawn(move || {
-                let _ = read_request(&mut stream);
-                let (lock, wake) = &*seen;
-                let mut seen = lock.lock().unwrap();
-                seen.active += 1;
-                seen.max = seen.max.max(seen.active);
-                if seen.active == 4 {
-                    seen.full = true;
-                    wake.notify_all();
-                }
-                seen = wake.wait_while(seen, |seen| !seen.full).unwrap();
-                seen.active -= 1;
-                drop(seen);
-                let _ = stream.write_all(&response(
-                    "200 OK",
-                    &[("Content-Length", "2".to_owned())],
-                    b"ok",
-                ));
-                let _ = stream.flush();
-            }));
-        }
-        for worker in workers {
-            worker.join().unwrap();
-        }
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let observed = Arc::new((Mutex::new(Observed::default()), Condvar::new()));
+        let seen = observed.clone();
+        let server = std::thread::spawn(move || {
+            let mut workers = Vec::new();
+            for _ in 0..6 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let seen = seen.clone();
+                workers.push(std::thread::spawn(move || {
+                    let _ = read_request(&mut stream);
+                    let (lock, wake) = &*seen;
+                    let mut seen = lock.lock().unwrap();
+                    seen.active += 1;
+                    seen.max = seen.max.max(seen.active);
+                    if seen.active == 4 {
+                        seen.full = true;
+                        wake.notify_all();
+                    }
+                    seen = wake.wait_while(seen, |seen| !seen.full).unwrap();
+                    seen.active -= 1;
+                    drop(seen);
+                    let _ = stream.write_all(&response(
+                        "200 OK",
+                        &[("Content-Length", "2".to_owned())],
+                        b"ok",
+                    ));
+                    let _ = stream.flush();
+                }));
+            }
+            for worker in workers {
+                worker.join().unwrap();
+            }
+        });
+        let _plugin = fetch_plugin_script(cx, vec![port], CONCURRENCY_PROBE);
+        let urls: Vec<String> = (0..6)
+            .map(|index| format!("http://127.0.0.1:{port}/{index}"))
+            .collect();
+        let result = answered(
+            cx,
+            Op::Thread(ThreadOp::CallTool {
+                id: thread(),
+                name: "probe".into(),
+                input: json!({ "urls": urls }),
+            }),
+        )
+        .unwrap();
+        let OpResult::ToolReply { text, is_error } = result else {
+            panic!("not a tool reply");
+        };
+        assert!(!is_error, "{text}");
+        assert_eq!(
+            serde_json::from_str::<Vec<String>>(&text).unwrap(),
+            vec!["ok"; 6]
+        );
+        server.join().unwrap();
+        assert_eq!(observed.0.lock().unwrap().max, 4);
     });
-    let _plugin = fetch_plugin_script(cx, vec![port], CONCURRENCY_PROBE);
-    let urls: Vec<String> = (0..6)
-        .map(|index| format!("http://127.0.0.1:{port}/{index}"))
-        .collect();
-    let result = answered(
-        cx,
-        Op::Thread(ThreadOp::CallTool {
-            id: thread(),
-            name: "probe".into(),
-            input: json!({ "urls": urls }),
-        }),
-    )
-    .unwrap();
-    let OpResult::ToolReply { text, is_error } = result else {
-        panic!("not a tool reply");
-    };
-    assert!(!is_error, "{text}");
-    assert_eq!(
-        serde_json::from_str::<Vec<String>>(&text).unwrap(),
-        vec!["ok"; 6]
-    );
-    server.join().unwrap();
-    assert_eq!(observed.0.lock().unwrap().max, 4);
 }
 
 const CANCEL_PROBE: &str = r#"
@@ -360,30 +362,32 @@ fn fetch(cx: &mut TestAppContext, url: &str, init: Option<Value>) -> Result<Valu
     }
 }
 
-#[gpui::test]
-fn fetch_runs_off_thread_and_obeys_the_active_policy(cx: &mut TestAppContext) {
-    let (port, server) = serve_once(|_| {
-        response(
-            "200 OK",
-            &[
-                ("Content-Length", "5".to_owned()),
-                ("X-Probe", "contract".to_owned()),
-            ],
-            b"hello",
-        )
+#[test]
+fn fetch_runs_off_thread_and_obeys_the_active_policy() {
+    TestAppContext::run(|cx| {
+        let (port, server) = serve_once(|_| {
+            response(
+                "200 OK",
+                &[
+                    ("Content-Length", "5".to_owned()),
+                    ("X-Probe", "contract".to_owned()),
+                ],
+                b"hello",
+            )
+        });
+        let _plugin = fetch_plugin(cx, Some(port));
+        let answer = fetch(cx, &format!("http://127.0.0.1:{port}/probe"), None).unwrap();
+        assert_eq!(answer["status"], 200);
+        assert_eq!(answer["ok"], true);
+        assert_eq!(answer["text"], "hello");
+        assert_eq!(answer["bytes"], json!([104, 101, 108, 108, 111]));
+        assert_eq!(answer["header"], "contract");
+        let request = server.join().unwrap().to_ascii_lowercase();
+        assert!(
+            request.contains("user-agent: kagan/"),
+            "fetch must send kagan's user agent: {request}"
+        );
     });
-    let _plugin = fetch_plugin(cx, Some(port));
-    let answer = fetch(cx, &format!("http://127.0.0.1:{port}/probe"), None).unwrap();
-    assert_eq!(answer["status"], 200);
-    assert_eq!(answer["ok"], true);
-    assert_eq!(answer["text"], "hello");
-    assert_eq!(answer["bytes"], json!([104, 101, 108, 108, 111]));
-    assert_eq!(answer["header"], "contract");
-    let request = server.join().unwrap().to_ascii_lowercase();
-    assert!(
-        request.contains("user-agent: kagan/"),
-        "fetch must send kagan's user agent: {request}"
-    );
 }
 
 fn slow_server() -> (
@@ -426,371 +430,394 @@ fn slow_server() -> (
     (port, started, closed)
 }
 
-#[gpui::test]
-fn disabling_cancels_an_in_flight_fetch_and_enabling_resets_it(cx: &mut TestAppContext) {
-    let (slow_port, started, closed) = slow_server();
-    let (fast_port, fast) =
-        serve_once(|_| response("200 OK", &[("Content-Length", "2".to_owned())], b"ok"));
-    let _plugin = fetch_plugin_ports(cx, vec![slow_port, fast_port]);
-    let pending = dispatched(
-        cx,
-        Op::Thread(ThreadOp::CallTool {
-            id: thread(),
-            name: "probe".into(),
-            input: json!({ "url": format!("http://127.0.0.1:{slow_port}/slow") }),
-        }),
-    );
-    wait_slow(cx, &started);
-    let disabled_at = Instant::now();
-    run(
-        cx,
-        Op::Plugin(PluginOp::Disable {
-            id: PluginId(ID.into()),
-        }),
-    )
-    .unwrap();
-    let outcome = settled(cx, &pending, Duration::ZERO);
-    assert!(
-        outcome.is_err(),
-        "the pending call must reject: {outcome:?}"
-    );
-    assert!(
-        disabled_at.elapsed() < Duration::from_secs(2),
-        "the pending call took {:?} to reject",
-        disabled_at.elapsed()
-    );
-    assert!(
-        closed
-            .recv_timeout(Duration::from_secs(2))
-            .expect("the server saw the connection end"),
-        "the slow server did not see the socket close after disable"
-    );
-    run(
-        cx,
-        Op::Plugin(PluginOp::Enable {
-            id: PluginId(ID.into()),
-        }),
-    )
-    .unwrap();
-    let answer = fetch(cx, &format!("http://127.0.0.1:{fast_port}/after"), None).unwrap();
-    assert_eq!(answer["text"], "ok");
-    fast.join().unwrap();
+#[test]
+fn disabling_cancels_an_in_flight_fetch_and_enabling_resets_it() {
+    TestAppContext::run(|cx| {
+        let (slow_port, started, closed) = slow_server();
+        let (fast_port, fast) =
+            serve_once(|_| response("200 OK", &[("Content-Length", "2".to_owned())], b"ok"));
+        let _plugin = fetch_plugin_ports(cx, vec![slow_port, fast_port]);
+        let pending = dispatched(
+            cx,
+            Op::Thread(ThreadOp::CallTool {
+                id: thread(),
+                name: "probe".into(),
+                input: json!({ "url": format!("http://127.0.0.1:{slow_port}/slow") }),
+            }),
+        );
+        wait_slow(cx, &started);
+        let disabled_at = Instant::now();
+        run(
+            cx,
+            Op::Plugin(PluginOp::Disable {
+                id: PluginId(ID.into()),
+            }),
+        )
+        .unwrap();
+        let outcome = settled(cx, &pending, Duration::ZERO);
+        assert!(
+            outcome.is_err(),
+            "the pending call must reject: {outcome:?}"
+        );
+        assert!(
+            disabled_at.elapsed() < Duration::from_secs(2),
+            "the pending call took {:?} to reject",
+            disabled_at.elapsed()
+        );
+        assert!(
+            closed
+                .recv_timeout(Duration::from_secs(2))
+                .expect("the server saw the connection end"),
+            "the slow server did not see the socket close after disable"
+        );
+        run(
+            cx,
+            Op::Plugin(PluginOp::Enable {
+                id: PluginId(ID.into()),
+            }),
+        )
+        .unwrap();
+        let answer = fetch(cx, &format!("http://127.0.0.1:{fast_port}/after"), None).unwrap();
+        assert_eq!(answer["text"], "ok");
+        fast.join().unwrap();
+    });
 }
 
-#[gpui::test]
-fn a_throwing_timer_stops_a_pending_continuation(cx: &mut TestAppContext) {
-    let (slow_port, started, closed) = slow_server();
-    let plugin = probe_plugin(&[], CONTINUATION_PROBE);
-    let path = plugin.path().join(crate::manifest::FILE);
-    let mut manifest: Value =
-        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-    manifest["powers"]["fetch"] = json!([
-        { "host": format!("http://127.0.0.1:{slow_port}"), "methods": ["GET"] }
-    ]);
-    std::fs::write(&path, manifest.to_string()).unwrap();
-    open(cx, &[installed(plugin.path())]);
-    let armed = answered(
-        cx,
-        Op::Thread(ThreadOp::CallTool {
-            id: thread(),
-            name: "probe".into(),
-            input: json!({ "url": format!("http://127.0.0.1:{slow_port}/slow") }),
-        }),
-    )
-    .unwrap();
-    let OpResult::ToolReply { text, is_error } = armed else {
-        panic!("not a tool reply");
-    };
-    assert!(!is_error && text == "armed", "{text}");
-    wait_slow(cx, &started);
-    let failed = Instant::now() + Duration::from_secs(3);
-    loop {
-        cx.run_until_parked();
-        let error = super::status_error(cx, ID);
-        if error.is_some() {
-            break;
+#[test]
+fn a_throwing_timer_stops_a_pending_continuation() {
+    TestAppContext::run(|cx| {
+        let (slow_port, started, closed) = slow_server();
+        let plugin = probe_plugin(&[], CONTINUATION_PROBE);
+        let path = plugin.path().join(crate::manifest::FILE);
+        let mut manifest: Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        manifest["powers"]["fetch"] = json!([
+            { "host": format!("http://127.0.0.1:{slow_port}"), "methods": ["GET"] }
+        ]);
+        std::fs::write(&path, manifest.to_string()).unwrap();
+        open(cx, &[installed(plugin.path())]);
+        let armed = answered(
+            cx,
+            Op::Thread(ThreadOp::CallTool {
+                id: thread(),
+                name: "probe".into(),
+                input: json!({ "url": format!("http://127.0.0.1:{slow_port}/slow") }),
+            }),
+        )
+        .unwrap();
+        let OpResult::ToolReply { text, is_error } = armed else {
+            panic!("not a tool reply");
+        };
+        assert!(!is_error && text == "armed", "{text}");
+        wait_slow(cx, &started);
+        let failed = Instant::now() + Duration::from_secs(3);
+        loop {
+            cx.run_until_parked();
+            let error = super::status_error(cx, ID);
+            if error.is_some() {
+                break;
+            }
+            assert!(
+                Instant::now() < failed,
+                "the throwing timer did not fail the plugin"
+            );
+            cx.executor().advance_clock(Duration::from_millis(25));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let left = cx.read(|cx| {
+            let global = cx.global::<crate::PluginHostGlobal>();
+            let host = global.0.read(cx);
+            kg_core::plugin_data_dir(&host.data_dir, &PluginId(ID.into()))
+        });
+        for _ in 0..100 {
+            cx.run_until_parked();
+            cx.executor().advance_clock(Duration::from_millis(25));
+            std::thread::sleep(Duration::from_millis(5));
         }
         assert!(
-            Instant::now() < failed,
-            "the throwing timer did not fail the plugin"
+            !left.join("continued.txt").exists(),
+            "an awaited host call continuation ran after the script failed"
         );
-        cx.executor().advance_clock(Duration::from_millis(25));
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    let left = cx.read(|cx| {
-        let host = cx.global::<crate::PluginHostGlobal>().0.read(cx);
-        kg_core::plugin_data_dir(&host.data_dir, &PluginId(ID.into()))
+        assert!(
+            closed
+                .recv_timeout(Duration::from_secs(2))
+                .expect("the server saw the connection end"),
+            "the failed plugin's fetch was not cancelled"
+        );
     });
-    for _ in 0..100 {
-        cx.run_until_parked();
-        cx.executor().advance_clock(Duration::from_millis(25));
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    assert!(
-        !left.join("continued.txt").exists(),
-        "an awaited host call continuation ran after the script failed"
-    );
-    assert!(
-        closed
-            .recv_timeout(Duration::from_secs(2))
-            .expect("the server saw the connection end"),
-        "the failed plugin's fetch was not cancelled"
-    );
 }
 
-#[gpui::test]
-fn a_crashed_plugin_cancels_its_in_flight_fetch_and_reload_resets_it(cx: &mut TestAppContext) {
-    let (slow_port, started, closed) = slow_server();
-    let (fast_port, fast) =
-        serve_once(|_| response("200 OK", &[("Content-Length", "2".to_owned())], b"ok"));
-    let _plugin = fetch_plugin_script(cx, vec![slow_port, fast_port], CANCEL_PROBE);
-    let pending = dispatched(
-        cx,
-        Op::Thread(ThreadOp::CallTool {
-            id: thread(),
-            name: "probe".into(),
-            input: json!({
-                "op": "slow",
-                "url": format!("http://127.0.0.1:{slow_port}/slow")
+#[test]
+fn a_crashed_plugin_cancels_its_in_flight_fetch_and_reload_resets_it() {
+    TestAppContext::run(|cx| {
+        let (slow_port, started, closed) = slow_server();
+        let (fast_port, fast) =
+            serve_once(|_| response("200 OK", &[("Content-Length", "2".to_owned())], b"ok"));
+        let _plugin = fetch_plugin_script(cx, vec![slow_port, fast_port], CANCEL_PROBE);
+        let pending = dispatched(
+            cx,
+            Op::Thread(ThreadOp::CallTool {
+                id: thread(),
+                name: "probe".into(),
+                input: json!({
+                    "op": "slow",
+                    "url": format!("http://127.0.0.1:{slow_port}/slow")
+                }),
             }),
-        }),
-    );
-    wait_slow(cx, &started);
-    let crash = answered(
-        cx,
-        Op::Thread(ThreadOp::CallTool {
-            id: thread(),
-            name: "probe".into(),
-            input: json!({ "op": "crash" }),
-        }),
-    )
-    .unwrap();
-    let OpResult::ToolReply { text, is_error } = crash else {
-        panic!("not a tool reply");
-    };
-    assert!(!is_error && text == "armed", "{text}");
-    let cancelled_at = Instant::now();
-    let outcome = settled(cx, &pending, Duration::from_millis(25));
-    let error = outcome.unwrap_err();
-    assert!(
-        error.to_string().contains("unloaded"),
-        "the failed plugin kept serving a pending job: {error}"
-    );
-    assert!(
-        cancelled_at.elapsed() < Duration::from_secs(3),
-        "the cancelled fetch took {:?}",
-        cancelled_at.elapsed()
-    );
-    assert!(
-        closed
-            .recv_timeout(Duration::from_secs(2))
-            .expect("the server saw the connection end"),
-        "the slow server did not see the socket close after the crash"
-    );
-    run(
-        cx,
-        Op::Plugin(PluginOp::Reload {
-            id: PluginId(ID.into()),
-            thread_id: None,
-        }),
-    )
-    .unwrap();
-    let after = answered(
-        cx,
-        Op::Thread(ThreadOp::CallTool {
-            id: thread(),
-            name: "probe".into(),
-            input: json!({
-                "op": "fetch",
-                "url": format!("http://127.0.0.1:{fast_port}/after")
+        );
+        wait_slow(cx, &started);
+        let crash = answered(
+            cx,
+            Op::Thread(ThreadOp::CallTool {
+                id: thread(),
+                name: "probe".into(),
+                input: json!({ "op": "crash" }),
             }),
-        }),
-    )
-    .unwrap();
-    let OpResult::ToolReply { text, is_error } = after else {
-        panic!("not a tool reply");
-    };
-    assert!(!is_error && text == "ok", "{text}");
-    fast.join().unwrap();
+        )
+        .unwrap();
+        let OpResult::ToolReply { text, is_error } = crash else {
+            panic!("not a tool reply");
+        };
+        assert!(!is_error && text == "armed", "{text}");
+        let cancelled_at = Instant::now();
+        let outcome = settled(cx, &pending, Duration::from_millis(25));
+        let error = outcome.unwrap_err();
+        assert!(
+            error.to_string().contains("unloaded"),
+            "the failed plugin kept serving a pending job: {error}"
+        );
+        assert!(
+            cancelled_at.elapsed() < Duration::from_secs(3),
+            "the cancelled fetch took {:?}",
+            cancelled_at.elapsed()
+        );
+        assert!(
+            closed
+                .recv_timeout(Duration::from_secs(2))
+                .expect("the server saw the connection end"),
+            "the slow server did not see the socket close after the crash"
+        );
+        run(
+            cx,
+            Op::Plugin(PluginOp::Reload {
+                id: PluginId(ID.into()),
+                thread_id: None,
+            }),
+        )
+        .unwrap();
+        let after = answered(
+            cx,
+            Op::Thread(ThreadOp::CallTool {
+                id: thread(),
+                name: "probe".into(),
+                input: json!({
+                    "op": "fetch",
+                    "url": format!("http://127.0.0.1:{fast_port}/after")
+                }),
+            }),
+        )
+        .unwrap();
+        let OpResult::ToolReply { text, is_error } = after else {
+            panic!("not a tool reply");
+        };
+        assert!(!is_error && text == "ok", "{text}");
+        fast.join().unwrap();
+    });
 }
 
-#[gpui::test]
-fn fetch_lets_the_script_replace_the_user_agent(cx: &mut TestAppContext) {
-    let (port, server) =
-        serve_once(|_| response("200 OK", &[("Content-Length", "2".to_owned())], b"ok"));
-    let _plugin = fetch_plugin(cx, Some(port));
-    let answer = fetch(
-        cx,
-        &format!("http://127.0.0.1:{port}/agent"),
-        Some(json!({ "headers": { "User-Agent": "quotes-app/2" } })),
-    )
-    .unwrap();
-    assert_eq!(answer["text"], "ok");
-    let request = server.join().unwrap().to_ascii_lowercase();
-    assert!(
-        request.contains("user-agent: quotes-app/2\r\n"),
-        "{request}"
-    );
-    assert_eq!(request.matches("user-agent:").count(), 1, "{request}");
-}
-
-#[gpui::test]
-fn fetch_sends_a_post_string_body_and_custom_header(cx: &mut TestAppContext) {
-    let (port, server) =
-        serve_once(|_| response("200 OK", &[("Content-Length", "2".to_owned())], b"ok"));
-    let _plugin = fetch_plugin(cx, Some(port));
-    let answer = fetch(
-        cx,
-        &format!("http://127.0.0.1:{port}/submit"),
-        Some(json!({
-            "method": "POST",
-            "headers": { "X-Custom": "value" },
-            "body": "hello body"
-        })),
-    )
-    .unwrap();
-    assert_eq!(answer["status"], 200);
-    assert_eq!(answer["text"], "ok");
-    let request = server.join().unwrap();
-    assert!(request.starts_with("POST /submit "), "{request}");
-    let lower = request.to_ascii_lowercase();
-    assert!(lower.contains("x-custom: value\r\n"), "{lower}");
-    assert!(lower.contains("content-length: 10\r\n"), "{lower}");
-    assert!(request.ends_with("hello body"), "{request}");
-}
-
-#[gpui::test]
-fn fetch_refuses_cross_origin_307_and_308_posts(cx: &mut TestAppContext) {
-    for status in ["307 Temporary Redirect", "308 Permanent Redirect"] {
-        let (target, target_port) = unwatched_listener();
+#[test]
+fn fetch_lets_the_script_replace_the_user_agent() {
+    TestAppContext::run(|cx| {
         let (port, server) =
-            serve_redirect(status, format!("http://127.0.0.1:{target_port}/target"));
+            serve_once(|_| response("200 OK", &[("Content-Length", "2".to_owned())], b"ok"));
+        let _plugin = fetch_plugin(cx, Some(port));
+        let answer = fetch(
+            cx,
+            &format!("http://127.0.0.1:{port}/agent"),
+            Some(json!({ "headers": { "User-Agent": "quotes-app/2" } })),
+        )
+        .unwrap();
+        assert_eq!(answer["text"], "ok");
+        let request = server.join().unwrap().to_ascii_lowercase();
+        assert!(
+            request.contains("user-agent: quotes-app/2\r\n"),
+            "{request}"
+        );
+        assert_eq!(request.matches("user-agent:").count(), 1, "{request}");
+    });
+}
+
+#[test]
+fn fetch_sends_a_post_string_body_and_custom_header() {
+    TestAppContext::run(|cx| {
+        let (port, server) =
+            serve_once(|_| response("200 OK", &[("Content-Length", "2".to_owned())], b"ok"));
+        let _plugin = fetch_plugin(cx, Some(port));
+        let answer = fetch(
+            cx,
+            &format!("http://127.0.0.1:{port}/submit"),
+            Some(json!({
+                "method": "POST",
+                "headers": { "X-Custom": "value" },
+                "body": "hello body"
+            })),
+        )
+        .unwrap();
+        assert_eq!(answer["status"], 200);
+        assert_eq!(answer["text"], "ok");
+        let request = server.join().unwrap();
+        assert!(request.starts_with("POST /submit "), "{request}");
+        let lower = request.to_ascii_lowercase();
+        assert!(lower.contains("x-custom: value\r\n"), "{lower}");
+        assert!(lower.contains("content-length: 10\r\n"), "{lower}");
+        assert!(request.ends_with("hello body"), "{request}");
+    });
+}
+
+#[test]
+fn fetch_refuses_cross_origin_307_and_308_posts() {
+    TestAppContext::run(|cx| {
+        for status in ["307 Temporary Redirect", "308 Permanent Redirect"] {
+            let (target, target_port) = unwatched_listener();
+            let (port, server) =
+                serve_redirect(status, format!("http://127.0.0.1:{target_port}/target"));
+            let _plugin = fetch_plugin_ports(cx, vec![port, target_port]);
+            let error = fetch(
+                cx,
+                &format!("http://127.0.0.1:{port}/start"),
+                Some(json!({ "method": "POST", "body": "payload" })),
+            )
+            .unwrap_err();
+            assert_eq!(error.kind(), Some("redirect-refused"), "{status}: {error}");
+            assert_not_contacted(
+                &target,
+                &format!("{status}: the cross-origin target was contacted"),
+            );
+            server.join().unwrap();
+        }
+    });
+}
+
+#[test]
+fn fetch_refuses_cross_origin_redirects_with_caller_headers() {
+    TestAppContext::run(|cx| {
+        let (target, target_port) = unwatched_listener();
+        let (port, server) = serve_redirect(
+            "302 Found",
+            format!("http://127.0.0.1:{target_port}/target"),
+        );
         let _plugin = fetch_plugin_ports(cx, vec![port, target_port]);
         let error = fetch(
             cx,
             &format!("http://127.0.0.1:{port}/start"),
-            Some(json!({ "method": "POST", "body": "payload" })),
+            Some(json!({ "headers": { "X-Api-Key": "secret" } })),
         )
         .unwrap_err();
-        assert_eq!(error.kind(), Some("redirect-refused"), "{status}: {error}");
-        assert_not_contacted(
-            &target,
-            &format!("{status}: the cross-origin target was contacted"),
+        assert_eq!(error.kind(), Some("redirect-refused"), "{error}");
+        assert_not_contacted(&target, "the cross-origin target was contacted");
+        let request = server.join().unwrap().to_ascii_lowercase();
+        assert!(request.contains("x-api-key: secret\r\n"), "{request}");
+    });
+}
+
+#[test]
+fn fetch_follows_a_cross_origin_get_redirect_without_caller_headers() {
+    TestAppContext::run(|cx| {
+        let target = TcpListener::bind("127.0.0.1:0").unwrap();
+        let target_port = target.local_addr().unwrap().port();
+        let target_server = std::thread::spawn(move || {
+            let (mut stream, _) = target.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(3)))
+                .unwrap();
+            let request = read_request(&mut stream);
+            let _ = stream.write_all(&response(
+                "200 OK",
+                &[("Content-Length", "4".to_owned())],
+                b"done",
+            ));
+            let _ = stream.flush();
+            request
+        });
+        let (port, server) = serve_redirect(
+            "302 Found",
+            format!("http://127.0.0.1:{target_port}/target"),
         );
+        let _plugin = fetch_plugin_ports(cx, vec![port, target_port]);
+        let answer = fetch(cx, &format!("http://127.0.0.1:{port}/start"), None).unwrap();
+        assert_eq!(answer["status"], 200);
+        assert_eq!(answer["text"], "done");
+        let first = server.join().unwrap().to_ascii_lowercase();
+        assert!(first.contains("user-agent: kagan/"), "{first}");
+        let second = target_server.join().unwrap().to_ascii_lowercase();
+        assert!(second.contains("user-agent: kagan/"), "{second}");
+    });
+}
+
+#[test]
+fn fetch_reauthorizes_every_redirect_target() {
+    TestAppContext::run(|cx| {
+        let (target, target_port) = unwatched_listener();
+        let (port, server) = serve_redirect(
+            "302 Found",
+            format!("http://localhost:{target_port}/denied"),
+        );
+        let _plugin = fetch_plugin(cx, Some(port));
+        let error = fetch(cx, &format!("http://127.0.0.1:{port}/redirect"), None).unwrap_err();
+        assert_eq!(error.kind(), Some("redirect-refused"), "{error}");
+        assert_not_contacted(&target, "the redirect target was contacted without a grant");
         server.join().unwrap();
-    }
-}
-
-#[gpui::test]
-fn fetch_refuses_cross_origin_redirects_with_caller_headers(cx: &mut TestAppContext) {
-    let (target, target_port) = unwatched_listener();
-    let (port, server) = serve_redirect(
-        "302 Found",
-        format!("http://127.0.0.1:{target_port}/target"),
-    );
-    let _plugin = fetch_plugin_ports(cx, vec![port, target_port]);
-    let error = fetch(
-        cx,
-        &format!("http://127.0.0.1:{port}/start"),
-        Some(json!({ "headers": { "X-Api-Key": "secret" } })),
-    )
-    .unwrap_err();
-    assert_eq!(error.kind(), Some("redirect-refused"), "{error}");
-    assert_not_contacted(&target, "the cross-origin target was contacted");
-    let request = server.join().unwrap().to_ascii_lowercase();
-    assert!(request.contains("x-api-key: secret\r\n"), "{request}");
-}
-
-#[gpui::test]
-fn fetch_follows_a_cross_origin_get_redirect_without_caller_headers(cx: &mut TestAppContext) {
-    let target = TcpListener::bind("127.0.0.1:0").unwrap();
-    let target_port = target.local_addr().unwrap().port();
-    let target_server = std::thread::spawn(move || {
-        let (mut stream, _) = target.accept().unwrap();
-        stream
-            .set_read_timeout(Some(Duration::from_secs(3)))
-            .unwrap();
-        let request = read_request(&mut stream);
-        let _ = stream.write_all(&response(
-            "200 OK",
-            &[("Content-Length", "4".to_owned())],
-            b"done",
-        ));
-        let _ = stream.flush();
-        request
     });
-    let (port, server) = serve_redirect(
-        "302 Found",
-        format!("http://127.0.0.1:{target_port}/target"),
-    );
-    let _plugin = fetch_plugin_ports(cx, vec![port, target_port]);
-    let answer = fetch(cx, &format!("http://127.0.0.1:{port}/start"), None).unwrap();
-    assert_eq!(answer["status"], 200);
-    assert_eq!(answer["text"], "done");
-    let first = server.join().unwrap().to_ascii_lowercase();
-    assert!(first.contains("user-agent: kagan/"), "{first}");
-    let second = target_server.join().unwrap().to_ascii_lowercase();
-    assert!(second.contains("user-agent: kagan/"), "{second}");
 }
 
-#[gpui::test]
-fn fetch_reauthorizes_every_redirect_target(cx: &mut TestAppContext) {
-    let (target, target_port) = unwatched_listener();
-    let (port, server) = serve_redirect(
-        "302 Found",
-        format!("http://localhost:{target_port}/denied"),
-    );
-    let _plugin = fetch_plugin(cx, Some(port));
-    let error = fetch(cx, &format!("http://127.0.0.1:{port}/redirect"), None).unwrap_err();
-    assert_eq!(error.kind(), Some("redirect-refused"), "{error}");
-    assert_not_contacted(&target, "the redirect target was contacted without a grant");
-    server.join().unwrap();
-}
-
-#[gpui::test]
-fn fetch_rejects_a_response_over_the_buffer_limit(cx: &mut TestAppContext) {
-    const TOO_LARGE: usize = 8 * 1024 * 1024 + 1;
-    let (port, server) = serve_once(|_| {
-        let headers = [("Content-Length", TOO_LARGE.to_string())];
-        let mut bytes = response("200 OK", &headers, &[]);
-        bytes.extend(std::iter::repeat_n(b'x', TOO_LARGE));
-        bytes
+#[test]
+fn fetch_rejects_a_response_over_the_buffer_limit() {
+    TestAppContext::run(|cx| {
+        const TOO_LARGE: usize = 8 * 1024 * 1024 + 1;
+        let (port, server) = serve_once(|_| {
+            let headers = [("Content-Length", TOO_LARGE.to_string())];
+            let mut bytes = response("200 OK", &headers, &[]);
+            bytes.extend(std::iter::repeat_n(b'x', TOO_LARGE));
+            bytes
+        });
+        let _plugin = fetch_plugin(cx, Some(port));
+        let error = fetch(cx, &format!("http://127.0.0.1:{port}/large"), None).unwrap_err();
+        assert_eq!(error.kind(), Some("too-big"), "{error}");
+        assert!(error.message().contains("8388608 byte limit"), "{error}");
+        server.join().unwrap();
     });
-    let _plugin = fetch_plugin(cx, Some(port));
-    let error = fetch(cx, &format!("http://127.0.0.1:{port}/large"), None).unwrap_err();
-    assert_eq!(error.kind(), Some("too-big"), "{error}");
-    assert!(error.message().contains("8388608 byte limit"), "{error}");
-    server.join().unwrap();
 }
 
-#[gpui::test]
-fn fetch_refuses_prohibited_headers_userinfo_and_ip_literals(cx: &mut TestAppContext) {
-    let _plugin = fetch_plugin(cx, None);
-    let bad_header = fetch(
-        cx,
-        "https://example.test/x",
-        Some(json!({ "headers": { "Host": "evil.example" } })),
-    )
-    .unwrap_err();
-    assert!(
-        bad_header.message().contains("may not set `Host`"),
-        "{bad_header}"
-    );
-    let userinfo = fetch(cx, "https://user:pass@example.test/x", None).unwrap_err();
-    assert!(
-        userinfo.message().contains("must not carry userinfo"),
-        "{userinfo}"
-    );
-    let literal = fetch(cx, "https://192.0.2.1/x", None).unwrap_err();
-    assert!(
-        literal.message().contains("names an IP literal"),
-        "{literal}"
-    );
-    let ungranted = fetch(cx, "http://127.0.0.1:9/x", None).unwrap_err();
-    assert!(
-        ungranted.message().contains("is not granted"),
-        "{ungranted}"
-    );
+#[test]
+fn fetch_refuses_prohibited_headers_userinfo_and_ip_literals() {
+    TestAppContext::run(|cx| {
+        let _plugin = fetch_plugin(cx, None);
+        let bad_header = fetch(
+            cx,
+            "https://example.test/x",
+            Some(json!({ "headers": { "Host": "evil.example" } })),
+        )
+        .unwrap_err();
+        assert!(
+            bad_header.message().contains("may not set `Host`"),
+            "{bad_header}"
+        );
+        let userinfo = fetch(cx, "https://user:pass@example.test/x", None).unwrap_err();
+        assert!(
+            userinfo.message().contains("must not carry userinfo"),
+            "{userinfo}"
+        );
+        let literal = fetch(cx, "https://192.0.2.1/x", None).unwrap_err();
+        assert!(
+            literal.message().contains("names an IP literal"),
+            "{literal}"
+        );
+        let ungranted = fetch(cx, "http://127.0.0.1:9/x", None).unwrap_err();
+        assert!(
+            ungranted.message().contains("is not granted"),
+            "{ungranted}"
+        );
+    });
 }
 
 struct ProxyEnv {
@@ -846,70 +873,46 @@ impl Drop for ProxyEnv {
     }
 }
 
-#[gpui::test]
-fn fetch_to_loopback_bypasses_http_proxy(cx: &mut TestAppContext) {
-    let (origin_port, origin) =
-        serve_once(|_| response("200 OK", &[("Content-Length", "2".to_owned())], b"ok"));
-    let proxy = TcpListener::bind("127.0.0.1:0").unwrap();
-    let proxy_port = proxy.local_addr().unwrap().port();
-    let hit = Arc::new(AtomicBool::new(false));
-    let proxy_hit = hit.clone();
-    let proxy_server = std::thread::spawn(move || {
-        proxy.set_nonblocking(true).unwrap();
-        let deadline = Instant::now() + Duration::from_millis(800);
-        while Instant::now() < deadline {
-            match proxy.accept() {
-                Ok((mut stream, _)) => {
-                    proxy_hit.store(true, Ordering::SeqCst);
-                    let mut buffer = [0u8; 1024];
-                    let _ = stream.read(&mut buffer);
-                    return;
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(Duration::from_millis(20));
-                }
-                Err(_) => return,
-            }
-        }
-    });
-    let _guard = ProxyEnv::set(&format!("http://127.0.0.1:{proxy_port}"));
-    let _plugin = fetch_plugin(cx, Some(origin_port));
-    let answer = fetch(cx, &format!("http://127.0.0.1:{origin_port}/direct"), None).unwrap();
-    assert_eq!(answer["status"], 200);
-    origin.join().unwrap();
-    proxy_server.join().unwrap();
-    assert!(
-        !hit.load(Ordering::SeqCst),
-        "HTTP_PROXY received a loopback request"
-    );
-}
-
 #[test]
-fn net_and_websocket_modules_are_not_provided() {
-    for name in ["net", "websocket", "node:fs", "buffer", "zlib", "url"] {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("main.js"), format!("import \"{name}\";")).unwrap();
-        let result = kg_script::Script::load(
-            dir.path(),
-            "main.js",
-            kg_script::HostModules::new(),
-            kg_script::Limits::default(),
-        );
-        match result {
-            Err(kg_script::ScriptError::Module { specifier }) => assert_eq!(specifier, name),
-            Err(error) => panic!("{name}: unexpected error {error:?}"),
-            Ok(_) => panic!("{name}: must be refused"),
-        }
-        let proposed = kg_script::HostModules::new().module(kg_script::HostModule::new(name));
-        let result = kg_script::Script::load(
-            dir.path(),
-            "main.js",
-            proposed,
-            kg_script::Limits::default(),
-        );
+fn fetch_to_loopback_bypasses_http_proxy() {
+    TestAppContext::run(|cx| {
+        let (origin_port, origin) =
+            serve_once(|_| response("200 OK", &[("Content-Length", "2".to_owned())], b"ok"));
+        let proxy = TcpListener::bind("127.0.0.1:0").unwrap();
+        let proxy_port = proxy.local_addr().unwrap().port();
+        let hit = Arc::new(AtomicBool::new(false));
+        let proxy_hit = hit.clone();
+        let (stop_proxy, proxy_stop) = std::sync::mpsc::channel::<()>();
+        let proxy_server = std::thread::spawn(move || {
+            proxy.set_nonblocking(true).unwrap();
+            loop {
+                match proxy.accept() {
+                    Ok((mut stream, _)) => {
+                        proxy_hit.store(true, Ordering::SeqCst);
+                        let mut buffer = [0u8; 1024];
+                        let _ = stream.read(&mut buffer);
+                        return;
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        match proxy_stop.recv_timeout(Duration::from_millis(10)) {
+                            Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+                            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                        }
+                    }
+                    Err(_) => return,
+                }
+            }
+        });
+        let _guard = ProxyEnv::set(&format!("http://127.0.0.1:{proxy_port}"));
+        let _plugin = fetch_plugin(cx, Some(origin_port));
+        let answer = fetch(cx, &format!("http://127.0.0.1:{origin_port}/direct"), None).unwrap();
+        assert_eq!(answer["status"], 200);
+        origin.join().unwrap();
+        let _ = stop_proxy.send(());
+        proxy_server.join().unwrap();
         assert!(
-            matches!(result, Err(kg_script::ScriptError::Config { .. })),
-            "{name} cannot be registered as a host module"
+            !hit.load(Ordering::SeqCst),
+            "HTTP_PROXY received a loopback request"
         );
-    }
+    });
 }

@@ -1,4 +1,4 @@
-use gpui::TestAppContext;
+use super::TestContext as TestAppContext;
 use kg_core::Workspace;
 use kg_domain::{Op, OpResult, PluginId, PluginOp, ThreadId, ThreadOp};
 use serde_json::{Value, json};
@@ -124,166 +124,174 @@ fn setup(cx: &mut TestAppContext, initial: &str) -> tempfile::TempDir {
     plugin
 }
 
-#[gpui::test]
-fn toggle_state_resolves_per_thread_over_global_state(cx: &mut TestAppContext) {
-    let _plugin = setup(cx, "");
-    let id = PluginId(PLUGIN.into());
-    let other = ThreadId("thr_other".into());
-    assert!(!command_on(cx, &id, None));
-    assert!(!command_on(cx, &id, Some(&thread())));
+#[test]
+fn toggle_state_resolves_per_thread_over_global_state() {
+    TestAppContext::run(|cx| {
+        let _plugin = setup(cx, "");
+        let id = PluginId(PLUGIN.into());
+        let other = ThreadId("thr_other".into());
+        assert!(!command_on(cx, &id, None));
+        assert!(!command_on(cx, &id, Some(&thread())));
 
-    assert_eq!(
-        call(
-            cx,
-            json!({ "op": "state", "id": "stage", "options": { "on": true } })
-        ),
-        "ok"
-    );
-    assert!(command_on(cx, &id, None));
-    assert!(command_on(cx, &id, Some(&thread())));
-    assert!(command_on(cx, &id, Some(&other)));
+        assert_eq!(
+            call(
+                cx,
+                json!({ "op": "state", "id": "stage", "options": { "on": true } })
+            ),
+            "ok"
+        );
+        assert!(command_on(cx, &id, None));
+        assert!(command_on(cx, &id, Some(&thread())));
+        assert!(command_on(cx, &id, Some(&other)));
 
-    assert_eq!(
-        call(
-            cx,
-            json!({ "op": "state", "id": "stage", "options": { "on": false, "threadId": thread().0 } })
-        ),
-        "ok"
-    );
-    assert!(!command_on(cx, &id, Some(&thread())));
-    assert!(command_on(cx, &id, Some(&other)));
-    assert!(command_on(cx, &id, None));
+        assert_eq!(
+            call(
+                cx,
+                json!({ "op": "state", "id": "stage", "options": { "on": false, "threadId": thread().0 } })
+            ),
+            "ok"
+        );
+        assert!(!command_on(cx, &id, Some(&thread())));
+        assert!(command_on(cx, &id, Some(&other)));
+        assert!(command_on(cx, &id, None));
 
-    assert_eq!(
-        call(
-            cx,
-            json!({ "op": "state", "id": "stage", "options": { "on": true, "threadId": other.0 } })
-        ),
-        "ok"
-    );
-    assert_eq!(
-        call(
-            cx,
-            json!({ "op": "state", "id": "stage", "options": { "on": false } })
-        ),
-        "ok"
-    );
-    assert!(!command_on(cx, &id, None));
-    assert!(!command_on(cx, &id, Some(&thread())));
-    assert!(command_on(cx, &id, Some(&other)));
-}
-
-#[gpui::test]
-fn command_titles_redact_validate_and_resolve_per_thread(cx: &mut TestAppContext) {
-    let _plugin = setup(cx, "");
-    let id = PluginId(PLUGIN.into());
-    let secrets = cx.read(|cx| crate::PluginHost::global(cx).read(cx).secrets.clone());
-    secrets.set(&id, "token", "hunter2").unwrap();
-
-    assert_eq!(
-        call(
-            cx,
-            json!({ "op": "title", "id": "stage", "text": "hunter2" })
-        ),
-        "ok"
-    );
-    assert_eq!(command_title(cx, &id, None), "[secret]");
-
-    assert_eq!(
-        call(
-            cx,
-            json!({ "op": "title", "id": "stage", "text": "Global" })
-        ),
-        "ok"
-    );
-    assert_eq!(
-        call(
-            cx,
-            json!({ "op": "title", "id": "stage", "text": "Thread", "options": { "threadId": thread().0 } })
-        ),
-        "ok"
-    );
-    let other = ThreadId("thr_other".into());
-    assert_eq!(command_title(cx, &id, None), "Global");
-    assert_eq!(command_title(cx, &id, Some(&thread())), "Thread");
-    assert_eq!(command_title(cx, &id, Some(&other)), "Global");
-
-    let errors: std::collections::BTreeMap<String, String> =
-        serde_json::from_str(&call(cx, json!({ "op": "refusals" }))).unwrap();
-    for (case, needle) in [
-        ("long", "40"),
-        ("control", "plain line"),
-        ("bidi", "plain line"),
-        ("empty", "needs a title"),
-        ("space", "needs a title"),
-        ("state_action", "not a toggle"),
-        ("state_missing", "no command missing"),
-        ("state_option", "only on and threadId"),
-        ("state_on", "true or false"),
-        ("title_option", "only threadId"),
-        ("title_missing", "no command missing"),
-    ] {
-        assert!(errors[case].contains(needle), "{case}: {:?}", errors[case]);
-    }
-}
-
-#[gpui::test]
-fn unload_and_reload_clear_command_state_and_title(cx: &mut TestAppContext) {
-    let _plugin = setup(cx, "");
-    let id = PluginId(PLUGIN.into());
-    assert_eq!(
-        call(
-            cx,
-            json!({ "op": "state", "id": "stage", "options": { "on": true } })
-        ),
-        "ok"
-    );
-    assert_eq!(
-        call(cx, json!({ "op": "title", "id": "stage", "text": "Live" })),
-        "ok"
-    );
-    assert!(command_on(cx, &id, None));
-    assert_eq!(command_title(cx, &id, None), "Live");
-
-    cx.update(|cx| {
-        crate::PluginHost::global(cx).update(cx, |host, cx| host.unload(&id, cx));
+        assert_eq!(
+            call(
+                cx,
+                json!({ "op": "state", "id": "stage", "options": { "on": true, "threadId": other.0 } })
+            ),
+            "ok"
+        );
+        assert_eq!(
+            call(
+                cx,
+                json!({ "op": "state", "id": "stage", "options": { "on": false } })
+            ),
+            "ok"
+        );
+        assert!(!command_on(cx, &id, None));
+        assert!(!command_on(cx, &id, Some(&thread())));
+        assert!(command_on(cx, &id, Some(&other)));
     });
-    assert!(!command_on(cx, &id, None));
-    assert_eq!(command_title(cx, &id, None), "Stage");
-
-    assert_eq!(
-        call(
-            cx,
-            json!({ "op": "state", "id": "stage", "options": { "on": true } })
-        ),
-        "ok"
-    );
-    assert!(command_on(cx, &id, None));
-    let reloaded = plugin_op(
-        cx,
-        PluginOp::Reload {
-            id: id.clone(),
-            thread_id: None,
-        },
-    );
-    cx.foreground_executor().block_test(reloaded).unwrap();
-    assert!(!command_on(cx, &id, None));
-    assert_eq!(command_title(cx, &id, None), "Stage");
 }
 
-#[gpui::test]
-fn a_load_that_fails_after_command_state_leaves_no_stale_toggle_or_title(cx: &mut TestAppContext) {
-    let _plugin = setup(
-        cx,
-        r#"setCommandState("stage", { on: true }); setCommandTitle("stage", "Broken"); throw new Error("boom");"#,
-    );
-    let id = PluginId(PLUGIN.into());
-    let loaded =
-        cx.update(|cx| crate::PluginHost::global(cx).update(cx, |host, cx| host.load(&id, cx)));
-    let Err(err) = cx.foreground_executor().block_test(loaded) else {
-        panic!("a top-level throw must fail the load");
-    };
-    assert!(err.to_string().contains("boom"), "{err}");
-    assert!(!command_on(cx, &id, None));
-    assert_eq!(command_title(cx, &id, None), "Stage");
+#[test]
+fn command_titles_redact_validate_and_resolve_per_thread() {
+    TestAppContext::run(|cx| {
+        let _plugin = setup(cx, "");
+        let id = PluginId(PLUGIN.into());
+        let secrets = cx.read(|cx| crate::PluginHost::global(cx).read(cx).secrets.clone());
+        secrets.set(&id, "token", "hunter2").unwrap();
+
+        assert_eq!(
+            call(
+                cx,
+                json!({ "op": "title", "id": "stage", "text": "hunter2" })
+            ),
+            "ok"
+        );
+        assert_eq!(command_title(cx, &id, None), "[secret]");
+
+        assert_eq!(
+            call(
+                cx,
+                json!({ "op": "title", "id": "stage", "text": "Global" })
+            ),
+            "ok"
+        );
+        assert_eq!(
+            call(
+                cx,
+                json!({ "op": "title", "id": "stage", "text": "Thread", "options": { "threadId": thread().0 } })
+            ),
+            "ok"
+        );
+        let other = ThreadId("thr_other".into());
+        assert_eq!(command_title(cx, &id, None), "Global");
+        assert_eq!(command_title(cx, &id, Some(&thread())), "Thread");
+        assert_eq!(command_title(cx, &id, Some(&other)), "Global");
+
+        let errors: std::collections::BTreeMap<String, String> =
+            serde_json::from_str(&call(cx, json!({ "op": "refusals" }))).unwrap();
+        for (case, needle) in [
+            ("long", "40"),
+            ("control", "plain line"),
+            ("bidi", "plain line"),
+            ("empty", "needs a title"),
+            ("space", "needs a title"),
+            ("state_action", "not a toggle"),
+            ("state_missing", "no command missing"),
+            ("state_option", "only on and threadId"),
+            ("state_on", "true or false"),
+            ("title_option", "only threadId"),
+            ("title_missing", "no command missing"),
+        ] {
+            assert!(errors[case].contains(needle), "{case}: {:?}", errors[case]);
+        }
+    });
+}
+
+#[test]
+fn unload_and_reload_clear_command_state_and_title() {
+    TestAppContext::run(|cx| {
+        let _plugin = setup(cx, "");
+        let id = PluginId(PLUGIN.into());
+        assert_eq!(
+            call(
+                cx,
+                json!({ "op": "state", "id": "stage", "options": { "on": true } })
+            ),
+            "ok"
+        );
+        assert_eq!(
+            call(cx, json!({ "op": "title", "id": "stage", "text": "Live" })),
+            "ok"
+        );
+        assert!(command_on(cx, &id, None));
+        assert_eq!(command_title(cx, &id, None), "Live");
+
+        cx.update(|cx| {
+            crate::PluginHost::global(cx).update(cx, |host, cx| host.unload(&id, cx));
+        });
+        assert!(!command_on(cx, &id, None));
+        assert_eq!(command_title(cx, &id, None), "Stage");
+
+        assert_eq!(
+            call(
+                cx,
+                json!({ "op": "state", "id": "stage", "options": { "on": true } })
+            ),
+            "ok"
+        );
+        assert!(command_on(cx, &id, None));
+        let reloaded = plugin_op(
+            cx,
+            PluginOp::Reload {
+                id: id.clone(),
+                thread_id: None,
+            },
+        );
+        cx.foreground_executor().block_test(reloaded).unwrap();
+        assert!(!command_on(cx, &id, None));
+        assert_eq!(command_title(cx, &id, None), "Stage");
+    });
+}
+
+#[test]
+fn a_load_that_fails_after_command_state_leaves_no_stale_toggle_or_title() {
+    TestAppContext::run(|cx| {
+        let _plugin = setup(
+            cx,
+            r#"setCommandState("stage", { on: true }); setCommandTitle("stage", "Broken"); throw new Error("boom");"#,
+        );
+        let id = PluginId(PLUGIN.into());
+        let loaded =
+            cx.update(|cx| crate::PluginHost::global(cx).update(cx, |host, cx| host.load(&id, cx)));
+        let Err(err) = cx.foreground_executor().block_test(loaded) else {
+            panic!("a top-level throw must fail the load");
+        };
+        assert!(err.to_string().contains("boom"), "{err}");
+        assert!(!command_on(cx, &id, None));
+        assert_eq!(command_title(cx, &id, None), "Stage");
+    });
 }

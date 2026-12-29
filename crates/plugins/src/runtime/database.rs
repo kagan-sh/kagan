@@ -1,8 +1,9 @@
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::module::{HostArguments, HostError, HostModule};
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+use rusqlite::limits::Limit;
 use rusqlite::types::{Value as SqlValue, ValueRef};
 use rusqlite::{Connection, params_from_iter};
 use serde::Deserialize;
@@ -62,6 +63,19 @@ pub(crate) fn module(path: &Path) -> HostModule {
     module
 }
 
+const QUERY_TIME: Duration = Duration::from_millis(500);
+const MAX_ROWS: usize = 10_000;
+const LIMITS: [(Limit, i32); 8] = [
+    (Limit::SQLITE_LIMIT_LENGTH, 8 * 1024 * 1024),
+    (Limit::SQLITE_LIMIT_SQL_LENGTH, 256 * 1024),
+    (Limit::SQLITE_LIMIT_COLUMN, 64),
+    (Limit::SQLITE_LIMIT_EXPR_DEPTH, 100),
+    (Limit::SQLITE_LIMIT_COMPOUND_SELECT, 16),
+    (Limit::SQLITE_LIMIT_LIKE_PATTERN_LENGTH, 1024),
+    (Limit::SQLITE_LIMIT_VARIABLE_NUMBER, 128),
+    (Limit::SQLITE_LIMIT_TRIGGER_DEPTH, 32),
+];
+
 fn open(path: &Path) -> Result<Connection, HostError> {
     let mut connection = Connection::open(path).map_err(error)?;
     connection
@@ -69,6 +83,13 @@ fn open(path: &Path) -> Result<Connection, HostError> {
         .map_err(error)?;
     connection
         .pragma_update(None, "foreign_keys", true)
+        .map_err(error)?;
+    for (limit, value) in LIMITS {
+        connection.set_limit(limit, value).map_err(error)?;
+    }
+    let deadline = Instant::now() + QUERY_TIME;
+    connection
+        .progress_handler(10_000, Some(move || Instant::now() >= deadline))
         .map_err(error)?;
     authorize(&mut connection, false)?;
     Ok(connection)
@@ -134,6 +155,11 @@ fn execute(path: &Path, request: Request) -> Result<Value, HostError> {
             let mut rows = query.query(params_from_iter(params)).map_err(error)?;
             let mut result = Vec::new();
             while let Some(row) = rows.next().map_err(error)? {
+                if result.len() >= MAX_ROWS {
+                    return Err(HostError::new(format!(
+                        "query returned more than {MAX_ROWS} rows"
+                    )));
+                }
                 let mut fields = Map::new();
                 for (ix, name) in columns.iter().enumerate() {
                     let value = match row.get_ref(ix).map_err(error)? {
