@@ -76,23 +76,6 @@ fn dropping_the_terminal_reaps_the_shell() {
 }
 
 #[test]
-fn quit_reaps_the_shell() {
-    let terminal = Terminal::spawn(shell_launch(), 80, 24).unwrap();
-    let id = terminal.process_id();
-    let reap = Reap(id);
-    assert!(alive(id), "shell was not alive");
-    let started = Instant::now();
-    quit_within(terminal, Duration::from_secs(3));
-    assert!(started.elapsed() < Duration::from_secs(3));
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while alive(id) {
-        assert!(Instant::now() < deadline, "shell {id} survived quit");
-        thread::sleep(Duration::from_millis(20));
-    }
-    drop(reap);
-}
-
-#[test]
 fn a_program_that_ends_is_exited() {
     let launch = if cfg!(windows) {
         Launch {

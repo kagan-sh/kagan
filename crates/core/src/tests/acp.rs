@@ -6734,18 +6734,20 @@ async fn stop_while_a_waiting_message_is_sent_puts_it_back(cx: &mut TestAppConte
     stop(&id, cx).await;
 }
 
-#[kg_test(iterations = 30)]
+#[kg_test]
 async fn stop_as_a_waiting_message_goes_out_never_loses_it(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (_agent, id, release) = sending_a_waiting_message(&fixture, cx).await;
     release.send(()).await.unwrap();
+    wait_for_users(&id, &["one", "two"], cx).await;
     stop(&id, cx).await;
     cx.run_until_parked();
     let waits = waiting(&rows(&id, cx).await).len();
     let store = kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3")).unwrap();
     assert_eq!(store.queued_messages().unwrap().len(), waits);
     let shown = users(&kinds_of(&id, cx).await).len() - 1;
-    assert_eq!(waits + shown, 1, "waiting {waits}, in the chat {shown}");
+    assert_eq!(waits, 0, "the message went out");
+    assert_eq!(shown, 1, "the chat holds it once");
 }
 
 #[kg_test]

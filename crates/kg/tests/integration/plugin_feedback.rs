@@ -1,16 +1,9 @@
 #![cfg(unix)]
-#![cfg_attr(
-    unix,
-    expect(clippy::unwrap_used, reason = "a test stops at the first broken step")
-)]
-#![expect(
-    clippy::disallowed_types,
-    reason = "temporary W0-B allowlist: std::process::Command call sites are cleaned up in W1 and W2"
-)]
-
+#![expect(clippy::unwrap_used, reason = "a test stops at the first broken step")]
 use std::io::{BufRead as _, BufReader, Write};
 use std::os::unix::net::UnixListener;
-use std::process::Command;
+
+use crate::helpers::kg_bin;
 
 use kg_domain::OpResult;
 use kg_protocol::{
@@ -57,11 +50,9 @@ fn call(args: &[&str]) -> std::process::Output {
             },
         );
     });
-    let output = Command::new(env!("CARGO_BIN_EXE_kg"))
+    let output = kg_bin()
         .args(args)
         .env("KG_SOCKET", socket)
-        .env_remove("KG_THREAD_ID")
-        .env_remove("KG_PROJECT_ID")
         .output()
         .unwrap();
     server.join().unwrap();

@@ -30,12 +30,7 @@ fn a_finished_process_needs_a_signalled_handle() {
 #[cfg(unix)]
 #[test]
 fn a_finished_program_keeps_its_last_lines_within_the_scrollback() {
-    let terminal = Terminal::spawn(
-        sh("i=0; while [ $i -lt 12000 ]; do echo line $i; i=$((i+1)); done"),
-        80,
-        24,
-    )
-    .unwrap();
+    let terminal = Terminal::spawn(sh("seq 0 11999 | sed 's/^/line /'"), 80, 24).unwrap();
     let reap = Reap(terminal.process_id());
     let deadline = Instant::now() + Duration::from_secs(10);
     while exit_of(&terminal).is_none() {
@@ -85,7 +80,7 @@ fn the_exit_is_reported_after_the_output_it_has_not_yet_read() {
     // The program writes far more than the pty holds, then exits. When the exit is reported, the
     // last line must already be on the screen: the reader has read to the end first.
     let terminal = Terminal::spawn(
-        sh("i=0; while [ $i -lt 20000 ]; do echo line$i; i=$((i+1)); done; echo LAST; exit 0"),
+        sh("seq 0 19999 | sed 's/^/line/' ; echo LAST; exit 0"),
         80,
         24,
     )
@@ -208,7 +203,7 @@ fn a_snapshot_bound_set_on_the_terminal_limits_the_snapshot() {
 #[test]
 fn a_snapshot_follows_the_drained_pty() {
     let terminal = Terminal::spawn(
-        sh("i=0; while [ $i -lt 20000 ]; do echo line$i; i=$((i+1)); done; echo SNAP-LAST; exit 0"),
+        sh("seq 0 19999 | sed 's/^/line/' ; echo SNAP-LAST; exit 0"),
         80,
         24,
     )

@@ -13,8 +13,10 @@ use std::{
 use kg_protocol::SigningKeypair;
 use serde_json::Value;
 
+use crate::helpers::{ChildGuard, kg_bin, private_dir};
+
 fn kg(args: &[&str], home: &Path, data: Option<&Path>) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_kg"));
+    let mut command = kg_bin();
     command
         .args(args)
         .env("HOME", home)
@@ -191,25 +193,16 @@ fn host_status_reports_a_hung_socket_as_stopped() {
 #[test]
 fn host_run_removes_its_socket_on_sigterm() {
     use std::{
-        process::{Child, Stdio},
+        process::Stdio,
         time::{Duration, Instant},
     };
-
-    struct Host(Child);
-
-    impl Drop for Host {
-        fn drop(&mut self) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
-        }
-    }
 
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data");
     let socket = data.join("kg.sock");
     let log = dir.path().join("host.log");
     let log_file = std::fs::File::create(&log).unwrap();
-    let mut host = Host(
+    let mut host = ChildGuard::new(
         kg(&["host", "run", "--listen", "0"], dir.path(), Some(&data))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -226,7 +219,7 @@ fn host_run_removes_its_socket_on_sigterm() {
             std::fs::read_to_string(&log).unwrap_or_default()
         );
         assert!(
-            host.0.try_wait().unwrap().is_none(),
+            host.try_wait().unwrap().is_none(),
             "kg host run exited early:\n{}",
             std::fs::read_to_string(&log).unwrap_or_default()
         );
@@ -244,7 +237,7 @@ fn host_run_removes_its_socket_on_sigterm() {
             break;
         }
         assert!(
-            host.0.try_wait().unwrap().is_none(),
+            host.try_wait().unwrap().is_none(),
             "kg host run exited early:\n{}",
             std::fs::read_to_string(&log).unwrap_or_default()
         );
@@ -255,12 +248,12 @@ fn host_run_removes_its_socket_on_sigterm() {
         "kg host run never answered a request:\n{}",
         std::fs::read_to_string(&log).unwrap_or_default()
     );
-    let pid = libc::c_int::try_from(host.0.id()).unwrap();
+    let pid = libc::c_int::try_from(host.id()).unwrap();
     // SAFETY: `pid` is this test's live child process and SIGTERM is a valid signal number.
     assert_eq!(unsafe { libc::kill(pid, libc::SIGTERM) }, 0);
     let deadline = Instant::now() + Duration::from_secs(30);
     let status = loop {
-        if let Some(status) = host.0.try_wait().unwrap() {
+        if let Some(status) = host.try_wait().unwrap() {
             break status;
         }
         assert!(
@@ -286,30 +279,22 @@ fn host_run_removes_its_socket_on_sigterm() {
 #[test]
 fn host_run_is_gpui_free_and_never_opens_a_window() {
     use std::{
-        os::unix::fs::PermissionsExt as _,
-        process::{Child, Stdio},
+        process::Stdio,
         time::{Duration, Instant},
     };
 
-    struct App(Child);
-
-    impl Drop for App {
-        fn drop(&mut self) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
-        }
-    }
-
     let dir = tempfile::tempdir().unwrap();
-    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    private_dir(dir.path());
     let data = dir.path().join("data");
     let socket = data.join("kg.sock");
-    let _app = App(kg(&["host", "run"], dir.path(), Some(&data))
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap());
+    let _app = ChildGuard::new(
+        kg(&["host", "run"], dir.path(), Some(&data))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
     let deadline = Instant::now() + Duration::from_secs(30);
     while !socket.exists() {
         assert!(
@@ -357,15 +342,8 @@ fn must<T, E: std::fmt::Display>(result: Result<T, E>, what: &str) -> T {
 }
 
 struct RealHost {
-    child: std::process::Child,
+    child: ChildGuard,
     addr: Option<SocketAddr>,
-}
-
-impl Drop for RealHost {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
 }
 
 fn start_real_host(home: &Path, data: &Path, socket: &Path, listen: Option<&str>) -> RealHost {
@@ -383,7 +361,10 @@ fn start_real_host(home: &Path, data: &Path, socket: &Path, listen: Option<&str>
         command.arg("--listen").arg(listen);
     }
     let child = must(command.spawn(), "spawn kg host run");
-    let mut host = RealHost { child, addr: None };
+    let mut host = RealHost {
+        child: ChildGuard::new(child),
+        addr: None,
+    };
     let deadline = Instant::now() + Duration::from_secs(30);
     let mut ready = false;
     while Instant::now() < deadline {
@@ -438,14 +419,7 @@ fn save_host_alias(home: &Path, alias: &str, host_id: &str, addr: SocketAddr, to
 
 fn private_tempdir() -> tempfile::TempDir {
     let dir = must(tempfile::tempdir(), "create temp dir");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        must(
-            std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)),
-            "make temp dir private",
-        );
-    }
+    private_dir(dir.path());
     dir
 }
 

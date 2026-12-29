@@ -121,16 +121,16 @@ fn killing_a_tree_ends_a_background_job_of_its_leader() -> std::io::Result<()> {
 #[test]
 fn killing_a_tree_ends_a_grandchild_that_called_setsid() -> std::io::Result<()> {
     let path = TempPath::new("tree-setsid");
-    let script = "my $child = fork();\n\
-         if ($child == 0) {\n\
-             POSIX::setsid() > 0 or die $!;\n\
-             open my $file, q(>), $ARGV[0] or die $!;\n\
-             print $file $$;\n\
-             close $file;\n\
-             sleep 300;\n\
-         }\n\
-         sleep 300;\n";
-    let (mut leader, pid, _reap) = spawn_setsid_perl(script, &path.0)?;
+    let script = r#"
+import os, sys, time
+if os.fork() == 0:
+    os.setsid()
+    with open(sys.argv[1], "w") as file:
+        file.write(str(os.getpid()))
+    time.sleep(300)
+time.sleep(300)
+"#;
+    let (mut leader, pid, _reap) = spawn_setsid_script(script, &path.0)?;
     kill_tree(leader.id());
     wait_gone(pid, "setsid grandchild")?;
     leader.wait()?;
@@ -138,15 +138,15 @@ fn killing_a_tree_ends_a_grandchild_that_called_setsid() -> std::io::Result<()> 
 }
 
 #[cfg(unix)]
-fn spawn_setsid_perl(
+fn spawn_setsid_script(
     script: &str,
     argument: &Path,
 ) -> std::io::Result<(std::process::Child, u32, Reap)> {
     use std::os::unix::process::CommandExt as _;
-    let mut command = std::process::Command::new("perl");
-    command.args(["-MPOSIX=setsid", "-e", script]);
+    let mut command = std::process::Command::new("python3");
+    command.args(["-c", script]);
     command.arg(argument);
-    // SAFETY: setsid touches no memory of ours; it makes perl the leader of its own session.
+    // SAFETY: setsid touches no memory of ours; it makes the script the leader of its own session.
     unsafe {
         command.pre_exec(|| {
             rustix::process::setsid()
@@ -181,28 +181,29 @@ fn wait_gone(pid: u32, label: &str) -> std::io::Result<()> {
 #[test]
 fn killing_a_tree_ends_a_setsid_descendant_under_an_exited_session_child() -> std::io::Result<()> {
     let path = TempPath::new("tree-exited-child-setsid");
-    let script = "pipe(my $read, $write) or die $!;\n\
-         my $b = fork();\n\
-         if ($b == 0) {\n\
-             my $c = fork();\n\
-             exit 0 if $c > 0;\n\
-             close $write;\n\
-             sysread($read, my $wake, 1);\n\
-             my $d = fork();\n\
-             if ($d == 0) {\n\
-                 POSIX::setsid() > 0 or die $!;\n\
-                 open my $file, q(>), $ARGV[0] or die $!;\n\
-                 print $file $$;\n\
-                 close $file;\n\
-                 sleep 300;\n\
-             }\n\
-             sleep 300;\n\
-         }\n\
-         waitpid($b, 0);\n\
-         close $read;\n\
-         syswrite($write, q(x));\n\
-         sleep 300;\n";
-    let (mut leader, pid, _reap) = spawn_setsid_perl(script, &path.0)?;
+    let script = r#"
+import os, sys, time
+read, write = os.pipe()
+b = os.fork()
+if b == 0:
+    c = os.fork()
+    if c > 0:
+        os._exit(0)
+    os.close(write)
+    os.read(read, 1)
+    d = os.fork()
+    if d == 0:
+        os.setsid()
+        with open(sys.argv[1], "w") as file:
+            file.write(str(os.getpid()))
+        time.sleep(300)
+    time.sleep(300)
+os.waitpid(b, 0)
+os.close(read)
+os.write(write, b"x")
+time.sleep(300)
+"#;
+    let (mut leader, pid, _reap) = spawn_setsid_script(script, &path.0)?;
     kill_tree(leader.id());
     wait_gone(pid, "orphaned setsid descendant")?;
     leader.wait()?;
@@ -382,22 +383,22 @@ fn read_pid(path: &Path) -> std::io::Result<u32> {
 fn alive(pid: u32) -> bool {
     #[cfg(unix)]
     {
-        std::process::Command::new("kill")
-            .args(["-0", &pid.to_string()])
-            .stderr(Stdio::null())
-            .status()
-            .is_ok_and(|status| status.success())
+        i32::try_from(pid)
+            .ok()
+            .and_then(rustix::process::Pid::from_raw)
+            .is_some_and(|pid| rustix::process::test_kill_process(pid).is_ok())
     }
     #[cfg(windows)]
     {
-        std::process::Command::new("tasklist")
-            .args(["/FI", &format!("PID eq {pid}"), "/NH"])
-            .output()
-            .is_ok_and(|output| {
-                String::from_utf8_lossy(&output.stdout)
-                    .split_whitespace()
-                    .any(|word| word == pid.to_string())
-            })
+        let filter = format!("PID eq {pid}");
+        let output = std::process::Command::new("tasklist")
+            .args(["/FI", &filter, "/NH"])
+            .output();
+        output.is_ok_and(|output| {
+            String::from_utf8_lossy(&output.stdout)
+                .split_whitespace()
+                .any(|word| word == pid.to_string())
+        })
     }
 }
 
@@ -525,8 +526,9 @@ fn nextest_runs_every_test_through_the_seal() {
         ("TZ", "UTC"),
         ("TMPDIR", "/tmp"),
     ] {
+        let value = std::env::var(name);
         assert_eq!(
-            std::env::var(name).as_deref(),
+            value.as_deref(),
             Ok(sealed),
             "{name}: scripts/test-seal.sh did not run"
         );

@@ -1,15 +1,39 @@
-use super::{Fixture, expect_thread, op, program};
+use super::{Fixture, idle_thread, op};
 use crate::preview::preview_supports;
 use crate::tests::test_support::TestAppContext;
 use crate::tests::test_support::kg_test;
 use kg_domain::{
-    ATTACHMENT_MAX_BYTES, Op, OpError, OpResult, PreviewFile, PreviewImageFormat, PreviewKind,
-    PreviewOp, ThreadId,
+    ATTACHMENT_MAX_BYTES, Environment, EnvironmentId, EnvironmentProvider, EnvironmentStatus, Op,
+    OpError, OpResult, PreviewFile, PreviewImageFormat, PreviewKind, PreviewOp, ThreadId,
 };
 
-async fn started(fixture: &Fixture, cx: &mut TestAppContext) -> ThreadId {
-    let thread = expect_thread(fixture.run(program()), cx).await;
-    thread.id
+async fn preview_thread(fixture: &Fixture, cx: &mut TestAppContext) -> ThreadId {
+    let id = ThreadId("thr_preview".into());
+    let environment_id = EnvironmentId("env_preview".into());
+    let project_id = fixture.project.clone();
+    let path = dunce::canonicalize(fixture.dir.path()).unwrap();
+    let mut record = idle_thread(&id.0, project_id.clone());
+    record.environment_id = Some(environment_id.clone());
+    let db = fixture
+        .workspace
+        .read_with(cx, |workspace, _| workspace.database.clone());
+    db.call(move |store| {
+        store.put_environment(&Environment {
+            id: environment_id,
+            project_id,
+            path,
+            status: EnvironmentStatus::Ready,
+            provider: EnvironmentProvider::Project,
+            branch: None,
+            base_branch: None,
+            retire_at: None,
+            error: None,
+        })?;
+        store.put_thread(&record)
+    })
+    .await
+    .unwrap();
+    id
 }
 
 async fn preview(
@@ -56,7 +80,7 @@ async fn a_socket_preview_asks_the_window_for_its_tab_and_a_plugin_preview_does_
 ) {
     let fixture = Fixture::new(cx).await;
     std::fs::write(fixture.dir.path().join("notes.txt"), "one\n").unwrap();
-    let thread = started(&fixture, cx).await;
+    let thread = preview_thread(&fixture, cx).await;
     let jobs = std::sync::Arc::new(std::sync::Mutex::new(Vec::<crate::UiJob>::new()));
     let sink = jobs.clone();
     cx.update(|cx| {
@@ -95,7 +119,7 @@ async fn a_socket_preview_asks_the_window_for_its_tab_and_a_plugin_preview_does_
 async fn a_relative_path_inside_the_environment_reads_as_text(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     std::fs::write(fixture.dir.path().join("notes.txt"), "one\ntwo\n").unwrap();
-    let thread = started(&fixture, cx).await;
+    let thread = preview_thread(&fixture, cx).await;
     let file = preview(Some(&thread), "notes.txt", cx).await.unwrap();
     assert_eq!(file.path, "notes.txt");
     assert_eq!(file.bytes, 8);
@@ -111,7 +135,7 @@ async fn a_path_outside_the_thread_folder_is_refused(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let outside = tempfile::tempdir().unwrap();
     std::fs::write(outside.path().join("secret.txt"), "no\n").unwrap();
-    let thread = started(&fixture, cx).await;
+    let thread = preview_thread(&fixture, cx).await;
     let absolute = outside.path().join("secret.txt");
     let error = preview(Some(&thread), &absolute.display().to_string(), cx)
         .await
@@ -135,7 +159,7 @@ async fn a_symlink_out_of_the_folder_is_refused(cx: &mut TestAppContext) {
         fixture.dir.path().join("link"),
     )
     .unwrap();
-    let thread = started(&fixture, cx).await;
+    let thread = preview_thread(&fixture, cx).await;
     let error = preview(Some(&thread), "link", cx).await.unwrap_err();
     assert!(error.to_string().contains("outside this thread's folder"));
 }
@@ -161,7 +185,7 @@ async fn a_folder_a_missing_file_and_an_empty_file_say_why(cx: &mut TestAppConte
     let fixture = Fixture::new(cx).await;
     std::fs::create_dir(fixture.dir.path().join("folder")).unwrap();
     std::fs::write(fixture.dir.path().join("empty.txt"), "").unwrap();
-    let thread = started(&fixture, cx).await;
+    let thread = preview_thread(&fixture, cx).await;
     assert!(
         preview(Some(&thread), "folder", cx)
             .await
@@ -193,7 +217,7 @@ async fn a_file_over_one_megabyte_shows_no_text(cx: &mut TestAppContext) {
         vec![b'a'; 1024 * 1024 + 1],
     )
     .unwrap();
-    let thread = started(&fixture, cx).await;
+    let thread = preview_thread(&fixture, cx).await;
     let file = preview(Some(&thread), "big.txt", cx).await.unwrap();
     assert_eq!(
         file.kind,
@@ -213,7 +237,7 @@ async fn long_text_keeps_two_thousand_lines_and_cuts_a_long_line(cx: &mut TestAp
     std::fs::write(fixture.dir.path().join("many.txt"), text).unwrap();
     let long = format!("{}tail\n", "x".repeat(4_001));
     std::fs::write(fixture.dir.path().join("long.txt"), long).unwrap();
-    let thread = started(&fixture, cx).await;
+    let thread = preview_thread(&fixture, cx).await;
     let PreviewKind::Text { text, cut } =
         preview(Some(&thread), "many.txt", cx).await.unwrap().kind
     else {
@@ -233,7 +257,7 @@ async fn a_nul_byte_and_invalid_utf8_are_refused(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     std::fs::write(fixture.dir.path().join("binary.txt"), b"a\0b").unwrap();
     std::fs::write(fixture.dir.path().join("bad.txt"), [0xff, 0xfe, 0x41]).unwrap();
-    let thread = started(&fixture, cx).await;
+    let thread = preview_thread(&fixture, cx).await;
     let nul = preview(Some(&thread), "binary.txt", cx).await.unwrap();
     assert!(matches!(nul.kind, PreviewKind::Unavailable { .. }));
     let bad = preview(Some(&thread), "bad.txt", cx).await.unwrap();
@@ -249,7 +273,7 @@ async fn a_nul_byte_and_invalid_utf8_are_refused(cx: &mut TestAppContext) {
 async fn a_bom_is_dropped_and_crlf_becomes_lf(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     std::fs::write(fixture.dir.path().join("bom.txt"), "\u{feff}one\r\ntwo\r\n").unwrap();
-    let thread = started(&fixture, cx).await;
+    let thread = preview_thread(&fixture, cx).await;
     let PreviewKind::Text { text, .. } = preview(Some(&thread), "bom.txt", cx).await.unwrap().kind
     else {
         panic!("text")
@@ -261,7 +285,7 @@ async fn a_bom_is_dropped_and_crlf_becomes_lf(cx: &mut TestAppContext) {
 async fn markdown_is_chosen_by_extension(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     std::fs::write(fixture.dir.path().join("readme.md"), "# Title\n").unwrap();
-    let thread = started(&fixture, cx).await;
+    let thread = preview_thread(&fixture, cx).await;
     let file = preview(Some(&thread), "readme.md", cx).await.unwrap();
     assert!(matches!(file.kind, PreviewKind::Markdown { .. }));
 }
@@ -272,7 +296,7 @@ async fn csv_quotes_embedded_commas_newlines_and_ragged_rows(cx: &mut TestAppCon
     let csv = "name,note\n\"a,b\",\"say \"\"hi\"\"\"\n\"line\nbreak\",x,extra\n";
     std::fs::write(fixture.dir.path().join("data.csv"), csv).unwrap();
     std::fs::write(fixture.dir.path().join("data.tsv"), "a\tb\n1\t2\n").unwrap();
-    let thread = started(&fixture, cx).await;
+    let thread = preview_thread(&fixture, cx).await;
     let PreviewKind::Csv {
         rows,
         rows_total,
@@ -306,7 +330,7 @@ async fn csv_stops_at_one_hundred_rows_and_twenty_columns(cx: &mut TestAppContex
     std::fs::write(fixture.dir.path().join("rows.csv"), csv).unwrap();
     let wide: String = (0..25).map(|n| n.to_string()).collect::<Vec<_>>().join(",");
     std::fs::write(fixture.dir.path().join("wide.csv"), format!("{wide}\n")).unwrap();
-    let thread = started(&fixture, cx).await;
+    let thread = preview_thread(&fixture, cx).await;
     let PreviewKind::Csv {
         rows,
         rows_total,
@@ -351,7 +375,7 @@ async fn text_exactly_at_each_cap_is_accepted(cx: &mut TestAppContext) {
         format!("{}\ntail", "x".repeat(4_000)),
     )
     .unwrap();
-    let thread = started(&fixture, cx).await;
+    let thread = preview_thread(&fixture, cx).await;
 
     let PreviewKind::Text { text, cut } =
         preview(Some(&thread), "exact.txt", cx).await.unwrap().kind
@@ -405,7 +429,7 @@ async fn csv_and_image_exactly_at_the_caps_are_accepted(cx: &mut TestAppContext)
     );
     std::fs::write(fixture.dir.path().join("exact.png"), heavy).unwrap();
     std::fs::write(fixture.dir.path().join("many.png"), png(8_000, 5_000)).unwrap();
-    let thread = started(&fixture, cx).await;
+    let thread = preview_thread(&fixture, cx).await;
 
     let PreviewKind::Csv {
         rows,
@@ -431,7 +455,7 @@ async fn csv_and_image_exactly_at_the_caps_are_accepted(cx: &mut TestAppContext)
 #[kg_test]
 async fn a_window_image_stays_in_its_root_and_under_the_caps(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
-    let thread = started(&fixture, cx).await;
+    let thread = preview_thread(&fixture, cx).await;
     let outside = tempfile::tempdir().unwrap();
     let inside = fixture.dir.path().join("pixel.png");
     let secret = outside.path().join("secret.png");
@@ -524,7 +548,7 @@ async fn png_and_jpeg_are_found_by_their_bytes(cx: &mut TestAppContext) {
     std::fs::write(fixture.dir.path().join("pixel.png"), png(1440, 900)).unwrap();
     std::fs::write(fixture.dir.path().join("renamed.txt"), png(32, 16)).unwrap();
     std::fs::write(fixture.dir.path().join("photo.jpg"), jpeg(800, 600)).unwrap();
-    let thread = started(&fixture, cx).await;
+    let thread = preview_thread(&fixture, cx).await;
     let file = preview(Some(&thread), "pixel.png", cx).await.unwrap();
     assert_eq!(
         file.kind,
@@ -558,7 +582,7 @@ async fn an_image_past_the_caps_says_why(cx: &mut TestAppContext) {
         0,
     );
     std::fs::write(fixture.dir.path().join("heavy.png"), big).unwrap();
-    let thread = started(&fixture, cx).await;
+    let thread = preview_thread(&fixture, cx).await;
     let file = preview(Some(&thread), "huge.png", cx).await.unwrap();
     assert_eq!(
         file.kind,
@@ -579,7 +603,7 @@ async fn an_image_past_the_caps_says_why(cx: &mut TestAppContext) {
 async fn a_pdf_says_it_waits(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     std::fs::write(fixture.dir.path().join("paper.pdf"), "%PDF-1.7\n").unwrap();
-    let thread = started(&fixture, cx).await;
+    let thread = preview_thread(&fixture, cx).await;
     let file = preview(Some(&thread), "paper.pdf", cx).await.unwrap();
     assert_eq!(
         file.kind,
