@@ -1,0 +1,553 @@
+//! A `prototype` fence in a reply: a live page, inert, drawn where the fence sits.
+
+use crate::kagan::main_window;
+use crate::kagan::preview::state::Scripts;
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, ElementId, Entity, FocusHandle, InteractiveElement as _, IntoElement,
+    ParentElement as _, Role, Styled as _, Window, div, px,
+};
+use kg_domain::ThreadId;
+use kg_kit::base::text::{MarkdownNode, MarkdownParseContext, markdown_ast};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::{h_flex, v_flex};
+
+use crate::design::Button;
+use crate::theme::{SpaceStep, TypeScale as _, fixed, radius, space};
+use crate::ui_observe::UiObserveExt as _;
+use crate::ui_registry::{Facts, Observed};
+use crate::web;
+use crate::web_page::{SyncAction, WebSurfaceState, WebViewPool, conceal_view, reveal_view};
+
+pub(super) const NAME: &str = "prototype";
+
+const OVER_LIMIT: &str = "This prototype is over the 64 KB limit, so it stays as text.";
+
+// The page is the person's ground: no background of its own, and no network to reach.
+const PAGE_CSS: &str = "html,body{background:transparent}body{overflow:auto}";
+
+fn policy(scripts: Scripts) -> String {
+    let scripts = match scripts {
+        Scripts::Inert => "'none'",
+        Scripts::Run => "'unsafe-inline'",
+    };
+    format!(
+        "default-src 'none'; script-src {scripts}; style-src 'unsafe-inline'; img-src data:; \
+         font-src data:; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'"
+    )
+}
+
+pub(super) fn claim(
+    node: &markdown_ast::Node,
+    parse: &MarkdownParseContext<'_>,
+    thread: &ThreadId,
+    message: u64,
+) -> Option<MarkdownNode> {
+    claim_node(node, parse.source(), parse.offset(), thread, message)
+}
+
+fn claim_node(
+    node: &markdown_ast::Node,
+    source: &str,
+    base: usize,
+    thread: &ThreadId,
+    message: u64,
+) -> Option<MarkdownNode> {
+    super::fence::claim(
+        NAME,
+        "Prototype",
+        node,
+        source,
+        base,
+        |lang| lang == NAME,
+        |offset, bytes, body| Fence {
+            thread: thread.clone(),
+            message,
+            offset,
+            bytes,
+            body,
+        },
+    )
+}
+
+pub(super) struct Fence {
+    thread: ThreadId,
+    message: u64,
+    offset: usize,
+    bytes: usize,
+    // `None` past the cap: the fence shows as text, and the node's own text is the page.
+    body: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Key {
+    Message {
+        thread: ThreadId,
+        message: u64,
+        offset: usize,
+    },
+    Preview,
+}
+
+impl Fence {
+    fn key(&self) -> Key {
+        Key::Message {
+            thread: self.thread.clone(),
+            message: self.message,
+            offset: self.offset,
+        }
+    }
+}
+
+struct ProtoMeta {
+    body: String,
+    theme: String,
+    scripts: Scripts,
+    source: bool,
+    open: FocusHandle,
+    reveal: FocusHandle,
+    seen: u64,
+}
+
+type Held = crate::web_page::Held<Key, ProtoMeta>;
+
+#[derive(Default)]
+pub(crate) struct Prototypes {
+    pool: WebViewPool<Key, ProtoMeta>,
+    frame: u64,
+    // The page tokens as of this frame, so a theme change rebuilds a frame and no draw formats it.
+    theme: String,
+}
+
+impl gpui::Global for Prototypes {}
+
+struct Placed {
+    view: Option<Entity<kg_webview::WebView>>,
+    note: Option<String>,
+    source: bool,
+    open: FocusHandle,
+    reveal: FocusHandle,
+}
+
+impl Placed {
+    fn of(held: &Held) -> Self {
+        Self {
+            view: held.state.view_cloned(),
+            note: held.state.note().map(str::to_owned),
+            source: held.meta.source,
+            open: held.meta.open.clone(),
+            reveal: held.meta.reveal.clone(),
+        }
+    }
+}
+
+// Hides a frame whose row left the transcript; a page drawn again is shown by its next render.
+pub(crate) fn sync(cx: &mut App) {
+    if cx
+        .try_global::<Prototypes>()
+        .is_none_or(|p| p.pool.pages.is_empty())
+    {
+        return;
+    }
+    let theme = web::theme_css(cx);
+    let (mut pool, drawn) = {
+        let prototypes = cx.default_global::<Prototypes>();
+        prototypes.theme = theme;
+        prototypes.frame = prototypes.frame.wrapping_add(1);
+        let drawn = prototypes.frame.wrapping_sub(1);
+        (std::mem::take(&mut prototypes.pool), drawn)
+    };
+    pool.sync_visibility(
+        |page| {
+            let visible = page.meta.seen == drawn;
+            page.meta.seen = drawn;
+            SyncAction::Keep { visible }
+        },
+        cx,
+    );
+    cx.default_global::<Prototypes>().pool = pool;
+}
+pub(super) fn draw(node: &MarkdownNode, window: &mut Window, cx: &mut App) -> AnyElement {
+    let Some(fence) = node.data::<Fence>() else {
+        return div().into_any_element();
+    };
+    let Some(body) = fence.body.as_deref() else {
+        return over_limit(fence, node.as_text(), cx);
+    };
+    let placed = place(&fence.key(), body, Scripts::Inert, window, cx);
+    frame(fence, &placed, cx)
+}
+pub(crate) fn panel(text: &str, scripts: Scripts, window: &mut Window, cx: &mut App) -> AnyElement {
+    let placed = place(&Key::Preview, text, scripts, window, cx);
+    let facts = Facts {
+        role: Role::Document,
+        value: Some(format!("{} bytes", text.len()).into()),
+        ..Facts::button("Prototype")
+    };
+    div()
+        .id(ElementId::Name("preview-prototype".into()))
+        .ui_observe_as(facts)
+        .relative()
+        .size_full()
+        .min_h_0()
+        .when_some(placed.view, gpui::ParentElement::child)
+        .when_some(placed.note, |area, note| {
+            area.child(sentence(
+                ElementId::Name("preview-prototype-note".into()),
+                note,
+                cx,
+            ))
+        })
+        .into_any_element()
+}
+fn document(theme: &str, page: &str, scripts: Scripts) -> String {
+    let head = format!(
+        concat!(
+            "<meta http-equiv=\"Content-Security-Policy\" content=\"{csp}\">",
+            "<meta charset=\"utf-8\">",
+            "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">",
+            "<style>{theme}{css}</style>"
+        ),
+        csp = policy(scripts),
+        theme = theme,
+        css = PAGE_CSS,
+    );
+    let lower = page.to_ascii_lowercase();
+    let Some(at) = head_insertion(&lower) else {
+        return format!("<!DOCTYPE html><html><head>{head}</head><body>{page}</body></html>");
+    };
+    // A leading doctype keeps its page: kagan's entries go just after it, where its own CSS
+    // follows them and still wins where it is more specific.
+    let (before, after) = page.split_at(at);
+    format!("{before}{head}{after}")
+}
+
+// Each engine names the document kagan gives the view differently: WebKit loads it at
+// `about:blank`, and WebView2 at a `data:` URL holding that same HTML. Allow only those two,
+// and refuse every later navigation, so a link or a form cannot take the frame elsewhere.
+fn is_own_load(target: &str, document: &str) -> bool {
+    target == "about:blank" || target == data_url(document)
+}
+fn data_url(document: &str) -> String {
+    format!(
+        "data:text/html;charset=utf-8;base64,{}",
+        kg_domain::base64::encode(document.as_bytes())
+    )
+}
+
+// Where kagan's head entries go: just after a leading doctype, which cannot run.
+// Only ASCII whitespace is skipped before it: any other whitespace opens the body first.
+// `None` when the fence is a fragment, so the wrapper carries the policy first.
+fn head_insertion(lower: &str) -> Option<usize> {
+    let trimmed = lower.trim_start_matches(|c: char| c.is_ascii_whitespace());
+    let leading = lower.len() - trimmed.len();
+    let after = trimmed.strip_prefix("<!doctype")?;
+    let boundary = after.chars().next()?;
+    if !(boundary == '>' || boundary == '/' || boundary.is_ascii_whitespace()) {
+        return None;
+    }
+    let end = after.find('>')?;
+    Some(leading + "<!doctype".len() + end + 1)
+}
+
+fn block(fence: &Fence, cx: &App) -> Observed<gpui::Stateful<gpui::Div>> {
+    v_flex()
+        .id(element_id(&fence.key(), ""))
+        .ui_observe_as(Facts {
+            role: Role::Document,
+            value: Some(format!("{} bytes", fence.bytes).into()),
+            ..Facts::button("Prototype")
+        })
+        .w_full()
+        .gap(px(space(SpaceStep::Xs, cx)))
+}
+
+fn frame(fence: &Fence, placed: &Placed, cx: &mut App) -> AnyElement {
+    let mut block = block(fence, cx).child(
+        v_flex()
+            .rounded(px(radius(cx)))
+            .border_1()
+            .border_color(cx.theme().border)
+            .overflow_hidden()
+            .child(toolbar(fence, placed, cx))
+            .child(page_area(fence, placed, cx)),
+    );
+    if placed.source {
+        let text = fence.body.as_deref().unwrap_or_default();
+        block = block.child(super::fence::source_block(
+            element_id(&fence.key(), "text"),
+            "Prototype source",
+            text,
+            cx,
+        ));
+    }
+    block.into_any_element()
+}
+
+fn toolbar(fence: &Fence, placed: &Placed, cx: &App) -> AnyElement {
+    let tall = px(crate::theme::control_height(cx));
+    let open = fence.body.clone().unwrap_or_default();
+    h_flex()
+        .flex_none()
+        .justify_end()
+        .items_center()
+        .gap(px(space(SpaceStep::Xs, cx)))
+        .h(tall)
+        .px(px(space(SpaceStep::Xs, cx)))
+        .bg(cx.theme().background)
+        .border_b_1()
+        .border_color(cx.theme().border)
+        .child(
+            Button::quiet(element_name(&fence.key(), "open"), "Open in Preview")
+                .focus(&placed.open)
+                .on_click(move |_, window, cx| open_in_preview(open.clone(), window, cx)),
+        )
+        .child(
+            Button::quiet(
+                element_name(&fence.key(), "reveal"),
+                if placed.source {
+                    "Hide source"
+                } else {
+                    "Show source"
+                },
+            )
+            .focus(&placed.reveal)
+            .on_click({
+                let key = fence.key();
+                move |_, _, cx| toggle_source(&key, cx)
+            }),
+        )
+        .into_any_element()
+}
+
+fn page_area(fence: &Fence, placed: &Placed, cx: &App) -> AnyElement {
+    div()
+        .id(element_id(&fence.key(), "page"))
+        .ui_container()
+        .relative()
+        .w_full()
+        .h(px(fixed::PROTOTYPE_HEIGHT))
+        .bg(cx.theme().background)
+        .when_some(placed.view.clone(), gpui::ParentElement::child)
+        .when_some(placed.note.clone(), |area, note| {
+            area.child(sentence(element_id(&fence.key(), "note"), note, cx))
+        })
+        .into_any_element()
+}
+
+fn over_limit(fence: &Fence, text: &str, cx: &App) -> AnyElement {
+    block(fence, cx)
+        .child(
+            div()
+                .id(element_id(&fence.key(), "note"))
+                .ui_container()
+                .type_caption(cx)
+                .text_color(cx.theme().muted_foreground)
+                .child(OVER_LIMIT),
+        )
+        .child(super::fence::source_block(
+            element_id(&fence.key(), "text"),
+            "Prototype source",
+            text,
+            cx,
+        ))
+        .into_any_element()
+}
+
+fn sentence(id: ElementId, text: String, cx: &App) -> AnyElement {
+    div()
+        .id(id)
+        .ui_container()
+        .absolute()
+        .inset_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .p(px(space(SpaceStep::Md, cx)))
+        .type_caption(cx)
+        .text_color(cx.theme().muted_foreground)
+        .child(text)
+        .into_any_element()
+}
+
+fn element_name(key: &Key, part: &str) -> String {
+    let base = match key {
+        Key::Message {
+            thread,
+            message,
+            offset,
+        } => format!("chat-prototype-{}-{message}-{offset}", thread.0),
+        Key::Preview => "preview-prototype".to_owned(),
+    };
+    if part.is_empty() {
+        base
+    } else {
+        format!("{base}-{part}")
+    }
+}
+
+fn element_id(key: &Key, part: &str) -> ElementId {
+    ElementId::Name(element_name(key, part).into())
+}
+
+fn open_in_preview(text: String, window: &mut Window, cx: &mut App) {
+    let Some((_, kagan)) = main_window::front(cx) else {
+        return;
+    };
+    kagan.update(cx, |kagan, cx| kagan.show_prototype(text, window, cx));
+}
+
+fn toggle_source(key: &Key, cx: &mut App) {
+    let Some(page) = cx
+        .default_global::<Prototypes>()
+        .pool
+        .pages
+        .iter_mut()
+        .find(|page| page.key == *key)
+    else {
+        return;
+    };
+    page.meta.source = !page.meta.source;
+    cx.refresh_windows();
+}
+
+fn place(key: &Key, body: &str, scripts: Scripts, window: &mut Window, cx: &mut App) -> Placed {
+    if cx.default_global::<Prototypes>().theme.is_empty() {
+        let theme = web::theme_css(cx);
+        cx.default_global::<Prototypes>().theme = theme;
+    }
+    let stamp = cx.default_global::<Prototypes>().frame;
+    let found = cx.default_global::<Prototypes>().pool.find(key);
+    let Some(index) = found else {
+        let theme = cx.default_global::<Prototypes>().theme.clone();
+        let (view, note) = build(&document(&theme, body, scripts), window, cx);
+        let placed = Placed {
+            view: view.clone(),
+            note: note.clone(),
+            source: false,
+            open: cx.focus_handle(),
+            reveal: cx.focus_handle(),
+        };
+        let state = WebSurfaceState::built(view, note);
+        let mut pool = std::mem::take(&mut cx.default_global::<Prototypes>().pool);
+        pool.save(
+            None,
+            Held {
+                key: key.clone(),
+                state,
+                meta: ProtoMeta {
+                    body: body.to_owned(),
+                    theme,
+                    scripts,
+                    source: false,
+                    open: placed.open.clone(),
+                    reveal: placed.reveal.clone(),
+                    seen: stamp,
+                },
+            },
+        );
+        pool.evict_oldest(
+            fixed::PROTOTYPE_WARM,
+            |page| page.meta.seen,
+            |_| true,
+            |_| true,
+            cx,
+        );
+        cx.default_global::<Prototypes>().pool = pool;
+        return placed;
+    };
+    let (rebuild, current) = {
+        let prototypes = &mut *cx.default_global::<Prototypes>();
+        let theme_changed = prototypes.pool.pages[index].meta.theme != prototypes.theme;
+        let page = &mut prototypes.pool.pages[index];
+        page.meta.seen = stamp;
+        let rebuild = theme_changed || page.meta.body != body || page.meta.scripts != scripts;
+        (rebuild, Placed::of(page))
+    };
+    if !rebuild {
+        if let Some(view) = &current.view {
+            reveal_view(view, cx);
+        }
+        return current;
+    }
+    if let Some(view) = &current.view {
+        conceal_view(view, cx);
+    }
+    let theme = cx.default_global::<Prototypes>().theme.clone();
+    let (view, note) = build(&document(&theme, body, scripts), window, cx);
+    let placed = {
+        let page = &mut cx.default_global::<Prototypes>().pool.pages[index];
+        body.clone_into(&mut page.meta.body);
+        page.meta.theme = theme;
+        page.meta.scripts = scripts;
+        page.state = WebSurfaceState::built(view, note);
+        Placed::of(page)
+    };
+    if let Some(view) = &placed.view {
+        reveal_view(view, cx);
+    }
+    placed
+}
+
+#[cfg(test)]
+impl Prototypes {
+    pub(crate) fn frames(&self) -> Vec<Key> {
+        self.pool
+            .pages
+            .iter()
+            .map(|page| page.key.clone())
+            .collect()
+    }
+
+    pub(crate) fn scripts(&self, key: &Key) -> Option<Scripts> {
+        self.pool
+            .pages
+            .iter()
+            .find(|page| page.key == *key)
+            .map(|page| page.meta.scripts)
+    }
+}
+
+fn built(
+    result: Result<Entity<kg_webview::WebView>, String>,
+) -> (Option<Entity<kg_webview::WebView>>, Option<String>) {
+    match result {
+        Ok(view) => (Some(view), None),
+        Err(error) => (None, Some(crate::web_page::failure(&error))),
+    }
+}
+
+// Tests record the frame's state and build no native page, as the Browser tab does.
+#[cfg(test)]
+fn build(
+    _: &str,
+    _: &mut Window,
+    _: &mut App,
+) -> (Option<Entity<kg_webview::WebView>>, Option<String>) {
+    (None, None)
+}
+
+#[cfg(not(test))]
+fn build(
+    document: &str,
+    window: &mut Window,
+    cx: &mut App,
+) -> (Option<Entity<kg_webview::WebView>>, Option<String>) {
+    let html = document.to_owned();
+    let own = html.clone();
+    built(crate::web_page::open_view(
+        crate::web_page::WebSurfaceKind::Prototype,
+        window,
+        cx,
+        move |builder| {
+            builder
+                .with_html(html)
+                .with_navigation_handler(move |target| is_own_load(&target, &own))
+                .with_file_dialog(false)
+                .with_drag_drop(false)
+        },
+    ))
+}
+
+#[cfg(test)]
+mod tests;

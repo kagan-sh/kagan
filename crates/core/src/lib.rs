@@ -19,7 +19,6 @@ mod instructions;
 pub mod keymap;
 pub mod keys;
 mod lifecycle;
-pub mod local;
 mod plugin_folder;
 mod preview;
 mod private_data_folder;

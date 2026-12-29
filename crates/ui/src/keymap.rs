@@ -1,5 +1,6 @@
 mod ops;
 
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use kg_core::{PROGRAM_KEY, for_window, function_key, parse_chord};
@@ -71,17 +72,24 @@ pub(crate) async fn load_keymap(workspace: &WorkspaceHandle) -> Result<Keymap, O
     Ok(read.unwrap_or_default())
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "desktop client-local keymap file read"
+)]
 pub(crate) fn read_keymap_file(path: &Path) -> Result<Option<Keymap>, OpError> {
-    let bytes = match kg_core::local::read_file_limited(path, KEYMAP_MAX)? {
-        kg_core::local::LimitedRead::Missing => return Ok(None),
-        kg_core::local::LimitedRead::TooLarge => {
-            return Err(OpError::Invalid(format!(
-                "{} is larger than 64 KiB",
-                path.display()
-            )));
-        }
-        kg_core::local::LimitedRead::Bytes(bytes) => bytes,
+    let file = match std::fs::File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
     };
+    let mut bytes = Vec::new();
+    file.take(KEYMAP_MAX + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > KEYMAP_MAX {
+        return Err(OpError::Invalid(format!(
+            "{} is larger than 64 KiB",
+            path.display()
+        )));
+    }
     let text = String::from_utf8(bytes)
         .map_err(|_| OpError::Invalid(format!("{} is not text", path.display())))?;
     serde_json::from_str(&text)
@@ -89,16 +97,19 @@ pub(crate) fn read_keymap_file(path: &Path) -> Result<Option<Keymap>, OpError> {
         .map_err(|error| OpError::Invalid(format!("{} is not a keymap: {error}", path.display())))
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "desktop client-local keymap file write"
+)]
 pub(crate) fn write_keymap(path: &Path, keymap: &Keymap) -> Result<(), OpError> {
     let mut text = serde_json::to_string_pretty(keymap)?;
     text.push('\n');
     let mut temp = path.as_os_str().to_os_string();
     temp.push(".tmp");
     let temp = PathBuf::from(temp);
-    let written = kg_core::local::write_file(&temp, text.as_bytes())
-        .and_then(|()| kg_core::local::rename_file(&temp, path));
+    let written = std::fs::write(&temp, text).and_then(|()| std::fs::rename(&temp, path));
     if written.is_err() {
-        let _ = kg_core::local::remove_file(&temp);
+        let _ = std::fs::remove_file(&temp);
     }
     written.map_err(OpError::from)
 }

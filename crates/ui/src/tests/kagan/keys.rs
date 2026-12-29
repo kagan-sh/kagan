@@ -384,11 +384,11 @@ fn a_started_again_program_takes_the_size_the_open_window_fitted(cx: &mut TestAp
     cx.simulate_window_resize(window, size(px(1400.), px(900.)));
     cx.run_until_parked();
     wait_until(cx, |cx| {
-        let fitted_size = cx.update(|cx| screen_read::terminal_fitted(kagan.read(cx), cx));
-        fitted_size.is_some() && fitted_size != before
+        let fitted = cx.update(|cx| screen_read::terminal_fitted(kagan.read(cx), cx));
+        fitted.is_some() && fitted != before
     });
     cx.run_until_parked();
-    let fitted_size = cx.update(|cx| screen_read::terminal_fitted(kagan.read(cx), cx));
+    let fitted = cx.update(|cx| screen_read::terminal_fitted(kagan.read(cx), cx));
 
     let started = cx
         .update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::StartAgain { id: id.clone() }), cx));
@@ -396,13 +396,9 @@ fn a_started_again_program_takes_the_size_the_open_window_fitted(cx: &mut TestAp
     wait_until(cx, |cx| thread_status(cx, &id) == ThreadStatus::Active);
     let _ = std::fs::remove_file(&flag);
 
-    assert_ne!(
-        fitted_size,
-        Some((80, 24)),
-        "the window did not fit a new size"
-    );
+    assert_ne!(fitted, Some((80, 24)), "the window did not fit a new size");
     assert_eq!(
-        fitted_size,
+        fitted,
         Some(host_dimensions(cx, &id)),
         "the restarted program did not take the size the window fitted"
     );

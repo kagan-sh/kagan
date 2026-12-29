@@ -27,7 +27,7 @@ markdown = "=1.0.0"
 [features]
 default = ["desktop"]
 desktop = ["dep:kg-plugins", "dep:kg-webview", "kg-ui-shared/desktop"]
-test = []
+test = ["desktop"]
 
 [target.'cfg(target_os = "linux")'.dependencies]
 image = { version = "=0.25.10", default-features = false, features = ["png"] }

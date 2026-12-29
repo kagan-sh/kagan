@@ -1,6 +1,6 @@
 #![expect(
     clippy::disallowed_methods,
-    reason = "tests create temporary fixture files and run fixture programs"
+    reason = "temporary W0-B allowlist: UI filesystem and process call sites are cleaned up in W5"
 )]
 use super::*;
 use gpui::AppContext as _;

@@ -1,0 +1,454 @@
+use crate::kagan::commands::state::{
+    CommandList, Content, DeleteSavedPrompt, EditSavedPrompt, LayerNext, LayerPrevious, Mode,
+    NewSavedPrompt, OpenCommandList, OpenSavedPrompts, Run, SaveSavedPrompt, SavedPromptEnter,
+    SearchThreads, ShortcutSheet, StarSavedPrompt,
+};
+#[cfg(feature = "desktop")]
+use crate::kagan::dispatch;
+use crate::kagan::main_window;
+
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    Action, AnyElement, App, AppContext as _, Context, FocusHandle, Focusable as _,
+    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Styled as _, Task,
+    Window, div,
+};
+use kg_domain::WindowOp;
+use kg_kit::base::actions::Cancel;
+use kg_kit::component::command::CommandState;
+use kg_kit::component::input::{Escape, InputEvent, InputState};
+use kg_kit::component::{ActiveTheme as _, h_flex};
+
+use super::Kagan;
+use crate::design;
+use crate::theme::TypeScale as _;
+use crate::ui_observe::UiObserveExt as _;
+use crate::ui_registry::Facts;
+
+mod catalog;
+mod page;
+pub(crate) mod saved;
+mod search;
+mod sheet;
+pub(super) mod state;
+
+use catalog::{commands, holds, key_item, strokes};
+use page::{page, page_rows, search_row};
+
+#[cfg(test)]
+#[cfg(unix)]
+pub(crate) use search::found;
+
+impl Mode {
+    fn placeholder(self) -> &'static str {
+        match self {
+            Self::Commands => "Type a command",
+            Self::Threads => "Search threads…",
+            Self::Saved => "Search saved prompts",
+            Self::Sheet => "Type a name or a key",
+        }
+    }
+
+    fn search_name(self) -> &'static str {
+        match self {
+            Self::Commands => "Search commands",
+            Self::Threads => "Search threads",
+            Self::Saved => "Search saved prompts",
+            Self::Sheet => "Search keys",
+        }
+    }
+}
+
+pub(super) fn perform(op: WindowOp, cx: &mut App) {
+    let mode = match op {
+        WindowOp::SearchThreads => Mode::Threads,
+        WindowOp::SavedPrompts => Mode::Saved,
+        WindowOp::ShortcutSheet => Mode::Sheet,
+        _ => Mode::Commands,
+    };
+    let shown = super::show(cx);
+    cx.spawn(async move |cx| {
+        if shown.await.is_err() {
+            return;
+        }
+        cx.update(|cx| {
+            main_window::with_front(cx, |this, window, cx| this.open_commands(mode, window, cx));
+        });
+    })
+    .detach();
+}
+
+pub(super) fn open_list(_: &OpenCommandList, _: &mut Window, cx: &mut App) {
+    main_window::dispatch(WindowOp::CommandList, cx);
+}
+
+pub(super) fn open_sheet(_: &ShortcutSheet, _: &mut Window, cx: &mut App) {
+    main_window::dispatch(WindowOp::ShortcutSheet, cx);
+}
+
+pub(super) fn search_threads(_: &SearchThreads, _: &mut Window, cx: &mut App) {
+    main_window::dispatch(WindowOp::SearchThreads, cx);
+}
+
+pub(super) fn open_saved_prompts(_: &OpenSavedPrompts, _: &mut Window, cx: &mut App) {
+    main_window::dispatch(WindowOp::SavedPrompts, cx);
+}
+
+pub(super) fn welcome_hints(cx: &App) -> AnyElement {
+    let hints: Vec<String> = [
+        ("Command list", &OpenCommandList as &dyn Action),
+        ("All keys", &ShortcutSheet as &dyn Action),
+    ]
+    .into_iter()
+    .filter_map(|(label, action)| {
+        let keys = super::controls::bound_keys(action, cx);
+        (!keys.is_empty()).then(|| format!("{label} {keys}"))
+    })
+    .collect();
+    let text = hints.join(" · ");
+    h_flex()
+        .id("welcome-keys")
+        .ui_observe_as(Facts::label("Welcome keys", text.clone()))
+        .type_caption(cx)
+        .text_color(cx.theme().muted_foreground)
+        .child(text)
+        .into_any_element()
+}
+
+impl Kagan {
+    fn open_commands(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
+        let embeds = super::chat::shown_threads(None, cx);
+        let chats: Vec<_> = crate::kagan::chat::center::shown_chat(self)
+            .into_iter()
+            .chain(
+                embeds
+                    .iter()
+                    .filter_map(|thread| super::chat::boxed(thread, cx)),
+            )
+            .collect();
+        for chat in chats {
+            chat.update(cx, |chat, cx| chat.close_panels(window, cx));
+        }
+        let query = cx.new(|cx| InputState::new(window, cx).placeholder(mode.placeholder()));
+        let changes = cx.subscribe_in(&query, window, |this, _, event, window, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.query_changed(window, cx);
+            }
+        });
+        let list = match self.commands.take() {
+            Some(mut list) => {
+                list.mode = mode;
+                list.query = query;
+                list.changes = changes;
+                list.found.clear();
+                list.prompts.clear();
+                list.draft = None;
+                list.failed = None;
+                list.menu = None;
+                list.search = Task::ready(());
+                list.catalog = None;
+                list
+            }
+            None => CommandList {
+                state: cx.new(|cx| CommandState::new(window, cx)),
+                query,
+                changes,
+                mode,
+                back: window.focused(cx),
+                found: Vec::new(),
+                prompts: Vec::new(),
+                draft: None,
+                query_before: None,
+                failed: None,
+                search: Task::ready(()),
+                menu: None,
+                catalog: None,
+            },
+        };
+        window.focus(&list.query.read(cx).focus_handle(cx), cx);
+        if mode == Mode::Sheet {
+            list.state
+                .update(cx, |state, cx| state.set_selected_index(None, window, cx));
+        }
+        self.commands = Some(list);
+        if mode == Mode::Commands {
+            let keymap = crate::HostClient::global(cx).keymap(cx);
+            let groups = catalog::entries(self, "", &keymap, cx);
+            if let Some(list) = self.commands.as_mut() {
+                list.catalog = Some((String::new(), groups));
+            }
+        }
+        if mode == Mode::Saved {
+            self.search_saved("", window, cx);
+        }
+        if mode == Mode::Threads {
+            search::find_threads(self, "", window, cx);
+        }
+        cx.notify();
+    }
+
+    fn query_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(list) = self.commands.as_ref() else {
+            return;
+        };
+        let text = list.query.read(cx).value().to_string();
+        match list.mode {
+            Mode::Threads => search::find_threads(self, &text, window, cx),
+            Mode::Saved => self.search_saved(&text, window, cx),
+            Mode::Commands => {
+                let keymap = crate::HostClient::global(cx).keymap(cx);
+                let groups = catalog::entries(self, &text, &keymap, cx);
+                if let Some(list) = self.commands.as_mut() {
+                    list.catalog = Some((text, groups));
+                }
+                cx.notify();
+            }
+            Mode::Sheet => cx.notify(),
+        }
+    }
+
+    pub(super) fn close_commands(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<FocusHandle> {
+        let back = self
+            .commands
+            .take()?
+            .back
+            .unwrap_or_else(|| self.focus.clone());
+        window.focus(&back, cx);
+        cx.notify();
+        Some(back)
+    }
+
+    fn run_entry(&mut self, run: Run, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(back) = self.close_commands(window, cx) else {
+            return;
+        };
+        match run {
+            Run::Action(action) => window.defer(cx, move |window, cx| {
+                back.dispatch_action(action.as_ref(), window, cx);
+            }),
+            #[cfg(feature = "desktop")]
+            Run::Op(op) => dispatch::logged((*op).clone(), cx),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum EnterAction {
+    New,
+    Menu,
+    Back,
+    Cancel,
+    Save,
+}
+
+struct LayerKeys {
+    stops: Vec<FocusHandle>,
+    enter: Vec<(FocusHandle, EnterAction)>,
+}
+
+fn layer_keys(list: &CommandList, window: &mut Window, cx: &mut App) -> LayerKeys {
+    let field = list.query.read(cx).focus_handle(cx);
+    let entries: Vec<(FocusHandle, Option<EnterAction>)> = match (&list.mode, &list.draft) {
+        (Mode::Saved, Some(draft)) => {
+            let mut entries = vec![
+                (
+                    crate::design::tab_stop(window, cx, "saved-prompt-back-focus"),
+                    Some(EnterAction::Back),
+                ),
+                (draft.title.read(cx).focus_handle(cx), None),
+                (draft.body.read(cx).focus_handle(cx), None),
+                (
+                    crate::design::tab_stop(window, cx, "saved-prompt-cancel-focus"),
+                    Some(EnterAction::Cancel),
+                ),
+            ];
+            if list.draft_waiting(draft, cx).is_none() {
+                entries.push((
+                    crate::design::tab_stop(window, cx, "saved-prompt-save-focus"),
+                    Some(EnterAction::Save),
+                ));
+            }
+            entries
+        }
+        (Mode::Saved, None) => {
+            let mut entries = vec![
+                (
+                    crate::design::tab_stop(window, cx, "saved-prompt-new-focus"),
+                    Some(EnterAction::New),
+                ),
+                (field, None),
+            ];
+            if list.state.read(cx).selected_index().is_some() {
+                entries.push((
+                    crate::design::tab_stop(window, cx, "saved-prompt-menu-focus"),
+                    Some(EnterAction::Menu),
+                ));
+            }
+            entries
+        }
+        _ => vec![(field, None)],
+    };
+    let stops = entries.iter().map(|(handle, _)| handle.clone()).collect();
+    let enter = entries
+        .into_iter()
+        .filter_map(|(handle, action)| action.map(|action| (handle, action)))
+        .collect();
+    LayerKeys { stops, enter }
+}
+
+fn layer_card(id: &'static str, mode: Mode, cx: &mut Context<Kagan>) -> gpui::Stateful<gpui::Div> {
+    design::overlay::card(id, cx)
+        .key_context("CommandList")
+        .occlude()
+        .when(mode == Mode::Saved, |this| {
+            this.on_action(cx.listener(|this, _: &StarSavedPrompt, window, cx| {
+                this.star_selected(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &NewSavedPrompt, window, cx| {
+                this.new_saved(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &EditSavedPrompt, window, cx| {
+                this.edit_selected(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &DeleteSavedPrompt, window, cx| {
+                crate::kagan::person::with_person_action(|action| {
+                    this.delete_selected(action, window, cx);
+                });
+            }))
+            .on_action(cx.listener(|this, _: &SaveSavedPrompt, window, cx| {
+                this.save_draft(window, cx);
+            }))
+        })
+        .capture_action(cx.listener(|this, _: &Cancel, window, cx| {
+            this.back_out(window, cx);
+            cx.stop_propagation();
+        }))
+        .capture_action(cx.listener(|this, _: &Escape, window, cx| {
+            this.back_out(window, cx);
+            cx.stop_propagation();
+        }))
+        .on_mouse_down_out(
+            cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
+                if let Some(stack) = this.frame.bounds("toast-stack")
+                    && stack.contains(&event.position)
+                {
+                    return;
+                }
+                this.close_commands(window, cx);
+            }),
+        )
+}
+
+pub(super) fn layer(
+    kagan: &Kagan,
+    window: &mut Window,
+    cx: &mut Context<Kagan>,
+) -> Option<AnyElement> {
+    let list = kagan.commands.as_ref()?;
+    let this = cx.entity().downgrade();
+    let sheet = list.mode == Mode::Sheet;
+    let LayerKeys { stops, enter } = layer_keys(list, window, cx);
+    let enter_this = cx.entity().downgrade();
+    let content = match list.mode {
+        Mode::Commands => {
+            let (command, page) = commands(kagan, list, this, window, cx);
+            Content::List(Box::new(command), page)
+        }
+        Mode::Threads => {
+            let (command, page) = search::threads(kagan, list, this, cx);
+            Content::List(Box::new(command), page)
+        }
+        Mode::Saved => saved::view(list, &this, window, cx),
+        Mode::Sheet => {
+            let (command, page) = sheet::view(list, this, cx);
+            Content::List(Box::new(command), page)
+        }
+    };
+    let paged = matches!(content, Content::List(..));
+    let count = match &content {
+        Content::List(_, page) => *page,
+        Content::Draft(_) => 0,
+    };
+    let rows = list.state.clone();
+    let field = list.query.read(cx).focus_handle(cx);
+    let card = layer_card(
+        if sheet {
+            "shortcut-sheet"
+        } else {
+            "command-list"
+        },
+        list.mode,
+        cx,
+    )
+    .when(paged, move |card| {
+        card.capture_key_down(move |event: &KeyDownEvent, window, cx| {
+            let down = match event.keystroke.key.as_str() {
+                "pagedown" => true,
+                "pageup" => false,
+                _ => return,
+            };
+            cx.stop_propagation();
+            page(&rows, &field, count, down, window, cx);
+        })
+    })
+    .on_action({
+        let stops = stops.clone();
+        move |_: &LayerNext, window: &mut Window, cx: &mut App| {
+            super::focus_ring::step(&stops, false, window, cx);
+        }
+    })
+    .on_action(move |_: &LayerPrevious, window, cx| {
+        super::focus_ring::step(&stops, true, window, cx);
+    })
+    .on_action(
+        move |_: &SavedPromptEnter, window: &mut Window, cx: &mut App| {
+            let Some(focused) = window.focused(cx) else {
+                return;
+            };
+            let Some(action) = enter
+                .iter()
+                .find(|(handle, _)| *handle == focused)
+                .map(|(_, action)| *action)
+            else {
+                return;
+            };
+            cx.stop_propagation();
+            _ = enter_this.update(cx, |this, cx| match action {
+                EnterAction::New => this.new_saved(window, cx),
+                EnterAction::Menu => this.open_selected_menu(window, cx),
+                EnterAction::Back | EnterAction::Cancel => this.cancel_draft(window, cx),
+                EnterAction::Save => this.save_draft(window, cx),
+            });
+        },
+    )
+    .ui_container();
+    let body = match content {
+        Content::List(command, _) => (*command).into_any_element(),
+        Content::Draft(view) => view,
+    };
+    let body = if list.mode == Mode::Saved {
+        div()
+            .key_context(saved::CONTEXT)
+            .child(body)
+            .into_any_element()
+    } else {
+        body
+    };
+    let card = card.child(body);
+    let top = kg_kit::component::TITLE_BAR_HEIGHT;
+    Some(design::overlay::frame(card, top, cx))
+}
+
+#[cfg(test)]
+pub(crate) fn state(kagan: &Kagan) -> Option<gpui::Entity<CommandState>> {
+    kagan.commands.as_ref().map(|list| list.state.clone())
+}
+
+#[cfg(test)]
+pub(crate) fn search(kagan: &Kagan) -> Option<gpui::Entity<InputState>> {
+    kagan.commands.as_ref().map(|list| list.query.clone())
+}

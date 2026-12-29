@@ -1,0 +1,239 @@
+use crate::design::{self, SpaceScale as _, fixed};
+use crate::theme::{SpaceStep, TypeScale as _, space};
+use crate::ui_observe::UiObserveExt as _;
+use gpui::{
+    AnyElement, App, Context, IntoElement, ParentElement as _, SharedString, Styled as _, Window,
+    div, px,
+};
+use gpui::{InteractiveElement as _, StatefulInteractiveElement as _};
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::tooltip::Tooltip;
+use kg_kit::component::{h_flex, v_flex};
+
+use crate::kagan::Kagan;
+use crate::kagan::actions::{RetryBranches, UseProjectFolder, UseWorktreeFolder};
+use crate::kagan::controls::{dispatch, note};
+use crate::kagan::start::state::{BranchPick, Branches, StartFolder, base_label};
+use kg_domain::{BranchList, ProjectKind};
+use std::path::{Path, PathBuf};
+
+pub(super) fn shown_path(path: &Path) -> String {
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from);
+    match home.and_then(|home| {
+        path.strip_prefix(home)
+            .ok()
+            .map(|rest| Path::new("~").join(rest))
+    }) {
+        Some(short) => short.display().to_string(),
+        None => path.display().to_string(),
+    }
+}
+
+// A long path cut at a separator, keeping its last three segments. Home keeps its `~`, so the
+// person can still see that the folder is theirs, and the full path is in the tooltip.
+pub(crate) use kg_ui_shared::approval::short_path;
+
+// What the one sentence cannot say: a folder being read, the reason it could not be, or why
+// there is no worktree to offer.
+pub(super) fn folder_note(
+    kagan: &Kagan,
+    kind: Option<ProjectKind>,
+    cx: &App,
+) -> Option<AnyElement> {
+    if kagan.start.reuse.is_some() || kind != Some(ProjectKind::Standard) {
+        return None;
+    }
+    let muted = cx.theme().muted_foreground;
+    // The note explains the sentence above it, so its words share that sentence's spine.
+    let note = |text: String, cx: &App| {
+        h_flex()
+            .w_full()
+            .child(
+                div()
+                    .id("folder")
+                    .min_w_0()
+                    .ui_container()
+                    .aria_label(text.clone())
+                    .type_caption(cx)
+                    .text_color(muted)
+                    .child(text),
+            )
+            .into_any_element()
+    };
+    match &kagan.start.branches {
+        Branches::Failed(message) => {
+            let mut retry = design::Button::secondary("folder-retry", "Retry")
+                .on_click(dispatch(RetryBranches));
+            if kagan.start.starting {
+                retry = retry.disabled("Starting");
+            }
+            Some(
+                v_flex()
+                    .gap_sm(cx)
+                    .w_full()
+                    .items_center()
+                    .child(note(
+                        format!("Couldn’t read the git branches: {message}"),
+                        cx,
+                    ))
+                    .child(retry)
+                    .into_any_element(),
+            )
+        }
+        Branches::Loaded(branches) if branches.head.is_none() => Some(note(
+            "No git commit to start a worktree from, so the thread runs in the folder itself."
+                .to_owned(),
+            cx,
+        )),
+        Branches::Loading | Branches::Loaded(_) => None,
+    }
+}
+
+pub(super) fn folder_controls(
+    kagan: &Kagan,
+    kind: ProjectKind,
+    window: &mut Window,
+    cx: &mut Context<Kagan>,
+) -> Option<AnyElement> {
+    if kagan.start.reuse.is_some() || kind != ProjectKind::Standard {
+        return None;
+    }
+    let Branches::Loaded(branches) = &kagan.start.branches else {
+        return None;
+    };
+    branches.head.as_ref()?;
+    let muted = cx.theme().muted_foreground;
+    let chosen = kagan.chosen_folder();
+    let where_hint = if chosen == Some(StartFolder::Worktree) {
+        worktree_hint(kagan, branches, cx)
+    } else {
+        note(
+            "project-hint",
+            "Changes land in the project folder.",
+            muted,
+            cx,
+        )
+    };
+    let label = |id: &'static str, name: &'static str, cx: &App| {
+        div()
+            .id(id)
+            .ui_container()
+            .w(px(crate::design::FORM_LABEL))
+            .flex_shrink_0()
+            .type_caption(cx)
+            .text_color(muted)
+            .aria_label(name)
+            .child(name)
+    };
+    let control = |child: AnyElement| div().flex_1().min_w_0().child(child);
+    Some(
+        v_flex()
+            .w_full()
+            .gap(px(space(SpaceStep::Sm, cx)))
+            .items_start()
+            .child(
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .gap(px(space(SpaceStep::Md, cx)))
+                    .child(label("folder-caption", "Runs in", cx))
+                    .child(control(folder_toggles(kagan, chosen, window, cx))),
+            )
+            .child(
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .gap(px(space(SpaceStep::Md, cx)))
+                    .child(div().w(px(crate::design::FORM_LABEL)).flex_shrink_0())
+                    .child(control(kagan.branch_control(branches, window, cx))),
+            )
+            .child(
+                div()
+                    .pl(px(crate::design::FORM_LABEL + space(SpaceStep::Md, cx)))
+                    .w_full()
+                    .child(where_hint),
+            )
+            .into_any_element(),
+    )
+}
+
+// One line, cut at a separator so no segment is split, with the full path in the tooltip.
+fn worktree_hint(kagan: &Kagan, branches: &BranchList, cx: &App) -> AnyElement {
+    let base = match &kagan.start.pick {
+        BranchPick::Current => base_label(branches),
+        BranchPick::Named(name) | BranchPick::NewFrom(name) => name.clone(),
+    };
+    let root = kagan.start.worktree_root.clone();
+    let shown = short_path(&root);
+    let text = format!("New folder on a branch from {base}, in {shown}");
+    let tip = root;
+    h_flex()
+        .id("worktree-hint")
+        .ui_container()
+        .w_full()
+        .min_w_0()
+        .whitespace_nowrap()
+        .type_caption(cx)
+        .text_color(cx.theme().muted_foreground)
+        .aria_label(text)
+        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+        .child(
+            div()
+                .flex_shrink_0()
+                .child(format!("New folder on a branch from {base}, in ")),
+        )
+        .child(
+            div()
+                .id("worktree-root")
+                .min_w_0()
+                .text_ellipsis()
+                .child(shown),
+        )
+        .into_any_element()
+}
+
+// The two segments are one row, drawn by the shared segmented choice.
+pub(super) fn folder_toggles(
+    kagan: &Kagan,
+    chosen: Option<StartFolder>,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let starting = kagan.start.starting;
+    // The Project folder half names the branch the agent will write to.
+    let branch = match &kagan.start.branches {
+        Branches::Loaded(list) => list.current.clone().map(SharedString::from),
+        Branches::Loading | Branches::Failed(_) => None,
+    };
+    let project = crate::design::Segment::new(
+        "folder-project",
+        "Project folder",
+        chosen == Some(StartFolder::Project),
+        move |_, window, cx| {
+            window.dispatch_action(Box::new(UseProjectFolder), cx);
+        },
+    )
+    .disabled(starting);
+    let project = match branch {
+        Some(branch) => project.detail(branch),
+        None => project,
+    };
+    crate::design::Segmented::new("folder-segments", "Runs in")
+        .full_width()
+        .height(fixed::FORM_CONTROL_HEIGHT)
+        .segment(project)
+        .segment(
+            crate::design::Segment::new(
+                "folder-worktree",
+                "New worktree",
+                chosen == Some(StartFolder::Worktree),
+                move |_, window, cx| {
+                    window.dispatch_action(Box::new(UseWorktreeFolder), cx);
+                },
+            )
+            .disabled(starting),
+        )
+        .render(window, cx)
+}

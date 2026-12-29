@@ -341,9 +341,17 @@ impl HostClient {
             return;
         }
         let client = remote.client.clone();
+        let remote = Rc::clone(remote);
         let thread_id = thread_id.clone();
+        let watched = (thread_id.clone(), terminal);
         cx.spawn(async move |_| {
-            let _ = client.subscribe_terminal(thread_id, terminal).await;
+            if client
+                .subscribe_terminal(thread_id, terminal)
+                .await
+                .is_err()
+            {
+                remote.terminals.borrow_mut().remove(&watched);
+            }
         })
         .detach();
     }

@@ -1,4 +1,3 @@
-use std::ffi::OsStr;
 use std::io;
 use std::io::Read as _;
 use std::process::{Command, Stdio};
@@ -21,22 +20,6 @@ pub struct Captured {
 /// `stop` returns true first (`Interrupted`).
 pub fn capture(command: Command, limit: Duration, stop: impl Fn() -> bool) -> io::Result<Captured> {
     run(command, Stdio::null(), limit, stop)
-}
-
-/// Runs `program` with `args` in an owned process tree, killing it after `limit` or when `stop`
-/// returns true.
-///
-/// # Errors
-/// As [`capture`].
-pub fn capture_args(
-    program: &OsStr,
-    args: &[&str],
-    limit: Duration,
-    stop: impl Fn() -> bool,
-) -> io::Result<Captured> {
-    let mut command = Command::new(program);
-    command.args(args);
-    capture(command, limit, stop)
 }
 
 /// Like `capture`, with `input` as the program's standard input. The input is written to a file

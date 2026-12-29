@@ -1,0 +1,326 @@
+use crate::kagan::preview::state::{Content, Preview, Scripts};
+use std::sync::Arc;
+
+use gpui::{
+    App, AppContext as _, Context, FocusHandle, Image, ImageFormat, PathPromptOptions,
+    ScrollHandle, Task, Window,
+};
+use kg_domain::{Op, OpError, OpResult, PreviewImageFormat, PreviewKind, PreviewOp, ThreadId};
+
+use super::Kagan;
+use super::ThreadKey;
+use super::controls::picked_path;
+
+mod render;
+pub(crate) mod state;
+
+struct Expect {
+    generation: u64,
+    thread: Option<ThreadId>,
+    path: String,
+}
+
+impl Kagan {
+    pub(super) fn preview_file(
+        &mut self,
+        _: &crate::kagan::actions::Preview,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.screen.review().is_some() {
+            self.preview_review(window, cx);
+            return;
+        }
+        if self.shown_thread(cx).is_none() {
+            self.note = Some("Open a thread to preview a file.".into());
+            cx.notify();
+            return;
+        }
+        Self::pick_preview(window, cx);
+    }
+
+    pub(super) fn preview_review(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(review) = self.screen.review() {
+            let (thread, path) = (Some(review.thread.clone()), review.path.clone());
+            self.show_preview(thread, path, window, cx);
+        }
+    }
+
+    fn pick_preview(window: &mut Window, cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Preview a file".into()),
+        });
+        let handle = window.window_handle();
+        cx.spawn(async move |this, cx| {
+            if let Some(path) = picked_path(picked).await {
+                _ = cx.update_window(handle, |_, window, cx| {
+                    _ = this.update(cx, |this, cx| {
+                        this.show_preview(None, path.display().to_string(), window, cx);
+                    });
+                });
+            }
+        })
+        .detach();
+    }
+
+    pub(super) fn refresh_preview_folder(&mut self, cx: &mut Context<Self>) {
+        let Some(preview) = self.tabs.preview.as_ref() else {
+            return;
+        };
+        let Some(key) = preview.key.clone() else {
+            return;
+        };
+        let Some(current) = self.shown_key(cx) else {
+            return;
+        };
+        if current == key || current.thread != key.thread {
+            return;
+        }
+        let Some(preview) = self.tabs.preview.as_mut() else {
+            return;
+        };
+        preview.key = Some(current);
+        #[cfg(feature = "desktop")]
+        if matches!(preview.content, Some(Content::Prototype(_))) {
+            return;
+        }
+        preview.content = None;
+        preview.image = None;
+        preview.notice = None;
+        self.load_preview(cx);
+    }
+
+    pub(crate) fn show_preview(
+        &mut self,
+        thread: Option<ThreadId>,
+        path: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.shown_thread(cx).is_none() {
+            self.note = Some("Open a thread to preview a file.".into());
+            cx.notify();
+            return;
+        }
+        self.note = None;
+        let key = self
+            .shown_key(cx)
+            .filter(|key| thread.as_ref() == Some(&key.thread));
+        self.tabs.preview = Some(Preview::new(key, thread, path, None, window, cx));
+        self.show_right_tab(super::right::Tab::Preview, window, cx);
+        self.load_preview(cx);
+    }
+
+    // The Preview tab shows a page from a reply's `prototype` fence, with no file behind it.
+    #[cfg(feature = "desktop")]
+    pub(crate) fn show_prototype(
+        &mut self,
+        text: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.shown_thread(cx).is_none() {
+            self.note = Some("Open a thread to preview a prototype.".into());
+            cx.notify();
+            return;
+        }
+        self.note = None;
+        let key = self.shown_key(cx);
+        self.tabs.preview = Some(Preview::new(
+            key,
+            self.shown_thread(cx),
+            "Prototype".to_owned(),
+            Some(Content::Prototype(text)),
+            window,
+            cx,
+        ));
+        self.show_right_tab(super::right::Tab::Preview, window, cx);
+    }
+
+    // The person's press: the next render rebuilds the page with its own inline script allowed,
+    // and the header says `Runs script` instead of offering the press again.
+    pub(super) fn run_preview_scripts(&mut self, cx: &mut Context<Self>) {
+        let Some(preview) = self.tabs.preview.as_mut() else {
+            return;
+        };
+        if preview.scripts == Scripts::Run {
+            return;
+        }
+        preview.scripts = Scripts::Run;
+        cx.notify();
+    }
+
+    pub(super) fn close_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.tabs.preview = None;
+        if self.right.tab.as_ref() == Some(&super::right::Tab::Preview) {
+            self.right.tab = crate::kagan::right::tab::default_right_tab(self, cx);
+        }
+        crate::kagan::right::tab::focus_right_tab(self, window, cx);
+        cx.notify();
+    }
+
+    fn load_preview(&mut self, cx: &mut Context<Self>) {
+        let Some(preview) = self.tabs.preview.as_mut() else {
+            return;
+        };
+        preview.loading = true;
+        preview.generation = preview.generation.wrapping_add(1);
+        let expect = Expect {
+            generation: preview.generation,
+            thread: preview.thread.clone(),
+            path: preview.path.clone(),
+        };
+        let op = Op::Preview(PreviewOp::Show {
+            thread_id: expect.thread.clone(),
+            path: expect.path.clone(),
+        });
+        let shown = crate::kagan::dispatch::send(op, cx);
+        let handle = preview.window;
+        let load = cx.spawn(async move |this, cx| {
+            let shown = shown.await;
+            _ = cx.update_window(handle, |_, _, cx| {
+                _ = this.update(cx, |this, cx| {
+                    this.apply_preview(&expect, shown, cx);
+                });
+            });
+        });
+        if let Some(preview) = self.tabs.preview.as_mut() {
+            preview.load = load;
+        }
+    }
+
+    fn apply_preview(
+        &mut self,
+        expect: &Expect,
+        shown: Result<OpResult, OpError>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(preview) = self.tabs.preview.as_mut() else {
+            return;
+        };
+        if preview.generation != expect.generation
+            || preview.thread != expect.thread
+            || preview.path != expect.path
+        {
+            return;
+        }
+        preview.loading = false;
+        preview.image = None;
+        match shown {
+            Ok(OpResult::Preview(file)) => {
+                preview.path.clone_from(&file.path);
+                preview.notice = None;
+                preview.content = Some(Content::File(file));
+                self.load_image(expect.generation, cx);
+            }
+            Ok(_) => {
+                // Dispatch answers this Op with Preview, so any other result is a bug.
+                preview.notice = Some("Could not read this file.".into());
+            }
+            Err(error) => {
+                preview.notice = Some(format!("Could not read this file: {error}").into());
+            }
+        }
+        cx.notify();
+    }
+
+    fn load_image(&mut self, generation: u64, cx: &mut Context<Self>) {
+        let Some(preview) = self.tabs.preview.as_ref() else {
+            return;
+        };
+        let Some(Content::File(file)) = preview.content.as_ref() else {
+            return;
+        };
+        let PreviewKind::Image { format, .. } = &file.kind else {
+            return;
+        };
+        let (format, handle, thread, path) = (
+            *format,
+            preview.window,
+            preview.thread.clone(),
+            file.path.clone(),
+        );
+        let op = Op::Preview(PreviewOp::Image {
+            thread_id: thread,
+            path,
+        });
+        let sent = crate::kagan::dispatch::send(op, cx);
+        let load = cx.spawn(async move |this, cx| {
+            let image = match sent.await {
+                Ok(OpResult::PreviewImage { format: got, bytes }) if got == format => {
+                    Some(Arc::new(Image::from_bytes(image_format(got), bytes)))
+                }
+                _ => None,
+            };
+            _ = cx.update_window(handle, |_, _, cx| {
+                _ = this.update(cx, |this, cx| {
+                    this.apply_image(generation, image, cx);
+                });
+            });
+        });
+        if let Some(preview) = self.tabs.preview.as_mut() {
+            preview.read = load;
+        }
+    }
+
+    fn apply_image(&mut self, generation: u64, image: Option<Arc<Image>>, cx: &mut Context<Self>) {
+        let Some(preview) = self.tabs.preview.as_mut() else {
+            return;
+        };
+        if preview.generation != generation {
+            return;
+        }
+        if image.is_none() {
+            preview.notice = Some("Could not read this image.".into());
+        }
+        preview.image = image;
+        cx.notify();
+    }
+}
+
+fn image_format(format: PreviewImageFormat) -> ImageFormat {
+    match format {
+        PreviewImageFormat::Png => ImageFormat::Png,
+        PreviewImageFormat::Jpeg => ImageFormat::Jpeg,
+    }
+}
+
+impl Preview {
+    fn new(
+        key: Option<ThreadKey>,
+        thread: Option<ThreadId>,
+        path: String,
+        content: Option<Content>,
+        window: &Window,
+        cx: &App,
+    ) -> Self {
+        Self {
+            key,
+            thread,
+            path,
+            content,
+            image: None,
+            notice: None,
+            loading: false,
+            scripts: Scripts::Inert,
+            generation: 0,
+            load: Task::ready(()),
+            read: Task::ready(()),
+            focus: cx.focus_handle(),
+            scripts_focus: cx.focus_handle(),
+            scroll: ScrollHandle::new(),
+            window: window.window_handle(),
+        }
+    }
+
+    pub(super) fn holds_focus(&self, window: &Window, cx: &App) -> bool {
+        self.focus.contains_focused(window, cx)
+    }
+
+    pub(super) fn focus_handle(&self) -> FocusHandle {
+        self.focus.clone()
+    }
+}

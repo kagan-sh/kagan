@@ -35,19 +35,30 @@ pub(super) fn spawn(dir: PathBuf, cx: &mut Context<ThemeState>) -> Task<()> {
     })
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "desktop client-local theme watcher reads the user theme folder"
+)]
 fn snapshot(dir: &Path) -> BTreeMap<OsString, Stamp> {
-    let Ok(entries) = kg_core::local::read_dir_entries(dir) else {
+    let Ok(entries) = std::fs::read_dir(dir) else {
         return BTreeMap::new();
     };
     entries
-        .into_iter()
-        .filter(|entry| entry.path.extension().is_some_and(|ext| ext == "json"))
-        .map(|entry| (entry.name, (entry.len, entry.modified)))
+        .flatten()
+        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "json"))
+        .filter_map(|entry| {
+            let meta = entry.metadata().ok()?;
+            Some((entry.file_name(), (meta.len(), meta.modified().ok())))
+        })
         .collect()
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "desktop client-local theme watcher reads the user theme folder"
+)]
 pub(crate) fn file_stamp(path: &Path) -> Option<Stamp> {
-    let meta = kg_core::local::file_meta(path).ok()?;
+    let meta = std::fs::metadata(path).ok()?;
     Some((meta.len(), meta.modified().ok()))
 }
 
@@ -56,11 +67,15 @@ async fn reload_user(this: &WeakEntity<ThemeState>, dir: PathBuf, cx: &mut Async
     this.update(cx, |this, cx| this.set_user(user, cx)).ok()
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "desktop client-local theme watcher reads the user theme folder"
+)]
 pub(super) fn read_user(dir: &Path) -> Vec<CatalogEntry> {
     let mut user = Vec::new();
-    if let Ok(entries) = kg_core::local::read_dir_entries(dir) {
-        for entry in entries {
-            let path = entry.path;
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
             if path.extension().is_none_or(|ext| ext != "json") {
                 continue;
             }

@@ -6,9 +6,9 @@ use crate::tests::kagan::{
     click, focused_of, label, open, open_settings, role_of, shows, value_of, wait_until,
 };
 
-// The serif face is one design-layer style: its callers sit in one window file.
+// The serif face is one design-layer style: five product callers.
 #[test]
-fn the_serif_style_has_its_callers() {
+fn the_serif_style_has_its_five_callers() {
     fn scan(dir: &Path, root: &Path, prefix: &str, users: &mut Vec<String>) {
         for entry in std::fs::read_dir(dir).expect("the UI source tree reads") {
             let path = entry.expect("a source entry").path();
@@ -47,7 +47,13 @@ fn the_serif_style_has_its_callers() {
     users.sort();
     assert_eq!(
         users,
-        ["about.rs", "kagan/mod.rs", "ui-shared/design/page.rs"],
+        [
+            "about.rs",
+            "kagan/shown/view.rs",
+            "kagan/start/project.rs",
+            "kagan/start/render.rs",
+            "ui-shared/design/page.rs"
+        ],
         "the serif style is drawn outside its callers"
     );
 }

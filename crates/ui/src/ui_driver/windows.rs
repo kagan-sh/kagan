@@ -15,6 +15,10 @@ pub(super) fn hwnd(window: &Window) -> Result<isize, OpError> {
     }
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "desktop client-local Windows capture writes the screenshot file"
+)]
 pub(super) fn capture(target: isize, path: &Path) -> Result<(), OpError> {
     let hwnd = HWND(target as _);
     let (window, crop) = window_bounds(hwnd)?;
@@ -29,7 +33,7 @@ pub(super) fn capture(target: isize, path: &Path) -> Result<(), OpError> {
     let image =
         image::imageops::crop_imm(&full, crop.x, crop.y, crop.width, crop.height).to_image();
     if let Some(parent) = path.parent() {
-        kg_core::local::create_dir_all(parent)?;
+        std::fs::create_dir_all(parent)?;
     }
     image
         .save(path)

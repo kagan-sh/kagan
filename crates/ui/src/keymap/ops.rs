@@ -173,6 +173,10 @@ async fn import(handle: &WorkspaceHandle, file: Option<PathBuf>, force: bool) ->
     Ok(OpResult::Warnings(diff))
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "desktop client-local keymap import reads the chosen JSON file"
+)]
 async fn read_import(path: &Path, runtime: &Runtime) -> Result<String> {
     let path = path.to_owned();
     runtime
@@ -182,7 +186,9 @@ async fn read_import(path: &Path, runtime: &Runtime) -> Result<String> {
                 std::io::stdin().read_to_string(&mut text)?;
                 return Ok(text);
             }
-            Ok(kg_core::local::read_text_file(&path)?)
+            let mut text = String::new();
+            std::fs::File::open(&path)?.read_to_string(&mut text)?;
+            Ok(text)
         })
         .await
 }

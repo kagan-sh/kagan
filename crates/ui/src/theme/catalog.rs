@@ -587,6 +587,11 @@ pub(crate) fn follow_plugins(cx: &mut App) {
 }
 
 #[cfg(feature = "desktop")]
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "desktop client-local theme folder creates the copied theme file"
+)]
 pub(crate) fn new_theme(
     id: &str,
     from: Option<&str>,
@@ -602,13 +607,18 @@ pub(crate) fn new_theme(
     cx.background_spawn(async move {
         let mut text = serde_json::to_vec_pretty(&file)?;
         text.push(b'\n');
-        kg_core::local::create_dir_all(&dir)?;
-        kg_core::local::write_new_file(&path, &text).map_err(|error| match error.kind() {
-            std::io::ErrorKind::AlreadyExists => {
-                OpError::Invalid(format!("{} already exists", path.display()))
-            }
-            _ => error.into(),
-        })?;
+        std::fs::create_dir_all(&dir)?;
+        let mut out = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .map_err(|error| match error.kind() {
+                std::io::ErrorKind::AlreadyExists => {
+                    OpError::Invalid(format!("{} already exists", path.display()))
+                }
+                _ => error.into(),
+            })?;
+        std::io::Write::write_all(&mut out, &text)?;
         Ok(OpResult::Files(vec![path]))
     })
 }
