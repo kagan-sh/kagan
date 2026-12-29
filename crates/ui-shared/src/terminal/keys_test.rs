@@ -1,63 +1,10 @@
-use gpui::{Keystroke, Modifiers};
+use gpui::Keystroke;
 use kg_domain::KeyPlatform;
 
 use super::{bytes, bytes_on};
 
 fn parse_key(source: &str) -> Result<Keystroke, String> {
-    let mut modifiers = Modifiers::default();
-    let mut key = None;
-    let mut key_char = None;
-    let mut components = source.split('-').peekable();
-    while let Some(component) = components.next() {
-        match component.to_ascii_lowercase().as_str() {
-            "ctrl" => {
-                modifiers.control = true;
-                continue;
-            }
-            "alt" => {
-                modifiers.alt = true;
-                continue;
-            }
-            "shift" => {
-                modifiers.shift = true;
-                continue;
-            }
-            "fn" => {
-                modifiers.function = true;
-                continue;
-            }
-            "cmd" | "super" | "win" => {
-                modifiers.platform = true;
-                continue;
-            }
-            _ => {}
-        }
-        let mut key_str = component.to_string();
-        if let Some(next) = components.peek() {
-            if next.is_empty() && source.ends_with('-') {
-                key = Some("-".to_owned());
-                break;
-            }
-            if next.len() > 1 && next.starts_with('>') {
-                key = Some(key_str);
-                key_char = Some(next[1..].to_owned());
-                components.next();
-                continue;
-            }
-            return Err(format!("invalid keystroke {source}"));
-        }
-        if component.len() == 1 && component.as_bytes()[0].is_ascii_uppercase() {
-            modifiers.shift = true;
-        }
-        key_str.make_ascii_lowercase();
-        key = Some(key_str);
-    }
-    let key = key.ok_or_else(|| format!("missing key in {source}"))?;
-    Ok(Keystroke {
-        modifiers,
-        key,
-        key_char,
-    })
+    Keystroke::parse(source).map_err(|error| error.to_string())
 }
 
 fn sent(key: &str) -> Option<String> {
