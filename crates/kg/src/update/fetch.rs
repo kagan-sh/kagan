@@ -82,8 +82,8 @@ fn checked_url(url: &str) -> Result<url::Url, UpdateError> {
     Ok(parsed)
 }
 
-fn request() -> kg_core::http::Request<'static> {
-    kg_core::http::Request {
+fn request() -> kg_plugins::http::Request<'static> {
+    kg_plugins::http::Request {
         headers: &[],
         method: "GET",
         body: &[],
@@ -91,23 +91,23 @@ fn request() -> kg_core::http::Request<'static> {
         connect_timeout: Duration::from_secs(15),
         stall_timeout: None,
         limit: LIMIT,
-        redirects: kg_core::http::Redirects::Follow {
+        redirects: kg_plugins::http::Redirects::Follow {
             max: 10,
             allowed: Box::new(|url, _| https_or_test_loopback(url)),
         },
         cancel: None,
-        proxy: kg_core::http::Proxy::System,
+        proxy: kg_plugins::http::Proxy::System,
         resolve: None,
     }
 }
 
 pub(super) fn get(url: &str) -> Result<Vec<u8>, UpdateError> {
     let parsed = checked_url(url)?;
-    let response = kg_core::http::get(&parsed, &request()).map_err(|error| match error {
-        kg_core::http::HttpError::TooBig(_) => UpdateError::TooBig {
+    let response = kg_plugins::http::get(&parsed, &request()).map_err(|error| match error {
+        kg_plugins::http::HttpError::TooBig(_) => UpdateError::TooBig {
             url: url.to_owned(),
         },
-        kg_core::http::HttpError::Body(reason) => UpdateError::Download {
+        kg_plugins::http::HttpError::Body(reason) => UpdateError::Download {
             url: url.to_owned(),
             reason,
         },
@@ -137,19 +137,19 @@ pub(super) fn verified_download(
         .verify_stream(&signature)
         .map_err(|_| UpdateError::Mismatch)?;
     let parsed = checked_url(url)?;
-    kg_core::http::download(&parsed, &request(), None, |chunk| {
+    kg_plugins::http::download(&parsed, &request(), None, |chunk| {
         verifier.update(chunk);
         sink(chunk)
     })
     .map_err(|error| match error {
-        kg_core::http::HttpError::TooBig(_) => UpdateError::TooBig {
+        kg_plugins::http::HttpError::TooBig(_) => UpdateError::TooBig {
             url: url.to_owned(),
         },
-        kg_core::http::HttpError::Status(status) => UpdateError::Reach {
+        kg_plugins::http::HttpError::Status(status) => UpdateError::Reach {
             url: url.to_owned(),
             reason: format!("HTTP status {status}"),
         },
-        kg_core::http::HttpError::Body(reason) | kg_core::http::HttpError::Sink(reason) => {
+        kg_plugins::http::HttpError::Body(reason) | kg_plugins::http::HttpError::Sink(reason) => {
             UpdateError::Download {
                 url: url.to_owned(),
                 reason,
@@ -195,12 +195,12 @@ mod tests {
 
     #[test]
     fn update_requests_use_the_system_proxy() {
-        assert!(matches!(request().proxy, kg_core::http::Proxy::System));
+        assert!(matches!(request().proxy, kg_plugins::http::Proxy::System));
     }
 
     #[test]
     fn a_verified_download_streams_to_the_sink() {
-        let reply = kg_core::http::TestReply {
+        let reply = kg_plugins::http::TestReply {
             status: 200,
             headers: Vec::new(),
             body: b"payload".to_vec(),
@@ -211,7 +211,7 @@ mod tests {
         let signature = minisign::sign(None, &pair.sk, signed.as_slice(), None, None).unwrap();
         let signature = kg_domain::base64::encode(signature.to_string().as_bytes());
         let mut written = Vec::new();
-        kg_core::http::with_test_responder(
+        kg_plugins::http::with_test_responder(
             move |_| Ok(reply.clone()),
             || {
                 verified_download(

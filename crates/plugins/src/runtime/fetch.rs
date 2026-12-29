@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use kg_core::http::{self, Redirects, Request as HttpRequest};
+use crate::http::{self, Redirects, Request as HttpRequest};
 use kg_script::HostModules;
 use url::Url;
 

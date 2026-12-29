@@ -4141,7 +4141,6 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.24",
  "tokio",
- "ureq",
  "url",
  "uuid",
 ]
@@ -4203,6 +4202,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.24",
  "tokio",
+ "ureq",
  "url",
  "windows-native-keyring-store",
  "windows-sys 0.101.0",

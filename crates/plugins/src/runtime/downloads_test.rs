@@ -4,8 +4,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use super::*;
+use crate::http::{HttpError, TestReply};
 use crate::runtime::net::with_lookup;
-use kg_core::http::{HttpError, TestReply};
 
 const PUBLIC: [u8; 4] = [93, 184, 216, 34];
 
@@ -72,7 +72,7 @@ where
     L: Fn(&str, u16) -> std::io::Result<Vec<IpAddr>> + 'static,
 {
     with_lookup(lookup, || {
-        kg_core::http::with_test_responder(responder, || {
+        crate::http::with_test_responder(responder, || {
             execute(
                 job.root,
                 job.grants,
@@ -257,7 +257,7 @@ fn download_passes_its_options_to_the_http_client() {
     assert_eq!(request.stall_timeout, Some(Duration::from_secs(60)));
     assert_eq!(request.limit, 1024);
     assert!(request.cancel.is_some());
-    assert_eq!(request.proxy, kg_core::http::Proxy::Refuse);
+    assert_eq!(request.proxy, crate::http::Proxy::Refuse);
 }
 
 #[test]

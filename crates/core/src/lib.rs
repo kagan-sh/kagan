@@ -14,7 +14,6 @@ mod dispatch;
 mod end;
 mod environment;
 mod host;
-pub mod http;
 mod instructions;
 pub mod keymap;
 pub mod keys;
