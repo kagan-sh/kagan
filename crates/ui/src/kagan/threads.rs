@@ -90,9 +90,18 @@ impl Kagan {
             self.open_thread = None;
             return;
         }
-        self.open_thread = HostClient::global(cx)
+        if let Some(thread) = HostClient::global(cx)
             .thread(&id, cx)
-            .filter(|thread| thread.visibility == kg_domain::Visibility::Visible);
+            .filter(|thread| thread.visibility == kg_domain::Visibility::Visible)
+        {
+            self.open_thread = Some(thread);
+        } else if self
+            .open_thread
+            .as_ref()
+            .is_none_or(|thread| thread.id != id)
+        {
+            self.open_thread = None;
+        }
     }
 
     pub(super) fn waited(&mut self, id: &ThreadId, window: &mut Window, cx: &mut Context<Self>) {

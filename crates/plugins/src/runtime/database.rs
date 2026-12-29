@@ -67,7 +67,7 @@ const QUERY_TIME: Duration = Duration::from_millis(500);
 const MAX_ROWS: usize = 10_000;
 const MAX_RESULT_BYTES: usize = 4 * 1024 * 1024;
 const LIMITS: [(Limit, i32); 8] = [
-    (Limit::SQLITE_LIMIT_LENGTH, 8 * 1024 * 1024),
+    (Limit::SQLITE_LIMIT_LENGTH, 1024 * 1024),
     (Limit::SQLITE_LIMIT_SQL_LENGTH, 256 * 1024),
     (Limit::SQLITE_LIMIT_COLUMN, 64),
     (Limit::SQLITE_LIMIT_EXPR_DEPTH, 100),
@@ -180,7 +180,7 @@ fn execute(path: &Path, request: Request) -> Result<Value, HostError> {
                             Value::String(std::str::from_utf8(text).map_err(error)?.into())
                         }
                         ValueRef::Blob(bytes) => {
-                            add_result_bytes(&mut result_bytes, bytes.len().saturating_mul(4))?;
+                            add_result_bytes(&mut result_bytes, bytes.len().saturating_mul(24))?;
                             json!(bytes)
                         }
                     };

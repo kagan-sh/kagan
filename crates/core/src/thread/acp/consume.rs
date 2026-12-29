@@ -462,7 +462,9 @@ async fn record(
             answer,
         } => permission(handle, id, tool, options, answer).await,
         AcpEvent::PermissionsCleared => withdraw_questions(handle, id).await,
-        AcpEvent::TurnDone { outcome, error } => turn_done(handle, id, outcome, error).await,
+        AcpEvent::TurnDone { outcome, error } => {
+            turn_done(handle, id, outcome, error, status).await
+        }
         AcpEvent::Cursor(cursor) => cursor_event(handle, id, cursor).await,
         AcpEvent::Ended { exit, error } => agent_ended(handle, id, exit, error).await,
     }
@@ -838,6 +840,7 @@ mod end {
         id: &ThreadId,
         outcome: TurnOutcome,
         error: Option<String>,
+        chunk_status: &super::ChunkStatus,
     ) -> Result<()> {
         let (status, open) =
             handle.read_thread(id, |thread| (thread.record.status, thread.turn.open()))?;
@@ -854,7 +857,10 @@ mod end {
         handle.hold(crate::workspace::Hold::TurnEnd).await;
         let ended = withdraw_questions(handle, id).await;
         let ended = match ended {
-            Ok(()) => waiting(handle, id.clone(), Some((outcome, tagged(outcome, error)))).await,
+            Ok(()) => {
+                let _writing = chunk_status.active();
+                waiting(handle, id.clone(), Some((outcome, tagged(outcome, error)))).await
+            }
             Err(error) => Err(error),
         };
         drop(ending);

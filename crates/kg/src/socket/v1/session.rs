@@ -427,15 +427,21 @@ impl Session {
         self.send_thread_event_locked(&mut threads, event)
     }
 
-    pub(super) fn finish_replay(&self, id: &ThreadId) {
+    pub(super) fn take_deferred_replay(&self, id: &ThreadId) -> Vec<Event> {
+        let mut threads = kg_process::lock(&self.threads);
+        if let Some(deferred) = threads.deferred.remove(id)
+            && !deferred.is_empty()
+        {
+            return deferred;
+        }
+        threads.replaying.remove(id);
+        Vec::new()
+    }
+
+    pub(super) fn abort_replay(&self, id: &ThreadId) {
         let mut threads = kg_process::lock(&self.threads);
         threads.replaying.remove(id);
-        let Some(deferred) = threads.deferred.remove(id) else {
-            return;
-        };
-        for event in deferred {
-            let _ = self.send_thread_event_locked(&mut threads, &event);
-        }
+        threads.deferred.remove(id);
     }
 
     pub(super) fn screen_subscribed(&self, thread_id: &ThreadId) -> bool {

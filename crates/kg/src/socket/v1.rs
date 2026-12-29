@@ -908,22 +908,32 @@ async fn control_frame(session: &Arc<Session>, host: &Arc<dyn Host>, frame: Clie
                         let replayed =
                             spawn_blocking(move || subscriber.replay_events(&requested, after))
                                 .await;
-                        match replayed {
-                            Ok(events) => {
-                                for event in events {
+                        if let Ok(events) = replayed {
+                            for event in events {
+                                if !wait_for_replay_window(session).await {
+                                    session.abort_replay(&thread_id);
+                                    return;
+                                }
+                                let _ = session.emit_replay_event(&event);
+                            }
+                            loop {
+                                let deferred = session.take_deferred_replay(&thread_id);
+                                if deferred.is_empty() {
+                                    break;
+                                }
+                                for event in deferred {
                                     if !wait_for_replay_window(session).await {
-                                        session.finish_replay(&thread_id);
+                                        session.abort_replay(&thread_id);
                                         return;
                                     }
                                     let _ = session.emit_replay_event(&event);
                                 }
                             }
-                            Err(_) => {
-                                let _ = session
-                                    .send(&HostFrame::Event(HostEvent::Lagged { skipped: 0 }));
-                            }
+                        } else {
+                            session.abort_replay(&thread_id);
+                            let _ =
+                                session.send(&HostFrame::Event(HostEvent::Lagged { skipped: 0 }));
                         }
-                        session.finish_replay(&thread_id);
                     }
                 }
             }

@@ -79,7 +79,7 @@ fn blob_results_are_capped_before_json_expansion() {
         }),
     )
     .unwrap_err();
-    assert!(large.to_string().contains("limit"), "{large}");
+    assert!(large.to_string().contains("too big"), "{large}");
     let cumulative = execute(
         &path,
         Request::Query(Statement {

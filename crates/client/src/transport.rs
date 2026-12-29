@@ -644,6 +644,19 @@ impl Supervisor {
                 thread_id,
                 terminal,
             } => {
+                let already_requested = self.pending.values().any(|item| {
+                    matches!(
+                        item,
+                        Outstanding::Grid {
+                            thread_id: pending_thread,
+                            terminal: pending_terminal,
+                            ..
+                        } if pending_thread == &thread_id && *pending_terminal == terminal
+                    )
+                });
+                if already_requested {
+                    return;
+                }
                 let id = self.inner.next_id();
                 if self.try_send(ClientFrame::Grid {
                     id,

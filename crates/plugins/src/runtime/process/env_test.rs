@@ -107,6 +107,7 @@ fn env_keys_match_regardless_of_case() {
             )
         })
         .collect();
+    #[cfg(windows)]
     let expected = [
         ("HOME", "home"),
         ("Home", "folded"),
@@ -114,6 +115,12 @@ fn env_keys_match_regardless_of_case() {
         ("Path", "folded-path"),
         ("XDG_RUNTIME_DIR", "xdg"),
         ("xdg_runtime_dir", "folded-xdg"),
+    ];
+    #[cfg(not(windows))]
+    let expected = [
+        ("HOME", "home"),
+        ("PATH", "path"),
+        ("XDG_RUNTIME_DIR", "xdg"),
     ];
     assert_eq!(
         kept,

@@ -16,7 +16,11 @@ use crate::runtime::error_kind::HostErrorKind;
 const MAX_ENV_VALUE: usize = 4096;
 
 fn env_key(key: &OsStr) -> String {
-    key.to_string_lossy().to_ascii_uppercase()
+    if cfg!(windows) {
+        key.to_string_lossy().to_ascii_uppercase()
+    } else {
+        key.to_string_lossy().into_owned()
+    }
 }
 
 fn env_allowed(key: &OsStr) -> bool {
@@ -80,7 +84,7 @@ fn leaks_token(key: &OsStr) -> bool {
         "_PROXY",
         "_KEY",
     ];
-    let key = env_key(key);
+    let key = key.to_string_lossy().to_ascii_uppercase();
     key == "SSH_AUTH_SOCK"
         || key == "KUBECONFIG"
         || key == "PGPASSWORD"
