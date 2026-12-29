@@ -1,6 +1,7 @@
-use super::{Kagan, Part};
+use super::state::{Part, now};
 use crate::design::geometry::pages;
 use crate::design::{self, SpaceStep, space};
+use crate::kagan::Kagan;
 use crate::kagan::actions::ToggleActivityLog;
 use crate::kagan::controls::{keys_text, tip};
 use crate::kagan::update;
@@ -126,14 +127,7 @@ fn log_door(
                     let (entries, scroll) = content.read_with(cx, |kagan, _| {
                         (kagan.activity.entries(), kagan.activity.scroll.clone())
                     });
-                    super::log::card(
-                        &entries,
-                        super::now(),
-                        &scroll,
-                        &content.downgrade(),
-                        window,
-                        cx,
-                    )
+                    super::log::card(&entries, now(), &scroll, &content.downgrade(), window, cx)
                 }),
         );
     h_flex()

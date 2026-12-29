@@ -6,6 +6,26 @@ use kg_domain::{ThreadId, Timestamp};
 use std::collections::BTreeMap;
 use std::collections::VecDeque;
 
+pub(in crate::kagan) const CONTEXT: &str = "ActivityStrip";
+pub(in crate::kagan::activity) const VISIBLE: usize = 8;
+
+#[derive(Clone, Copy)]
+pub(crate) enum Part {
+    Update,
+    Install,
+    Log,
+}
+
+pub(in crate::kagan) fn now() -> Timestamp {
+    Timestamp(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| {
+                i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+            }),
+    )
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::kagan) enum What {
     Finished,

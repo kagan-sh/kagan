@@ -8,7 +8,7 @@ use kg_kit::component::Icon;
 use kg_kit::component::menu::PopupMenu;
 
 use super::button::{Button, Kind};
-use crate::design::fixed;
+use crate::theme::fixed;
 
 type Pressed = dyn Fn(&ClickEvent, &mut Window, &mut App);
 type KeyDown = dyn Fn(&KeyDownEvent, &mut Window, &mut App);

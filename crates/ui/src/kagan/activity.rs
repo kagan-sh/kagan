@@ -25,10 +25,10 @@ pub(super) mod log;
 mod plugins;
 mod summary;
 
-pub(super) const CONTEXT: &str = "ActivityStrip";
+pub(crate) use state::Part;
+pub(super) use state::{CONTEXT, now};
 // What the log keeps and how many rows it shows before it scrolls.
 const KEEP: usize = 100;
-pub(super) const VISIBLE: usize = 8;
 
 impl Entry {
     fn thread(&self) -> Option<&ThreadId> {
@@ -47,14 +47,6 @@ impl Entry {
 
 fn control_focus(cx: &mut App) -> FocusHandle {
     cx.focus_handle().tab_stop(true)
-}
-
-/// The strip's own controls. Each keeps one focus handle, so Tab order and focus see the same one.
-#[derive(Clone, Copy)]
-pub(crate) enum Part {
-    Update,
-    Install,
-    Log,
 }
 
 impl Strip {
@@ -285,16 +277,6 @@ fn title_of(id: &ThreadId, cx: &App) -> String {
         .map(|thread| thread.title)
         .filter(|title| !title.is_empty())
         .unwrap_or_else(|| "Thread".into())
-}
-
-pub(super) fn now() -> Timestamp {
-    Timestamp(
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |since| {
-                i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
-            }),
-    )
 }
 
 pub(super) fn watch(cx: &mut Context<Kagan>) -> Subscription {

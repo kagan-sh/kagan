@@ -12,8 +12,8 @@ use kg_kit::component::spinner::Spinner;
 use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{ActiveTheme as _, Icon, Selectable, Sizable as _, Size};
 
-use crate::design::{ROW_ONE_LINE, control_height, control_label, fixed, space};
-use crate::theme::SpaceStep;
+use super::geometry::{ROW_ONE_LINE, control_label, tab_stop};
+use crate::theme::{SpaceStep, control_height, disabled_ink, fixed, space};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
@@ -258,7 +258,7 @@ fn style(kind: Kind, selected: bool, disabled: bool, cx: &App) -> Style {
         let fg = if kind == Kind::Secondary {
             t.muted_foreground.opacity(0.5)
         } else {
-            crate::design::disabled_ink(cx)
+            disabled_ink(cx)
         };
         return same(bg, bg, bg, fg, border);
     }
@@ -372,7 +372,7 @@ impl Button {
                 .text_ellipsis()
                 .ui_report_as(Facts::label(self.label.clone(), self.label.clone()));
             row = row.child(if disabled {
-                label.text_color(crate::design::disabled_ink(cx))
+                label.text_color(disabled_ink(cx))
             } else {
                 label
             });
@@ -471,9 +471,9 @@ impl Button {
     }
 
     fn focus_handle(&self, window: &mut Window, cx: &mut App) -> FocusHandle {
-        self.focus.clone().unwrap_or_else(|| {
-            crate::design::tab_stop(window, cx, ElementId::Name(self.id.clone()))
-        })
+        self.focus
+            .clone()
+            .unwrap_or_else(|| tab_stop(window, cx, ElementId::Name(self.id.clone())))
     }
 
     fn tracking(

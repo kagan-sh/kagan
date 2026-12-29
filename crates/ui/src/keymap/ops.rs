@@ -10,7 +10,7 @@ use kg_domain::{
     KEYMAP_VERSION, KeyContext, KeyPlatform, KeymapOp, OpError, OpResult, PluginKeymap,
 };
 
-use super::{
+use super::store::{
     collisions, fixed_collision, keymap_conflict, load_keymap, runtime, save_keymap, sequence,
     write_keymap,
 };

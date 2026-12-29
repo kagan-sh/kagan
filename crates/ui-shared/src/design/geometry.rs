@@ -1,3 +1,22 @@
+use gpui::{App, ElementId, FocusHandle, Window};
+
+pub const ROW_ONE_LINE: f32 = 28.;
+pub const ROW_TWO_LINE: f32 = 44.;
+
+pub fn tab_stop(window: &mut Window, cx: &mut App, key: impl Into<ElementId>) -> FocusHandle {
+    window
+        .use_keyed_state(key, cx, |_, cx| cx.focus_handle().tab_stop(true))
+        .read(cx)
+        .clone()
+}
+
+pub fn control_label(text: impl Into<gpui::SharedString>, cx: &gpui::App) -> gpui::Div {
+    use gpui::{ParentElement as _, Styled as _};
+    gpui::div()
+        .text_size(gpui::px(crate::theme::type_body(cx)))
+        .child(text.into())
+}
+
 pub mod chat {
     pub const BODY_MAX: f32 = 240.;
     pub const FILE_CHIP_MAX: f32 = 280.;

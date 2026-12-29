@@ -51,14 +51,7 @@ macro_rules! common_button_methods {
     };
 }
 
-use gpui::{App, ElementId, FocusHandle, Window};
-
-pub fn tab_stop(window: &mut Window, cx: &mut App, key: impl Into<ElementId>) -> FocusHandle {
-    window
-        .use_keyed_state(key, cx, |_, cx| cx.focus_handle().tab_stop(true))
-        .read(cx)
-        .clone()
-}
+pub use geometry::{ROW_ONE_LINE, ROW_TWO_LINE, control_label, tab_stop};
 
 pub mod alpha;
 pub use alpha::FAINT;
@@ -132,15 +125,6 @@ pub fn drawer_shadow(cx: &gpui::App) -> gpui::Hsla {
     token_color(base).opacity(alpha::DRAWER_SHADOW)
 }
 
-pub fn control_label(text: impl Into<gpui::SharedString>, cx: &gpui::App) -> gpui::Div {
-    use gpui::{ParentElement as _, Styled as _};
-    gpui::div()
-        .text_size(gpui::px(crate::theme::type_body(cx)))
-        .child(text.into())
-}
-
-pub const ROW_ONE_LINE: f32 = 28.;
-pub const ROW_TWO_LINE: f32 = 44.;
 pub const POWERS: usize = 5;
 
 pub mod prose {

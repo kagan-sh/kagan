@@ -17,9 +17,10 @@ use tokio::sync::{broadcast, mpsc, oneshot, watch};
 
 use crate::{
     error::ClientError,
+    events::{ClientInner, Command, EventStream},
     noise::{NoiseConfig, PairOutcome, StoredConfig},
     state::ClientState,
-    transport::{self, ClientInner, Command, EventStream},
+    transport,
 };
 
 const EVENT_CAPACITY: usize = 256;

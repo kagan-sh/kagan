@@ -251,8 +251,9 @@ mod behavior {
     use super::{accept_ik_session, empty_snapshot, read_wire_frame, write_wire_frame};
     use crate::{
         ClientError, NoiseClient, NoiseConfig,
+        policy::backoff_delay,
         state::{CachedGrid, ClientState},
-        transport::{MAX_OUTBOX, backoff_delay},
+        transport::MAX_OUTBOX,
     };
 
     const HOST_SEED: [u8; 32] = [7; 32];
