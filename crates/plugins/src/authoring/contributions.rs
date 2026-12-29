@@ -55,6 +55,10 @@ pub struct PanelContribution {
     pub placement: Placement,
     /// Whether the panel follows the shown thread.
     pub follows: Option<Follows>,
+    #[serde(default, rename = "store")]
+    _store: bool,
+    #[serde(default, rename = "replaces")]
+    _replaces: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -144,5 +148,18 @@ mod tests {
                 .unwrap();
         let error = contributions.check().unwrap_err();
         assert!(error.to_string().contains("needs a web page"), "{error}");
+    }
+
+    #[test]
+    fn legacy_panel_store_and_replaces_fields_are_accepted() {
+        let contributions: Contributions = serde_json::from_str(
+            r#"{"panels":[
+                {"id":"ed","title":"Editor","web":"ui/open.html","placement":"right","store":true},
+                {"id":"board","title":"Board","web":"ui/board.html","placement":"left","replaces":"threads"}
+            ]}"#,
+        )
+        .unwrap();
+        contributions.check().unwrap();
+        assert_eq!(contributions.panels.len(), 2);
     }
 }

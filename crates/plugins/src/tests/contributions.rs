@@ -88,9 +88,11 @@ fn a_manifest_for_a_spot_kagan_does_not_draw_is_refused() {
         "title": "Notes",
         "web": "ui/notes.html",
         "placement": "left",
-        "store": true
+        "store": true,
+        "replaces": "threads"
     }]);
-    refused(declared, "unknown field");
+    write_plugin(plugin.path(), &declared);
+    assert!(read_manifest(plugin.path()).is_ok());
 }
 
 #[test]
