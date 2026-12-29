@@ -112,7 +112,7 @@ fn open_quit_prompt(handle: gpui::AnyWindowHandle, running: usize, cx: &mut App)
                 )
                 .into_any_element()
             })
-            .on_ok(|_, cx| {
+            .on_ok(|_, _, cx| {
                 accept(cx);
                 true
             })

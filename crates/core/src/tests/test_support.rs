@@ -5,9 +5,15 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, Wake, Waker};
 use std::time::{Duration, Instant};
+
+use crate::{Runtime, TestExecutor, TestHandle, TestOutcome};
+
+fn lock_unpoisoned<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 type LocalFuture = Pin<Box<dyn Future<Output = ()> + 'static>>;
 
@@ -67,7 +73,7 @@ impl Wake for TaskWake {
     }
 
     fn wake_by_ref(self: &Arc<Self>) {
-        let mut ready = self.ready.lock().expect("schedule");
+        let mut ready = lock_unpoisoned(&self.ready);
         if ready.queued.insert(self.id) {
             ready.queue.push_back(self.id);
         }
@@ -82,7 +88,7 @@ impl Future for TimerFuture {
     type Output = ();
 
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
-        let mut state = self.state.lock().expect("timer state");
+        let mut state = lock_unpoisoned(&self.state);
         if state.fired {
             return Poll::Ready(());
         }
@@ -119,7 +125,7 @@ impl Ready {
 fn fire_timers(due: Vec<Arc<Mutex<TimerState>>>) {
     for state in due {
         let waker = {
-            let mut state = state.lock().expect("timer state");
+            let mut state = lock_unpoisoned(&state);
             if state.fired {
                 continue;
             }
@@ -163,7 +169,7 @@ impl Scheduler {
             tasks.borrow_mut().insert(id, Box::pin(wrapped));
         });
         drain_cancels();
-        let mut ready = self.ready.lock().expect("schedule");
+        let mut ready = lock_unpoisoned(&self.ready);
         ready.queue.push_back(id);
         ready.queued.insert(id);
         drop(ready);
@@ -176,7 +182,7 @@ impl Scheduler {
 
     fn timer(&self, duration: Duration) -> Task<()> {
         let (deadline, state) = {
-            let ready = self.ready.lock().expect("schedule");
+            let ready = lock_unpoisoned(&self.ready);
             let deadline = ready.now + duration;
             let state = Arc::new(Mutex::new(TimerState {
                 fired: duration.is_zero() || deadline <= ready.now,
@@ -184,8 +190,8 @@ impl Scheduler {
             }));
             (deadline, state)
         };
-        if !state.lock().expect("timer").fired {
-            let mut ready = self.ready.lock().expect("schedule");
+        if !lock_unpoisoned(&state).fired {
+            let mut ready = lock_unpoisoned(&self.ready);
             ready.timers.push(Timer {
                 deadline,
                 state: state.clone(),
@@ -197,18 +203,18 @@ impl Scheduler {
     }
 
     fn now(&self) -> Instant {
-        self.ready.lock().expect("schedule").now
+        lock_unpoisoned(&self.ready).now
     }
 
     fn advance_clock(&self, duration: Duration) {
         let target = {
-            let ready = self.ready.lock().expect("schedule");
+            let ready = lock_unpoisoned(&self.ready);
             ready.now + duration
         };
         loop {
             self.run();
             let next = {
-                let mut ready = self.ready.lock().expect("schedule");
+                let mut ready = lock_unpoisoned(&self.ready);
                 let Some(next) = ready.timers.iter().map(|timer| timer.deadline).min() else {
                     if ready.now < target {
                         ready.now = target;
@@ -231,12 +237,12 @@ impl Scheduler {
     }
 
     fn allow_parking(&self) {
-        self.ready.lock().expect("schedule").allow_parking = true;
+        lock_unpoisoned(&self.ready).allow_parking = true;
     }
 
     fn advance_to_next_timer(&self) -> bool {
         let due = {
-            let mut ready = self.ready.lock().expect("schedule");
+            let mut ready = lock_unpoisoned(&self.ready);
             let Some(next) = ready.timers.iter().map(|timer| timer.deadline).min() else {
                 return false;
             };
@@ -253,7 +259,7 @@ impl Scheduler {
         drain_cancels();
         loop {
             let id = {
-                let mut ready = self.ready.lock().expect("schedule");
+                let mut ready = lock_unpoisoned(&self.ready);
                 let Some(id) = ready.queue.pop_front() else {
                     return false;
                 };
@@ -293,7 +299,7 @@ impl Scheduler {
     }
 }
 
-pub(crate) struct Task<T> {
+pub struct Task<T> {
     id: u64,
     receiver: Option<tokio::sync::oneshot::Receiver<T>>,
     done: Arc<AtomicBool>,
@@ -329,11 +335,11 @@ impl<T> std::fmt::Debug for Task<T> {
 
 impl<T> Task<T> {
     #[must_use]
-    pub(crate) fn is_ready(&self) -> bool {
+    pub fn is_ready(&self) -> bool {
         self.done.load(Ordering::Acquire)
     }
 
-    pub(crate) fn detach(mut self) {
+    pub fn detach(mut self) {
         let _ = self.receiver.take();
     }
 }
@@ -356,8 +362,64 @@ impl<T> Future for Task<T> {
     }
 }
 
+struct TestSupportHandle(Task<()>);
+
+impl TestHandle for TestSupportHandle {
+    fn poll(&mut self, cx: &mut Context<'_>) -> Poll<TestOutcome> {
+        Pin::new(&mut self.0).poll(cx).map(|()| TestOutcome::Done)
+    }
+
+    fn detach(self: Box<Self>) {
+        self.0.detach();
+    }
+}
+
+struct TestSupportExecutor {
+    scheduler: Scheduler,
+}
+
+impl std::fmt::Debug for TestSupportExecutor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("TestExecutor")
+    }
+}
+
+impl TestExecutor for TestSupportExecutor {
+    fn now(&self) -> Instant {
+        self.scheduler.now()
+    }
+
+    fn timer(&self, duration: Duration) -> Pin<Box<dyn Future<Output = ()> + Send + 'static>> {
+        Box::pin(self.scheduler.timer(duration))
+    }
+
+    fn spawn(
+        &self,
+        future: Pin<Box<dyn Future<Output = ()> + Send + 'static>>,
+    ) -> Box<dyn TestHandle> {
+        Box::new(TestSupportHandle(self.scheduler.spawn(future)))
+    }
+
+    fn spawn_ordered(
+        &self,
+        future: Pin<Box<dyn Future<Output = ()> + Send + 'static>>,
+    ) -> Box<dyn TestHandle> {
+        Box::new(TestSupportHandle(self.scheduler.spawn(future)))
+    }
+
+    fn spawn_local(&self, future: LocalFuture) -> Box<dyn TestHandle> {
+        Box::new(TestSupportHandle(self.scheduler.spawn(future)))
+    }
+
+    fn spawn_blocking(&self, work: Box<dyn FnOnce() + Send + 'static>) -> Box<dyn TestHandle> {
+        Box::new(TestSupportHandle(
+            self.scheduler.spawn(async move { work() }),
+        ))
+    }
+}
+
 #[derive(Clone)]
-pub(crate) struct BackgroundExecutor {
+pub struct BackgroundExecutor {
     scheduler: Scheduler,
 }
 
@@ -368,36 +430,39 @@ impl std::fmt::Debug for BackgroundExecutor {
 }
 
 impl BackgroundExecutor {
-    pub(crate) fn spawn<R>(&self, future: impl Future<Output = R> + Send + 'static) -> Task<R>
+    pub fn spawn<R>(&self, future: impl Future<Output = R> + Send + 'static) -> Task<R>
     where
         R: Send + 'static,
     {
         self.scheduler.spawn(future)
     }
 
-    pub(crate) fn timer(&self, duration: Duration) -> Task<()> {
+    #[must_use]
+    pub fn timer(&self, duration: Duration) -> Task<()> {
         self.scheduler.timer(duration)
     }
 
-    pub(crate) fn now(&self) -> Instant {
+    #[must_use]
+    pub fn now(&self) -> Instant {
         self.scheduler.now()
     }
 
-    pub(crate) fn advance_clock(&self, duration: Duration) {
+    pub fn advance_clock(&self, duration: Duration) {
         self.scheduler.advance_clock(duration);
     }
 
-    pub(crate) fn allow_parking(&self) {
+    pub fn allow_parking(&self) {
         self.scheduler.allow_parking();
     }
 
-    pub(crate) fn tick(&self) -> bool {
+    #[must_use]
+    pub fn tick(&self) -> bool {
         self.scheduler.tick()
     }
 }
 
 #[derive(Clone)]
-pub(crate) struct ForegroundExecutor {
+pub struct ForegroundExecutor {
     scheduler: Scheduler,
 }
 
@@ -408,7 +473,7 @@ impl std::fmt::Debug for ForegroundExecutor {
 }
 
 impl ForegroundExecutor {
-    pub(crate) fn spawn<R>(&self, future: impl Future<Output = R> + 'static) -> Task<R>
+    pub fn spawn<R>(&self, future: impl Future<Output = R> + 'static) -> Task<R>
     where
         R: 'static,
     {
@@ -416,19 +481,19 @@ impl ForegroundExecutor {
     }
 
     #[must_use]
-    pub(crate) fn to_send(&self) -> SendForegroundExecutor {
+    pub fn to_send(&self) -> SendForegroundExecutor {
         SendForegroundExecutor {
             scheduler: self.scheduler.clone(),
         }
     }
 
-    pub(crate) fn block_test<R>(&self, future: impl Future<Output = R>) -> R {
+    pub fn block_test<R>(&self, future: impl Future<Output = R>) -> R {
         block_on_with_scheduler(&self.scheduler, future)
     }
 }
 
 #[derive(Clone)]
-pub(crate) struct SendForegroundExecutor {
+pub struct SendForegroundExecutor {
     scheduler: Scheduler,
 }
 
@@ -439,7 +504,7 @@ impl std::fmt::Debug for SendForegroundExecutor {
 }
 
 impl SendForegroundExecutor {
-    pub(crate) fn spawn<R>(&self, future: impl Future<Output = R> + Send + 'static) -> Task<R>
+    pub fn spawn<R>(&self, future: impl Future<Output = R> + Send + 'static) -> Task<R>
     where
         R: Send + 'static,
     {
@@ -476,7 +541,7 @@ fn block_on_with_scheduler<R>(scheduler: &Scheduler, future: impl Future<Output 
         }
         if !ran && !wake.0.load(Ordering::Acquire) {
             assert!(Instant::now() < deadline, "test future did not finish");
-            let allow_parking = scheduler.ready.lock().expect("schedule").allow_parking;
+            let allow_parking = lock_unpoisoned(&scheduler.ready).allow_parking;
             if allow_parking {
                 let started = Instant::now();
                 std::thread::sleep(Duration::from_millis(1));
@@ -489,7 +554,7 @@ fn block_on_with_scheduler<R>(scheduler: &Scheduler, future: impl Future<Output 
 }
 
 #[derive(Clone)]
-pub(crate) struct TestAppContext {
+pub struct TestAppContext {
     scheduler: Scheduler,
     pub background_executor: BackgroundExecutor,
     pub foreground_executor: ForegroundExecutor,
@@ -502,7 +567,8 @@ impl std::fmt::Debug for TestAppContext {
 }
 
 impl TestAppContext {
-    pub(crate) fn new() -> Self {
+    #[must_use]
+    pub fn new() -> Self {
         let scheduler = Scheduler::new();
         Self {
             background_executor: BackgroundExecutor {
@@ -515,28 +581,37 @@ impl TestAppContext {
         }
     }
 
-    pub(crate) fn update<R>(&self, f: impl FnOnce(&mut TestAppContext) -> R) -> R {
+    #[must_use]
+    pub fn runtime(&self) -> Runtime {
+        Runtime::test(Arc::new(TestSupportExecutor {
+            scheduler: self.scheduler.clone(),
+        }))
+    }
+
+    pub fn update<R>(&self, f: impl FnOnce(&mut TestAppContext) -> R) -> R {
         let mut handle = self.clone();
         f(&mut handle)
     }
 
-    pub(crate) fn read<R>(&self, f: impl FnOnce(&TestAppContext) -> R) -> R {
+    pub fn read<R>(&self, f: impl FnOnce(&TestAppContext) -> R) -> R {
         f(self)
     }
 
-    pub(crate) fn executor(&self) -> &BackgroundExecutor {
+    #[must_use]
+    pub fn executor(&self) -> &BackgroundExecutor {
         &self.background_executor
     }
 
-    pub(crate) fn run_until_parked(&self) {
+    pub fn run_until_parked(&self) {
         self.scheduler.run();
     }
 
-    pub(crate) fn foreground_executor(&self) -> &ForegroundExecutor {
+    #[must_use]
+    pub fn foreground_executor(&self) -> &ForegroundExecutor {
         &self.foreground_executor
     }
 
-    pub(crate) fn spawn<AsyncFn, R>(&self, f: AsyncFn) -> Task<R>
+    pub fn spawn<AsyncFn, R>(&self, f: AsyncFn) -> Task<R>
     where
         AsyncFn: std::ops::AsyncFnOnce(&mut TestAppContext) -> R + 'static,
         R: 'static,
@@ -546,6 +621,7 @@ impl TestAppContext {
             .spawn(async move { f(&mut context).await })
     }
 
+    #[cfg(test)]
     pub(crate) fn shutdown() {
         if let Some(workspace) = crate::workspace::test_support::current() {
             workspace.handle().end_programs();
@@ -559,8 +635,10 @@ impl Default for TestAppContext {
     }
 }
 
+#[cfg(test)]
 struct ClearTasks;
 
+#[cfg(test)]
 impl Drop for ClearTasks {
     fn drop(&mut self) {
         let _ = CANCEL.try_with(|cancel| std::mem::take(&mut *cancel.borrow_mut()));
@@ -571,15 +649,18 @@ impl Drop for ClearTasks {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn block_on<R>(cx: &TestAppContext, future: impl Future<Output = R>) -> R {
     let _clear = ClearTasks;
     block_on_with_scheduler(&cx.scheduler, future)
 }
 
+#[cfg(test)]
 pub(crate) mod gpui {
     pub(crate) use super::{BackgroundExecutor, SendForegroundExecutor, Task};
 }
 
+#[cfg(test)]
 pub(crate) use kg_test_macro::kg_test;
 #[cfg(test)]
 mod tests {

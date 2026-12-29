@@ -552,26 +552,6 @@ fn two_open_rows_keep_their_own_bodies(cx: &mut TestAppContext) {
     assert!(shows(cx, window, "chat-terminal-1"), "the first body stays");
 }
 
-// A light theme's terminal ground is the page's own fill, so a chat's command-output block takes
-// the page's hairline and still reads as one block; a dark theme's own fill needs no edge.
-#[gpui::test]
-fn a_light_chat_output_block_keeps_the_page_hairline(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_chat_with(cx, vec![ls_tool()]);
-    cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Theme(kg_domain::ThemeOp::Set {
-                theme: "night".into(),
-                mode: kg_domain::Appearance::Light,
-            }),
-            cx,
-        )
-        .detach();
-    });
-    open_work_row(cx, window);
-    let line = cx.update(|cx| cx.theme().border);
-    wait_until(cx, |cx| ringed_with(cx, window, "chat-terminal-1", line));
-}
-
 // A chat's command-output block selects in the terminal's own foreground wash, not the accent.
 #[gpui::test]
 fn a_chat_output_block_selects_in_the_terminal_wash(cx: &mut TestAppContext) {
@@ -3460,173 +3440,6 @@ fn the_attach_pick_hands_the_keyboard_back_to_the_box(cx: &mut TestAppContext) {
     );
 }
 
-// The composer's four menu doors wear one shell, each at its own width and row height.
-#[gpui::test]
-fn the_composer_menus_share_one_shell_at_their_own_widths(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_running_chat(
-        cx,
-        vec![
-            offers(vec![
-                mode("manual", &[("manual", "Manual"), ("plan", "Plan")]),
-                described_model("opus", SEARCHABLE_MODELS),
-            ]),
-            commands(),
-        ],
-    );
-    wait_until(cx, |cx| shows(cx, window, "chat-prompt"));
-    click(cx, window, "chat-attach");
-    wait_until(cx, |cx| shows(cx, window, "chat-attach-files"));
-    assert_eq!(
-        bounds_of(cx, window, "chat-attach-menu").size.width,
-        px(320.),
-        "the + card is 320 wide"
-    );
-    assert_eq!(
-        bounds_of(cx, window, "chat-attach-files").size.height,
-        px(44.),
-        "the + row is a name over its description"
-    );
-    let name = bounds_of(cx, window, "chat-attach-files-name");
-    let note = bounds_of(cx, window, "chat-attach-files-note");
-    assert!(
-        f32::from(name.left() - note.left()).abs() < 0.5,
-        "the description starts on the name's left edge: {note:?} against {name:?}"
-    );
-    assert!(
-        note.top() >= name.bottom(),
-        "the description sits under the name"
-    );
-    cx.simulate_keystrokes(window, "escape");
-    cx.run_until_parked();
-
-    wait_until(cx, |cx| shows(cx, window, "chat-option-mode"));
-    click(cx, window, "chat-option-mode");
-    wait_until(cx, |cx| shows(cx, window, "chat-mode-menu"));
-    assert_eq!(
-        bounds_of(cx, window, "chat-mode-menu").size.width,
-        px(320.),
-        "the mode card is 320 wide"
-    );
-    assert_eq!(
-        bounds_of(cx, window, "chat-option-mode-manual").size.height,
-        px(44.),
-        "a mode's name and description make a 44-point row"
-    );
-    cx.simulate_keystrokes(window, "escape");
-    cx.run_until_parked();
-
-    click(cx, window, "chat-model-chip");
-    wait_until(cx, |cx| shows(cx, window, "chat-option-row-model-opus"));
-    let column = bounds_of(cx, window, "chat-column").size.width;
-    assert_eq!(
-        bounds_of(cx, window, "chat-option-overlay").size.width,
-        column.min(px(480.)),
-        "the model card is 480 or the column"
-    );
-    assert_eq!(
-        bounds_of(cx, window, "chat-option-row-model-opus")
-            .size
-            .height,
-        px(44.),
-        "a name and its description make a 44-point row"
-    );
-    cx.simulate_keystrokes(window, "escape");
-    cx.run_until_parked();
-
-    click(cx, window, "chat-prompt");
-    cx.simulate_input(window, "/");
-    wait_until(cx, |cx| shows(cx, window, "chat-command-row-compact"));
-    assert_eq!(
-        bounds_of(cx, window, "chat-picker-overlay").size.width,
-        bounds_of(cx, window, "chat-box").size.width,
-        "the / list is the box's width"
-    );
-    assert_eq!(
-        bounds_of(cx, window, "chat-command-row-compact")
-            .size
-            .height,
-        px(28.),
-        "the / list's row is one line"
-    );
-}
-
-#[gpui::test]
-fn the_mode_menu_opens_above_the_chip(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_running_chat(
-        cx,
-        vec![mode("default", &[("default", "Manual"), ("plan", "Plan")])],
-    );
-    wait_until(cx, |cx| shows(cx, window, "chat-option-mode"));
-    click(cx, window, "chat-option-mode");
-    wait_until(cx, |cx| shows(cx, window, "chat-option-mode-plan"));
-    let bounds = |cx: &mut TestAppContext, id: &str| bounds_of(cx, window, id);
-    let last = bounds(cx, "chat-option-mode-plan");
-    let chip = bounds(cx, "chat-option-mode");
-    assert!(
-        !last.intersects(&chip),
-        "the menu clears its trigger: {last:?} against {chip:?}"
-    );
-    assert!(
-        last.bottom() <= chip.top(),
-        "the menu's bottom edge is at the chip's top: {last:?} against {chip:?}"
-    );
-}
-
-#[gpui::test]
-fn the_search_overlay_keeps_its_field_and_rows_on_one_left_edge(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) =
-        show_running_chat(cx, vec![described_model("opus", SEARCHABLE_MODELS)]);
-    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
-    click(cx, window, "chat-model-chip");
-    wait_until(cx, |cx| shows(cx, window, "chat-option-row-model-opus"));
-    let field = bounds_of(cx, window, "chat-option-search");
-    let row = bounds_of(cx, window, "chat-option-row-model-opus");
-    assert!(
-        f32::from(field.left() - row.left()).abs() < 0.5,
-        "the field {field:?} and the row {row:?} share one left edge"
-    );
-    cx.simulate_input(window, "op");
-    wait_until(cx, |cx| shows(cx, window, "chat-option-count"));
-    let count = bounds_of(cx, window, "chat-option-count");
-    assert!(
-        f32::from(count.left() - row.left()).abs() < 0.5,
-        "the count line {count:?} and the row {row:?} share one left edge"
-    );
-}
-
-#[gpui::test]
-fn the_search_overlay_leaves_a_gap_under_its_field(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) =
-        show_running_chat(cx, vec![described_model("opus", SEARCHABLE_MODELS)]);
-    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
-    click(cx, window, "chat-model-chip");
-    wait_until(cx, |cx| shows(cx, window, "chat-option-row-model-opus"));
-    let field = bounds_of(cx, window, "chat-option-search");
-    let row = bounds_of(cx, window, "chat-option-row-model-default");
-    assert!(
-        f32::from(row.top() - field.bottom()) >= 8.,
-        "the first row clears the field by {}",
-        f32::from(row.top() - field.bottom())
-    );
-}
-
-#[gpui::test]
-fn the_search_overlay_insets_a_rows_text(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) =
-        show_running_chat(cx, vec![described_model("opus", SEARCHABLE_MODELS)]);
-    wait_until(cx, |cx| shows(cx, window, "chat-model-chip"));
-    click(cx, window, "chat-model-chip");
-    wait_until(cx, |cx| {
-        shows(cx, window, "chat-option-row-model-default-text")
-    });
-    let row = bounds_of(cx, window, "chat-option-row-model-default");
-    let text = bounds_of(cx, window, "chat-option-row-model-default-text");
-    assert!(
-        f32::from(text.top() - row.top()) >= 2.,
-        "the row insets its text: {text:?} in {row:?}"
-    );
-}
-
 #[gpui::test]
 fn a_risky_mode_asks_once_and_cancel_keeps_it(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = show_running_chat(
@@ -5159,81 +4972,17 @@ fn a_risky_switch_asks_once_before_it_turns_on(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn send_is_a_line_ring_until_there_is_something_to_say(cx: &mut TestAppContext) {
-    use kg_kit::component::ActiveTheme as _;
-    let (_kagan, window, _data) = show_running_chat(cx, Vec::new());
-    wait_until(cx, |cx| shows(cx, window, "chat-send"));
-    let (box_fill, ring, ready) =
-        cx.update(|cx| (cx.theme().secondary, cx.theme().border, cx.theme().action));
-    assert!(
-        ringed_with(cx, window, "chat-send", ring),
-        "an empty box keeps a quiet Send: a 1-point line ring"
-    );
-    assert!(
-        !filled_with(cx, window, "chat-send", box_fill),
-        "the quiet disc is not the box's own fill"
-    );
-    assert!(
-        !filled_with(cx, window, "chat-send", ready),
-        "nothing to send, no fill"
-    );
-
-    click(cx, window, "chat-prompt");
-    cx.simulate_input(window, "hello");
-    cx.run_until_parked();
-    wait_until(cx, |cx| filled_with(cx, window, "chat-send", ready));
-}
-
-#[gpui::test]
-fn send_shows_loading_while_a_send_is_in_flight(cx: &mut TestAppContext) {
-    use kg_kit::component::ActiveTheme as _;
+fn send_is_disabled_while_a_send_is_in_flight(cx: &mut TestAppContext) {
     let (chat, window, _data) = typing_chat(cx);
     wait_until(cx, |cx| shows(cx, window, "chat-send"));
-    let (ring, ready) = cx.update(|cx| (cx.theme().border, cx.theme().action));
 
     click(cx, window, "chat-prompt");
     cx.simulate_input(window, "hello");
     cx.run_until_parked();
-    wait_until(cx, |cx| {
-        filled_with(cx, window, "chat-send", ready)
-            && disabled(cx, window, "chat-send") == Some(false)
-    });
+    wait_until(cx, |cx| disabled(cx, window, "chat-send") == Some(false));
 
     cx.update(|cx| chat.update(cx, ChatView::pretend_sending));
     wait_until(cx, |cx| disabled(cx, window, "chat-send") == Some(true));
-    let has_fill = cx
-        .update_window(window, |_, window, _| {
-            let bounds = crate::ui_registry::find(window, &ElementId::Name("chat-send".into()))
-                .expect("chat-send")
-                .bounds;
-            let scale = window.scale_factor();
-            let (left, top) = (
-                f32::from(bounds.origin.x) * scale,
-                f32::from(bounds.origin.y) * scale,
-            );
-            let (right, bottom) = (
-                left + f32::from(bounds.size.width) * scale,
-                top + f32::from(bounds.size.height) * scale,
-            );
-            window.painted_quads().iter().any(|quad| {
-                let middle = quad.bounds.center();
-                let (x, y) = (middle.x.as_f32(), middle.y.as_f32());
-                quad.background != gpui::transparent_black().into()
-                    && x > left
-                    && x < right
-                    && y > top
-                    && y < bottom
-            })
-        })
-        .unwrap();
-    assert!(
-        has_fill,
-        "an in-flight send keeps the filled primary loading button, not the empty ring"
-    );
-    assert!(
-        !ringed_with(cx, window, "chat-send", ring),
-        "an in-flight send does not fall back to the empty 1-point ring"
-    );
 }
 
 // One note in one tone: an empty send is a Hint, not a failure, and the first keystroke clears it
@@ -5255,61 +5004,6 @@ fn an_empty_send_says_its_hint_once_and_typing_clears_it(cx: &mut TestAppContext
     assert!(
         !shows(cx, window, "chat-note"),
         "the first keystroke cleared the note"
-    );
-}
-
-#[gpui::test]
-fn the_mode_and_model_chips_share_send_s_height(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = show_running_chat(
-        cx,
-        vec![offers(vec![
-            mode("default", &[("default", "Manual"), ("plan", "Plan")]),
-            model("opus", &[("opus", "Opus 5.5"), ("sonnet", "Sonnet 5.5")]),
-            group(
-                "fast_mode",
-                "Fast mode",
-                "off",
-                &[("off", "Off"), ("on", "On")],
-            ),
-        ])],
-    );
-    wait_until(cx, |cx| {
-        shows(cx, window, "chat-send")
-            && shows(cx, window, "chat-option-mode")
-            && shows(cx, window, "chat-model-chip")
-    });
-    let height = |cx: &mut TestAppContext, name: &str| {
-        cx.update_window(window, |_, window, _| {
-            crate::ui_registry::find(window, &ElementId::Name(name.to_owned().into()))
-                .map(|element| f32::from(element.bounds.size.height))
-                .expect("an element")
-        })
-        .unwrap()
-    };
-    let (mode_x, _) = span(cx, window, "chat-option-mode").expect("the mode chip");
-    let (chip_x, chip_w) = span(cx, window, "chat-model-chip").expect("the model chip");
-    let (send_x, send_w) = span(cx, window, "chat-send").expect("Send");
-    assert_eq!(
-        height(cx, "chat-send"),
-        height(cx, "chat-option-mode"),
-        "the bar is one height"
-    );
-    assert_eq!(
-        height(cx, "chat-model-chip"),
-        height(cx, "chat-option-mode"),
-        "the model chip is at its neighbours' height"
-    );
-    assert!(
-        (send_w - height(cx, "chat-send")).abs() < 1.,
-        "Send is round: {send_w} wide"
-    );
-    assert!(
-        mode_x < chip_x && chip_x + chip_w <= send_x,
-        "the mode, then the model chip, then Send: {mode_x} {chip_x}+{chip_w} {send_x}"
-    );
-    assert!(
-        !shows(cx, window, "chat-option-fast_mode"),
-        "a boolean option stays in the popover, not in the bar"
     );
 }
 

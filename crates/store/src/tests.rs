@@ -18,6 +18,7 @@ mod schema;
 mod screens;
 mod sections;
 mod threads;
+mod writes;
 
 fn store() -> Store {
     let store = Store::open(":memory:").unwrap();

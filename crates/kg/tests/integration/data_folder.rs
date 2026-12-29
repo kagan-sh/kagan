@@ -16,25 +16,13 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
-// Stops the app it wraps, so a failed test leaves no app behind.
-struct App(Child);
-
-impl Drop for App {
-    fn drop(&mut self) {
-        _ = self.0.kill();
-        _ = self.0.wait();
-    }
-}
+use crate::helpers::{ChildGuard, kg_bin, private_dir};
 
 fn kg(data: &Path, socket: &Path) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_kg"));
+    let mut command = kg_bin();
     command
         .env("KG_DATA_DIR", data)
         .env("KG_SOCKET", socket)
-        .env_remove("KG_CLI")
-        .env_remove("KG_ENVIRONMENT_ID")
-        .env_remove("KG_PROJECT_ID")
-        .env_remove("KG_THREAD_ID")
         .env_remove("KG_NO_START")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -43,7 +31,7 @@ fn kg(data: &Path, socket: &Path) -> Command {
 }
 
 // The pid the first app wrote once it held the folder.
-fn owner_pid(data: &Path, first: &mut Child) -> u32 {
+fn owner_pid(data: &Path, first: &mut ChildGuard) -> u32 {
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         if let Ok(text) = std::fs::read_to_string(data.join("kagan.pid"))
@@ -91,23 +79,22 @@ fn read_stderr(child: &mut Child) -> String {
     text
 }
 
-fn first_app(dir: &Path) -> (App, PathBuf) {
+fn first_app(dir: &Path) -> (ChildGuard, PathBuf) {
     // A named socket only opens in a folder no other user can enter.
-    use std::os::unix::fs::PermissionsExt as _;
-    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    private_dir(dir);
     let data = dir.join("data");
     let app = kg(&data, &dir.join("first.sock"))
         .arg("--offscreen")
         .spawn()
         .unwrap();
-    (App(app), data)
+    (ChildGuard::new(app), data)
 }
 
 #[test]
 fn a_second_app_on_one_data_folder_is_refused_and_names_the_first() {
     let dir = tempfile::tempdir().unwrap();
     let (mut first, data) = first_app(dir.path());
-    let pid = owner_pid(&data, &mut first.0);
+    let pid = owner_pid(&data, &mut first);
 
     let mut second = kg(&data, &dir.path().join("second.sock"))
         .arg("--offscreen")
@@ -125,7 +112,7 @@ fn a_second_app_on_one_data_folder_is_refused_and_names_the_first() {
 fn a_client_that_cannot_start_the_app_names_the_folder_holder() {
     let dir = tempfile::tempdir().unwrap();
     let (mut first, data) = first_app(dir.path());
-    let pid = owner_pid(&data, &mut first.0);
+    let pid = owner_pid(&data, &mut first);
 
     let output = kg(&data, &dir.path().join("third.sock"))
         .args(["project", "list"])

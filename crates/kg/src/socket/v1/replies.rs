@@ -22,6 +22,14 @@ pub(super) fn allow_pair(session: &Session, id: u64) -> bool {
     false
 }
 
+pub(super) fn allow_pair_manage(session: &Session, id: u64) -> bool {
+    if session.can_manage_pair() {
+        return true;
+    }
+    let _ = session.send(&error_reply(id, OpError::Invalid(WINDOW_ONLY.into())));
+    false
+}
+
 pub(super) fn allow_pair_confirm(session: &Session, id: u64) -> bool {
     if session.can_confirm_pair() {
         return true;

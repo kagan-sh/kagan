@@ -37,6 +37,7 @@ struct RemoteHost {
     client: NoiseClient,
     data_dir: PathBuf,
     terminals: RefCell<HashSet<(ThreadId, Option<u32>)>>,
+    threads: RefCell<HashSet<ThreadId>>,
 }
 
 impl std::fmt::Debug for HostClient {
@@ -103,6 +104,7 @@ impl HostClient {
                 client,
                 data_dir,
                 terminals: RefCell::new(HashSet::new()),
+                threads: RefCell::new(HashSet::new()),
             })),
             events,
         });
@@ -221,9 +223,13 @@ impl HostClient {
     pub(crate) fn dispatch_person_only(
         &self,
         op: Op,
-        _action: &PersonAction,
+        _action: PersonAction,
         cx: &mut App,
     ) -> Task<Result<OpResult, OpError>> {
+        if crate::synthetic::is_synthetic() {
+            crate::synthetic::mark_person_blocked();
+            return Task::ready(Err(OpError::Invalid(kg_domain::UI_PERSON_ONLY.into())));
+        }
         self.dispatch_raw(op, cx)
     }
 
@@ -250,7 +256,7 @@ impl HostClient {
         interaction_id: PendingInteractionId,
         option_id: String,
         fields: BTreeMap<String, Value>,
-        _action: &PersonAction,
+        _action: PersonAction,
         cx: &mut App,
     ) -> Task<Result<OpResult, OpError>> {
         match &self.link {
@@ -274,7 +280,7 @@ impl HostClient {
         &self,
         interaction_id: PendingInteractionId,
         option_id: String,
-        _action: &PersonAction,
+        _action: PersonAction,
         cx: &mut App,
     ) -> Task<Result<OpResult, OpError>> {
         match &self.link {
@@ -294,7 +300,7 @@ impl HostClient {
         &self,
         thread_id: &ThreadId,
         interaction_id: PendingInteractionId,
-        _action: &PersonAction,
+        _action: PersonAction,
         cx: &mut App,
     ) -> Task<Result<OpResult, OpError>> {
         match &self.link {
@@ -326,6 +332,22 @@ impl HostClient {
                 .client
                 .terminal_grid(thread_id, terminal)
                 .map(Arc::new),
+        }
+    }
+
+    pub(crate) fn watch_thread(&self, thread_id: &ThreadId) {
+        let HostLink::Remote(remote) = &self.link else {
+            return;
+        };
+        if !remote.threads.borrow_mut().insert(thread_id.clone()) {
+            return;
+        }
+        if remote
+            .client
+            .subscribe_thread(thread_id.clone(), None)
+            .is_err()
+        {
+            remote.threads.borrow_mut().remove(thread_id);
         }
     }
 
@@ -476,7 +498,7 @@ impl HostClient {
         project_id: ProjectId,
         hash: &str,
         run: bool,
-        _action: &PersonAction,
+        _action: PersonAction,
         cx: &mut App,
     ) -> Task<Result<(), OpError>> {
         match &self.link {

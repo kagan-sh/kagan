@@ -1,5 +1,7 @@
 use crate::updater::Updater;
-use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
+#[cfg(unix)]
+use gpui::ElementId;
+use gpui::{AnyWindowHandle, AppContext as _, TestAppContext, px, size};
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::InstallKind;
 use kg_domain::{
@@ -24,21 +26,7 @@ use crate::tests::kagan::run_program;
 use crate::tests::plugin::{insert_plugin, plugin};
 
 fn bounds_of(cx: &mut TestAppContext, window: AnyWindowHandle, name: &str) -> (f32, f32, f32, f32) {
-    cx.update_window(window, |_, window, _| {
-        let Some(bounds) =
-            crate::ui_registry::find(window, &ElementId::Name(name.to_owned().into()))
-                .map(|element| element.bounds)
-        else {
-            return (0., 0., 0., 0.);
-        };
-        (
-            bounds.origin.x.as_f32(),
-            bounds.origin.y.as_f32(),
-            bounds.size.width.as_f32(),
-            bounds.size.height.as_f32(),
-        )
-    })
-    .unwrap()
+    crate::tests::kagan::bounds_found(cx, window, name).unwrap_or_default()
 }
 
 fn mark_read(cx: &mut TestAppContext, id: &ThreadId) {

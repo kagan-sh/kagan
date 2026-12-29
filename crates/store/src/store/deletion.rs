@@ -33,7 +33,9 @@ impl super::Store {
         let Some(first) = roots.first() else {
             return Ok(Vec::new());
         };
-        let tx = self.conn.transaction()?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let owned_by_root: Vec<(ThreadId, Vec<ThreadId>)> = roots
             .iter()
             .map(|root| Ok((root.clone(), owned_threads(&tx, root)?)))

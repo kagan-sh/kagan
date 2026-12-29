@@ -43,7 +43,7 @@ pub(super) fn choose_setup(
     project: ProjectId,
     hash: String,
     run: bool,
-    action: &crate::kagan::PersonAction,
+    action: crate::kagan::PersonAction,
     window: &mut Window,
     cx: &mut Context<Kagan>,
 ) {
@@ -160,10 +160,10 @@ fn setup_choice(
     hash: String,
     run: bool,
 ) -> impl Fn(&mut Kagan, &gpui::ClickEvent, &mut Window, &mut Context<Kagan>) + 'static {
-    move |this, _, window, cx| {
-        crate::kagan::person::with_person_action(|action| {
+    move |this, event, window, cx| {
+        if let Some(action) = crate::kagan::person::PersonAction::from_click(event) {
             choose_setup(this, project.clone(), hash.clone(), run, action, window, cx);
-        });
+        }
     }
 }
 

@@ -262,13 +262,24 @@ fn foot(open: &Open, cx: &mut Context<Page>) -> AnyElement {
     if changed && missing.is_none() && open.edit.saveable(cx) {
         let focus = open.edit.save_focus.clone();
         let label = if draft { "Create" } else { "Save" };
-        actions = actions.child(door(
-            crate::design::Button::primary("automation-save", label)
-                .focus(&focus)
-                .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
-            Page::save,
-            cx,
-        ));
+        actions = actions.child(
+            div()
+                .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+                    if !crate::design::activation_key(&event.keystroke) {
+                        return;
+                    }
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    this.save(crate::kagan::PersonAction::from_key(event), window, cx);
+                }))
+                .child(
+                    crate::design::Button::primary("automation-save", label)
+                        .focus(&focus)
+                        .on_click(cx.listener(|this, event, window, cx| {
+                            this.save(crate::kagan::PersonAction::from_click(event), window, cx);
+                        })),
+                ),
+        );
     }
     h_flex()
         .w_full()

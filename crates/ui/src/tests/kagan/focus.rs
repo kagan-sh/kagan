@@ -7,13 +7,13 @@ use kg_domain::ThreadId;
 use crate::kagan::Kagan;
 use crate::tests::kagan::{
     ask_yes_no, chord, click, focused_name, focused_of, label, open, open_empty, role_of,
-    run_shell, set_preference, setup, shown, shows, start_plugin, thread_record, value_of,
-    visible_of, wait_for_mark, wait_until,
+    run_shell, seed_idle_thread, set_preference, setup, shown, shows, start_plugin, thread_record,
+    value_of, visible_of, wait_for_mark, wait_until,
 };
 
 fn open_with_a_thread(cx: &mut TestAppContext) -> (Entity<Kagan>, ThreadId) {
-    setup(cx);
-    let id = run_shell(cx);
+    let _data = setup(cx);
+    let id = seed_idle_thread(cx);
     let task = cx.update(crate::kagan::open);
     let kagan = cx.foreground_executor().block_test(task).unwrap();
     cx.run_until_parked();
@@ -22,8 +22,8 @@ fn open_with_a_thread(cx: &mut TestAppContext) -> (Entity<Kagan>, ThreadId) {
 
 #[gpui::test]
 fn a_hidden_sidebar_starts_on_the_page(cx: &mut TestAppContext) {
-    setup(cx);
-    run_shell(cx);
+    let _data = setup(cx);
+    seed_idle_thread(cx);
     set_preference(cx, "main.left-sidebar", serde_json::json!(false));
     let task = cx.update(crate::kagan::open);
     let _kagan = cx.foreground_executor().block_test(task).unwrap();
@@ -92,7 +92,7 @@ fn tab_never_leaves_nothing_focused(cx: &mut TestAppContext) {
 #[gpui::test]
 fn f6_reaches_the_archived_search_from_the_sidebar(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
+    let id = seed_idle_thread(cx);
     click(cx, window, &format!("thread-{}", id.0));
     cx.dispatch_action(window, crate::kagan::actions::ArchiveThread);
     wait_until(cx, |cx| thread_record(cx, &id).archived_at.is_some());
@@ -444,7 +444,7 @@ fn hiding_the_list_with_no_thread_lands_on_the_show_list_door(cx: &mut TestAppCo
 #[gpui::test]
 fn hiding_the_list_on_a_page_lands_on_that_pages_close(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
+    let id = seed_idle_thread(cx);
     click(cx, window, &format!("thread-{}", id.0));
     cx.dispatch_action(window, crate::kagan::actions::ArchiveThread);
     wait_until(cx, |cx| thread_record(cx, &id).archived_at.is_some());

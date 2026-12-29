@@ -34,7 +34,7 @@ fn the_version_has_the_commit_only_when_the_build_knew_it() {
 }
 
 #[gpui::test]
-fn about_opens_its_own_window_with_the_name_version_and_footer(cx: &mut TestAppContext) {
+fn about_opens_its_own_window_with_the_name_version_and_tagline(cx: &mut TestAppContext) {
     let (_kagan, main, _data) = open(cx);
     let about = open_about(cx, main);
 
@@ -47,10 +47,6 @@ fn about_opens_its_own_window_with_the_name_version_and_footer(cx: &mut TestAppC
     assert_eq!(
         label(cx, about, "about-tagline"),
         "An agentic IDE for coding agents."
-    );
-    assert_eq!(
-        label(cx, about, "about-footer"),
-        "© 2026 Altynbek Orumbayev (MakerX). Apache-2.0 License."
     );
 }
 

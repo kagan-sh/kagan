@@ -438,3 +438,7 @@ impl<
 > kg_kit::component::scroll::ScrollableElement for Observed<E>
 {
 }
+
+#[cfg(test)]
+#[path = "ui_registry_test.rs"]
+mod tests;

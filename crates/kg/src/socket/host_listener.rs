@@ -89,15 +89,49 @@ pub(crate) fn serve_loopback_with_auth(
     serve_with_auth(listener, host, auth);
 }
 
+#[cfg(test)]
+pub(crate) fn serve_loopback_with_auth_timeout(
+    listener: TcpListener,
+    host: Arc<dyn v1::Host>,
+    auth: Arc<v1::HostAuth>,
+    timeout: std::time::Duration,
+) {
+    serve_with_auth_timeout(listener, host, auth, timeout);
+}
+
 pub(crate) fn serve_with_auth(
     listener: TcpListener,
     host: Arc<dyn v1::Host>,
     auth: Arc<v1::HostAuth>,
 ) {
+    serve_with_timeout(listener, host, auth, HANDSHAKE_TIMEOUT);
+}
+
+#[cfg(test)]
+pub(crate) fn serve_with_auth_timeout(
+    listener: TcpListener,
+    host: Arc<dyn v1::Host>,
+    auth: Arc<v1::HostAuth>,
+    timeout: std::time::Duration,
+) {
+    serve_with_timeout(listener, host, auth, timeout);
+}
+
+fn serve_with_timeout(
+    listener: TcpListener,
+    host: Arc<dyn v1::Host>,
+    auth: Arc<v1::HostAuth>,
+    handshake_timeout: std::time::Duration,
+) {
     let serving = Arc::new(AtomicUsize::new(0));
     let exposure = match listener.local_addr() {
         Ok(addr) => {
-            auth.set_endpoint(addr.to_string());
+            let endpoint = if addr.ip().is_unspecified() {
+                format!("127.0.0.1:{}", addr.port())
+            } else {
+                addr.to_string()
+            };
+            auth.set_endpoint(endpoint);
             if addr.ip().is_loopback() {
                 Exposure::Loopback
             } else {
@@ -135,7 +169,8 @@ pub(crate) fn serve_with_auth(
             let auth = Arc::clone(&auth);
             spawn_task(async move {
                 let _place = Place(serving);
-                if let Err(error) = answer(stream, &host, &auth, exposure).await {
+                if let Err(error) = answer(stream, &host, &auth, exposure, handshake_timeout).await
+                {
                     eprintln!("kg: host connection failed: {error}");
                 }
             });
@@ -148,10 +183,11 @@ async fn answer(
     host: &Arc<dyn v1::Host>,
     auth: &Arc<v1::HostAuth>,
     exposure: Exposure,
+    handshake_timeout: std::time::Duration,
 ) -> io::Result<()> {
     let keypair = auth.identity().keypair();
     let transport =
-        tokio::time::timeout(HANDSHAKE_TIMEOUT, accept_noise(stream, keypair, exposure))
+        tokio::time::timeout(handshake_timeout, accept_noise(stream, keypair, exposure))
             .await
             .map_err(|_| {
                 io::Error::new(
@@ -159,7 +195,7 @@ async fn answer(
                     "the noise handshake deadline expired",
                 )
             })??;
-    v1::accept(transport, host, Some(auth), exposure).await
+    v1::accept(transport, host, Some(auth), exposure, handshake_timeout).await
 }
 
 async fn accept_noise(

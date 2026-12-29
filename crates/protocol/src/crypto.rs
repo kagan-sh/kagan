@@ -91,6 +91,12 @@ pub enum CryptoError {
     PromptMismatch,
     #[error("receipt fields mismatch")]
     FieldsMismatch,
+    #[error("receipt detail mismatch")]
+    DetailMismatch,
+    #[error("receipt action mismatch")]
+    ActionMismatch,
+    #[error("receipt thread mismatch")]
+    ThreadMismatch,
     #[error("invalid pairing uri")]
     InvalidPairingUri,
     #[error("invalid hex")]

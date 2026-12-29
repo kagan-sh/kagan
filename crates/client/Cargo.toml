@@ -12,6 +12,10 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["net", "io-util", "macros"] }
+zeroize.workspace = true
+
+[features]
+test = []
 
 [lints]
 workspace = true

@@ -82,6 +82,7 @@ thread_local! {
     static TURNING_MARKS: Cell<usize> = const { Cell::new(0) };
 }
 
+#[cfg(any(test, feature = "test"))]
 pub fn turning_marks() -> usize {
     TURNING_MARKS.with(Cell::get)
 }

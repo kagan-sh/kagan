@@ -178,10 +178,7 @@ fn open_unix(location: &std::ffi::OsStr) -> io::Result<Option<Listener>> {
         return Ok(None);
     }
     reclaim_stale(path)?;
-    let listener = {
-        let _umask = Umask::owner_only();
-        bind(bound)?
-    };
+    let listener = bind(bound)?;
     if listener.is_some() {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
     }
@@ -240,10 +237,7 @@ fn create_private(dir: &std::path::Path) -> io::Result<()> {
         os::unix::fs::{DirBuilderExt, PermissionsExt},
     };
 
-    let created = {
-        let _umask = Umask::owner_only();
-        fs::DirBuilder::new().mode(0o700).create(dir)
-    };
+    let created = fs::DirBuilder::new().mode(0o700).create(dir);
     match created {
         Ok(()) => {
             fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
@@ -318,23 +312,4 @@ fn reclaim_stale(path: &std::path::Path) -> io::Result<()> {
 pub(crate) fn effective_uid() -> u32 {
     // SAFETY: `geteuid` only reads this process's credential and cannot fail.
     unsafe { libc::geteuid() }
-}
-
-#[cfg(unix)]
-struct Umask(libc::mode_t);
-
-#[cfg(unix)]
-impl Umask {
-    fn owner_only() -> Self {
-        // SAFETY: `umask` is process-wide. This sets and returns the previous mask, and Drop restores it before anything else is created.
-        Self(unsafe { libc::umask(0o077) })
-    }
-}
-
-#[cfg(unix)]
-impl Drop for Umask {
-    fn drop(&mut self) {
-        // SAFETY: restores the mask that the matching constructor replaced.
-        unsafe { libc::umask(self.0) };
-    }
 }

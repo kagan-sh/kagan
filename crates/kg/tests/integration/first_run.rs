@@ -15,10 +15,12 @@
 #[cfg(unix)]
 use std::fs::File;
 use std::path::{Path, PathBuf};
-use std::process::Child;
 #[cfg(unix)]
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+
+#[cfg(unix)]
+use crate::helpers::{ChildGuard, kg_bin, private_dir};
 
 #[cfg(unix)]
 #[test]
@@ -206,13 +208,12 @@ fn distinct_colours(path: &Path) -> usize {
 #[cfg(unix)]
 fn private(dir: &Path) {
     // A named socket only opens in a folder no other user can enter.
-    use std::os::unix::fs::PermissionsExt as _;
-    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    private_dir(dir);
 }
 
 #[cfg(unix)]
 fn kg(args: &[String], home: &Path, data: Option<&Path>, socket: &Path) -> std::process::Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_kg"));
+    let mut command = kg_bin();
     command.args(args.iter().skip(1));
     environment(&mut command, home, data, socket);
     command.output().unwrap()
@@ -244,7 +245,7 @@ fn start_app(home: &Path, data: Option<&Path>, mode: &str) -> (PathBuf, Server) 
 
 #[cfg(unix)]
 struct Server {
-    child: Child,
+    child: ChildGuard,
     socket: PathBuf,
     log: PathBuf,
 }
@@ -253,7 +254,7 @@ struct Server {
 impl Server {
     fn start(home: &Path, data: Option<&Path>, socket: &Path, log: &Path, mode: &str) -> Self {
         let err = File::create(log).unwrap();
-        let mut command = Command::new(env!("CARGO_BIN_EXE_kg"));
+        let mut command = kg_bin();
         command.arg(mode);
         environment(&mut command, home, data, socket);
         command
@@ -261,7 +262,7 @@ impl Server {
             .stdout(Stdio::null())
             .stderr(err);
         std::os::unix::process::CommandExt::process_group(&mut command, 0);
-        let child = command.spawn().unwrap();
+        let child = ChildGuard::new(command.spawn().unwrap());
         Self {
             child,
             socket: socket.to_path_buf(),
@@ -300,8 +301,7 @@ impl Drop for Server {
             // Without `--`, procps reads -<pid> as an option and keeps one digit; -1 kills every process we own.
             .args(["-9", "--", &format!("-{pid}")])
             .output();
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        self.child.terminate();
         let _ = std::fs::remove_file(&self.socket);
     }
 }

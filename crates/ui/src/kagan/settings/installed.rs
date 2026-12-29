@@ -239,10 +239,10 @@ fn form_row(kagan: &Kagan, cx: &mut Context<Kagan>) -> Row {
             div()
                 .id("plugin-install-form")
                 .key_context("PluginInstall")
-                .on_action(cx.listener(|this, _: &InstallPlugin, _, cx| {
-                    crate::kagan::person::with_person_action(|action| {
+                .on_action(cx.listener(|this, action: &InstallPlugin, _, cx| {
+                    if let Some(action) = crate::kagan::person::PersonAction::from_action(action) {
                         this.install_plugin(action, cx);
-                    });
+                    }
                 }))
                 .child(
                     h_flex()
@@ -443,15 +443,17 @@ fn row_keys<E: InteractiveElement>(row: E, id: &PluginId, git: bool, cx: &mut Co
     let row = answer::<ShowPluginLogs, _>(row, id, cx, |this, id, cx| {
         this.show_plugin_logs(id, cx);
     });
-    answer::<RemovePlugin, _>(row, id, cx, |this, id, cx| {
+    let remove_id = id.clone();
+    row.on_action(cx.listener(move |this, action: &RemovePlugin, _, cx| {
+        let Some(action) = crate::kagan::person::PersonAction::from_action(action) else {
+            return;
+        };
         let op = PluginOp::Remove {
-            id: id.clone(),
+            id: remove_id.clone(),
             thread_id: None,
         };
-        crate::kagan::person::with_person_action(|action| {
-            this.plugin_op_person_only(op, action, "remove the plugin", |_, _, _| {}, cx);
-        });
-    })
+        this.plugin_op_person_only(op, action, "remove the plugin", |_, _, _| {}, cx);
+    }))
 }
 
 fn details_row(status: &PluginStatus, focus: &gpui::FocusHandle, cx: &App) -> Row {

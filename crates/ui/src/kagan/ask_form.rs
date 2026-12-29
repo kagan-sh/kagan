@@ -558,7 +558,7 @@ pub(super) fn answer_with_fields(
     asked: &PendingInteraction,
     option: String,
     draft: &Draft,
-    action: &crate::kagan::PersonAction,
+    action: crate::kagan::PersonAction,
     cx: &mut App,
 ) {
     let asks = global(cx);

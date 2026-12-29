@@ -81,12 +81,20 @@ impl ChatView {
             InputEvent::PressEnter {
                 shift: false,
                 secondary: false,
-            } => self.submit(window, cx),
+            } => self.submit(
+                || crate::kagan::PersonAction::from_input_event(event),
+                window,
+                cx,
+            ),
             // The secondary Enter sends now: it cancels the reply and holds this text first.
             InputEvent::PressEnter {
                 shift: false,
                 secondary: true,
-            } => self.steer_draft(window, cx),
+            } => self.steer_draft(
+                || crate::kagan::PersonAction::from_input_event(event),
+                window,
+                cx,
+            ),
             _ => {}
         }
         self.sync_placeholder(window, cx);
@@ -207,24 +215,31 @@ impl ChatView {
         true
     }
 
-    pub(super) fn take_submission(
+    pub(super) fn take_submission<F: FnOnce() -> Option<crate::kagan::PersonAction>>(
         &mut self,
+        action: F,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<(String, Vec<Attachment>)> {
+    ) -> Option<(String, Vec<Attachment>, F)> {
         if self.handoff.is_some() {
-            self.submit_handoff(window, cx);
+            self.submit_handoff(action, window, cx);
             return None;
         }
-        self.composition(cx)
+        let (text, attachments) = self.composition(cx)?;
+        Some((text, attachments, action))
     }
 
-    pub(super) fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((text, attachments)) = self.take_submission(window, cx) else {
+    pub(super) fn submit(
+        &mut self,
+        action: impl FnOnce() -> Option<crate::kagan::PersonAction>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((text, attachments, action)) = self.take_submission(action, window, cx) else {
             return;
         };
         if !self.turn_open(cx) {
-            self.flush_queued_mode(cx);
+            self.flush_queued_mode(action, cx);
         }
         let op = Op::Thread(ThreadOp::Input {
             id: self.thread.clone(),

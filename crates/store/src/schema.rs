@@ -514,7 +514,7 @@ pub(crate) fn migrate<'a>(
     conn: &mut Connection,
     migrations: impl IntoIterator<Item = Migration<'a>>,
 ) -> Result<()> {
-    let tx = conn.transaction()?;
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let applied: usize = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
     let mut version = applied;
     for migration in migrations.into_iter().skip(applied) {

@@ -1,16 +1,16 @@
-use std::{cell::RefCell, path::PathBuf, rc::Rc};
+use std::path::PathBuf;
 
 use gpui::TestAppContext;
 use kg_domain::{
-    AutomationId, AutomationOp, EnvOp, EnvironmentSpec, Link, Op, OpError, OpResult, OptionChoice,
-    PluginId, PluginOp, PreferenceOp, ProgramOp, ProjectId, ProjectOp, SavedPromptId,
-    SavedPromptOp, ThreadId, ThreadOp, TimeFlags, UI_PERSON_ONLY, UpdateTarget,
+    AutomationId, AutomationOp, EnvOp, EnvironmentSpec, Link, Op, OpError, OptionChoice, PluginId,
+    PluginOp, PreferenceOp, ProgramOp, ProjectId, ProjectOp, SavedPromptId, SavedPromptOp,
+    ThreadId, ThreadOp, TimeFlags, UI_PERSON_ONLY, UpdateTarget,
 };
 use serde_json::json;
 
-use super::open;
+use kg_core::Workspace;
 
-type DispatchTask = gpui::Task<Result<OpResult, OpError>>;
+use super::{approval_answer, ask_delete_plugin, click, open, ui};
 
 fn risky_choice() -> OptionChoice {
     OptionChoice {
@@ -155,28 +155,28 @@ fn synthetic_input_refuses_person_only_ops_and_marks_the_dispatch(cx: &mut TestA
 }
 
 #[gpui::test]
-fn deferred_work_scheduled_under_synthetic_input_cannot_run_person_only_ops(
+fn synthetic_ui_op_cannot_answer_an_approval_card_while_real_click_succeeds(
     cx: &mut TestAppContext,
 ) {
-    let (_kagan, _window, _data) = open(cx);
-    let op = Op::Thread(ThreadOp::DeleteArchived);
-    let deferred: Rc<RefCell<Option<DispatchTask>>> = Rc::default();
-    let slot = Rc::clone(&deferred);
-    cx.update(|cx| {
-        let _synthetic = crate::synthetic::synthetic_input();
-        let op = op.clone();
-        cx.defer(move |cx| {
-            *slot.borrow_mut() = Some(crate::kagan::dispatch::send(op, cx));
-        });
-    });
-    let task = deferred.borrow_mut().take().expect("deferred work ran");
-    refused(cx, task, "defer");
-    let spawned = cx.update(|cx| {
-        let _synthetic = crate::synthetic::synthetic_input();
-        let op = op.clone();
-        cx.spawn(async move |cx| cx.update(|cx| crate::kagan::dispatch::send(op, cx)).await)
-    });
-    refused(cx, spawned, "spawn");
+    let (_kagan, window, _data) = open(cx);
+    let asked = ask_delete_plugin(cx);
+    cx.run_until_parked();
+    let button = approval_answer(cx);
+    let clicked = ui(
+        cx,
+        kg_domain::UiOp::Click {
+            element_id: button.clone(),
+            within: None,
+            window: 0,
+        },
+    );
+    refused(cx, gpui::Task::ready(clicked), "approval card click");
+    assert_eq!(
+        cx.update(|cx| Workspace::global(cx).read(cx).approvals().count()),
+        1
+    );
+    click(cx, window, &button);
+    assert_eq!(cx.foreground_executor().block_test(asked).unwrap(), "yes");
 }
 
 #[gpui::test]

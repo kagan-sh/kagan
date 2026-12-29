@@ -49,6 +49,7 @@ windows = { workspace = true, features = ["Win32_Foundation", "Win32_Graphics_Gd
 [dev-dependencies]
 kg-core = { workspace = true, features = ["test"] }
 kg-plugins = { workspace = true, features = ["test"] }
+kg-ui-shared = { workspace = true, features = ["test"] }
 kg-store.workspace = true
 tempfile.workspace = true
 rquickjs = { version = "=0.15.0", default-features = false, features = ["loader", "std"] }

@@ -17,8 +17,10 @@ be held on one page and debugged without an agent.
 | `kg-terminal` | PTY lifecycle, VTE parser, host-owned grid and scrollback | terminal ops, `View` |
 | `kg-process` | Owned process trees, timeouts, output caps, child env | process capture API |
 | `kg-protocol` | Version 1 wire frames, Noise, grid DTOs | framing/Noise types |
+| `kg-client` | Remote client seam over Noise IK, event replay and terminal subscriptions | `NoiseClient`, `ClientEvent` |
 | `kg-plugins` | Plugin manifests, grants, host modules, sidecars, panels | `PluginHost`, host hooks |
 | `kg-script` | QuickJS script host per plugin, GPUI-free | script runtime API |
+| `kg-ui-shared` | Portable GPUI widgets, transcript/diff models and theme tokens | shared designs, models, tokens |
 | `kg-ui` | GPUI window, views, design tokens, theme, in-process `HostClient` | `kg_ui::init`, window ops |
 | `kg-webview` | macOS/Linux/Windows webview backends | webview surface |
 | `kg` | CLI parser, sockets, host service commands, MCP bridge | `kg` binary |
@@ -34,8 +36,9 @@ The authoritative crate graph is the diagram in `docs/architecture.md`, checked 
    `Arc<Mutex<T>>`; clippy HIR bans enforce it. Every user-visible feature is an `Op` dispatched
    through `Workspace::dispatch`.
 2. **The graph holds.** `kg-domain` and `kg-plugins` reach no GPUI through normal dependencies; `kg-domain` has no clap or filesystem access;
-   `kg-core` reaches no GPUI including dev-dependencies (temporary allowlist: `gpui-fast` until
-   W5-A); `kg-domain`, `kg-store`, `kg-core` and `kg-protocol` keep `#![forbid(unsafe_code)]`; `kg-ui` keeps `kg-plugins` and `kg-webview` behind its default `desktop` feature; dev-dependencies are checked.
+   `kg-core` reaches no GPUI including dev-dependencies; `kg-domain`, `kg-store`, `kg-core`,
+   `kg-protocol`, `kg-client`, `kg-ui-shared` and `kg-test-macro` keep `#![forbid(unsafe_code)]`;
+   `kg-ui` keeps `kg-plugins` and `kg-webview` behind its default `desktop` feature; dev-dependencies are checked.
 3. **No dead surface.** Every public module/entrypoint in `kg-ui`, `kg-core`, `kg-protocol`, and
    `kg-plugins` has a non-test caller reachable from `crates/kg/src/main.rs`. Delete dead code;
    never suppress `dead_code` or `unused`.

@@ -90,7 +90,7 @@ pub(super) fn rows(
 }
 
 type Pick = Rc<dyn Fn(&mut Window, &mut App)>;
-pub(super) type Escape = Option<Rc<dyn Fn(&crate::kagan::PersonAction, &mut App)>>;
+pub(super) type Escape = Option<Rc<dyn Fn(crate::kagan::PersonAction, &mut App)>>;
 
 fn row(
     spot: &Spot,

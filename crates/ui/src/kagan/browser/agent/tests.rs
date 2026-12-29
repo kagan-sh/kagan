@@ -75,7 +75,7 @@ fn thread(name: &str) -> ThreadId {
 fn harness(cx: &mut TestAppContext) -> (Entity<Kagan>, AnyWindowHandle, ThreadId) {
     let (kagan, window, _data) = crate::tests::kagan::open(cx);
     with_sh(cx);
-    let owner = crate::tests::kagan::run_shell(cx);
+    let owner = crate::tests::kagan::seed_idle_thread(cx);
     (kagan, window, owner)
 }
 
@@ -673,7 +673,7 @@ fn eval_returns_results_errors_and_refuses_a_thenable(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_browser_screenshot_writes_a_png_from_the_fake_page_host(cx: &mut TestAppContext) {
     let (kagan, _window, data) = crate::tests::kagan::open(cx);
-    let owner = crate::tests::kagan::run_shell(cx);
+    let owner = crate::tests::kagan::seed_idle_thread(cx);
     cx.update(|cx| {
         kagan.update(cx, |kagan, _| {
             kagan.drive_browser_for_test(owner.clone(), "https://example.test/");
@@ -916,8 +916,10 @@ fn hidden_un_driven_pages_are_capped_without_evicting_a_driven_page(cx: &mut Tes
 
 #[gpui::test]
 fn switching_to_the_oldest_thread_keeps_its_pages(cx: &mut TestAppContext) {
-    let (kagan, window, _owner) = harness(cx);
-    let threads: Vec<ThreadId> = (0..5).map(|_| crate::tests::kagan::run_shell(cx)).collect();
+    let (kagan, window, _data) = crate::tests::kagan::open(cx);
+    with_sh(cx);
+    let _owner = crate::tests::kagan::seed_idle_thread(cx);
+    let threads = crate::tests::kagan::seed_idle_threads(cx, 5);
     cx.update_window(window, |_, window, cx| {
         kagan.update(cx, |kagan, cx| kagan.select(threads[4].clone(), window, cx));
     })

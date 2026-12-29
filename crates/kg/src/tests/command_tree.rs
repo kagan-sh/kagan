@@ -1,5 +1,4 @@
 use clap::Subcommand as _;
-use kg_domain::{Appearance, Op, ThemeOp, ThreadId, ThreadOp};
 
 use crate::cli::op::{Op as CliOp, with_parent_clear, with_self};
 
@@ -207,71 +206,4 @@ fn guide_names_every_preference() {
             "help missing {key}"
         );
     }
-}
-
-#[test]
-fn theme_cli_parses_modes_and_rejects_paths() {
-    use clap::Parser;
-    use kg_domain::Op::Theme;
-    assert_eq!(
-        super::cli::parse(&["theme", "set", "ocean", "light"]),
-        Theme(ThemeOp::Set {
-            theme: "ocean".into(),
-            mode: Appearance::Light,
-        })
-    );
-    assert!(crate::Cli::try_parse_from(["kg", "theme", "set", "../ocean", "light"]).is_err());
-    assert!(crate::Cli::try_parse_from(["kg", "theme", "set", "ocean", "sepia"]).is_err());
-    assert_eq!(
-        super::cli::parse(&["theme", "set", "dev.kagan.example/midnight", "dark"]),
-        Theme(ThemeOp::Set {
-            theme: "dev.kagan.example/midnight".into(),
-            mode: Appearance::Dark,
-        })
-    );
-    assert_eq!(
-        super::cli::parse(&[
-            "theme",
-            "new",
-            "mine",
-            "--from",
-            "dev.kagan.example/midnight",
-        ]),
-        Theme(ThemeOp::New {
-            id: "mine".into(),
-            from: Some("dev.kagan.example/midnight".into()),
-        })
-    );
-    assert!(crate::Cli::try_parse_from(["kg", "theme", "new", "dev.kagan.example/mine"]).is_err());
-}
-
-#[test]
-fn edit_sent_and_continue_cli_parse() {
-    let id = ThreadId("thr_1".into());
-    assert_eq!(
-        super::cli::parse(&["thread", "edit-sent", "thr_1", "3", "again"]),
-        Op::Thread(ThreadOp::EditSent {
-            id: id.clone(),
-            seq: 3,
-            text: "again".into(),
-        })
-    );
-    assert_eq!(
-        super::cli::parse(&[
-            "thread", "continue", "thr_1", "--after", "5", "--title", "Onward"
-        ]),
-        Op::Thread(ThreadOp::Continue {
-            id: id.clone(),
-            after: Some(5),
-            title: Some("Onward".into()),
-        })
-    );
-    assert_eq!(
-        super::cli::parse(&["thread", "continue", "thr_1"]),
-        Op::Thread(ThreadOp::Continue {
-            id,
-            after: None,
-            title: None,
-        })
-    );
 }

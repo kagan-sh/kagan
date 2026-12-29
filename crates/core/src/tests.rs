@@ -37,7 +37,7 @@ mod skill;
 mod skill_names;
 mod terminal;
 #[cfg(test)]
-pub(crate) mod test_support;
+pub(crate) use crate::test_support;
 mod thread;
 mod tokio_runtime;
 mod turn;

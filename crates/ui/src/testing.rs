@@ -78,7 +78,7 @@ pub fn answer_standalone(
     cx: &mut App,
 ) -> gpui::Task<Result<OpResult, OpError>> {
     let action = crate::kagan::test_person_action();
-    client.answer_standalone(interaction_id, option_id, &action, cx)
+    client.answer_standalone(interaction_id, option_id, action, cx)
 }
 
 /// Answers a thread question through the real person capability and signed receipt.
@@ -91,7 +91,7 @@ pub fn answer(
     cx: &mut App,
 ) -> gpui::Task<Result<OpResult, OpError>> {
     let action = crate::kagan::test_person_action();
-    client.answer(thread_id, interaction_id, option_id, fields, &action, cx)
+    client.answer(thread_id, interaction_id, option_id, fields, action, cx)
 }
 
 /// Approves or declines a project setup script through the person capability.
@@ -103,5 +103,5 @@ pub fn approve_setup(
     cx: &mut App,
 ) -> gpui::Task<Result<(), OpError>> {
     let action = crate::kagan::test_person_action();
-    client.approve_setup(project_id, hash, run, &action, cx)
+    client.approve_setup(project_id, hash, run, action, cx)
 }

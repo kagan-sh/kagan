@@ -141,7 +141,9 @@ impl super::Store {
         next_at: Option<Timestamp>,
         kind: RunKind,
     ) -> Result<()> {
-        let tx = self.conn.transaction()?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let changed = if kind == RunKind::Manual {
             tx.execute(
                 "UPDATE automations SET last_error = NULL WHERE id = ?1",

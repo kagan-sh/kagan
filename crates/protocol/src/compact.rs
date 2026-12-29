@@ -94,6 +94,8 @@ pub struct GridRowDiff {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GridUpdate {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub full: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminal: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -190,7 +192,6 @@ impl From<&[GridCell]> for CompactRow {
 }
 
 impl CompactRow {
-    #[cfg(test)]
     #[must_use]
     pub fn to_cells(&self) -> Vec<GridCell> {
         let mut cells = Vec::new();
@@ -259,7 +260,6 @@ impl CompactGrid {
         }
     }
 
-    #[cfg(test)]
     #[must_use]
     pub fn to_snapshot(&self) -> GridSnapshot {
         GridSnapshot {
@@ -277,7 +277,6 @@ impl CompactGrid {
         }
     }
 
-    #[cfg(test)]
     #[must_use]
     pub fn to_grid(&self) -> Grid {
         Grid::from(self.to_snapshot())
@@ -296,6 +295,7 @@ impl CompactGrid {
             })
             .collect();
         GridUpdate {
+            full: false,
             terminal: current.terminal,
             thread_id: None,
             rows,
@@ -317,6 +317,7 @@ impl CompactGrid {
     #[must_use]
     pub fn full_update(thread_id: ThreadId, current: &Self) -> GridUpdate {
         GridUpdate {
+            full: true,
             terminal: current.terminal,
             thread_id: Some(thread_id),
             rows: current

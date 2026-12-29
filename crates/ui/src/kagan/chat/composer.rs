@@ -33,7 +33,7 @@ impl ChatView {
         &mut self,
         option: String,
         value: String,
-        action: Option<&crate::kagan::PersonAction>,
+        action: Option<crate::kagan::PersonAction>,
         cx: &mut Context<Self>,
     ) {
         let (name, picked) = self
@@ -384,7 +384,9 @@ fn send(
         design::IconButton::primary("chat-send-button", IconName::ArrowUp, "Send")
             .tooltip(tip)
             .focus(&focus)
-            .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)))
+            .on_click(cx.listener(|this, event, window, cx| {
+                this.submit(|| crate::kagan::PersonAction::from_click(event), window, cx);
+            }))
             .into_any_element()
     } else {
         h_flex()

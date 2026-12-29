@@ -84,13 +84,11 @@ impl ChatView {
                 )
                 .into_any_element()
             })
-            .on_ok(move |window, cx| {
-                _ = ok.update(cx, |this, cx| {
-                    crate::kagan::person::with_person_action(|action| {
-                        this.confirm_sent(action, window, cx);
-                    });
-                });
-                true
+            .on_ok(move |confirm, window, cx| {
+                crate::kagan::PersonAction::from_action(confirm).is_some_and(|action| {
+                    _ = ok.update(cx, |this, cx| this.confirm_sent(action, window, cx));
+                    true
+                })
             })
             .on_cancel(move |window, cx| {
                 _ = cancel_weak.update(cx, |this, cx| this.refocus_editor(window, cx));
@@ -101,7 +99,7 @@ impl ChatView {
 
     fn confirm_sent(
         &mut self,
-        action: &crate::kagan::PersonAction,
+        action: crate::kagan::PersonAction,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {

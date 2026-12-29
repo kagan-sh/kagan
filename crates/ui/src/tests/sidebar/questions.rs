@@ -528,19 +528,9 @@ fn focus_card(cx: &mut TestAppContext, window: AnyWindowHandle, interaction: &st
 
 /// The bounds `kg ui` reports for an element: x, y, width and height, in points.
 fn bounds(cx: &mut TestAppContext, window: gpui::AnyWindowHandle, name: &str) -> [f32; 4] {
-    cx.update_window(window, |_, window, _| {
-        let element =
-            crate::ui_registry::find(window, &gpui::ElementId::Name(name.to_owned().into()))
-                .unwrap_or_else(|| panic!("{name} is not drawn"));
-        let bounds = element.bounds;
-        [
-            f32::from(bounds.origin.x),
-            f32::from(bounds.origin.y),
-            f32::from(bounds.size.width),
-            f32::from(bounds.size.height),
-        ]
-    })
-    .unwrap()
+    let (x, y, width, height) = crate::tests::kagan::bounds_found(cx, window, name)
+        .unwrap_or_else(|| panic!("{name} is not drawn"));
+    [x, y, width, height]
 }
 
 fn thirty_two_choices() -> serde_json::Value {
@@ -719,7 +709,13 @@ fn an_answer_over_the_length_cap_shows_beside_its_field(cx: &mut TestAppContext)
     );
     let field = format!("ask-field-{interaction}-note");
     click(cx, window, &field);
-    cx.simulate_input(window, &"x".repeat(4097));
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string("x".repeat(4097)));
+    let paste = if cfg!(target_os = "macos") {
+        "cmd-v"
+    } else {
+        "ctrl-v"
+    };
+    cx.simulate_keystrokes(window, paste);
     cx.run_until_parked();
     click(cx, window, &format!("ask-option-{interaction}-yes"));
     cx.run_until_parked();

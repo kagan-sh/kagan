@@ -14,6 +14,10 @@ use crate::tests::kagan::{
     shows, value_of, wait_until,
 };
 
+fn bounds_of(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) -> (f32, f32, f32, f32) {
+    crate::tests::kagan::bounds_found(cx, window, id).unwrap()
+}
+
 #[gpui::test]
 fn picking_a_section_shows_only_its_rows(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
@@ -350,10 +354,6 @@ fn the_cursor_ring_does_not_change_a_row_height(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let with_ring = height_of(cx, window, "settings-section-appearance");
     assert_eq!(at_rest, with_ring, "the ring moved the row");
-}
-
-fn bounds_of(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) -> (f32, f32, f32, f32) {
-    crate::tests::kagan::bounds_found(cx, window, id).unwrap()
 }
 
 #[gpui::test]

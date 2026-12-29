@@ -4,9 +4,7 @@ use kg_domain::{
     Grid, HostProjection, PendingInteraction, QueuedMessage, Sidebar, Thread, ThreadId,
     ThreadIndicator,
 };
-use kg_protocol::{
-    CompactGrid, CompactRow, GridCell, GridSnapshot, GridUpdate, GridWeight, WorkspaceDelta,
-};
+use kg_protocol::{CompactGrid, GridSnapshot, GridUpdate, WorkspaceDelta, WorkspaceState};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ClientState {
@@ -74,47 +72,21 @@ impl ClientState {
         if delta.generation < self.host.generation {
             return false;
         }
-        self.host
-            .projects
-            .retain(|item| !delta.removed_projects.contains(&item.id));
-        self.host
-            .environments
-            .retain(|item| !delta.removed_environments.contains(&item.id));
-        self.host
-            .threads
-            .retain(|item| !delta.removed_threads.contains(&item.id));
-        self.host
-            .sections
-            .retain(|item| !delta.removed_sections.contains(&item.id));
-        self.host
-            .saved_programs
-            .retain(|item| !delta.removed_saved_programs.contains(&item.name));
-        upsert(
-            &mut self.host.projects,
-            delta.upserted_projects.clone(),
-            |item| item.id.clone(),
-        );
-        upsert(
-            &mut self.host.environments,
-            delta.upserted_environments.clone(),
-            |item| item.id.clone(),
-        );
-        upsert(
-            &mut self.host.threads,
-            delta.upserted_threads.clone(),
-            |item| item.id.clone(),
-        );
-        upsert(
-            &mut self.host.sections,
-            delta.upserted_sections.clone(),
-            |item| item.id.clone(),
-        );
-        upsert(
-            &mut self.host.saved_programs,
-            delta.upserted_saved_programs.clone(),
-            |item| item.name.clone(),
-        );
-        self.host.generation = delta.generation;
+        let mut state = WorkspaceState {
+            generation: self.host.generation,
+            projects: std::mem::take(&mut self.host.projects),
+            environments: std::mem::take(&mut self.host.environments),
+            threads: std::mem::take(&mut self.host.threads),
+            sections: std::mem::take(&mut self.host.sections),
+            saved_programs: std::mem::take(&mut self.host.saved_programs),
+        };
+        delta.apply_delta(&mut state);
+        self.host.generation = state.generation;
+        self.host.projects = state.projects;
+        self.host.environments = state.environments;
+        self.host.threads = state.threads;
+        self.host.sections = state.sections;
+        self.host.saved_programs = state.saved_programs;
         true
     }
 
@@ -145,81 +117,57 @@ impl ClientState {
         version
     }
 
-    pub(crate) fn apply_grid_update(
-        &mut self,
-        update: &GridUpdate,
-    ) -> Option<(ThreadId, Option<u32>, u64, bool)> {
-        let thread_id = update.thread_id.clone()?;
+    pub(crate) fn apply_grid_update(&mut self, update: &GridUpdate) -> GridApply {
+        let Some(thread_id) = update.thread_id.clone() else {
+            return GridApply::Ignored;
+        };
         let terminal = update.terminal;
-        let grid = self.grids.entry((thread_id.clone(), terminal)).or_default();
-        let full = update.row_count.is_some() && update.meta.is_some();
-        if !full && update.version < grid.meta.version {
-            return None;
+        let full = update.full;
+        let key = (thread_id.clone(), terminal);
+        if !full {
+            let Some(grid) = self.grids.get_mut(&key) else {
+                return GridApply::NeedFull {
+                    thread_id,
+                    terminal,
+                };
+            };
+            if update.version < grid.meta.version {
+                return GridApply::Ignored;
+            }
+            grid.apply(update);
+            return GridApply::Applied {
+                thread_id,
+                terminal,
+                version: grid.meta.version,
+                full,
+            };
         }
+        let grid = self.grids.entry(key).or_default();
         grid.apply(update);
-        Some((thread_id, terminal, grid.meta.version, full))
+        GridApply::Applied {
+            thread_id,
+            terminal,
+            version: grid.meta.version,
+            full,
+        }
     }
 }
 
-fn upsert<T, K: PartialEq>(items: &mut Vec<T>, incoming: Vec<T>, key: impl Fn(&T) -> K) {
-    for item in incoming {
-        let item_key = key(&item);
-        if let Some(existing) = items.iter_mut().find(|existing| key(existing) == item_key) {
-            *existing = item;
-        } else {
-            items.push(item);
-        }
-    }
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum GridApply {
+    Applied {
+        thread_id: ThreadId,
+        terminal: Option<u32>,
+        version: u64,
+        full: bool,
+    },
+    NeedFull {
+        thread_id: ThreadId,
+        terminal: Option<u32>,
+    },
+    Ignored,
 }
 
 fn compact_to_grid(compact: &CompactGrid) -> Grid {
-    let snapshot = GridSnapshot {
-        lines: compact.rows.iter().map(compact_cells).collect(),
-        cursor: compact.meta.cursor,
-        app_cursor: compact.meta.app_cursor,
-        bracketed_paste: compact.meta.bracketed_paste,
-        mouse: compact.meta.mouse,
-        selection: compact.meta.selection.clone(),
-        wrapped: compact.meta.wrapped.clone(),
-        hyperlinks: compact.meta.hyperlinks.clone(),
-        display_offset: compact.meta.display_offset,
-        history_size: compact.meta.history_size,
-        version: compact.meta.version,
-    };
-    Grid::from(snapshot)
-}
-
-fn compact_cells(row: &CompactRow) -> Vec<GridCell> {
-    row.spans
-        .iter()
-        .flat_map(|span| {
-            let weight = match span {
-                span if span.bold => GridWeight::Bold,
-                span if span.dim => GridWeight::Dim,
-                _ => GridWeight::Normal,
-            };
-            let (fg, bg) = if span.inverse {
-                (span.bg, span.fg)
-            } else {
-                (span.fg, span.bg)
-            };
-            span.text.chars().enumerate().map(move |(index, c)| {
-                let zerowidth = span
-                    .zerowidth
-                    .iter()
-                    .find_map(|(offset, chars)| (*offset == index).then(|| chars.clone()))
-                    .unwrap_or_default();
-                GridCell {
-                    c,
-                    zerowidth,
-                    fg,
-                    bg,
-                    weight,
-                    italic: span.italic,
-                    underline: span.underline,
-                    strikeout: span.strikeout,
-                }
-            })
-        })
-        .collect()
+    compact.to_grid()
 }

@@ -31,7 +31,11 @@ impl Kagan {
                 self.sidebar
                     .update(cx, |sidebar, cx| sidebar.open_row_menu(&thread, window, cx));
             }
-            Event::RemoveProject(id, action) => self.remove_project(id.clone(), action, cx),
+            Event::RemoveProject(id, action) => {
+                if let Some(action) = action.borrow_mut().take() {
+                    self.remove_project(id.clone(), action, cx);
+                }
+            }
             Event::AgentRules(id) => super::rules::open_project(id.clone(), window, cx),
             Event::Reorder { id, before } => {
                 self.reorder_project(id.clone(), before.clone(), cx);
@@ -70,7 +74,7 @@ impl Kagan {
     fn remove_project(
         &mut self,
         project: ProjectId,
-        action: &crate::kagan::PersonAction,
+        action: crate::kagan::PersonAction,
         cx: &mut Context<Self>,
     ) {
         // The banner names the last refusal; the next attempt and its question replace it.

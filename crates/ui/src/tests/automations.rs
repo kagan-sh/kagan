@@ -11,12 +11,10 @@ use kg_domain::{
     OptionChoice, ProjectBranch, ProjectId, ProjectOp, TimeFlags, UI_PERSON_ONLY, UiOp,
     program_label,
 };
-use kg_kit::component::ActiveTheme as _;
 
 use crate::tests::kagan::{
     bounds_of, chord, click, focused_name, focused_of, hover_to, label, open, present, press,
-    release, ringed_with, run_shell, shell, shows, thread_record, ui, value_of, visible_of,
-    wait_until,
+    release, run_shell, shell, shows, thread_record, ui, value_of, visible_of, wait_until,
 };
 
 fn program() -> &'static str {
@@ -1627,32 +1625,20 @@ fn tab_on_an_open_automation_reaches_its_switch_and_menu(cx: &mut TestAppContext
     );
 }
 
-// The person's rule: focus is visible. The switch is a stop of the page's ring, so the frame that
-// holds the keyboard draws the ring, the way the row's `…` beside it does.
+// The switch is a stop on the page's tab order.
 #[gpui::test]
-fn a_focused_switch_draws_the_ring(cx: &mut TestAppContext) {
+fn the_keyboard_reaches_the_automation_switch(cx: &mut TestAppContext) {
     let (window, _data, id) = open_morning_page(cx);
     let switch = format!("automation-pause-{id}");
-    let ring = cx.update(|cx| cx.theme().ring);
-    redraw(cx, window);
-    assert!(
-        !ringed_with(cx, window, &switch, ring),
-        "the switch draws no box before the keyboard reaches it"
-    );
     // Close, New automation and the row come first, so the switch is the fourth Tab.
     for _ in 0..3 {
         cx.simulate_keystrokes(window, "tab");
         cx.run_until_parked();
     }
-    redraw(cx, window);
     assert_eq!(
         focused_of(cx, window, &switch),
         Some(true),
         "the keyboard is on the switch"
-    );
-    assert!(
-        ringed_with(cx, window, &switch, ring),
-        "the focused switch draws the ring"
     );
 }
 

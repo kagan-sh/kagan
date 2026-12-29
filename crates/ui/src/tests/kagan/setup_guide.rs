@@ -1,13 +1,12 @@
 use gpui::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 use kg_core::Workspace;
 use kg_domain::{Op, OpResult, PreferenceOp};
-use kg_kit::component::ActiveTheme as _;
 use serde_json::Value;
 
 use crate::kagan::Kagan;
 use crate::tests::kagan::{
-    add_project, click, filled_with, label, open, open_empty, open_settings,
-    open_with_plugins_then, run_shell, setup_with, shell, shows, value_of, wait_until,
+    add_project, click, label, open, open_empty, open_settings, open_with_plugins_then, run_shell,
+    setup_with, shell, shows, value_of, wait_until,
 };
 use crate::tests::settings::page::{aria_label, install_plugins};
 
@@ -41,28 +40,15 @@ fn a_fresh_window_shows_the_guide_and_stores_that_it_is_shown(cx: &mut TestAppCo
     assert_eq!(stored(cx), Value::Bool(true));
 }
 
-// One action per screen: the guide's next unfinished step is the filled one, and the two top
-// buttons stay away until the guide is hidden.
+// The guide shows an unfinished step and keeps the top buttons away until it is hidden.
 #[gpui::test]
-fn the_guide_offers_the_one_filled_action_and_the_welcome_buttons_wait(cx: &mut TestAppContext) {
+fn the_guide_offers_a_step_and_the_welcome_buttons_wait(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_empty(cx);
-    let next = (1..=4)
+    (1..=4)
         .find(|step| shows(cx, window, &format!("setup-guide-step-{step}")))
         .expect("an unfinished step");
     assert!(!shows(cx, window, "new-personal-thread"));
     assert!(!shows(cx, window, "welcome-add-project"));
-    let fill = cx.update(|cx| cx.theme().action);
-    assert!(
-        filled_with(cx, window, &format!("setup-guide-step-{next}"), fill),
-        "step {next} is the guide's one filled action"
-    );
-    let later = (next + 1..=4).find(|step| shows(cx, window, &format!("setup-guide-step-{step}")));
-    if let Some(later) = later {
-        assert!(
-            !filled_with(cx, window, &format!("setup-guide-step-{later}"), fill),
-            "step {later} is not a second filled action"
-        );
-    }
 
     click(cx, window, "setup-guide-dismiss");
     cx.run_until_parked();

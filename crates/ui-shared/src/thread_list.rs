@@ -311,3 +311,7 @@ fn suffix_of(parts: &[String], length: usize) -> String {
     }
     parts[parts.len() - length..].join("/")
 }
+
+#[cfg(test)]
+#[path = "thread_list_test.rs"]
+mod tests;

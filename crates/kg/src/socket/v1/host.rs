@@ -3,8 +3,8 @@ use std::{collections::BTreeMap, sync::Arc};
 use async_channel::Receiver;
 use kg_core::{CoreEventSubscription, WorkspaceEvent, WorkspaceSnapshot};
 use kg_domain::{
-    Event, Op, OpError, OpResult, PendingInteraction, PendingInteractionId, ProjectId,
-    QueuedMessage, SavedProgram, Section, ThreadId, ThreadRuntime,
+    ApprovalDetail, Event, Op, OpError, OpResult, PendingInteraction, PendingInteractionId,
+    ProjectId, QueuedMessage, SavedProgram, Section, ThreadId, ThreadRuntime,
 };
 use kg_protocol::{CompactGrid, GridSnapshot, NotificationEvent, ServerHello};
 use serde_json::Value;
@@ -57,6 +57,13 @@ pub(crate) trait Host: Send + Sync + 'static {
         _thread_id: Option<&ThreadId>,
         _interaction_id: &PendingInteractionId,
     ) -> Result<Option<String>, OpError> {
+        Ok(None)
+    }
+    fn interaction_detail(
+        &self,
+        _thread_id: Option<&ThreadId>,
+        _interaction_id: &PendingInteractionId,
+    ) -> Result<Option<ApprovalDetail>, OpError> {
         Ok(None)
     }
     fn dispatch(

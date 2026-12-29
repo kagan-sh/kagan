@@ -13,9 +13,12 @@ fn sample_receipt() -> ApprovalReceipt {
         host_id: HostId::from_pubkey_bytes([1u8; 32]),
         handshake_hash: [2u8; 32],
         interaction_id: "i1".into(),
+        action: "answer".into(),
+        thread_id: String::new(),
         prompt_digest: [3u8; 32],
         option_id: "approve".into(),
         fields_digest: [4u8; 32],
+        detail_digest: [6u8; 32],
         device_id: DeviceId::from_pubkey_bytes([5u8; 32]),
         signature: "00".repeat(64),
     }
@@ -205,6 +208,7 @@ fn host_event_v2_variants_roundtrip() {
             value: json!("compact"),
         }),
         HostEvent::GridUpdate(GridUpdate {
+            full: false,
             terminal: Some(2),
             thread_id: Some(ThreadId("t1".into())),
             rows: vec![GridRowDiff {

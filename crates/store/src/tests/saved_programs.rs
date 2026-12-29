@@ -107,7 +107,9 @@ fn an_upsert_takes_the_acp_flag_and_icon_and_keeps_the_pin() {
 fn a_database_without_acp_columns_gains_them_on_open() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("kagan.sqlite3");
-    let before = crate::schema::MIGRATIONS.len() - 2;
+    // `acp` and `icon` are migrations 27 and 28 (zero-based). Slice before both so the open runs
+    // them for real.
+    let before = 27;
     let mut conn = rusqlite::Connection::open(&path).unwrap();
     crate::schema::migrate(
         &mut conn,

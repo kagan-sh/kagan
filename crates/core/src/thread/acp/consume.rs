@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use kg_domain::{EventKind, NoticeSeverity, OpError, Role, ThreadId};
@@ -22,28 +22,53 @@ use session::{Opened, session_opened};
 #[path = "consume_test.rs"]
 mod tests;
 
+const RECEIVING: u8 = 0;
+const LOG_RECORD: u8 = 1;
+const OTHER_RECORD: u8 = 2;
+const DRAINING: u8 = 3;
+const DONE: u8 = 4;
+
 #[derive(Default)]
 pub(crate) struct ChunkStatus {
-    pending: AtomicBool,
-    done: tokio::sync::Notify,
+    in_flight: AtomicUsize,
+    phase: AtomicU8,
+    changed: tokio::sync::Notify,
 }
 
 impl ChunkStatus {
-    fn mark(&self, pending: bool) {
-        let was = self.pending.swap(pending, Ordering::AcqRel);
-        if was && !pending {
-            self.done.notify_one();
-        }
+    fn active(&self) -> ChunkWrite<'_> {
+        self.in_flight.fetch_add(1, Ordering::AcqRel);
+        ChunkWrite(self)
     }
 
-    pub(crate) async fn settled(&self) {
+    fn set_phase(&self, phase: u8) {
+        self.phase.store(phase, Ordering::Release);
+        self.changed.notify_waiters();
+    }
+
+    pub(crate) async fn flush(&self) -> bool {
         loop {
-            let notified = self.done.notified();
-            if !self.pending.load(Ordering::Acquire) {
-                return;
+            let notified = self.changed.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            let phase = self.phase.load(Ordering::Acquire);
+            if phase == DONE {
+                return false;
+            }
+            if phase == OTHER_RECORD && self.in_flight.load(Ordering::Acquire) == 0 {
+                return true;
             }
             notified.await;
         }
+    }
+}
+
+struct ChunkWrite<'a>(&'a ChunkStatus);
+
+impl Drop for ChunkWrite<'_> {
+    fn drop(&mut self) {
+        self.0.in_flight.fetch_sub(1, Ordering::AcqRel);
+        self.0.changed.notify_waiters();
     }
 }
 
@@ -60,7 +85,7 @@ pub(super) async fn consume(
         return;
     };
     let mut pending = None;
-    let mut chunks = Chunks::new(handle, &id, at, again, status);
+    let mut chunks = Chunks::new(handle, &id, at, again, Arc::clone(&status));
     loop {
         if stop.is_closed() {
             break;
@@ -69,9 +94,9 @@ pub(super) async fn consume(
             Some(Ok(event))
         } else {
             let next = receive(&events, chunks.wait(runtime.now()), &runtime);
-            let stopping = stop.recv();
-            futures::pin_mut!(next, stopping);
-            match futures::future::select(next, stopping).await {
+            let stopping_signal = stop.recv();
+            futures::pin_mut!(next, stopping_signal);
+            match futures::future::select(next, stopping_signal).await {
                 futures::future::Either::Left((received, _)) => received,
                 futures::future::Either::Right(_) => break,
             }
@@ -109,14 +134,60 @@ pub(super) async fn consume(
                 other
             }
         };
-        let outcome = record(handle, &id, event, again, at).await;
+        let log = matches!(event, AcpEvent::Log(_));
+        status.set_phase(if log { LOG_RECORD } else { OTHER_RECORD });
+        let active = log.then(|| status.active());
+        let outcome = record(handle, &id, event, again, at, &status).await;
+        drop(active);
+        status.set_phase(RECEIVING);
         if let Err(error) = outcome {
             crate::log::error(format_args!(
                 "could not record what the agent said: {error}"
             ));
         }
     }
+    status.set_phase(DRAINING);
+    let draining = status.active();
+    drain_queued_chunks(&mut chunks, pending, &events, runtime.now()).await;
     chunks.end_all().await;
+    drop(draining);
+    status.set_phase(DONE);
+}
+
+async fn drain_queued_chunks(
+    chunks: &mut Chunks<'_>,
+    pending: Option<AcpEvent>,
+    events: &async_channel::Receiver<AcpEvent>,
+    now: Instant,
+) {
+    if let Some(event) = pending {
+        push_drained_chunk(chunks, event, now).await;
+    }
+    while let Ok(event) = events.try_recv() {
+        push_drained_chunk(chunks, event, now).await;
+    }
+}
+
+async fn push_drained_chunk(chunks: &mut Chunks<'_>, event: AcpEvent, now: Instant) {
+    match event {
+        AcpEvent::Chunk {
+            thought: true,
+            text,
+            message_id,
+        } => {
+            chunks.end_messages().await;
+            chunks.push_thought(message_id, text, now).await;
+        }
+        AcpEvent::Chunk {
+            thought: false,
+            text,
+            message_id,
+        } => {
+            chunks.end_thoughts().await;
+            chunks.push_message(message_id, text, now).await;
+        }
+        _ => {}
+    }
 }
 
 const THOUGHT_FLUSH_AFTER: Duration = Duration::from_millis(1500);
@@ -175,20 +246,23 @@ impl<'a> Chunks<'a> {
         }
     }
 
-    fn buffered(&self) -> bool {
-        self.thoughts.buffered() || self.messages.buffered()
-    }
-
     fn wait(&self, now: Instant) -> Option<Duration> {
         next_wait(&self.thoughts, &self.messages, now)
     }
 
     async fn write(&self, thought: bool, writes: Vec<(Option<String>, String)>) {
-        if !writes.is_empty() || self.buffered() {
-            self.status.mark(true);
-        }
-        flush_chunks(self.handle, self.id, thought, writes, self.again, self.at).await;
-        self.status.mark(self.buffered());
+        let active = self.status.active();
+        flush_chunks(
+            self.handle,
+            self.id,
+            thought,
+            writes,
+            self.again,
+            self.at,
+            &self.status,
+        )
+        .await;
+        drop(active);
     }
 
     async fn due(&mut self, now: Instant) {
@@ -302,12 +376,6 @@ impl ChunkBatcher {
         }
     }
 
-    fn buffered(&self) -> bool {
-        self.active
-            .as_ref()
-            .is_some_and(|held| !held.buffered.is_empty())
-    }
-
     fn end(&mut self) -> Vec<(Option<String>, String)> {
         let writes = self.take_buffered();
         self.active = None;
@@ -322,6 +390,7 @@ async fn flush_chunks(
     writes: Vec<(Option<String>, String)>,
     again: bool,
     at: kg_domain::Timestamp,
+    status: &ChunkStatus,
 ) {
     for (message_id, text) in writes {
         let event = AcpEvent::Chunk {
@@ -329,7 +398,7 @@ async fn flush_chunks(
             text,
             message_id,
         };
-        if let Err(error) = record(handle, id, event, again, at).await {
+        if let Err(error) = record(handle, id, event, again, at, status).await {
             crate::log::error(format_args!(
                 "could not record what the agent said: {error}"
             ));
@@ -343,6 +412,7 @@ async fn record(
     event: AcpEvent,
     again: bool,
     at: kg_domain::Timestamp,
+    status: &ChunkStatus,
 ) -> Result<()> {
     match event {
         AcpEvent::Session {
@@ -360,7 +430,7 @@ async fn record(
                 replay,
                 pinned,
             };
-            session_opened(handle, id, at, again, opened, support).await
+            session_opened(handle, id, at, again, opened, support, status).await
         }
         AcpEvent::Log(EventKind::Tool(call)) => tool_event(handle, id, call).await,
         AcpEvent::Log(kind) => handle.events(id.clone(), vec![kind]).await,
@@ -392,7 +462,9 @@ async fn record(
             answer,
         } => permission(handle, id, tool, options, answer).await,
         AcpEvent::PermissionsCleared => withdraw_questions(handle, id).await,
-        AcpEvent::TurnDone { outcome, error } => turn_done(handle, id, outcome, error).await,
+        AcpEvent::TurnDone { outcome, error } => {
+            turn_done(handle, id, outcome, error, status).await
+        }
         AcpEvent::Cursor(cursor) => cursor_event(handle, id, cursor).await,
         AcpEvent::Ended { exit, error } => agent_ended(handle, id, exit, error).await,
     }
@@ -768,6 +840,7 @@ mod end {
         id: &ThreadId,
         outcome: TurnOutcome,
         error: Option<String>,
+        chunk_status: &super::ChunkStatus,
     ) -> Result<()> {
         let (status, open) =
             handle.read_thread(id, |thread| (thread.record.status, thread.turn.open()))?;
@@ -784,7 +857,10 @@ mod end {
         handle.hold(crate::workspace::Hold::TurnEnd).await;
         let ended = withdraw_questions(handle, id).await;
         let ended = match ended {
-            Ok(()) => waiting(handle, id.clone(), Some((outcome, tagged(outcome, error)))).await,
+            Ok(()) => {
+                let _writing = chunk_status.active();
+                waiting(handle, id.clone(), Some((outcome, tagged(outcome, error)))).await
+            }
             Err(error) => Err(error),
         };
         drop(ending);
@@ -978,6 +1054,7 @@ mod session {
         again: bool,
         opened: Opened,
         support: SessionSupport,
+        status: &super::ChunkStatus,
     ) -> Result<()> {
         let edit = handle.update(|workspace, _| {
             workspace
@@ -991,17 +1068,14 @@ mod session {
                 })
         })?;
         if let Some(edit) = &edit {
-            edit.rewound
-                .store(true, std::sync::atomic::Ordering::Release);
             handle.hold(crate::workspace::Hold::Rewind).await;
+            let _active = status.active();
             let rewind = vec![EventKind::Rewound {
                 before_seq: edit.seq,
             }];
-            if let Err(error) = handle.events(id.clone(), rewind).await {
-                edit.rewound
-                    .store(false, std::sync::atomic::Ordering::Release);
-                return Err(error);
-            }
+            handle.events(id.clone(), rewind).await?;
+            edit.rewound
+                .store(true, std::sync::atomic::Ordering::Release);
         }
         let Opened {
             session,

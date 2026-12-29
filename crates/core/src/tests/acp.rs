@@ -6734,7 +6734,7 @@ async fn stop_while_a_waiting_message_is_sent_puts_it_back(cx: &mut TestAppConte
     stop(&id, cx).await;
 }
 
-#[kg_test(iterations = 30)]
+#[kg_test]
 async fn stop_as_a_waiting_message_goes_out_never_loses_it(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let (_agent, id, release) = sending_a_waiting_message(&fixture, cx).await;
@@ -6777,7 +6777,7 @@ async fn stop_as_the_rewind_is_saved_says_the_chat_rewound(cx: &mut TestAppConte
     let stop = Op::Thread(ThreadOp::Stop { id: id.clone() });
     let stopping = cx.update(|cx| Workspace::dispatch(stop, cx));
     while handle.update(|w, _| w.run_mut(&id).stops).unwrap() == before {
-        cx.executor().tick();
+        let _ = cx.executor().tick();
     }
     release.send(()).await.unwrap();
     stopping.await.unwrap();

@@ -52,10 +52,10 @@ pub(super) fn toggle_row(
     )
     .rounded_full()
     .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-    .on_click(move |_, _, cx| {
-        crate::kagan::person::with_person_action(|action| {
+    .on_click(move |event, _, cx| {
+        if let Some(action) = crate::kagan::person::PersonAction::from_click(event) {
             thread_option::send(&weak, &option_id, &target_value, action, cx);
-        });
+        }
     })
     .child(design::popover::switch(
         if live {

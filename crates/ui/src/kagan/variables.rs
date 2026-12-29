@@ -76,7 +76,7 @@ impl Variables {
 
     fn save(
         &mut self,
-        action: &crate::kagan::PersonAction,
+        action: crate::kagan::PersonAction,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -94,7 +94,7 @@ impl Variables {
     fn remove(
         &mut self,
         name: String,
-        action: &crate::kagan::PersonAction,
+        action: crate::kagan::PersonAction,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -109,7 +109,7 @@ impl Variables {
     fn send(
         &mut self,
         op: Op,
-        action: &crate::kagan::PersonAction,
+        action: crate::kagan::PersonAction,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -153,10 +153,12 @@ impl Render for Variables {
                 .child(div().type_caption(cx).text_color(muted).child("Set"))
                 .child(
                     design::Button::secondary(format!("env-remove-{name}"), "Remove").on_click(
-                        cx.listener(move |this, _, window, cx| {
-                            crate::kagan::person::with_person_action(|action| {
+                        cx.listener(move |this, event, window, cx| {
+                            if let Some(action) =
+                                crate::kagan::person::PersonAction::from_click(event)
+                            {
                                 this.remove(remove_name.clone(), action, window, cx);
-                            });
+                            }
                         }),
                     ),
                 )
@@ -186,10 +188,12 @@ impl Render for Variables {
                     )
                     .child(
                         design::Button::secondary("env-save", "Set").on_click(cx.listener(
-                            |this, _, window, cx| {
-                                crate::kagan::person::with_person_action(|action| {
+                            |this, event, window, cx| {
+                                if let Some(action) =
+                                    crate::kagan::person::PersonAction::from_click(event)
+                                {
                                     this.save(action, window, cx);
-                                });
+                                }
                             },
                         )),
                     ),

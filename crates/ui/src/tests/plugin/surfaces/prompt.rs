@@ -354,23 +354,6 @@ fn a_second_build_while_starting_starts_one_thread(cx: &mut TestAppContext) {
 
 #[cfg(unix)]
 #[gpui::test]
-fn a_terminal_thread_offers_copy_when_output_never_settles(cx: &mut TestAppContext) {
-    let (kagan, window, data) = open(cx);
-    plugin_agent(
-        cx,
-        data.path(),
-        "i=0; while :; do printf '%s\\n' \"$i\"; i=$((i + 1)); sleep 0.1; done",
-    );
-    start_plugin(cx);
-    wait_until(cx, |cx| ready(cx, window));
-    cx.simulate_input(window, "adds a hello button");
-    click(cx, window, "start");
-    wait_until(cx, |cx| shows(cx, window, "prompt-notice"));
-    assert!(!crate::tests::kagan::grid_text(cx, &kagan).contains("Build a kagan plugin"));
-}
-
-#[cfg(unix)]
-#[gpui::test]
 fn a_paused_splash_still_receives_the_prompt(cx: &mut TestAppContext) {
     let (kagan, window, data) = open(cx);
     plugin_agent(

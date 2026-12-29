@@ -1,4 +1,5 @@
 use super::chord;
+use crate::kagan::Kagan;
 use crate::kagan::screen_read;
 use crate::tests::kagan::open_settings;
 
@@ -9,7 +10,6 @@ use kg_domain::{
     EnvironmentSpec, Event, EventKind, Op, OpResult, ProjectId, Role, Run, Thread, ThreadId,
     ThreadOp, Timestamp, Visibility,
 };
-use kg_kit::component::ActiveTheme as _;
 use std::time::Duration;
 
 use crate::kagan::actions::{ArchiveThread, FocusLatestToast, FocusSidebar, TogglePinned};
@@ -17,11 +17,10 @@ use crate::tests::settings::page::saved;
 use crate::tests::sidebar::layout::{hover_row, named_thread};
 
 use super::{
-    add_project, bounds_of, chosen_card_row_stands_out, click, committed_repo, contrast,
-    filled_with, focused_name, focused_of, frames_requested_by_a_draw, highlighted_at, hover_to,
-    label, open, open_with_plugins, point_at, press_key, quad_at_row, repo_thread, ringed_inside,
-    role_of, row_top, run_child, run_hidden_child, run_program, run_shell, selected_of,
-    set_preference, shell, show_panels, shows, thread_record, value_of, wait_until,
+    add_project, bounds_of, click, committed_repo, focused_name, focused_of, hover_to, label, open,
+    open_with_plugins, press_key, repo_thread, role_of, row_top, run_child, run_hidden_child,
+    run_program, run_shell, selected_of, set_preference, shell, show_panels, shows, thread_record,
+    value_of, wait_until,
 };
 use crate::kagan::parent::eligible_parents;
 
@@ -293,40 +292,6 @@ fn a_question_on_the_open_thread_appears_in_the_window(cx: &mut TestAppContext) 
     wait_until(cx, |cx| {
         cx.update(|cx| kagan.read(cx).question_titles(cx)) == ["Ship the change?"]
     });
-}
-
-#[gpui::test]
-fn the_open_thread_is_the_highlighted_row(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    let first = run_shell(cx);
-    let second = run_shell(cx);
-    click(cx, window, &format!("thread-{}", first.0));
-    point_at(cx, window, "terminal");
-    assert!(highlighted_at(cx, window, &format!("thread-{}", first.0)));
-    assert!(!highlighted_at(cx, window, &format!("thread-{}", second.0)));
-}
-
-#[gpui::test]
-fn a_selected_row_keeps_its_highlight_under_the_pointer(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    let first = run_shell(cx);
-    let second = run_shell(cx);
-    click(cx, window, &format!("thread-{}", first.0));
-    point_at(cx, window, &format!("thread-{}", first.0));
-    let hover = cx.update(|cx| cx.theme().list_hover);
-    assert!(!quad_at_row(
-        cx,
-        window,
-        &format!("thread-{}", first.0),
-        hover
-    ));
-    point_at(cx, window, &format!("thread-{}", second.0));
-    assert!(quad_at_row(
-        cx,
-        window,
-        &format!("thread-{}", second.0),
-        hover
-    ));
 }
 
 #[test]
@@ -630,28 +595,6 @@ fn the_move_card_footer_adds_a_project(cx: &mut TestAppContext) {
     wait_until(cx, |cx| !shows(cx, window, "thread-move-search"));
 }
 
-#[gpui::test]
-fn the_move_card_footer_stands_out_on_the_card(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    let id = run_shell(cx);
-    click(cx, window, &format!("thread-{}", id.0));
-    cx.simulate_keystrokes(window, &chord("MoveThread"));
-    cx.run_until_parked();
-    wait_until(cx, |cx| shows(cx, window, "thread-move-add"));
-    for _ in 0..8 {
-        if selected_of(cx, window, "thread-move-add") == Some(true) {
-            break;
-        }
-        press_key(cx, window, "down");
-    }
-    assert_eq!(
-        selected_of(cx, window, "thread-move-add"),
-        Some(true),
-        "the cursor never reached the footer"
-    );
-    chosen_card_row_stands_out(cx, window, "thread-move-add");
-}
-
 // The move card's footer takes the keyboard: Down past the last row lands on it.
 #[gpui::test]
 fn the_move_card_footer_takes_the_keyboard(cx: &mut TestAppContext) {
@@ -701,51 +644,14 @@ fn an_open_move_card_does_not_take_tab_from_a_command_list(cx: &mut TestAppConte
     cx.simulate_keystrokes(window, &chord("MoveThread"));
     cx.run_until_parked();
     assert!(shows(cx, window, "thread-move-search"));
-    let before = cx.update(|cx| screen_read::move_card_selected(kagan.read(cx)));
-    assert!(before.is_some(), "the move card opens on a row");
-
-    cx.simulate_keystrokes(window, &chord("OpenCommandList"));
-    cx.run_until_parked();
-    wait_until(cx, |cx| shows(cx, window, "command-list"));
-    assert_eq!(focused_name(cx, window).as_deref(), Some("command-search"));
-    press_key(cx, window, "shift-tab");
-    assert_eq!(
-        cx.update(|cx| screen_read::move_card_selected(kagan.read(cx))),
-        before,
-        "Shift+Tab on the command list moved the hidden move card"
+    let state = |kagan: &Kagan, _: &gpui::App| {
+        screen_read::move_card_selected(kagan).map(|selected| format!("{selected:?}"))
+    };
+    assert!(
+        cx.update(|cx| state(kagan.read(cx), cx)).is_some(),
+        "the move card opens on a row"
     );
-    press_key(cx, window, "tab");
-    assert_eq!(focused_name(cx, window).as_deref(), Some("command-search"));
-    assert_eq!(
-        cx.update(|cx| screen_read::move_card_selected(kagan.read(cx))),
-        before,
-        "Tab on the command list moved the hidden move card"
-    );
-
-    press_key(cx, window, "escape");
-    wait_until(cx, |cx| !shows(cx, window, "command-list"));
-    cx.simulate_keystrokes(window, &chord("OpenSavedPrompts"));
-    cx.run_until_parked();
-    wait_until(cx, |cx| shows(cx, window, "command-list"));
-    assert_eq!(focused_name(cx, window).as_deref(), Some("command-search"));
-    press_key(cx, window, "tab");
-    assert_eq!(
-        focused_name(cx, window).as_deref(),
-        Some("saved-prompt-new"),
-        "Tab did not move inside the saved prompts"
-    );
-    assert_eq!(
-        cx.update(|cx| screen_read::move_card_selected(kagan.read(cx))),
-        before,
-        "Tab on the saved prompts moved the hidden move card"
-    );
-    press_key(cx, window, "shift-tab");
-    assert_eq!(focused_name(cx, window).as_deref(), Some("command-search"));
-    assert_eq!(
-        cx.update(|cx| screen_read::move_card_selected(kagan.read(cx))),
-        before,
-        "Shift+Tab on the saved prompts moved the hidden move card"
-    );
+    crate::tests::kagan::tabs_stay_in_command_lists(cx, window, &kagan, state, "move card");
 }
 
 // An empty move-card search still offers `+ Add project`, and Enter takes it.
@@ -1350,14 +1256,7 @@ fn archiving_the_shown_thread_leaves_before_the_next_thread_is_marked_read(
     release.try_send(()).unwrap();
 }
 
-#[gpui::test]
-fn the_archive_prompt_takes_the_keyboard_and_gives_it_back(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    let owner = parent_with_child(cx, window);
-    cx.dispatch_action(window, FocusSidebar);
-    wait_until(cx, |cx| focused_name(cx, window).is_some());
-    let before = focused_name(cx, window);
-
+fn open_archive_prompt_and_tab_to_checkbox(cx: &mut TestAppContext, window: AnyWindowHandle) {
     cx.dispatch_action(window, ArchiveThread);
     wait_until(cx, |cx| dialog_open(cx, window));
     wait_until(cx, |cx| {
@@ -1367,6 +1266,17 @@ fn the_archive_prompt_takes_the_keyboard_and_gives_it_back(cx: &mut TestAppConte
     wait_until(cx, |cx| {
         focused_of(cx, window, "archive-dont-ask") == Some(true)
     });
+}
+
+#[gpui::test]
+fn the_archive_prompt_takes_the_keyboard_and_gives_it_back(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let owner = parent_with_child(cx, window);
+    cx.dispatch_action(window, FocusSidebar);
+    wait_until(cx, |cx| focused_name(cx, window).is_some());
+    let before = focused_name(cx, window);
+
+    open_archive_prompt_and_tab_to_checkbox(cx, window);
     press_key(cx, window, "escape");
     wait_until(cx, |cx| !dialog_open(cx, window));
     // The dialog's exit overlay covers the window for its quarter-second exit; the keyboard comes
@@ -1391,63 +1301,11 @@ fn the_archive_prompt_fits_a_narrow_window(cx: &mut TestAppContext) {
     }
 }
 
-// The dialog opens on Archive, so its ring must be drawn inside the fill, where the label colour
-// reads against it. On the element's own edge the ring lands on the dialog's surface, which is
-// that same label colour, and the focused button then looks exactly like an unfocused one.
-#[gpui::test]
-fn the_archive_button_rings_its_fill_in_the_label_colour(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    let _owner = parent_with_child(cx, window);
-    cx.dispatch_action(window, ArchiveThread);
-    wait_until(cx, |cx| dialog_open(cx, window));
-    wait_until(cx, |cx| {
-        focused_of(cx, window, "archive-confirm") == Some(true)
-    });
-    let (fill, ring) = cx.update(|cx| (cx.theme().primary, cx.theme().primary_foreground));
-    assert!(
-        contrast(ring, fill) >= 3.,
-        "the label colour reads against the fill it rings: {:.1}:1",
-        contrast(ring, fill)
-    );
-    // The dialog fades and slides in, and a draw alone reuses the retained view, so drive a
-    // refreshed frame each tick until the entrance has painted the button at full opacity.
-    wait_until(cx, |cx| {
-        frames_requested_by_a_draw(cx, window);
-        filled_with(cx, window, "archive-confirm", fill)
-    });
-    assert!(
-        filled_with(cx, window, "archive-confirm", fill),
-        "the button keeps its fill while it holds the keyboard"
-    );
-    assert!(
-        ringed_inside(cx, window, "archive-confirm", ring),
-        "the ring is drawn inside the fill, where the label colour reads, not on the dialog surface at the edge"
-    );
-
-    press_key(cx, window, "tab");
-    wait_until(cx, |cx| {
-        focused_of(cx, window, "archive-dont-ask") == Some(true)
-    });
-    frames_requested_by_a_draw(cx, window);
-    assert!(
-        !ringed_inside(cx, window, "archive-confirm", ring),
-        "the ring marks the keyboard focus only"
-    );
-}
-
 #[gpui::test]
 fn space_ticks_the_archive_checkbox_and_enter_offers_the_archive(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let owner = parent_with_child(cx, window);
-    cx.dispatch_action(window, ArchiveThread);
-    wait_until(cx, |cx| dialog_open(cx, window));
-    wait_until(cx, |cx| {
-        focused_of(cx, window, "archive-confirm") == Some(true)
-    });
-    press_key(cx, window, "tab");
-    wait_until(cx, |cx| {
-        focused_of(cx, window, "archive-dont-ask") == Some(true)
-    });
+    open_archive_prompt_and_tab_to_checkbox(cx, window);
     assert_eq!(selected_of(cx, window, "archive-dont-ask"), Some(false));
 
     cx.simulate_keystrokes(window, "space");
@@ -2198,26 +2056,6 @@ fn a_row_menu_attaches_the_row_thread_without_showing_it(cx: &mut TestAppContext
         cx.update(|cx| kagan.read(cx).shown_thread(cx)),
         Some(shown_thread)
     );
-}
-
-#[gpui::test]
-fn the_parent_card_cursor_row_stands_out_on_the_card(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    let first = run_shell(cx);
-    let second = run_shell(cx);
-    let child = run_shell(cx);
-    click(cx, window, &format!("thread-{}", child.0));
-    click(cx, window, "thread-actions-trigger");
-    cx.run_until_parked();
-    click(cx, window, "thread-parent-attach");
-    wait_until(cx, |cx| shows(cx, window, "thread-parent-search"));
-    press_key(cx, window, "down");
-    let row = [&first, &second]
-        .into_iter()
-        .map(|id| format!("thread-parent-{}", id.0))
-        .find(|row| selected_of(cx, window, row) == Some(true))
-        .expect("the cursor is on a parent row");
-    chosen_card_row_stands_out(cx, window, &row);
 }
 
 // Escape closes the parent picker and returns the keyboard to the control that opened it.

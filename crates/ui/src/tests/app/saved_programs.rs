@@ -379,9 +379,12 @@ fn a_saved_seals_menu_never_sits_on_its_ring(cx: &mut TestAppContext) {
     start_in_plain_folder(cx, window, data.path());
     search(cx, window, "zulu");
     assert!(shows(cx, window, "program-actions-saved-Zulu"));
-    let (seal_x, seal_y, seal_width, seal_height) = bounds(cx, window, "program-saved-Zulu");
+    let (seal_x, seal_y, seal_width, seal_height) =
+        crate::tests::kagan::bounds_found(cx, window, "program-saved-Zulu")
+            .expect("program-saved-Zulu is drawn");
     let (action_x, action_y, action_width, action_height) =
-        bounds(cx, window, "program-actions-saved-Zulu");
+        crate::tests::kagan::bounds_found(cx, window, "program-actions-saved-Zulu")
+            .expect("program-actions-saved-Zulu is drawn");
     // The target is a 24-point box; the 12-point mark it centres keeps the free corner.
     assert!(
         action_width >= 24. && action_height >= 24.,
@@ -403,22 +406,6 @@ fn a_saved_seals_menu_never_sits_on_its_ring(cx: &mut TestAppContext) {
         "the menu's mark sits {distance:.1} from the seal's centre, inside its \
          {seal_width}-point circle"
     );
-}
-
-#[cfg(unix)]
-fn bounds(cx: &mut TestAppContext, window: AnyWindowHandle, id: &str) -> (f32, f32, f32, f32) {
-    cx.update_window(window, |_, window, _| {
-        let element = crate::ui_registry::find(window, &gpui::ElementId::Name(id.into()))
-            .unwrap_or_else(|| panic!("{id} is drawn"));
-        let bounds = element.bounds;
-        (
-            f32::from(bounds.origin.x),
-            f32::from(bounds.origin.y),
-            f32::from(bounds.size.width),
-            f32::from(bounds.size.height),
-        )
-    })
-    .unwrap()
 }
 
 // The selected card's menu is a Tab stop, so the keyboard reaches Pin, Rename and Delete.

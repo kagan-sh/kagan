@@ -29,6 +29,9 @@ pub mod semver;
 mod settings;
 mod skill;
 pub mod svg;
+#[cfg(any(test, feature = "test"))]
+#[path = "tests/test_support.rs"]
+pub mod test_support;
 #[cfg(test)]
 mod tests;
 mod theme;

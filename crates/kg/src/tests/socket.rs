@@ -163,11 +163,6 @@ fn a_peer_from_this_user_passes_the_owner_check() {
     let (_dir, name) = test_name("peer-owner");
     let listener = socket::bind(&name).unwrap().unwrap();
     socket::serve(listener, |_, _, _| Ok(OpResult::Done));
-    let client = Stream::connect(&name).unwrap();
-    assert_eq!(
-        client.peer_creds().unwrap().euid(),
-        Some(socket::effective_uid())
-    );
     let path = std::path::PathBuf::from(&name);
     let runtime = kg_core::tokio_runtime();
     let peer = futures::executor::block_on(

@@ -5,6 +5,8 @@ use std::sync::{
 
 use browser_events::{CONSOLE_SCRIPT, PASSKEY_SCRIPT, event_from_ipc};
 
+#[cfg(target_os = "macos")]
+use gpui::InteractiveElement as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
     Styled as _, Window, div,
@@ -260,8 +262,32 @@ impl WebPage {
 
 impl Render for WebPage {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        self.native().clone()
+        wrap_webview_edit_actions(self.native().clone())
     }
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn wrap_webview_edit_actions(view: Entity<kg_webview::WebView>) -> impl IntoElement {
+    div()
+        .size_full()
+        .on_action(|_: &kg_kit::component::input::Cut, window, cx| {
+            window.dispatch_action(Box::new(kg_webview::Cut), cx);
+        })
+        .on_action(|_: &kg_kit::component::input::Copy, window, cx| {
+            window.dispatch_action(Box::new(kg_webview::Copy), cx);
+        })
+        .on_action(|_: &kg_kit::component::input::Paste, window, cx| {
+            window.dispatch_action(Box::new(kg_webview::Paste), cx);
+        })
+        .on_action(|_: &kg_kit::component::input::SelectAll, window, cx| {
+            window.dispatch_action(Box::new(kg_webview::SelectAll), cx);
+        })
+        .child(view)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn wrap_webview_edit_actions(view: Entity<kg_webview::WebView>) -> impl IntoElement {
+    view
 }
 
 // A page's own answer to one script, for the Browser tab and a plugin web panel alike.

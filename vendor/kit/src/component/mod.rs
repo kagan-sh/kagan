@@ -29,8 +29,8 @@ pub mod tooltip;
 pub use crate::base::Root;
 pub use crate::base::animation;
 pub use crate::base::{
-    AxisExt, Edges, ElementExt, FocusTrapElement, InteractiveElementExt, LengthExt,
-    OngoingScrollExt, Placement, Side,
+    AxisExt, Edges, ElementExt, FocusTrapElement, InteractiveElementExt, OngoingScrollExt,
+    Placement, Side,
 };
 pub use component_traits::*;
 pub use global_state::GlobalState;

@@ -685,7 +685,7 @@ mod halt {
                 .and_then(|run| run.chunk_status.clone())
         });
         if let Ok(Some(status)) = status {
-            status.settled().await;
+            let _ = status.flush().await;
         }
         let _ = handle.update(|workspace, _| {
             if let Some(run) = workspace.runs.get_mut(id) {

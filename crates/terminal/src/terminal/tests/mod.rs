@@ -105,31 +105,22 @@ fn alive(pid: u32) -> bool {
     }
     #[cfg(unix)]
     {
-        // A zombie has exited and waits only to be reaped, so it is not alive.
-        let signalable = Command::new("kill")
-            .args(["-0", &pid.to_string()])
-            .stderr(Stdio::null())
-            .status()
-            .is_ok_and(|status| status.success());
-        signalable
-            && !Command::new("ps")
-                .args(["-o", "stat=", "-p", &pid.to_string()])
-                .output()
-                .is_ok_and(|output| {
-                    String::from_utf8_lossy(&output.stdout)
-                        .trim_start()
-                        .starts_with('Z')
-                })
+        // A zombie stays signalable until its leader reaps it, so wait for the reaper.
+        i32::try_from(pid)
+            .ok()
+            .and_then(rustix::process::Pid::from_raw)
+            .is_some_and(|pid| rustix::process::test_kill_process(pid).is_ok())
     }
     #[cfg(windows)]
     {
+        let needle = pid.to_string();
         Command::new("tasklist")
-            .args(["/FI", &format!("PID eq {pid}"), "/NH"])
+            .args(["/FI", &format!("PID eq {needle}"), "/NH"])
             .output()
             .is_ok_and(|output| {
                 String::from_utf8_lossy(&output.stdout)
                     .split_whitespace()
-                    .any(|word| word == pid.to_string())
+                    .any(|word| word == needle)
             })
     }
 }

@@ -126,7 +126,7 @@ impl Kagan {
 
     pub(super) fn delete_selected(
         &mut self,
-        action: &crate::kagan::PersonAction,
+        action: crate::kagan::PersonAction,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -284,7 +284,7 @@ impl Kagan {
     fn delete_saved(
         &mut self,
         id: SavedPromptId,
-        action: &crate::kagan::PersonAction,
+        action: crate::kagan::PersonAction,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -413,11 +413,12 @@ impl Kagan {
                     "Delete",
                     delete_keys,
                 )
-                .on_click(move |_, window, cx| {
+                .on_click(move |event, window, cx| {
+                    let Some(action) = crate::kagan::person::PersonAction::from_click(event) else {
+                        return;
+                    };
                     _ = delete_weak.update(cx, |this, cx| {
-                        crate::kagan::person::with_person_action(|action| {
-                            this.delete_saved(delete_id.clone(), action, window, cx);
-                        });
+                        this.delete_saved(delete_id.clone(), action, window, cx);
                     });
                 }),
             )

@@ -75,7 +75,9 @@ impl super::Store {
     }
 
     pub fn delete_plugin(&mut self, id: &PluginId) -> Result<()> {
-        let transaction = self.conn.transaction()?;
+        let transaction = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         transaction.execute(
             "DELETE FROM plugin_values WHERE plugin_id = ?1",
             params![Text(id)],

@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use gpui::TestAppContext;
+use super::TestContext as TestAppContext;
 use kg_core::Workspace;
 use kg_domain::{OpError, OpResult, Plugin, PluginId, PluginOp, UpdateTarget};
 use serde_json::json;
@@ -61,40 +61,44 @@ fn current_git_repo() -> (tempfile::TempDir, String, String, serde_json::Value) 
     (repo, tagged, head, manifest)
 }
 
-#[gpui::test]
-fn updating_a_current_tag_pinned_plugin_returns_done_untouched(cx: &mut TestAppContext) {
-    let (repo, tagged, _head, manifest) = current_git_repo();
-    let data = tempfile::tempdir().unwrap();
-    let record = git_record(data.path(), repo.path(), &manifest, "v0.2.0", &tagged);
-    update_current_is_done(
-        cx,
-        data,
-        record,
-        &tagged,
-        "a current tag-pinned plugin returns Done without a card",
-        "a current tag-pinned plugin asks for no approval",
-    );
+#[test]
+fn updating_a_current_tag_pinned_plugin_returns_done_untouched() {
+    TestAppContext::run(|cx| {
+        let (repo, tagged, _head, manifest) = current_git_repo();
+        let data = tempfile::tempdir().unwrap();
+        let record = git_record(data.path(), repo.path(), &manifest, "v0.2.0", &tagged);
+        update_current_is_done(
+            cx,
+            data,
+            record,
+            &tagged,
+            "a current tag-pinned plugin returns Done without a card",
+            "a current tag-pinned plugin asks for no approval",
+        );
+    });
 }
 
-#[gpui::test]
-fn updating_a_current_commit_pinned_plugin_returns_done_untouched(cx: &mut TestAppContext) {
-    let (repo, _tagged, head, _manifest) = current_git_repo();
-    let data = tempfile::tempdir().unwrap();
-    let record = git_record(
-        data.path(),
-        repo.path(),
-        &sample_manifest_version("3.0.0"),
-        &head,
-        &head,
-    );
-    update_current_is_done(
-        cx,
-        data,
-        record,
-        &head,
-        "a current commit-pinned plugin returns Done without a card",
-        "a current commit-pinned plugin asks for no approval",
-    );
+#[test]
+fn updating_a_current_commit_pinned_plugin_returns_done_untouched() {
+    TestAppContext::run(|cx| {
+        let (repo, _tagged, head, _manifest) = current_git_repo();
+        let data = tempfile::tempdir().unwrap();
+        let record = git_record(
+            data.path(),
+            repo.path(),
+            &sample_manifest_version("3.0.0"),
+            &head,
+            &head,
+        );
+        update_current_is_done(
+            cx,
+            data,
+            record,
+            &head,
+            "a current commit-pinned plugin returns Done without a card",
+            "a current commit-pinned plugin asks for no approval",
+        );
+    });
 }
 
 fn sample_manifest_version(version: &str) -> serde_json::Value {
@@ -175,19 +179,21 @@ impl WaitErr for kg_core::RuntimeTask<Result<OpResult, OpError>> {
     }
 }
 
-#[gpui::test]
-fn reload_refuses_a_git_installed_plugin(cx: &mut TestAppContext) {
-    let (repo, tagged, _head, manifest) = current_git_repo();
-    let data = tempfile::tempdir().unwrap();
-    let record = git_record(data.path(), repo.path(), &manifest, "v0.2.0", &tagged);
-    open_record(cx, data, record);
-    let error = plugin_op(
-        cx,
-        PluginOp::Reload {
-            id: PluginId(ID.into()),
-            thread_id: None,
-        },
-    )
-    .wait_err(cx);
-    assert!(error.contains("installed from git"), "{error}");
+#[test]
+fn reload_refuses_a_git_installed_plugin() {
+    TestAppContext::run(|cx| {
+        let (repo, tagged, _head, manifest) = current_git_repo();
+        let data = tempfile::tempdir().unwrap();
+        let record = git_record(data.path(), repo.path(), &manifest, "v0.2.0", &tagged);
+        open_record(cx, data, record);
+        let error = plugin_op(
+            cx,
+            PluginOp::Reload {
+                id: PluginId(ID.into()),
+                thread_id: None,
+            },
+        )
+        .wait_err(cx);
+        assert!(error.contains("installed from git"), "{error}");
+    });
 }

@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use gpui::TestAppContext;
+use super::TestContext as TestAppContext;
 use kg_domain::{OpResult, Plugin, PluginId};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -98,83 +98,89 @@ fn plugin_log(data: &Path) -> String {
     text
 }
 
-#[gpui::test]
-fn a_schedule_wakes_the_plugin_once_per_interval_and_waits_for_each_run(cx: &mut TestAppContext) {
-    let plugin = scheduled_plugin(&json!([{ "id": "tick", "every": 1 }]));
-    let data = tempfile::tempdir().unwrap();
-    let path = data.path().to_path_buf();
-    open_kept(cx, &path, data, &[scheduled(plugin.path())]);
-    cx.run_until_parked();
-    assert!(!scheduled_loaded(cx), "a schedule waits one interval");
+#[test]
+fn a_schedule_wakes_the_plugin_once_per_interval_and_waits_for_each_run() {
+    TestAppContext::run(|cx| {
+        let plugin = scheduled_plugin(&json!([{ "id": "tick", "every": 1 }]));
+        let data = tempfile::tempdir().unwrap();
+        let path = data.path().to_path_buf();
+        open_kept(cx, &path, data, &[scheduled(plugin.path())]);
+        cx.run_until_parked();
+        assert!(!scheduled_loaded(cx), "a schedule waits one interval");
 
-    cx.executor().advance_clock(Duration::from_mins(1));
-    cx.run_until_parked();
-    assert!(scheduled_loaded(cx));
-    assert_eq!(plugin_log(&path), "");
+        cx.executor().advance_clock(Duration::from_mins(1));
+        cx.run_until_parked();
+        assert!(scheduled_loaded(cx));
+        assert_eq!(plugin_log(&path), "");
 
-    // Run one never answers, so the next interval starts no second run.
-    cx.executor().advance_clock(Duration::from_mins(1));
-    cx.run_until_parked();
-    assert!(!plugin_log(&path).contains("run"), "{}", plugin_log(&path));
+        // Run one never answers, so the next interval starts no second run.
+        cx.executor().advance_clock(Duration::from_mins(1));
+        cx.run_until_parked();
+        assert!(!plugin_log(&path).contains("run"), "{}", plugin_log(&path));
 
-    // Run one gives up after two minutes, and its load is retired with it.
-    cx.executor().advance_clock(Duration::from_mins(1));
-    cx.run_until_parked();
-    let log = plugin_log(&path);
-    assert!(log.contains("did not finish within 120 seconds"), "{log}");
-    assert!(!scheduled_loaded(cx));
+        // Run one gives up after two minutes, and its load is retired with it.
+        cx.executor().advance_clock(Duration::from_mins(1));
+        cx.run_until_parked();
+        let log = plugin_log(&path);
+        assert!(log.contains("did not finish within 120 seconds"), "{log}");
+        assert!(!scheduled_loaded(cx));
 
-    // The wait after it starts the next run on a new load.
-    cx.executor().advance_clock(Duration::from_mins(1));
-    cx.run_until_parked();
-    assert!(scheduled_loaded(cx));
-    assert_eq!(scheduled_generation(cx), 2);
-}
-
-#[gpui::test]
-fn a_run_that_throws_retires_its_load_so_the_next_run_starts_a_new_one(cx: &mut TestAppContext) {
-    let plugin = scheduled_plugin_with(&json!([{ "id": "tick", "every": 1 }]), SCHEDULE_THROWS);
-    let data = tempfile::tempdir().unwrap();
-    let path = data.path().to_path_buf();
-    open_kept(cx, &path, data, &[scheduled(plugin.path())]);
-    cx.run_until_parked();
-
-    cx.executor().advance_clock(Duration::from_mins(1));
-    cx.run_until_parked();
-    assert!(scheduled_loaded(cx));
-    assert_eq!(scheduled_generation(cx), 1);
-
-    // The loop threw, so nothing answers; the run gives up and its load is retired.
-    cx.executor().advance_clock(Duration::from_mins(2));
-    cx.run_until_parked();
-    let log = plugin_log(&path);
-    assert!(log.contains("did not finish within 120 seconds"), "{log}");
-    assert!(!scheduled_loaded(cx), "a timed-out load is not kept");
-
-    // The next run loads the plugin again instead of reusing the dead queue.
-    cx.executor().advance_clock(Duration::from_mins(1));
-    cx.run_until_parked();
-    assert!(scheduled_loaded(cx), "the next run loads the plugin");
-    assert_eq!(scheduled_generation(cx), 2);
-}
-
-#[gpui::test]
-fn disabling_a_scheduled_plugin_stops_its_clock(cx: &mut TestAppContext) {
-    let plugin = scheduled_plugin(&json!([{ "id": "tick", "every": 1 }]));
-    let data = tempfile::tempdir().unwrap();
-    let path = data.path().to_path_buf();
-    open_kept(cx, &path, data, &[scheduled(plugin.path())]);
-    cx.run_until_parked();
-    cx.update(|cx| {
-        let host = cx.global::<PluginHostGlobal>().0.clone();
-        host.update(cx, |host, cx| {
-            host.disable_loaded(&PluginId(SCHEDULED.into()), cx);
-        });
+        // The wait after it starts the next run on a new load.
+        cx.executor().advance_clock(Duration::from_mins(1));
+        cx.run_until_parked();
+        assert!(scheduled_loaded(cx));
+        assert_eq!(scheduled_generation(cx), 2);
     });
-    cx.executor().advance_clock(Duration::from_mins(5));
-    cx.run_until_parked();
-    assert!(!scheduled_loaded(cx));
-    assert_eq!(plugin_log(&path), "");
+}
+
+#[test]
+fn a_run_that_throws_retires_its_load_so_the_next_run_starts_a_new_one() {
+    TestAppContext::run(|cx| {
+        let plugin = scheduled_plugin_with(&json!([{ "id": "tick", "every": 1 }]), SCHEDULE_THROWS);
+        let data = tempfile::tempdir().unwrap();
+        let path = data.path().to_path_buf();
+        open_kept(cx, &path, data, &[scheduled(plugin.path())]);
+        cx.run_until_parked();
+
+        cx.executor().advance_clock(Duration::from_mins(1));
+        cx.run_until_parked();
+        assert!(scheduled_loaded(cx));
+        assert_eq!(scheduled_generation(cx), 1);
+
+        // The loop threw, so nothing answers; the run gives up and its load is retired.
+        cx.executor().advance_clock(Duration::from_mins(2));
+        cx.run_until_parked();
+        let log = plugin_log(&path);
+        assert!(log.contains("did not finish within 120 seconds"), "{log}");
+        assert!(!scheduled_loaded(cx), "a timed-out load is not kept");
+
+        // The next run loads the plugin again instead of reusing the dead queue.
+        cx.executor().advance_clock(Duration::from_mins(1));
+        cx.run_until_parked();
+        assert!(scheduled_loaded(cx), "the next run loads the plugin");
+        assert_eq!(scheduled_generation(cx), 2);
+    });
+}
+
+#[test]
+fn disabling_a_scheduled_plugin_stops_its_clock() {
+    TestAppContext::run(|cx| {
+        let plugin = scheduled_plugin(&json!([{ "id": "tick", "every": 1 }]));
+        let data = tempfile::tempdir().unwrap();
+        let path = data.path().to_path_buf();
+        open_kept(cx, &path, data, &[scheduled(plugin.path())]);
+        cx.run_until_parked();
+        cx.update(|cx| {
+            let host = cx.global::<PluginHostGlobal>().0.clone();
+            host.update(cx, |host, cx| {
+                host.disable_loaded(&PluginId(SCHEDULED.into()), cx);
+            });
+        });
+        cx.executor().advance_clock(Duration::from_mins(5));
+        cx.run_until_parked();
+        assert!(!scheduled_loaded(cx));
+        assert_eq!(plugin_log(&path), "");
+    });
 }
 
 #[test]

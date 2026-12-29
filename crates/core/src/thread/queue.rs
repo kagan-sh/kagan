@@ -499,7 +499,7 @@ mod rows {
         }
 
         pub(super) fn begin_drain(&mut self) {
-            if self.state == DrainState::Held {
+            if matches!(self.state, DrainState::Held | DrainState::Sending) {
                 return;
             }
             self.state = if self.rows.is_empty() {
@@ -569,6 +569,25 @@ mod rows {
             assert_eq!(queue.rows().len(), 1, "the message still waits");
             queue.release();
             assert_eq!(queue.take_for_send(id).unwrap().1.text, "kept");
+        }
+
+        #[test]
+        fn a_drain_does_not_clobber_a_sending_claim() {
+            let mut queue = Queue::default();
+            queue.hold("one".into(), Vec::new(), None, At::End).unwrap();
+            queue.hold("two".into(), Vec::new(), None, At::End).unwrap();
+            let Next::Row(first) = queue.take_front() else {
+                panic!("the front row goes")
+            };
+            assert_eq!(first.text, "one");
+            queue.begin_drain();
+            assert!(matches!(queue.take_front(), Next::Busy));
+            assert_eq!(queue.rows().len(), 1, "the second row still waits");
+            queue.release();
+            let Next::Row(second) = queue.take_front() else {
+                panic!("the second row goes once the first is sent")
+            };
+            assert_eq!(second.text, "two");
         }
 
         #[test]

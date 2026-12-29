@@ -25,6 +25,15 @@ use dirty::DirtyScreens;
 
 const OUTBOUND: usize = 256;
 const MAX_IN_FLIGHT: usize = 128;
+const MAX_USED_RECEIPTS: usize = 4096;
+const MAX_DEFERRED_EVENTS: usize = 512;
+
+#[derive(Default)]
+struct ThreadDelivery {
+    cursors: HashMap<ThreadId, u64>,
+    replaying: HashSet<ThreadId>,
+    deferred: HashMap<ThreadId, Vec<Event>>,
+}
 
 #[derive(Default)]
 pub(super) struct Topics {
@@ -62,7 +71,7 @@ impl Topics {
         }
     }
 
-    fn screen(&self, thread_id: &ThreadId) -> bool {
+    pub(super) fn screen(&self, thread_id: &ThreadId) -> bool {
         self.screens.contains(thread_id)
     }
 
@@ -95,6 +104,7 @@ pub(super) type GridKey = (ThreadId, Option<u32>);
 struct PendingSync {
     workspace: Option<WorkspaceState>,
     grids: BTreeMap<GridKey, CompactGrid>,
+    forgotten: VecDeque<ThreadId>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -107,7 +117,7 @@ pub(super) struct SessionPeer {
 pub(super) struct SessionOptions {
     pub(super) can_answer: bool,
     pub(super) can_pair: bool,
-    pub(super) can_confirm_pair: bool,
+    pub(super) can_manage_pair: bool,
     pub(super) capabilities: Capabilities,
     pub(super) peer: SessionPeer,
     pub(super) active: Option<Arc<ActiveSessions>>,
@@ -119,7 +129,7 @@ impl SessionOptions {
         Self {
             can_answer,
             can_pair: can_answer,
-            can_confirm_pair: can_answer,
+            can_manage_pair: can_answer,
             capabilities: Capabilities::default(),
             peer: SessionPeer::default(),
             active: None,
@@ -190,12 +200,13 @@ pub(super) struct Session {
     pub(super) gone: Receiver<()>,
     pub(super) topics: Mutex<Topics>,
     sync: Mutex<PendingSync>,
-    thread_cursors: tokio::sync::Mutex<HashMap<ThreadId, u64>>,
+    threads: Mutex<ThreadDelivery>,
+    used_receipts: Mutex<HashSet<[u8; 64]>>,
     dirty: Arc<DirtyScreens>,
     in_flight: AtomicUsize,
     can_answer: bool,
     can_pair: bool,
-    can_confirm_pair: bool,
+    can_manage_pair: bool,
     capabilities: Capabilities,
     peer: SessionPeer,
     active: Option<Arc<ActiveSessions>>,
@@ -225,12 +236,13 @@ impl Session {
             gone,
             topics: Mutex::new(Topics::default()),
             sync: Mutex::new(PendingSync::default()),
-            thread_cursors: tokio::sync::Mutex::new(HashMap::new()),
+            threads: Mutex::new(ThreadDelivery::default()),
+            used_receipts: Mutex::new(HashSet::new()),
             dirty: Arc::clone(&dirty),
             in_flight: AtomicUsize::new(0),
             can_answer: options.can_answer,
             can_pair: options.can_pair,
-            can_confirm_pair: options.can_confirm_pair,
+            can_manage_pair: options.can_manage_pair,
             capabilities: options.capabilities,
             peer: options.peer,
             active: options.active,
@@ -268,7 +280,11 @@ impl Session {
     }
 
     pub(super) fn can_confirm_pair(&self) -> bool {
-        self.can_confirm_pair
+        self.can_answer
+    }
+
+    pub(super) fn can_manage_pair(&self) -> bool {
+        self.can_manage_pair || self.can_answer
     }
 
     pub(super) fn capabilities(&self) -> &Capabilities {
@@ -285,6 +301,19 @@ impl Session {
 
     pub(super) fn has_topics(&self) -> bool {
         kg_process::lock(&self.topics).total() > 0
+    }
+
+    pub(super) fn forget_terminal(&self, thread_id: &ThreadId) {
+        {
+            let mut sync = kg_process::lock(&self.sync);
+            sync.grids.retain(|(thread, _), _| thread != thread_id);
+            sync.forgotten.push_back(thread_id.clone());
+        }
+        let _ = self.wake.try_send(());
+    }
+
+    pub(super) fn outbound_len(&self) -> usize {
+        kg_process::lock(&self.outbound).queue.len()
     }
 
     pub(super) fn screen_dirty(&self, thread_id: &ThreadId, terminal: Option<u32>) {
@@ -311,18 +340,45 @@ impl Session {
         let _ = self.wake.try_send(());
     }
 
-    pub(super) async fn lock_thread_cursors(
+    pub(super) fn subscribe_topics(
         &self,
-    ) -> tokio::sync::MutexGuard<'_, HashMap<ThreadId, u64>> {
-        self.thread_cursors.lock().await
+        topics: Vec<Topic>,
+        thread_ids: &[ThreadId],
+        base: u64,
+        replay: bool,
+    ) -> bool {
+        let mut set = kg_process::lock(&self.topics);
+        for topic in topics {
+            set.insert(topic);
+            if set.total() > super::MAX_TOPICS {
+                return false;
+            }
+        }
+        let mut threads = kg_process::lock(&self.threads);
+        for id in thread_ids {
+            threads
+                .cursors
+                .entry(id.clone())
+                .and_modify(|cursor| *cursor = (*cursor).max(base))
+                .or_insert(base);
+            if replay {
+                threads.replaying.insert(id.clone());
+                threads.deferred.remove(id);
+            }
+        }
+        true
     }
 
-    pub(super) fn send_thread_event(
-        &self,
-        cursors: &mut HashMap<ThreadId, u64>,
-        event: &Event,
-    ) -> bool {
-        if let Some(last) = cursors.get_mut(&event.thread_id)
+    pub(super) fn thread_cursor(&self, id: &ThreadId, base: u64) -> u64 {
+        kg_process::lock(&self.threads)
+            .cursors
+            .get(id)
+            .copied()
+            .unwrap_or(base)
+    }
+
+    fn send_thread_event_locked(&self, threads: &mut ThreadDelivery, event: &Event) -> bool {
+        if let Some(last) = threads.cursors.get_mut(&event.thread_id)
             && event.seq <= *last
         {
             return false;
@@ -332,13 +388,78 @@ impl Session {
             event: Box::new(event.clone()),
         }));
         if sent {
-            cursors.insert(event.thread_id.clone(), event.seq);
+            threads.cursors.insert(event.thread_id.clone(), event.seq);
         }
         sent
     }
 
+    pub(super) fn deliver_thread_event(&self, event: &Event) -> bool {
+        let overflow = {
+            let topics = kg_process::lock(&self.topics);
+            let topic = Topic::ThreadEvents {
+                thread_id: event.thread_id.clone(),
+            };
+            if !topics.contains(&topic) {
+                return false;
+            }
+            let mut threads = kg_process::lock(&self.threads);
+            if threads.replaying.contains(&event.thread_id) {
+                let deferred = threads.deferred.entry(event.thread_id.clone()).or_default();
+                if deferred.len() >= MAX_DEFERRED_EVENTS {
+                    true
+                } else {
+                    deferred.push(event.clone());
+                    false
+                }
+            } else {
+                return self.send_thread_event_locked(&mut threads, event);
+            }
+        };
+        if overflow {
+            self.disconnect();
+            return false;
+        }
+        true
+    }
+
+    pub(super) fn emit_replay_event(&self, event: &Event) -> bool {
+        let mut threads = kg_process::lock(&self.threads);
+        self.send_thread_event_locked(&mut threads, event)
+    }
+
+    pub(super) fn take_deferred_replay(&self, id: &ThreadId) -> Vec<Event> {
+        let mut threads = kg_process::lock(&self.threads);
+        if let Some(deferred) = threads.deferred.remove(id)
+            && !deferred.is_empty()
+        {
+            return deferred;
+        }
+        threads.replaying.remove(id);
+        Vec::new()
+    }
+
+    pub(super) fn abort_replay(&self, id: &ThreadId) {
+        let mut threads = kg_process::lock(&self.threads);
+        threads.replaying.remove(id);
+        threads.deferred.remove(id);
+    }
+
     pub(super) fn screen_subscribed(&self, thread_id: &ThreadId) -> bool {
         kg_process::lock(&self.topics).screen(thread_id)
+    }
+
+    pub(super) fn claim_receipt(&self, signature: &str) -> bool {
+        let Ok(bytes) = kg_domain::hex::decode(signature) else {
+            return false;
+        };
+        let Ok(signature) = <[u8; 64]>::try_from(bytes.as_slice()) else {
+            return false;
+        };
+        let mut used = kg_process::lock(&self.used_receipts);
+        if used.len() >= MAX_USED_RECEIPTS {
+            return false;
+        }
+        used.insert(signature)
     }
 
     pub(super) fn is_closed(&self) -> bool {
@@ -445,6 +566,9 @@ impl writer::WriterSession for Session {
             }
         }
         let mut sync = kg_process::lock(&self.sync);
+        if let Some(thread_id) = sync.forgotten.pop_front() {
+            return Some(writer::WriteItem::ForgetTerminal(thread_id));
+        }
         if let Some(workspace) = sync.workspace.take() {
             return Some(writer::WriteItem::Workspace(workspace));
         }

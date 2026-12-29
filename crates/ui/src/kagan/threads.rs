@@ -90,9 +90,18 @@ impl Kagan {
             self.open_thread = None;
             return;
         }
-        self.open_thread = HostClient::global(cx)
+        if let Some(thread) = HostClient::global(cx)
             .thread(&id, cx)
-            .filter(|thread| thread.visibility == kg_domain::Visibility::Visible);
+            .filter(|thread| thread.visibility == kg_domain::Visibility::Visible)
+        {
+            self.open_thread = Some(thread);
+        } else if self
+            .open_thread
+            .as_ref()
+            .is_none_or(|thread| thread.id != id)
+        {
+            self.open_thread = None;
+        }
     }
 
     pub(super) fn waited(&mut self, id: &ThreadId, window: &mut Window, cx: &mut Context<Self>) {
@@ -287,7 +296,7 @@ impl Kagan {
     pub(super) fn run_then_person_only(
         &self,
         op: Op,
-        action: &crate::kagan::PersonAction,
+        action: crate::kagan::PersonAction,
         cx: &mut Context<Self>,
         then: impl FnOnce(&mut Self, Result<OpResult, OpError>, &mut Window, &mut Context<Self>)
         + 'static,
@@ -337,7 +346,10 @@ impl Kagan {
             self.note = None;
         }
         match result {
-            Ok(OpResult::Thread(thread)) => self.select(thread.id, window, cx),
+            Ok(OpResult::Thread(thread)) => {
+                self.open_thread = Some(thread.clone());
+                self.select(thread.id, window, cx);
+            }
             Ok(_) => self.refresh(window, cx),
             Err(error) => {
                 self.note = Some(format!("Could not {action}: {error}").into());

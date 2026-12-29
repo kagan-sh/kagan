@@ -27,6 +27,7 @@ pub(super) enum WriteItem {
         terminal: Option<u32>,
         grid: CompactGrid,
     },
+    ForgetTerminal(ThreadId),
 }
 
 #[derive(Default)]
@@ -98,6 +99,12 @@ async fn write_item<S: WriterSession>(
             terminal,
             grid,
         } => write_grid(outgoing, cancel, state, thread_id, terminal, grid).await,
+        WriteItem::ForgetTerminal(thread_id) => {
+            state
+                .last_grids
+                .retain(|(thread, _), _| thread != &thread_id);
+            Ok(())
+        }
     }
 }
 
@@ -238,4 +245,133 @@ fn removed<T, K: Clone + PartialEq>(
         .map(&key)
         .filter(|item| !current.iter().any(|next| key(next) == *item))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kg_protocol::{CompactRow, HostFrame, StyledSpan, decode_line};
+    use tokio::io::{AsyncBufReadExt as _, BufReader};
+
+    fn grid(version: u64, row0: &str, changed: &str) -> CompactGrid {
+        let mut grid = CompactGrid::default();
+        grid.meta.version = version;
+        grid.rows = (0..60)
+            .map(|row| CompactRow {
+                spans: vec![StyledSpan {
+                    text: if row == 0 {
+                        row0.to_owned()
+                    } else {
+                        format!("{changed} row {row}")
+                    },
+                    ..StyledSpan::default()
+                }],
+            })
+            .collect();
+        grid
+    }
+
+    #[tokio::test]
+    async fn writer_keeps_row_zero_when_a_late_frame_changes_other_rows() {
+        let (client, server) = tokio::io::duplex(1 << 20);
+        let mut outgoing = Outgoing::Plain(Box::pin(server));
+        let (cancel, mut cancelled) = tokio::sync::watch::channel(false);
+        let mut state = WriterState::default();
+        let thread = ThreadId("thr".into());
+        let first = grid(1, "ROW0-KEPT", "frame");
+        let second = grid(2, "ROW0-KEPT", "after");
+        super::write_grid(
+            &mut outgoing,
+            &mut cancelled,
+            &mut state,
+            thread.clone(),
+            None,
+            first,
+        )
+        .await
+        .unwrap();
+        super::write_grid(
+            &mut outgoing,
+            &mut cancelled,
+            &mut state,
+            thread.clone(),
+            None,
+            second,
+        )
+        .await
+        .unwrap();
+        super::write_or_cancel(&mut outgoing, "sentinel\n", &mut cancelled)
+            .await
+            .unwrap();
+        drop(cancel);
+        let mut reader = BufReader::new(client);
+        let mut applied = CompactGrid::default();
+        let mut line = String::new();
+        reader.read_line(&mut line).await.unwrap();
+        let HostFrame::Event(HostEvent::GridUpdate(update)) = decode_line(&line).unwrap() else {
+            panic!("expected a grid update");
+        };
+        assert!(update.full);
+        applied.apply(&update);
+        line.clear();
+        reader.read_line(&mut line).await.unwrap();
+        let HostFrame::Event(HostEvent::GridUpdate(update)) = decode_line(&line).unwrap() else {
+            panic!("expected a grid update");
+        };
+        assert!(!update.full);
+        assert_eq!(update.rows.len(), 59, "row zero is already current");
+        assert!(update.rows.iter().all(|diff| diff.row > 0));
+        applied.apply(&update);
+        let row0: String = applied.rows[0]
+            .spans
+            .iter()
+            .map(|span| span.text.as_str())
+            .collect();
+        assert!(row0.contains("ROW0-KEPT"), "{row0}");
+    }
+
+    struct NoSession(Capabilities);
+
+    impl WriterSession for NoSession {
+        fn writer_closed(&self) -> bool {
+            false
+        }
+
+        fn writer_capabilities(&self) -> &Capabilities {
+            &self.0
+        }
+
+        fn writer_next(&self) -> Option<WriteItem> {
+            None
+        }
+
+        fn writer_disconnect(&self) {}
+    }
+
+    #[tokio::test]
+    async fn forgetting_a_terminal_drops_its_last_grid() {
+        let mut state = WriterState::default();
+        let thread = ThreadId("thr".into());
+        let other = ThreadId("thr_other".into());
+        let key = (thread.clone(), None);
+        let kept = (other.clone(), None);
+        state.last_grids.insert(key.clone(), CompactGrid::default());
+        state
+            .last_grids
+            .insert(kept.clone(), CompactGrid::default());
+        let session = NoSession(Capabilities::default());
+        let mut outgoing = Outgoing::Plain(Box::pin(tokio::io::sink()));
+        let (_cancel, mut cancelled) = tokio::sync::watch::channel(false);
+        write_item(
+            &session,
+            &mut outgoing,
+            &mut cancelled,
+            &mut state,
+            WriteItem::ForgetTerminal(thread),
+        )
+        .await
+        .unwrap();
+        assert!(!state.last_grids.contains_key(&key));
+        assert!(state.last_grids.contains_key(&kept));
+    }
 }

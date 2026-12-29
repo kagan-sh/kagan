@@ -115,7 +115,8 @@ impl Shared {
     // Built only when the screen changed since the last grid. It never waits for the reader: while
     // the reader holds the screen, this is the last grid built.
     pub(super) fn grid_arc(&self, ended: bool) -> Arc<Grid> {
-        if let Some(screen) = try_lock(&self.screen) {
+        if let Some(mut screen) = try_lock(&self.screen) {
+            self.drain(&mut screen);
             self.wanted.store(false, Ordering::Relaxed);
             self.build(&screen);
         } else {
@@ -211,5 +212,25 @@ pub(super) fn try_lock<T>(mutex: &Mutex<T>) -> Option<MutexGuard<'_, T>> {
             panic!("a shared lock was poisoned by a panicking holder")
         }
         Err(TryLockError::WouldBlock) => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::screen::Edit;
+
+    #[test]
+    fn grid_arc_fast_path_drains_queued_edits() {
+        let mut screen = Screen::new(20, 5);
+        screen.feed(b"hello grid\r\nsecond line\r\n");
+        let shared = Shared::running(screen);
+        lock(&shared.edits).push(Edit::Resize(40, 10));
+        let grid = shared.grid_arc(false);
+        assert_eq!(grid.lines.len(), 10);
+        assert_eq!(grid.lines[0].len(), 40);
+        assert!(lock(&shared.edits).is_empty(), "the edit stayed queued");
+        let text: String = grid.lines[0].iter().map(|cell| cell.c).collect();
+        assert!(text.starts_with("hello grid"), "{text:?}");
     }
 }

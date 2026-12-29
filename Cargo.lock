@@ -1094,6 +1094,7 @@ dependencies = [
  "cipher 0.5.2",
  "cpufeatures 0.3.1",
  "rand_core 0.10.1",
+ "zeroize",
 ]
 
 [[package]]
@@ -1106,6 +1107,7 @@ dependencies = [
  "chacha20",
  "cipher 0.5.2",
  "poly1305",
+ "zeroize",
 ]
 
 [[package]]
@@ -4115,6 +4117,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.24",
  "tokio",
+ "zeroize",
 ]
 
 [[package]]
@@ -4186,7 +4189,6 @@ dependencies = [
  "cap-std",
  "dunce",
  "futures",
- "gpui-fast",
  "indexmap",
  "keyring-core",
  "kg-core",
@@ -4335,7 +4337,6 @@ dependencies = [
  "gtk",
  "image",
  "javascriptcore-rs",
- "kg-kit",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",

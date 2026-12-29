@@ -8,12 +8,12 @@ use std::{
 };
 
 use kg_domain::{
-    Grid, HostProjection, InteractionOption, Op, OpError, OpResult, PendingInteractionId,
-    ProjectId, ThreadId,
+    ApprovalDetail, Grid, HostProjection, InteractionOption, Op, OpError, OpResult,
+    PendingInteractionId, ProjectId, ThreadId,
 };
 use kg_protocol::{
     AnswerTarget, ApprovalReceipt, ClientFrame, CompactGrid, HostId, SigningKeypair,
-    approval_digests, setup_interaction_id, setup_option_id, setup_prompt,
+    approval_digests, detail_digest, setup_interaction_id, setup_option_id, setup_prompt,
 };
 use serde_json::Value;
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
@@ -26,6 +26,13 @@ use crate::{
 };
 
 const EVENT_CAPACITY: usize = 256;
+
+#[derive(Clone, Copy, Debug)]
+pub struct ReceiptScope<'a> {
+    pub action: &'a str,
+    pub thread_id: Option<&'a ThreadId>,
+    pub detail: Option<&'a ApprovalDetail>,
+}
 
 #[derive(Clone, Copy)]
 pub(crate) struct SessionAuth {
@@ -147,6 +154,7 @@ impl NoiseClient {
     /// Drops the current connection and reconnects with the saved subscriptions.
     /// # Errors
     /// Returns an error when the client is already closed.
+    #[cfg(any(test, feature = "test"))]
     pub fn reconnect(&self) -> Result<(), ClientError> {
         self.send_command(Command::Reconnect)
     }
@@ -208,17 +216,23 @@ impl NoiseClient {
         prompt: &str,
         option_id: &str,
         fields: &BTreeMap<String, Value>,
+        scope: ReceiptScope<'_>,
     ) -> Result<ApprovalReceipt, ClientError> {
         let auth = self.inner.lock_session().ok_or(ClientError::NotConnected)?;
-        let device = SigningKeypair::from_seed(self.inner.config.device_seed);
+        let device = SigningKeypair::from_seed(*self.inner.config.device_seed);
         let digests = approval_digests(prompt, fields);
         let mut receipt = ApprovalReceipt {
             host_id: auth.host_id,
             handshake_hash: auth.handshake_hash,
             interaction_id: interaction_id.to_owned(),
+            action: scope.action.to_owned(),
+            thread_id: scope
+                .thread_id
+                .map_or_else(String::new, |thread| thread.0.clone()),
             prompt_digest: digests.prompt_digest,
             option_id: option_id.to_owned(),
             fields_digest: digests.fields_digest,
+            detail_digest: detail_digest(scope.detail),
             device_id: device.verifying_key().device_id(),
             signature: String::new(),
         };
@@ -256,11 +270,20 @@ impl NoiseClient {
         option_id: &str,
         fields: BTreeMap<String, Value>,
     ) -> Result<OpResult, ClientError> {
-        let interaction_id = match &target {
-            AnswerTarget::Thread { interaction_id, .. }
-            | AnswerTarget::Standalone { interaction_id } => interaction_id.0.clone(),
+        let (interaction_id, thread_id) = match &target {
+            AnswerTarget::Thread {
+                thread_id,
+                interaction_id,
+            } => (interaction_id.0.clone(), Some(thread_id)),
+            AnswerTarget::Standalone { interaction_id } => (interaction_id.0.clone(), None),
         };
-        let receipt = self.approval_receipt(&interaction_id, prompt, option_id, &fields)?;
+        let detail = self.pending_detail(thread_id, &interaction_id);
+        let scope = ReceiptScope {
+            action: "answer",
+            thread_id,
+            detail: detail.as_ref(),
+        };
+        let receipt = self.approval_receipt(&interaction_id, prompt, option_id, &fields, scope)?;
         self.answer_with_receipt(target, option_id, fields, receipt)
             .await
     }
@@ -311,11 +334,17 @@ impl NoiseClient {
         }
         .ok_or_else(|| ClientError::Host(OpError::NotFound("pending interaction".into())))?;
         let fields = BTreeMap::new();
+        let detail = self.pending_detail(Some(&thread_id), &interaction_id.0);
         let receipt = self.approval_receipt(
             &interaction_id.0,
             &prompt,
             InteractionOption::CANCEL,
             &fields,
+            ReceiptScope {
+                action: "cancel",
+                thread_id: Some(&thread_id),
+                detail: detail.as_ref(),
+            },
         )?;
         self.request_op(|id| ClientFrame::CancelQuestion {
             id,
@@ -339,7 +368,17 @@ impl NoiseClient {
         let interaction_id = setup_interaction_id(&project_id, hash);
         let option_id = setup_option_id(run);
         let prompt = setup_prompt(&project_id, hash);
-        let receipt = self.approval_receipt(&interaction_id, &prompt, option_id, &fields)?;
+        let receipt = self.approval_receipt(
+            &interaction_id,
+            &prompt,
+            option_id,
+            &fields,
+            ReceiptScope {
+                action: "setup",
+                thread_id: None,
+                detail: None,
+            },
+        )?;
         self.request_op(|id| ClientFrame::ApproveSetup {
             id,
             project_id,
@@ -348,6 +387,28 @@ impl NoiseClient {
             receipt: Some(receipt),
         })
         .await
+    }
+
+    fn pending_detail(
+        &self,
+        thread_id: Option<&ThreadId>,
+        interaction_id: &str,
+    ) -> Option<ApprovalDetail> {
+        let state = self.inner.lock_state();
+        state
+            .host
+            .pending_interactions
+            .iter()
+            .chain(state.host.standalone_approvals.iter())
+            .chain(state.host.pending.iter())
+            .find(|interaction| {
+                interaction.id.0 == interaction_id
+                    && match thread_id {
+                        Some(thread) => &interaction.thread_id == thread,
+                        None => interaction.thread_id.0.is_empty(),
+                    }
+            })
+            .and_then(|interaction| interaction.detail.clone())
     }
 
     async fn request_op(

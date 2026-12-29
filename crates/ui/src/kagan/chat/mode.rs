@@ -281,8 +281,19 @@ fn mode_row(
         .when(!chosen, |row| {
             row.hover(|row| row.bg(cx.theme().list_hover))
         })
-        .on_click(move |_, window, cx| {
-            pick_mode(&row_weak, &row_option, &row_value, &chip, window, cx);
+        .on_click(move |event, window, cx| {
+            let action = risky
+                .then(|| crate::kagan::person::PersonAction::from_click(event))
+                .flatten();
+            pick_mode(
+                &row_weak,
+                &row_option,
+                &row_value,
+                &chip,
+                action,
+                window,
+                cx,
+            );
         })
         .child(line);
     reported(
@@ -345,18 +356,23 @@ fn mode_menu(
     .overflow_y_scroll()
     // Past 320 a long mode list ran off the window, and rows the keyboard reached were never on screen.
     .max_h(px(geo::MODE_MENU_MAX))
-    .on_action(move |_: &PickComposerRow, window, cx| {
+    .on_action(move |action: &PickComposerRow, window, cx| {
         if let Some(value) = action_handles
             .iter()
             .position(|focus| focus.is_focused(window))
             .and_then(|at| action_values.get(at))
         {
             cx.stop_propagation();
+            let risky = action_option.is_mode() && ModeRisk::of(&value.value, &value.name);
+            let action = risky
+                .then(|| crate::kagan::person::PersonAction::from_action(action))
+                .flatten();
             pick_mode(
                 &action_weak,
                 &action_option,
                 value,
                 &action_chip,
+                action,
                 window,
                 cx,
             );
@@ -445,8 +461,12 @@ fn switch_chip(
         risky: confirm,
     };
     let confirm_focus = focus.clone();
-    let flip = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
-        choose_mode(&weak, switch.clone(), &confirm_focus, window, cx);
+    let flip = move |event: &ClickEvent, window: &mut Window, cx: &mut App| {
+        let action = switch
+            .risky
+            .then(|| crate::kagan::person::PersonAction::from_click(event))
+            .flatten();
+        choose_mode(&weak, switch.clone(), &confirm_focus, action, window, cx);
     };
     let (fill, ink) = if risky {
         (cx.theme().warning, cx.theme().warning_foreground)
@@ -505,6 +525,7 @@ fn pick_mode(
     option: &ThreadOption,
     value: &ThreadOptionValue,
     chip: &FocusHandle,
+    action: Option<crate::kagan::person::PersonAction>,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -520,6 +541,7 @@ fn pick_mode(
             risky,
         },
         chip,
+        if risky { action } else { None },
         window,
         cx,
     );

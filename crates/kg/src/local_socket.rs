@@ -149,13 +149,6 @@ impl Stream {
     pub(crate) fn try_clone(&self) -> io::Result<Self> {
         self.0.try_clone().map(Self)
     }
-
-    #[cfg(test)]
-    pub(crate) fn peer_creds(&self) -> io::Result<PeerCreds> {
-        use std::os::unix::io::AsRawFd;
-
-        peer_uid(self.0.as_raw_fd()).map(|euid| PeerCreds(Some(euid)))
-    }
 }
 
 #[cfg(windows)]
@@ -265,54 +258,6 @@ macro_rules! stream_io {
 
 stream_io!(Stream);
 stream_io!(&Stream);
-
-#[cfg(all(unix, test))]
-pub(crate) struct PeerCreds(Option<u32>);
-
-#[cfg(all(unix, test))]
-impl PeerCreds {
-    pub(crate) fn euid(&self) -> Option<u32> {
-        self.0
-    }
-}
-
-#[cfg(all(unix, test))]
-fn peer_uid(fd: std::os::fd::RawFd) -> io::Result<libc::uid_t> {
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    {
-        let mut cred = libc::ucred {
-            pid: 0,
-            uid: 0,
-            gid: 0,
-        };
-        let mut len = libc::socklen_t::try_from(std::mem::size_of::<libc::ucred>())
-            .map_err(io::Error::other)?;
-        // SAFETY: `fd` is this stream's open socket and `cred` and `len` are valid out pointers.
-        if unsafe {
-            libc::getsockopt(
-                fd,
-                libc::SOL_SOCKET,
-                libc::SO_PEERCRED,
-                (&raw mut cred).cast(),
-                &raw mut len,
-            )
-        } == -1
-        {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(cred.uid)
-    }
-    #[cfg(not(any(target_os = "linux", target_os = "android")))]
-    {
-        let mut uid: libc::uid_t = 0;
-        let mut gid: libc::gid_t = 0;
-        // SAFETY: `fd` is this stream's open socket and `uid` and `gid` are valid out pointers.
-        if unsafe { libc::getpeereid(fd, &raw mut uid, &raw mut gid) } == -1 {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(uid)
-    }
-}
 
 #[cfg(windows)]
 const OVERLAPPED_DUPLEX: FILE_FLAGS_AND_ATTRIBUTES = PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED;

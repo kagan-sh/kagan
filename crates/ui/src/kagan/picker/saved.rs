@@ -73,7 +73,7 @@ impl Picker {
 
     pub(crate) fn delete_selected(
         &mut self,
-        action: &crate::kagan::PersonAction,
+        action: crate::kagan::PersonAction,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -103,7 +103,7 @@ impl Picker {
     pub(super) fn remove_saved(
         &mut self,
         name: String,
-        action: &crate::kagan::PersonAction,
+        action: crate::kagan::PersonAction,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -198,22 +198,22 @@ pub(super) fn card_actions(
             format!("program-pin-{menu_key}"),
             pin.0.to_owned(),
             picker.clone(),
-            move |this, window, cx| this.set_pinned(pin_name.clone(), pin.1, window, cx),
+            move |this, _, window, cx| this.set_pinned(pin_name.clone(), pin.1, window, cx),
         ))
         .item(action_item(
             format!("program-rename-{menu_key}"),
             "Rename".to_owned(),
             picker.clone(),
-            move |this, window, cx| this.begin_rename(&rename_name, window, cx),
+            move |this, _, window, cx| this.begin_rename(&rename_name, window, cx),
         ))
         .item(action_item(
             format!("program-delete-{menu_key}"),
             "Delete".to_owned(),
             picker.clone(),
-            move |this, window, cx| {
-                crate::kagan::person::with_person_action(|action| {
+            move |this, event, window, cx| {
+                if let Some(action) = crate::kagan::person::PersonAction::from_click(event) {
                     this.remove_saved(delete_name.clone(), action, window, cx);
-                });
+                }
             },
         ))
     });
@@ -235,7 +235,7 @@ fn action_item(
     id: String,
     label: String,
     picker: WeakEntity<Picker>,
-    run: impl Fn(&mut Picker, &mut Window, &mut Context<Picker>) + 'static,
+    run: impl Fn(&mut Picker, &gpui::ClickEvent, &mut Window, &mut Context<Picker>) + 'static,
 ) -> PopupMenuItem {
     PopupMenuItem::element(move |_, _| {
         div()
@@ -246,8 +246,8 @@ fn action_item(
             })
             .child(label.clone())
     })
-    .on_click(move |_, window, cx| {
+    .on_click(move |event, window, cx| {
         cx.stop_propagation();
-        _ = picker.update(cx, |this, cx| run(this, window, cx));
+        _ = picker.update(cx, |this, cx| run(this, event, window, cx));
     })
 }

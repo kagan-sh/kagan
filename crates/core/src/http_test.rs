@@ -513,6 +513,46 @@ fn download_streams_chunks_and_digests() {
     );
 }
 
+fn redirect_to_final() -> (Server, Server) {
+    let target = Server::start(HashMap::from([("/final".to_owned(), Reply::ok("done"))]));
+    let first = Server::start(HashMap::from([(
+        "/start".to_owned(),
+        Reply::redirect(target.url("/final").as_str()),
+    )]));
+    (first, target)
+}
+
+#[test]
+fn download_refuses_cross_origin_authorization_redirects() {
+    let (first, target) = redirect_to_final();
+    let options = following(&[("Authorization", "Bearer secret")]);
+    let error = download(&first.url("/start"), &options, None, |_| Ok(()))
+        .err()
+        .unwrap();
+    assert!(
+        matches!(
+            error,
+            HttpError::Redirect(RedirectRefused::Authorization { .. })
+        ),
+        "{error}"
+    );
+    assert!(target.seen().is_empty());
+}
+
+#[test]
+fn download_refuses_cross_origin_caller_header_redirects() {
+    let (first, target) = redirect_to_final();
+    let options = following(&[("X-Api-Key", "secret")]);
+    let error = download(&first.url("/start"), &options, None, |_| Ok(()))
+        .err()
+        .unwrap();
+    assert!(
+        matches!(error, HttpError::Redirect(RedirectRefused::Headers { .. })),
+        "{error}"
+    );
+    assert!(target.seen().is_empty());
+}
+
 #[test]
 fn download_stall_timeout_fires_before_the_total_deadline() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();

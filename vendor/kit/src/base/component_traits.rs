@@ -25,8 +25,3 @@ pub trait FocusableExt: Sized {
     fn focus_ring(self, enabled: bool) -> Self;
     fn is_focus_ring_enabled(&self) -> bool;
 }
-
-pub trait Collapsible {
-    fn collapsed(self, collapsed: bool) -> Self;
-    fn is_collapsed(&self) -> bool;
-}

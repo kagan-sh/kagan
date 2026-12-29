@@ -121,6 +121,7 @@ pub(crate) enum Command {
         thread_id: ThreadId,
         terminal: Option<u32>,
     },
+    #[cfg(any(test, feature = "test"))]
     Reconnect,
 }
 
@@ -199,6 +200,7 @@ struct Supervisor {
     pending: BTreeMap<u64, Outstanding>,
     outbox: VecDeque<(u64, ClientFrame)>,
     reconnect_at: Option<tokio::time::Instant>,
+    reconnect_attempt: u32,
 }
 
 enum Wake {
@@ -217,7 +219,14 @@ impl Supervisor {
             pending: BTreeMap::new(),
             outbox: VecDeque::new(),
             reconnect_at: None,
+            reconnect_attempt: 0,
         }
+    }
+
+    fn schedule_reconnect(&mut self) {
+        let delay = backoff_delay(self.inner.config.reconnect_delay, self.reconnect_attempt);
+        self.reconnect_attempt = self.reconnect_attempt.saturating_add(1);
+        self.reconnect_at = Some(tokio::time::Instant::now() + delay);
     }
 
     fn publish(&self, event: ClientEvent) {
@@ -302,36 +311,13 @@ impl Supervisor {
         });
         self.inner.connected.store(true, Ordering::Release);
         self.reconnect_at = None;
+        self.reconnect_attempt = 0;
         let generation = self.inner.lock_state().host.generation;
         self.publish(ClientEvent::Connected {
             host_id: host_id.to_string(),
             generation,
         });
-        let mut frames = self.subscription_frames();
-        let terminals: Vec<_> = self.subscriptions.terminals.iter().cloned().collect();
-        for (thread_id, terminal) in terminals {
-            frames.push(ClientFrame::Subscribe {
-                topics: vec![Topic::TerminalScreen {
-                    thread_id: thread_id.clone(),
-                }],
-                since_seq: None,
-            });
-            let id = self.inner.next_id();
-            frames.push(ClientFrame::Grid {
-                id,
-                thread_id: thread_id.clone(),
-                terminal,
-            });
-            self.pending.insert(
-                id,
-                Outstanding::Grid {
-                    thread_id,
-                    terminal,
-                    reply: None,
-                    sent: true,
-                },
-            );
-        }
+        let frames = self.subscription_frames();
         let sender = self
             .connection
             .as_ref()
@@ -355,6 +341,12 @@ impl Supervisor {
             return;
         };
         while let Some((id, frame)) = self.outbox.pop_front() {
+            if has_stale_receipt(&frame) {
+                if let Some(pending) = self.pending.remove(&id) {
+                    pending.fail(Failure::Disconnected);
+                }
+                continue;
+            }
             match sender.send(frame) {
                 Ok(()) => self.mark_sent(id),
                 Err(error) => {
@@ -430,6 +422,7 @@ impl Supervisor {
                     self.drop_connection("connection closed".into());
                 }
             }
+            #[cfg(any(test, feature = "test"))]
             Command::Reconnect => self.drop_connection("reconnect requested".into()),
         }
     }
@@ -441,16 +434,23 @@ impl Supervisor {
         }
         self.inner.connected.store(false, Ordering::Release);
         *self.inner.lock_session() = None;
+        let stale: BTreeSet<u64> = self
+            .outbox
+            .iter()
+            .filter(|(_, frame)| has_stale_receipt(frame))
+            .map(|(id, _)| *id)
+            .collect();
+        self.outbox.retain(|(id, _)| !stale.contains(id));
         let pending = std::mem::take(&mut self.pending);
         for (id, pending) in pending {
-            if pending.sent() {
+            if pending.sent() || stale.contains(&id) {
                 pending.fail(Failure::Disconnected);
             } else {
                 self.pending.insert(id, pending);
             }
         }
         self.publish(ClientEvent::Disconnected { reason });
-        self.reconnect_at = Some(tokio::time::Instant::now() + self.inner.config.reconnect_delay);
+        self.schedule_reconnect();
     }
 
     fn shutdown(&mut self) {
@@ -614,17 +614,7 @@ impl Supervisor {
                     value: delta.value,
                 });
             }
-            HostEvent::GridUpdate(update) => {
-                let outcome = self.inner.lock_state().apply_grid_update(&update);
-                if let Some((thread_id, terminal, version, full)) = outcome {
-                    self.publish(ClientEvent::Terminal {
-                        thread_id,
-                        terminal,
-                        version,
-                        full,
-                    });
-                }
-            }
+            HostEvent::GridUpdate(update) => self.handle_grid_update(&update),
             HostEvent::Lagged { skipped } => {
                 self.publish(ClientEvent::Lagged { skipped });
                 self.resubscribe();
@@ -635,7 +625,60 @@ impl Supervisor {
         }
     }
 
-    fn subscription_frames(&self) -> Vec<ClientFrame> {
+    fn handle_grid_update(&mut self, update: &kg_protocol::GridUpdate) {
+        match self.inner.lock_state().apply_grid_update(update) {
+            crate::state::GridApply::Applied {
+                thread_id,
+                terminal,
+                version,
+                full,
+            } => {
+                self.publish(ClientEvent::Terminal {
+                    thread_id,
+                    terminal,
+                    version,
+                    full,
+                });
+            }
+            crate::state::GridApply::NeedFull {
+                thread_id,
+                terminal,
+            } => {
+                let already_requested = self.pending.values().any(|item| {
+                    matches!(
+                        item,
+                        Outstanding::Grid {
+                            thread_id: pending_thread,
+                            terminal: pending_terminal,
+                            ..
+                        } if pending_thread == &thread_id && *pending_terminal == terminal
+                    )
+                });
+                if already_requested {
+                    return;
+                }
+                let id = self.inner.next_id();
+                if self.try_send(ClientFrame::Grid {
+                    id,
+                    thread_id: thread_id.clone(),
+                    terminal,
+                }) {
+                    self.pending.insert(
+                        id,
+                        Outstanding::Grid {
+                            thread_id,
+                            terminal,
+                            reply: None,
+                            sent: true,
+                        },
+                    );
+                }
+            }
+            crate::state::GridApply::Ignored => {}
+        }
+    }
+
+    fn subscription_frames(&mut self) -> Vec<ClientFrame> {
         let mut frames = vec![ClientFrame::Subscribe {
             topics: base_topics(),
             since_seq: None,
@@ -651,6 +694,30 @@ impl Supervisor {
                     since_seq: Some(*cursor),
                 }),
         );
+        let terminals: Vec<_> = self.subscriptions.terminals.iter().cloned().collect();
+        for (thread_id, terminal) in terminals {
+            frames.push(ClientFrame::Subscribe {
+                topics: vec![Topic::TerminalScreen {
+                    thread_id: thread_id.clone(),
+                }],
+                since_seq: None,
+            });
+            let id = self.inner.next_id();
+            frames.push(ClientFrame::Grid {
+                id,
+                thread_id: thread_id.clone(),
+                terminal,
+            });
+            self.pending.insert(
+                id,
+                Outstanding::Grid {
+                    thread_id,
+                    terminal,
+                    reply: None,
+                    sent: true,
+                },
+            );
+        }
         frames
     }
 
@@ -662,6 +729,39 @@ impl Supervisor {
             self.drop_connection("connection closed".into());
         }
     }
+}
+
+fn has_stale_receipt(frame: &ClientFrame) -> bool {
+    matches!(
+        frame,
+        ClientFrame::PersonAnswer {
+            receipt: Some(_),
+            ..
+        } | ClientFrame::CancelQuestion {
+            receipt: Some(_),
+            ..
+        } | ClientFrame::ApproveSetup {
+            receipt: Some(_),
+            ..
+        }
+    )
+}
+
+pub(crate) fn backoff_delay(base: std::time::Duration, attempt: u32) -> std::time::Duration {
+    const MAX_DELAY: std::time::Duration = std::time::Duration::from_secs(30);
+    let exponent = attempt.min(6);
+    let scaled = base.saturating_mul(1_u32 << exponent).min(MAX_DELAY);
+    let nanos = base.as_nanos();
+    let span = u64::try_from(nanos / 2).unwrap_or(u64::MAX).max(1);
+    let jitter = if nanos == 0 {
+        std::time::Duration::ZERO
+    } else {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.subsec_nanos());
+        std::time::Duration::from_nanos(u64::from(now) % span)
+    };
+    scaled.saturating_add(jitter.min(base / 2))
 }
 
 fn base_topics() -> Vec<Topic> {
@@ -732,6 +832,7 @@ pub(crate) async fn supervise(
         };
         match wake {
             Wake::Shutdown | Wake::Command(None) => break,
+            #[cfg(any(test, feature = "test"))]
             Wake::Command(Some(Command::Reconnect)) => {
                 supervisor.drop_connection("reconnect requested".into());
             }
@@ -763,9 +864,7 @@ pub(crate) async fn supervise(
                             let _ = ready.send(Err(error));
                             break;
                         }
-                        supervisor.reconnect_at = Some(
-                            tokio::time::Instant::now() + supervisor.inner.config.reconnect_delay,
-                        );
+                        supervisor.schedule_reconnect();
                     }
                 }
             }

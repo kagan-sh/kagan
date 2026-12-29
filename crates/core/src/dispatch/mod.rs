@@ -1,5 +1,5 @@
 mod diagnostics;
-mod guide;
+pub(crate) mod guide;
 mod person;
 mod requests;
 pub(crate) mod ui;

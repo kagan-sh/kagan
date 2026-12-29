@@ -20,6 +20,10 @@ mod setting;
 mod thread;
 
 pub use event::{OpenTurn, SeqRange};
+#[cfg(test)]
+pub(crate) use event::{
+    endings_sql, events_sql, last_options_sql, last_started_sql, latest_options_sql,
+};
 pub use screen::ScreenRow;
 pub use thread::Seed;
 

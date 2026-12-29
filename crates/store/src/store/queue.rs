@@ -29,7 +29,9 @@ impl super::Store {
 
     /// Replaces the waiting messages of one thread with `rows`, in the order they send.
     pub fn save_queued(&mut self, thread_id: &ThreadId, rows: &[QueuedMessage]) -> Result<()> {
-        let tx = self.conn.transaction()?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         tx.execute(
             "DELETE FROM queued_messages WHERE thread_id = :thread_id",
             named_params! { ":thread_id": Text(thread_id) },

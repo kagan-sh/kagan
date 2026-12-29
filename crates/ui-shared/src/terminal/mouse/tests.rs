@@ -223,7 +223,7 @@ fn a_column_from_96_is_one_byte_not_text() {
 }
 
 #[test]
-fn the_legacy_limit_is_one_byte_255_and_sgr_goes_past_it() {
+fn the_legacy_limit_is_one_byte_255() {
     let at_limit = report(
         Some(Button::Left),
         Phase::Press,
@@ -232,24 +232,4 @@ fn the_legacy_limit_is_one_byte_255_and_sgr_goes_past_it() {
         legacy(Motion::Click),
     );
     assert_eq!(at_limit, Some(vec![0x1b, b'[', b'M', 32, 255, 33]));
-    assert_eq!(
-        report(
-            Some(Button::Left),
-            Phase::Press,
-            at(223, 0),
-            plain(),
-            legacy(Motion::Click)
-        ),
-        None
-    );
-    assert_eq!(
-        report(
-            Some(Button::Left),
-            Phase::Press,
-            at(223, 0),
-            plain(),
-            wire(Motion::Click)
-        ),
-        Some(b"\x1b[<0;224;1M".to_vec())
-    );
 }

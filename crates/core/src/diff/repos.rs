@@ -12,7 +12,7 @@ use crate::host::git::{current_branch, git, is_repository};
 mod tests;
 
 const DISCOVERY_TTL: Duration = Duration::from_secs(30);
-pub(super) const MAX_DISCOVERIES: usize = 64;
+pub(super) const MAX_DISCOVERIES: usize = if cfg!(test) { 4 } else { 64 };
 
 pub(crate) struct FoundRepo {
     pub(crate) name: String,
@@ -126,7 +126,7 @@ impl Discoveries {
 }
 
 pub(crate) fn repositories(folder: &Path) -> Vec<FoundRepo> {
-    if is_repository(folder) {
+    if folder.is_dir() && is_repository(folder) {
         return vec![FoundRepo {
             name: folder_name(folder),
             path: folder.to_path_buf(),

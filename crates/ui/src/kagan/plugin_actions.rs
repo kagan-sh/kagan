@@ -111,7 +111,7 @@ impl Kagan {
     pub(super) fn plugin_op_person_only(
         &mut self,
         op: PluginOp,
-        action: &crate::kagan::PersonAction,
+        action: crate::kagan::PersonAction,
         attempt: &'static str,
         done: impl FnOnce(&mut Self, &Result<OpResult, OpError>, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
@@ -142,7 +142,7 @@ impl Kagan {
     pub(super) fn run_plugin_op_person_only(
         &mut self,
         op: PluginOp,
-        action: &crate::kagan::PersonAction,
+        action: crate::kagan::PersonAction,
         finish: impl FnOnce(&mut Self, Result<OpResult, OpError>, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) {
@@ -172,7 +172,7 @@ impl Kagan {
 
     pub(super) fn install_plugin(
         &mut self,
-        action: &crate::kagan::PersonAction,
+        action: crate::kagan::PersonAction,
         cx: &mut Context<Self>,
     ) {
         let source = self.plugins.source.read(cx).value().trim().to_owned();
@@ -188,7 +188,7 @@ impl Kagan {
         &mut self,
         source: String,
         plugin: Option<String>,
-        action: &crate::kagan::PersonAction,
+        action: crate::kagan::PersonAction,
         cx: &mut Context<Self>,
     ) {
         if let Some(note) = folder_problem(&source) {

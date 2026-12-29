@@ -92,7 +92,12 @@ impl ChatView {
         }
     }
 
-    pub(super) fn submit_handoff(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn submit_handoff(
+        &mut self,
+        action: impl FnOnce() -> Option<crate::kagan::PersonAction>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.sending.is_some() {
             return;
         }
@@ -130,14 +135,14 @@ impl ChatView {
             prompt_file: None,
         })));
         let sent = if kg_core::asks_person(&run) {
-            crate::kagan::person::with_person_action(|action| {
-                crate::kagan::dispatch::send_person_only(run, action, cx)
-            })
-            .unwrap_or_else(|| {
-                gpui::Task::ready(Err(kg_domain::OpError::Invalid(
-                    kg_domain::UI_PERSON_ONLY.into(),
-                )))
-            })
+            action().map_or_else(
+                || {
+                    gpui::Task::ready(Err(kg_domain::OpError::Invalid(
+                        kg_domain::UI_PERSON_ONLY.into(),
+                    )))
+                },
+                |action| crate::kagan::dispatch::send_person_only(run, action, cx),
+            )
         } else {
             crate::kagan::dispatch::send(run, cx)
         };
@@ -335,8 +340,14 @@ pub(super) fn submit_button(
             .icon(IconName::Plus)
             .tooltip(tip.clone())
             .focus(&focus)
-            .on_click(move |_, window, cx| {
-                _ = weak.update(cx, |this, cx| this.submit_handoff(window, cx));
+            .on_click(move |event, window, cx| {
+                _ = weak.update(cx, |this, cx| {
+                    this.submit_handoff(
+                        || crate::kagan::PersonAction::from_click(event),
+                        window,
+                        cx,
+                    );
+                });
             });
         if ready {
             action.into_any_element()

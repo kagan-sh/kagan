@@ -1,7 +1,7 @@
 use std::io;
 
 use chacha20poly1305::{ChaCha20Poly1305, KeyInit as _, aead::Aead as _};
-use zeroize::Zeroize as _;
+use zeroize::Zeroizing;
 
 const CIPHER_KEY_BYTES: usize = 32;
 
@@ -10,24 +10,24 @@ fn invalid(message: &'static str) -> io::Error {
 }
 
 pub(super) struct CipherState {
-    key: [u8; CIPHER_KEY_BYTES],
+    key: Zeroizing<[u8; CIPHER_KEY_BYTES]>,
     nonce: u64,
 }
 
 impl CipherState {
-    pub(super) fn new(key: [u8; CIPHER_KEY_BYTES]) -> Self {
+    pub(super) fn new(key: Zeroizing<[u8; CIPHER_KEY_BYTES]>) -> Self {
         Self { key, nonce: 0 }
     }
 
     fn encrypt_at(&self, nonce: u64, plaintext: &[u8]) -> io::Result<Vec<u8>> {
-        let ciphertext = ChaCha20Poly1305::new(&self.key.into())
+        let ciphertext = ChaCha20Poly1305::new((&*self.key).into())
             .encrypt(&nonce_bytes(nonce), plaintext)
             .map_err(|_| invalid("noise encryption failed"))?;
         Ok(ciphertext)
     }
 
     fn decrypt_at(&self, nonce: u64, ciphertext: &[u8]) -> io::Result<Vec<u8>> {
-        ChaCha20Poly1305::new(&self.key.into())
+        ChaCha20Poly1305::new((&*self.key).into())
             .decrypt(&nonce_bytes(nonce), ciphertext)
             .map_err(|_| invalid("noise frame authentication failed"))
     }
@@ -51,18 +51,12 @@ impl CipherState {
     }
 
     pub(super) fn rekey(&mut self) -> io::Result<()> {
-        let ciphertext = self.encrypt_at(u64::MAX, &[0u8; CIPHER_KEY_BYTES])?;
+        let ciphertext = Zeroizing::new(self.encrypt_at(u64::MAX, &[0u8; CIPHER_KEY_BYTES])?);
         let key = ciphertext
             .get(..CIPHER_KEY_BYTES)
             .ok_or_else(|| invalid("noise rekey produced a short key"))?;
         self.key.copy_from_slice(key);
         Ok(())
-    }
-}
-
-impl Drop for CipherState {
-    fn drop(&mut self) {
-        self.key.zeroize();
     }
 }
 

@@ -3,6 +3,7 @@ use std::io::{self, Read, Write};
 
 use serde::Serialize;
 use snow::{Builder, HandshakeState};
+use zeroize::Zeroizing;
 
 use crate::MAX_FRAME_BYTES;
 use crate::crypto::{Domain, SigningKeypair, VerifyingPubkey};
@@ -124,6 +125,8 @@ fn session_of(state: &mut HandshakeState) -> io::Result<NoiseSession> {
         None => None,
     };
     let (initiator_egress, responder_egress) = state.dangerously_get_raw_split();
+    let initiator_egress = Zeroizing::new(initiator_egress);
+    let responder_egress = Zeroizing::new(responder_egress);
     let (incoming, outgoing) = if state.is_initiator() {
         (responder_egress, initiator_egress)
     } else {
@@ -151,7 +154,7 @@ impl NoiseHandshake {
     /// # Errors
     /// Returns an I/O error when the local key or remote key is invalid.
     pub fn connect_ik(local: &SigningKeypair, remote: &VerifyingPubkey) -> io::Result<Self> {
-        let private = local.x25519_private_bytes();
+        let private = Zeroizing::new(local.x25519_private_bytes());
         let public = remote
             .x25519_public_bytes()
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
@@ -169,7 +172,7 @@ impl NoiseHandshake {
     /// # Errors
     /// Returns an I/O error when the local key is invalid.
     pub fn accept_ik(local: &SigningKeypair) -> io::Result<Self> {
-        let private = local.x25519_private_bytes();
+        let private = Zeroizing::new(local.x25519_private_bytes());
         Ok(Self {
             state: build_state(IK_PATTERN, Domain::NoiseIk.prefix(), &private, None, false)?,
         })
@@ -178,7 +181,7 @@ impl NoiseHandshake {
     /// # Errors
     /// Returns an I/O error when the local key is invalid.
     pub fn connect_xx(local: &SigningKeypair) -> io::Result<Self> {
-        let private = local.x25519_private_bytes();
+        let private = Zeroizing::new(local.x25519_private_bytes());
         Ok(Self {
             state: build_state(XX_PATTERN, Domain::NoiseXx.prefix(), &private, None, true)?,
         })
@@ -187,7 +190,7 @@ impl NoiseHandshake {
     /// # Errors
     /// Returns an I/O error when the local key is invalid.
     pub fn accept_xx(local: &SigningKeypair) -> io::Result<Self> {
-        let private = local.x25519_private_bytes();
+        let private = Zeroizing::new(local.x25519_private_bytes());
         Ok(Self {
             state: build_state(XX_PATTERN, Domain::NoiseXx.prefix(), &private, None, false)?,
         })
@@ -381,6 +384,15 @@ impl NoiseWriter {
             self.send_rekey(wire)?;
         }
         Ok(())
+    }
+
+    /// Sends an explicit rekey frame and advances the key, returning the wire bytes.
+    /// # Errors
+    /// Returns an I/O error when the rekey frame cannot be encrypted.
+    pub fn rekey(&mut self) -> io::Result<Vec<u8>> {
+        let mut wire = Vec::new();
+        self.send_rekey(&mut wire)?;
+        Ok(wire)
     }
 
     fn send_rekey(&mut self, wire: &mut Vec<u8>) -> io::Result<()> {
