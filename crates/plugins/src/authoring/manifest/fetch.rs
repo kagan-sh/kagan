@@ -331,6 +331,8 @@ fn explicit_loopback_port(raw: &str) -> Result<u16, FetchError> {
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct Clipboard {
     pub(crate) write: bool,
+    #[serde(default, skip_serializing, rename = "read")]
+    pub(crate) _read: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -340,6 +342,7 @@ pub(crate) enum Area {
     Database,
     Process,
     Browser,
+    Chat,
     Programs,
 }
 
@@ -352,6 +355,9 @@ impl Area {
             Self::Database => "keeps its own database",
             Self::Process => "starts and stops the programs listed here",
             Self::Browser => "opens and drives the Browser tab for a thread it names",
+            Self::Chat => {
+                "reads a chat thread's transcript, sends a prompt, cancels the reply, and reads and changes its prompt box"
+            }
             Self::Programs => {
                 "lists your programs, saves new program lines, and asks to remove saved programs"
             }

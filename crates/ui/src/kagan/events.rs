@@ -47,6 +47,14 @@ impl Kagan {
                 };
                 crate::kagan::surface::ops::run_surface(self, op, window, cx);
             }
+            #[cfg(feature = "desktop")]
+            Event::CloseSurface(close) => {
+                let op = SurfaceOp::Close {
+                    plugin: close.plugin.clone(),
+                    id: close.id.clone(),
+                };
+                crate::kagan::surface::ops::run_surface(self, op, window, cx);
+            }
             Event::ClosePage => {
                 crate::kagan::surface::ops::close_page(self, &ClosePage, window, cx);
             }
@@ -120,6 +128,12 @@ impl Kagan {
                 _ => None,
             },
             tool: self.slots.tool.as_ref().map(|slot| slot.plugin.clone()),
+            #[cfg(feature = "desktop")]
+            footer: self
+                .slots
+                .footer
+                .as_ref()
+                .map(|slot| (slot.plugin.clone(), slot.contribution.clone())),
             pages: Pages {
                 archived: self.shows_archived(),
                 skills: self.shows_skills(),

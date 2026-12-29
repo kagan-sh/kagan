@@ -9,6 +9,7 @@ pub enum SurfacePlacement {
     Left,
     Right,
     Center,
+    Footer,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

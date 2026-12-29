@@ -90,12 +90,21 @@ pub(crate) fn paint_then_settle(
     window: &mut Window,
     cx: &mut App,
 ) -> Result<OpResult, OpError> {
-    #[cfg(feature = "desktop")]
-    crate::ui_dispatch::render_frame(window, cx);
-    #[cfg(not(feature = "desktop"))]
-    {
-        window.refresh();
-        window.draw(cx).clear(cx);
+    let extra_frame = kagan
+        .read(cx)
+        .slots
+        .surface_check
+        .as_ref()
+        .is_some_and(|check| matches!(check.expect.focus, state::Focus::Footer));
+    let frames = if extra_frame { 2 } else { 1 };
+    for _ in 0..frames {
+        #[cfg(feature = "desktop")]
+        crate::ui_dispatch::render_frame(window, cx);
+        #[cfg(not(feature = "desktop"))]
+        {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        }
     }
     let settled = kagan.update(cx, |kagan, cx| kagan.settle(window, cx));
     if settled.is_err() {
@@ -202,7 +211,10 @@ pub(super) fn nav_items(cx: &App) -> Vec<NavItem> {
         .into_iter()
         .filter_map(|item| {
             let placement = item.placement;
-            if matches!(placement, SurfacePlacement::Right) {
+            if matches!(
+                placement,
+                SurfacePlacement::Right | SurfacePlacement::Footer
+            ) {
                 return None;
             }
             let page = placement == SurfacePlacement::Center;
@@ -242,6 +254,14 @@ pub(super) fn doors(cx: &App) -> Vec<NavItem> {
         .collect()
 }
 
+#[cfg(feature = "desktop")]
+pub(in crate::kagan) fn footer_panels(cx: &App) -> Vec<slot::Declared> {
+    panels(cx)
+        .into_iter()
+        .filter(|item| item.placement == SurfacePlacement::Footer)
+        .collect()
+}
+
 pub(super) fn plugin_title(plugin: &PluginId, cx: &App) -> String {
     #[cfg(feature = "desktop")]
     {
@@ -268,6 +288,7 @@ fn drawn(placement: Placement) -> SurfacePlacement {
         Placement::Left => SurfacePlacement::Left,
         Placement::Center => SurfacePlacement::Center,
         Placement::Right => SurfacePlacement::Right,
+        Placement::Footer => SurfacePlacement::Footer,
     }
 }
 
@@ -293,4 +314,6 @@ pub(super) mod slot;
 pub(super) mod state;
 mod sync;
 
-pub(super) use mount::{mount, page, tool_region};
+#[cfg(feature = "desktop")]
+pub(super) use mount::footer_row_id;
+pub(super) use mount::{footer_region, mount, page, tool_region};

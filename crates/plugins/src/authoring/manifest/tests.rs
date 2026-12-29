@@ -11,6 +11,7 @@ fn every_area_names_its_own_power() {
         Area::Database,
         Area::Process,
         Area::Browser,
+        Area::Chat,
         Area::Programs,
     ]
     .map(Area::phrase);
@@ -21,6 +22,29 @@ fn every_area_names_its_own_power() {
         Area::Programs.phrase(),
         "lists your programs, saves new program lines, and asks to remove saved programs"
     );
+}
+
+#[test]
+fn stored_approval_ignores_legacy_clipboard_read_and_accepts_chat_area() {
+    let record = kg_domain::Plugin {
+        id: kg_domain::PluginId("dev.test".into()),
+        root: std::path::PathBuf::from("/tmp/dev.test"),
+        source: "local".into(),
+        commit: None,
+        enabled: true,
+        approved: json!({
+            "powers": {
+                "clipboard": { "read": false, "write": true },
+                "areas": ["threads", "chat"]
+            }
+        }),
+        skills: Vec::new(),
+        error: None,
+        note: None,
+    };
+    let grant = approved(&record).expect("legacy approval loads");
+    assert!(grant.powers.clipboard.write);
+    assert!(grant.powers.areas.contains(&Area::Chat));
 }
 
 #[test]

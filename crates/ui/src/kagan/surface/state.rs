@@ -17,6 +17,7 @@ pub(in crate::kagan) struct OpenSurface {
 #[derive(Default)]
 pub(in crate::kagan) struct SlotState {
     pub(in crate::kagan) tool: Option<Slot>,
+    pub(in crate::kagan) footer: Option<Slot>,
     pub(in crate::kagan) surface_check: Option<Check>,
     pub(in crate::kagan) surface_epoch: u64,
     // While a surface open or close waits for its frame, sidebar and collapse preferences stay as they were.
@@ -29,6 +30,7 @@ pub(in crate::kagan) struct SlotState {
 
 pub(super) struct Hold {
     pub(super) tool: Option<Slot>,
+    pub(super) footer: Option<Slot>,
     pub(super) slots: Vec<Slot>,
     pub(super) tab: Option<Tab>,
     pub(super) open: bool,
@@ -54,6 +56,8 @@ pub(super) struct Expect {
 pub(super) enum Focus {
     Page,
     Tool,
+    Footer,
+    FooterClose(String),
     Right,
     Work,
 }

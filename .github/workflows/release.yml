@@ -53,8 +53,8 @@ jobs:
         run: |
           set -eu
           # The three checks main requires. A skipped check means a change with no Rust input, and the ruleset passes that too.
-          results=$(gh api --paginate "repos/$GH_REPO/commits/$SHA/check-runs" \
-            --jq '.check_runs[] | select(.name == "linux" or .name == "macos" or .name == "windows") | "\(.name) \(.conclusion)"')
+          results=$(gh api --paginate --slurp "repos/$GH_REPO/commits/$SHA/check-runs?per_page=100" \
+            --jq '[.[].check_runs[]] | map(select(.name == "linux" or .name == "macos" or .name == "windows")) | group_by(.name) | map(max_by(.id))[] | "\(.name) \(.conclusion)"')
           for name in linux macos windows; do
             states=$(printf '%s\n' "$results" | awk -v n="$name" '$1 == n { print $2 }')
             if [ -z "$states" ] || printf '%s\n' "$states" | grep -qvxE 'success|skipped'; then
@@ -228,7 +228,7 @@ jobs:
     timeout-minutes: 90
     permissions:
       contents: read
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

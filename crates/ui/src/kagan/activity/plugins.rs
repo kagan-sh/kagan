@@ -22,8 +22,15 @@ impl super::Kagan {
     pub(super) fn plugin_extra(&self, cx: &mut gpui::Context<Self>) -> Option<AnyElement> {
         let prefs = self.prefs.read(cx);
         let mut plugins: Vec<StatusItem> = if prefs.loaded && prefs.plugin_status {
-            PluginStrip::global(cx)
-                .map_or_default(|strip| strip.read(cx).items().cloned().collect())
+            let footers = crate::kagan::surface::footer_panels(cx);
+            PluginStrip::global(cx).map_or_default(|strip| {
+                strip
+                    .read(cx)
+                    .items()
+                    .filter(|item| !footers.iter().any(|panel| panel.plugin == item.id))
+                    .cloned()
+                    .collect()
+            })
         } else {
             Vec::new()
         };

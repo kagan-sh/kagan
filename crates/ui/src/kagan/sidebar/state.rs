@@ -50,6 +50,8 @@ pub(in crate::kagan) enum Event {
     },
     RowPick(ThreadId, ThreadPick),
     OpenSurface(OpenSurface),
+    #[cfg(feature = "desktop")]
+    CloseSurface(OpenSurface),
     ClosePage,
     Threads,
     ManagePlugins,
@@ -73,6 +75,8 @@ pub(in crate::kagan) struct Shows {
     pub(in crate::kagan) page: Option<(PluginId, String)>,
     pub(in crate::kagan) project: Option<ProjectId>,
     pub(in crate::kagan) tool: Option<PluginId>,
+    #[cfg(feature = "desktop")]
+    pub(in crate::kagan) footer: Option<(PluginId, String)>,
     pub(in crate::kagan) pages: Pages,
     pub(in crate::kagan) in_settings: bool,
 }

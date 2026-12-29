@@ -165,6 +165,7 @@ impl Grant {
                     .collect(),
                 clipboard: Clipboard {
                     write: mine.clipboard.write && theirs.clipboard.write,
+                    _read: false,
                 },
                 areas: mine.areas.intersection(&theirs.areas).copied().collect(),
                 read: theirs
@@ -400,6 +401,9 @@ pub(crate) fn approved(record: &Plugin) -> crate::Result<Grant> {
     let mut stored = record.approved.clone();
     if let Some(Value::Object(powers)) = stored.get_mut("powers") {
         powers.remove("calls");
+        if let Some(Value::Object(clipboard)) = powers.get_mut("clipboard") {
+            clipboard.remove("read");
+        }
     }
     serde_json::from_value(stored).map_err(|error| {
         OpError::Invalid(format!(

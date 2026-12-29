@@ -55,10 +55,12 @@ struct RoomSpec {
 pub(in crate::kagan) fn foot(
     sidebar: &mut Sidebar,
     activity: Option<AnyElement>,
+    footer: Option<AnyElement>,
     window: &mut Window,
     cx: &mut Context<Sidebar>,
 ) -> AnyElement {
     let count = shelf::count(sidebar, cx);
+    let dock = footer_dock(sidebar, footer, window, cx);
     let measured = cx.entity().downgrade();
     v_flex()
         .flex_shrink_0()
@@ -69,8 +71,10 @@ pub(in crate::kagan) fn foot(
         .when_some(activity, |foot, activity| {
             foot.child(div().w_full().min_w_0().child(activity))
         })
-        .child(hairline("sidebar-util-hairline", cx))
-        .child(util_bar(sidebar, window, cx))
+        .when_some(dock, |foot, dock| {
+            foot.child(hairline("sidebar-util-hairline", cx))
+                .child(dock)
+        })
         .on_children_prepainted(move |bounds, window, cx| {
             let Some(bar) = bounds.last() else {
                 return;
@@ -114,6 +118,7 @@ fn rooms(
     let in_archived = shows.is_some_and(|shows| shows.pages.archived);
     let in_automations = shows.is_some_and(|shows| shows.pages.automations);
     let in_skills = shows.is_some_and(|shows| shows.pages.skills);
+    let in_settings = shows.is_some_and(|shows| shows.in_settings);
     let muted = cx.theme().muted_foreground;
 
     let archived = (sidebar.archived > 0).then(|| {
@@ -184,6 +189,26 @@ fn rooms(
 
     let plugins = door(sidebar, plugin_count, window, cx);
 
+    let settings_key = bound_keys(&crate::kagan::actions::OpenSettings, cx);
+    let settings_tip: SharedString =
+        tip("Settings", &crate::kagan::actions::OpenSettings, cx).into();
+    let settings = room_row(
+        sidebar,
+        RoomSpec {
+            id: "settings-door",
+            focus_id: "settings-door-focus",
+            title: "Settings",
+            icon: IconName::Settings,
+            selected: in_settings,
+            hint: Some(settings_tip),
+            trailing: shortcut_hint(&settings_key, "settings-room", cx),
+            value: in_settings.then(|| "shown".into()),
+            on_activate: |_, _, cx| cx.emit(Event::Settings),
+        },
+        window,
+        cx,
+    );
+
     v_flex()
         .id("sidebar-rooms")
         .w_full()
@@ -192,6 +217,7 @@ fn rooms(
         .child(automations)
         .child(skills)
         .child(plugins)
+        .child(settings)
         .into_any_element()
 }
 
@@ -234,6 +260,7 @@ fn room_row(
     let group_name = match spec.id {
         "automations-door" => "automations-room",
         "skills-door" => "skills-room",
+        "settings-door" => "settings-room",
         _ => "room-row",
     };
     let on_click_cb = spec.on_activate;
@@ -415,57 +442,193 @@ pub(super) fn door(
         .into_any_element()
 }
 
-fn util_bar(sidebar: &mut Sidebar, window: &mut Window, cx: &mut Context<Sidebar>) -> AnyElement {
-    let settings = settings_door(sidebar, window, cx);
-    h_flex()
-        .id("sidebar-util-bar")
-        .w_full()
-        .h(px(fixed::BAR_HEIGHT))
-        .items_center()
-        .justify_end()
-        .gap(px(space(SpaceStep::Xs, cx)))
-        .ui_observe_as(Facts::label("List foot", "utilities"))
-        .child(settings)
-        .into_any_element()
+fn footer_dock(
+    sidebar: &mut Sidebar,
+    footer: Option<AnyElement>,
+    window: &mut Window,
+    cx: &mut Context<Sidebar>,
+) -> Option<AnyElement> {
+    #[cfg(not(feature = "desktop"))]
+    {
+        let _ = (sidebar, footer, window, cx);
+        None
+    }
+    #[cfg(feature = "desktop")]
+    {
+        let panels = crate::kagan::surface::footer_panels(cx);
+        if panels.is_empty() {
+            return None;
+        }
+        let open_footer = sidebar
+            .shown
+            .as_ref()
+            .and_then(|shows| shows.footer.clone());
+        let mut content = footer;
+        let buttons: Vec<AnyElement> = panels
+            .into_iter()
+            .map(|panel| {
+                let is_open = open_footer
+                    .as_ref()
+                    .is_some_and(|(p, id)| p == &panel.plugin && id == &panel.id);
+                let body = is_open.then(|| content.take()).flatten();
+                footer_button(sidebar, panel, is_open, body, window, cx)
+            })
+            .collect();
+        Some(
+            h_flex()
+                .id("sidebar-util-bar")
+                .w_full()
+                .min_h(px(fixed::BAR_HEIGHT))
+                .flex_wrap()
+                .items_center()
+                .gap(px(space(SpaceStep::Xs, cx)))
+                .ui_observe_as(Facts::label("List foot", "plugin footer"))
+                .children(buttons)
+                .into_any_element(),
+        )
+    }
 }
 
-fn settings_door(
+#[cfg(feature = "desktop")]
+fn footer_face(
+    id: &str,
+    panel: &crate::kagan::surface::slot::Declared,
+    strip_item: Option<&kg_plugins::StatusItem>,
+    open: bool,
+    cx: &App,
+) -> gpui::Stateful<gpui::Div> {
+    let icon = kg_plugins::PluginHost::try_global(cx).and_then(|host| {
+        let host = host.read(cx);
+        let bytes = host
+            .panel_icon(&panel.plugin, &panel.id)
+            .and_then(|rel| host.asset_icon(&panel.plugin, rel))
+            .or_else(|| host.icon(&panel.plugin))?;
+        Some(
+            Icon::default()
+                .data(bytes)
+                .small()
+                .text_color(cx.theme().muted_foreground),
+        )
+    });
+    let value_color = strip_item.map_or(cx.theme().muted_foreground, |item| match item.tone {
+        kg_plugins::StatusTone::Quiet => cx.theme().muted_foreground,
+        kg_plugins::StatusTone::Busy => crate::theme::Tone::Busy.color(cx),
+        kg_plugins::StatusTone::Needs => crate::theme::Tone::Needs.color(cx),
+        kg_plugins::StatusTone::Failed => crate::theme::Tone::Failed.color(cx),
+    });
+    h_flex()
+        .id(ElementId::Name(format!("{id}-btn").into()))
+        .h(px(row_height(cx)))
+        .px(px(space(SpaceStep::Sm, cx)))
+        .gap(px(space(SpaceStep::Xs, cx)))
+        .items_center()
+        .rounded(px(radius(cx)))
+        .when(open, |el| el.bg(cx.theme().sidebar_accent))
+        .when(!open, |el| el.hover(|el| el.bg(cx.theme().list_hover)))
+        .children(icon)
+        .child(
+            div()
+                .type_caption(cx)
+                .text_color(cx.theme().sidebar_foreground)
+                .child(panel.title.clone()),
+        )
+        .when_some(strip_item, |el, item| {
+            el.child(
+                div()
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .type_caption(cx)
+                    .text_color(value_color)
+                    .child(item.text.clone()),
+            )
+        })
+}
+
+#[cfg(feature = "desktop")]
+fn footer_button(
     sidebar: &mut Sidebar,
+    panel: crate::kagan::surface::slot::Declared,
+    open: bool,
+    body: Option<AnyElement>,
     window: &mut Window,
     cx: &mut Context<Sidebar>,
 ) -> AnyElement {
-    let id = "settings-door";
-    let focus = crate::design::tab_stop(window, cx, "settings-door-focus");
-    sidebar.row_focus.insert(id.to_owned(), focus.clone());
-    let selected = sidebar
-        .shown
+    let strip_item = kg_plugins::PluginStrip::global(cx).and_then(|strip| {
+        strip
+            .read(cx)
+            .items()
+            .find(|item| item.id == panel.plugin)
+            .cloned()
+    });
+    let tip_text: SharedString = strip_item
         .as_ref()
-        .is_some_and(|shows| shows.in_settings);
-    let hint: SharedString = tip("Settings", &crate::kagan::actions::OpenSettings, cx).into();
-    let muted = cx.theme().muted_foreground;
-    let button = crate::design::Button::quiet("settings-door-button", "Settings")
-        .tooltip(hint.clone())
-        .pad_x(SpaceStep::Sm)
-        .skip_tab()
-        .content(
-            h_flex()
-                .items_center()
-                .gap(px(space(SpaceStep::Sm, cx)))
-                .child(Icon::new(IconName::Settings).small().text_color(muted))
-                .child(div().type_body(cx).child("Settings")),
-        );
-    let button = if selected { button.selected() } else { button };
-    row_frame(id, &focus, cx)
+        .and_then(|item| item.tooltip.clone())
+        .unwrap_or_else(|| panel.title.clone())
+        .into();
+    let id = crate::kagan::surface::footer_row_id(&panel.plugin, &panel.id);
+    let focus = crate::design::tab_stop(window, cx, ElementId::Name(format!("{id}-focus").into()));
+    sidebar.row_focus.insert(id.clone(), focus.clone());
+    let trigger = DoorTrigger {
+        row: footer_face(&id, &panel, strip_item.as_ref(), open, cx),
+        selected: open,
+    };
+    let owner = cx.entity();
+    let surface_ref = crate::kagan::surface::state::OpenSurface {
+        plugin: panel.plugin.clone(),
+        id: panel.id.clone(),
+    };
+    let toggle_ref = surface_ref.clone();
+    let mut popover = Popover::new(ElementId::Name(format!("{id}-popover").into()))
+        .anchor(gpui::Anchor::BottomLeft)
+        .appearance(false)
+        .open(open)
+        .trigger(trigger)
+        .on_open_change(move |next, _, cx| {
+            owner.update(cx, |_, cx| {
+                if *next {
+                    cx.emit(Event::OpenSurface(surface_ref.clone()));
+                } else {
+                    cx.emit(Event::CloseSurface(surface_ref.clone()));
+                }
+            });
+        });
+    if let Some(body) = body {
+        let slot = std::rc::Rc::new(std::cell::RefCell::new(Some(body)));
+        popover = popover.content(move |_, _, _| {
+            slot.borrow_mut()
+                .take()
+                .unwrap_or_else(|| div().into_any_element())
+        });
+    }
+    let toggle_activate = toggle_ref.clone();
+    div()
+        .id(ElementId::Name(id.into()))
+        .flex_shrink_0()
+        .key_context("SidebarRow")
+        .track_focus(&focus)
+        .rounded(px(radius(cx)))
+        .border(px(crate::theme::FOCUS_WIDTH))
+        .border_color(cx.theme().transparent)
+        .focus_visible(|el| el.border_color(cx.theme().ring))
+        .on_action(cx.listener(move |_, _: &ActivateRow, _, cx| {
+            if open {
+                cx.emit(Event::CloseSurface(toggle_activate.clone()));
+            } else {
+                cx.emit(Event::OpenSurface(toggle_activate.clone()));
+            }
+        }))
+        .on_action(cx.listener(move |_, _: &EnterRow, _, cx| {
+            if open {
+                cx.emit(Event::CloseSurface(toggle_ref.clone()));
+            } else {
+                cx.emit(Event::OpenSurface(toggle_ref.clone()));
+            }
+        }))
+        .tooltip(move |window, cx| Tooltip::new(tip_text.clone()).build(window, cx))
         .ui_observe_as(Facts {
-            value: selected.then(|| "shown".into()),
             focus: Some(focus),
-            selected: Some(selected),
-            hint: Some(hint),
-            ..Facts::button("Settings")
+            selected: Some(open),
+            ..Facts::button(panel.title)
         })
-        .on_action(cx.listener(|_, _: &ActivateRow, _, cx| cx.emit(Event::Settings)))
-        .on_action(cx.listener(|_, _: &EnterRow, _, cx| cx.emit(Event::Settings)))
-        .on_click(cx.listener(|_, _, _, cx| cx.emit(Event::Settings)))
-        .child(button)
+        .child(popover)
         .into_any_element()
 }
