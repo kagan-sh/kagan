@@ -15,7 +15,6 @@ const BOTTOM_FADE_TRANSITION: Duration = Duration::from_millis(200);
 
 pub struct MessageScrollerState {
     list_state: ListState,
-    entity: gpui::WeakEntity<Self>,
     uniform_item_height: Option<Pixels>,
     uniform_item_height_pending: bool,
 }
@@ -24,19 +23,14 @@ impl MessageScrollerState {
     pub fn new(item_count: usize, cx: &mut Context<Self>) -> Self {
         let entity = cx.weak_entity();
         Self {
-            list_state: Self::list_state(item_count, ListAlignment::Top, &entity),
-            entity,
+            list_state: Self::list_state(item_count, &entity),
             uniform_item_height: None,
             uniform_item_height_pending: false,
         }
     }
 
-    fn list_state(
-        item_count: usize,
-        alignment: ListAlignment,
-        entity: &gpui::WeakEntity<Self>,
-    ) -> ListState {
-        let list_state = ListState::new(item_count, alignment, LIST_OVERDRAW);
+    fn list_state(item_count: usize, entity: &gpui::WeakEntity<Self>) -> ListState {
+        let list_state = ListState::new(item_count, ListAlignment::Top, LIST_OVERDRAW);
         list_state.set_follow_mode(FollowMode::Tail);
 
         let weak_state = entity.clone();
@@ -54,12 +48,6 @@ impl MessageScrollerState {
     pub fn with_uniform_item_height(mut self, height: Pixels) -> Self {
         self.uniform_item_height = Some(height);
         self.uniform_item_height_pending = true;
-        self
-    }
-
-    pub fn with_alignment(mut self, alignment: ListAlignment) -> Self {
-        let item_count = self.list_state.item_count();
-        self.list_state = Self::list_state(item_count, alignment, &self.entity);
         self
     }
 
@@ -134,10 +122,6 @@ impl MessageScrollerState {
     pub fn append(&mut self, count: usize, cx: &mut Context<Self>) -> bool {
         let item_count = self.list_state.item_count();
         self.splice(item_count..item_count, count, cx)
-    }
-
-    pub fn prepend(&mut self, count: usize, cx: &mut Context<Self>) -> bool {
-        self.splice(0..0, count, cx)
     }
 
     pub fn remeasure(&mut self, cx: &mut Context<Self>) {
@@ -234,7 +218,6 @@ pub struct MessageScroller {
     state: Entity<MessageScrollerState>,
     renderer: Box<dyn FnMut(usize, &mut Window, &mut App) -> AnyElement + 'static>,
     style: StyleRefinement,
-    content_style: StyleRefinement,
     list_style: StyleRefinement,
     row_style: StyleRefinement,
     bottom_fade: Option<Hsla>,
@@ -258,7 +241,6 @@ impl MessageScroller {
                 renderer(index, window, cx).into_any_element()
             }),
             style: StyleRefinement::default(),
-            content_style: StyleRefinement::default(),
             list_style: StyleRefinement::default(),
             row_style: StyleRefinement::default(),
             bottom_fade: None,
@@ -268,11 +250,6 @@ impl MessageScroller {
 
     pub fn scrollbar(mut self, scrollbar: bool) -> Self {
         self.scrollbar = scrollbar;
-        self
-    }
-
-    pub fn with_content_style(mut self, style: StyleRefinement) -> Self {
-        self.content_style = style;
         self
     }
 
@@ -390,8 +367,7 @@ impl RenderOnce for MessageScroller {
                     )
                 },
             )
-            .when(self.scrollbar, |this| this.vertical_scrollbar(&list_state))
-            .refine_style(&self.content_style);
+            .when(self.scrollbar, |this| this.vertical_scrollbar(&list_state));
 
         div()
             .id(root_id.clone())

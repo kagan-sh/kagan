@@ -1,4 +1,4 @@
-pub use crate::base::{FocusableExt, RoleOverride, StyledExt, box_shadow, h_flex, v_flex};
+pub use crate::base::{FocusableExt, RoleOverride, StyledExt, h_flex, v_flex};
 pub use crate::component::sizing::{Sizable, Size, StyleSized};
 use gpui::{
     App, Bounds, BoxShadow, Corners, Edges, Hsla, InteractiveElement as _, ParentElement, Pixels,
@@ -41,10 +41,6 @@ pub trait ThemeStyled: Styled + Sized {
         Self: ParentElement;
 
     fn popover_style(self, cx: &App) -> Self;
-
-    fn rounded_full_style(self, cx: &App) -> Self {
-        self.rounded(cx.theme().radius_full())
-    }
 }
 
 impl<T: Styled + Sized> ThemeStyled for T {

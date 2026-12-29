@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, io, time::Duration};
+use std::{collections::BTreeMap, io, sync::Arc, time::Duration};
 
 use kg_domain::ThreadId;
 use kg_protocol::{
@@ -10,7 +10,10 @@ use tokio::{
     net::{TcpListener, TcpStream},
 };
 
-use crate::{NoiseClient, NoiseConfig, state::ClientState};
+use crate::{
+    NoiseClient, NoiseConfig,
+    state::{CachedGrid, ClientState},
+};
 
 fn spans(text: &str) -> Vec<StyledSpan> {
     vec![StyledSpan {
@@ -33,7 +36,9 @@ fn full_grid_reset_replaces_a_newer_cached_version() {
             spans: spans("stale"),
         },
     ];
-    state.grids.insert((thread.clone(), None), grid);
+    state
+        .grids
+        .insert((thread.clone(), None), CachedGrid::new(grid));
     let update = GridUpdate {
         full: true,
         terminal: None,
@@ -67,6 +72,47 @@ fn full_grid_reset_replaces_a_newer_cached_version() {
     assert_eq!(grid.rows[0].spans[0].text, "reset");
 }
 
+#[test]
+fn cached_grid_arc_stays_shared_until_the_grid_changes() {
+    let thread = ThreadId("thread".into());
+    let mut state = ClientState::default();
+    state.apply_grid_snapshot(
+        &thread,
+        None,
+        &kg_protocol::GridSnapshot {
+            version: 4,
+            ..kg_protocol::GridSnapshot::default()
+        },
+    );
+    let first = state.terminal_grid_arc(&thread, None).unwrap();
+    let second = state.terminal_grid_arc(&thread, None).unwrap();
+    assert!(Arc::ptr_eq(&first, &second));
+    let update = GridUpdate {
+        full: true,
+        terminal: None,
+        thread_id: Some(thread.clone()),
+        rows: vec![GridRowDiff {
+            row: 0,
+            spans: spans("restarted"),
+        }],
+        row_count: Some(1),
+        meta: Some(GridMeta {
+            version: 4,
+            ..GridMeta::default()
+        }),
+        display_offset: 0,
+        history_size: 0,
+        version: 4,
+    };
+    state.apply_grid_update(&update);
+    let third = state.terminal_grid_arc(&thread, None).unwrap();
+    assert!(
+        !Arc::ptr_eq(&first, &third),
+        "a same-version reset must replace the cached Arc"
+    );
+    assert_eq!(third.lines[0][0].c, 'r');
+}
+
 async fn read_wire_frame(
     stream: &mut (impl tokio::io::AsyncRead + Unpin),
 ) -> io::Result<Option<Vec<u8>>> {
@@ -89,6 +135,18 @@ async fn write_wire_frame(
     stream.write_all(&len.to_be_bytes()).await?;
     stream.write_all(frame).await?;
     stream.flush().await
+}
+
+async fn accept_ik_session(
+    stream: &mut TcpStream,
+    device: &SigningKeypair,
+) -> kg_protocol::NoiseSession {
+    let mut handshake = NoiseHandshake::accept_ik(device).unwrap();
+    let first = read_wire_frame(stream).await.unwrap().unwrap();
+    handshake.read_message(&first).unwrap();
+    let second = handshake.write_message().unwrap();
+    write_wire_frame(stream, &second).await.unwrap();
+    handshake.into_session().unwrap()
 }
 
 fn empty_snapshot() -> HostFrame {
@@ -128,12 +186,7 @@ async fn dropping_client_without_close_stops_background_tasks() {
     let server = tokio::spawn(async move {
         let (mut stream, _) = listener.accept().await.unwrap();
         stream.set_nodelay(true).unwrap();
-        let mut handshake = NoiseHandshake::accept_ik(&host_device).unwrap();
-        let first = read_wire_frame(&mut stream).await.unwrap().unwrap();
-        handshake.read_message(&first).unwrap();
-        let second = handshake.write_message().unwrap();
-        write_wire_frame(&mut stream, &second).await.unwrap();
-        let session = handshake.into_session().unwrap();
+        let session = accept_ik_session(&mut stream, &host_device).await;
         let (_reader, mut writer) = session.split();
         let hello = format!(
             "{}\n",
@@ -179,11 +232,15 @@ async fn dropping_client_without_close_stops_background_tasks() {
 mod behavior {
     use std::{collections::BTreeMap, io, net::SocketAddr, sync::Arc, time::Duration};
 
-    use kg_domain::{Event, EventKind, OpError, PendingInteractionId, ThreadId, Timestamp};
+    use kg_domain::{
+        Event, EventKind, Op, OpError, OpResult, PendingInteractionId, PreferenceOp, QueuedMessage,
+        ThreadId, ThreadOp, ThreadRuntime, Timestamp,
+    };
     use kg_protocol::{
-        AnswerTarget, ApprovalReceipt, ClientFrame, GridCursor, GridMeta, GridRowDiff,
-        GridSnapshot, HostEvent, HostFrame, NoiseHandshake, NoiseReader, NoiseWriter,
-        PROTOCOL_VERSION, ServerHello, SigningKeypair, Topic, decode_line, encode_line,
+        AnswerTarget, ApprovalReceipt, ClientFrame, DeviceScope, Domain, FrameResult, GridCursor,
+        GridMeta, GridRowDiff, GridSnapshot, HostEvent, HostFrame, NoiseHandshake, NoiseReader,
+        NoiseWriter, PROTOCOL_VERSION, PairingUri, PreferenceDelta, ServerHello, SigningKeypair,
+        Topic, WorkspaceDelta, decode_line, encode_line, redeem_payload,
     };
     use tokio::{
         io::{AsyncWriteExt as _, ReadHalf, WriteHalf},
@@ -191,8 +248,13 @@ mod behavior {
         sync::mpsc,
     };
 
-    use super::{empty_snapshot, read_wire_frame, write_wire_frame};
-    use crate::{NoiseClient, NoiseConfig, state::ClientState, transport::backoff_delay};
+    use super::{accept_ik_session, empty_snapshot, read_wire_frame, write_wire_frame};
+    use crate::{
+        ClientError, NoiseClient, NoiseConfig,
+        policy::backoff_delay,
+        state::{CachedGrid, ClientState},
+        transport::MAX_OUTBOX,
+    };
 
     const HOST_SEED: [u8; 32] = [7; 32];
     const CLIENT_SEED: [u8; 32] = [9; 32];
@@ -364,6 +426,18 @@ mod behavior {
                                 ClientFrame::Grid { id, .. } => Some(*id),
                                 _ => None,
                             };
+                            let preference_reply = match &frame {
+                                ClientFrame::Dispatch { id, op } => match op.as_ref() {
+                                    Op::Preference(PreferenceOp::Get { key }) => {
+                                        Some((*id, serde_json::json!(key)))
+                                    }
+                                    Op::Preference(PreferenceOp::Set { value, .. }) => {
+                                        Some((*id, value.clone()))
+                                    }
+                                    _ => None,
+                                },
+                                _ => None,
+                            };
                             let _ = frames_tx.send(frame);
                             if let Some(id) = grid_id {
                                 write_line(
@@ -372,6 +446,17 @@ mod behavior {
                                     &HostFrame::Grid {
                                         id,
                                         grid: Some(GridSnapshot::default()),
+                                    },
+                                )
+                                .await;
+                            }
+                            if let Some((id, value)) = preference_reply {
+                                write_line(
+                                    &mut write,
+                                    &mut writer,
+                                    &HostFrame::Reply {
+                                        id,
+                                        result: FrameResult::Ok(Box::new(OpResult::Setting(value))),
                                     },
                                 )
                                 .await;
@@ -416,6 +501,62 @@ mod behavior {
         NoiseClient::connect_noise(client_config(addr))
             .await
             .unwrap()
+    }
+
+    async fn await_event(
+        events: &mut crate::EventStream,
+        label: &str,
+        mut matches: impl FnMut(&crate::ClientEvent) -> bool,
+    ) {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let event = events.recv().await;
+                if event.as_ref().is_some_and(&mut matches) {
+                    return;
+                }
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("timed out waiting for {label}"));
+    }
+
+    async fn connect_closing(
+        host: &FakeHost,
+        configure: impl FnOnce(&mut NoiseConfig),
+    ) -> (NoiseClient, crate::EventStream) {
+        let mut config = client_config(host.addr);
+        configure(&mut config);
+        let client = NoiseClient::connect_noise(config).await.unwrap();
+        let mut events = client.events();
+        host.close();
+        await_event(&mut events, "disconnected", |event| {
+            matches!(event, crate::ClientEvent::Disconnected { .. })
+        })
+        .await;
+        (client, events)
+    }
+
+    fn notify_get() -> Op {
+        Op::Preference(PreferenceOp::Get {
+            key: "notify".to_owned(),
+        })
+    }
+
+    async fn prime_notify(host: &mut FakeHost, client: &NoiseClient) {
+        let _initial_subscribe = host.next_frame().await;
+        assert_eq!(
+            client.dispatch(notify_get()).await.unwrap(),
+            OpResult::Setting(serde_json::json!("notify"))
+        );
+        assert!(matches!(
+            host.next_frame().await,
+            ClientFrame::Dispatch { .. }
+        ));
+        assert_eq!(
+            client.dispatch(notify_get()).await.unwrap(),
+            OpResult::Setting(serde_json::json!("notify"))
+        );
+        assert!(host.frames.try_recv().is_err(), "cached read sent an RPC");
     }
 
     #[tokio::test]
@@ -474,6 +615,222 @@ mod behavior {
         assert!(matches!(error, crate::ClientError::Timeout), "{error:?}");
     }
 
+    async fn wait_workspace(events: &mut crate::EventStream, generation: u64, delta: bool) {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if let Some(crate::ClientEvent::Workspace {
+                    generation: seen,
+                    delta: seen_delta,
+                }) = events.recv().await
+                    && seen == generation
+                    && seen_delta == delta
+                {
+                    return;
+                }
+            }
+        })
+        .await
+        .expect("workspace event");
+    }
+
+    #[tokio::test]
+    async fn workspace_events_update_thread_runtimes_and_queued_live() {
+        let host = spawn_host(Handshake::Okay {
+            host_id: None,
+            protocol: PROTOCOL_VERSION,
+        })
+        .await;
+        let client = connect(host.addr).await;
+        let mut events = client.events();
+        let thread = ThreadId("thr_live".into());
+        host.send(HostFrame::Event(HostEvent::WorkspaceChanged {
+            generation: 2,
+            projects: Vec::new(),
+            threads: Vec::new(),
+            environments: Vec::new(),
+            sections: Vec::new(),
+            saved_programs: Vec::new(),
+            thread_runtimes: BTreeMap::from([(
+                thread.clone(),
+                ThreadRuntime {
+                    busy: true,
+                    extras: vec![2],
+                    ..ThreadRuntime::default()
+                },
+            )]),
+            queued: BTreeMap::from([(
+                thread.clone(),
+                vec![QueuedMessage {
+                    id: 1,
+                    text: "waiting".into(),
+                    attachments: Vec::new(),
+                    origin: None,
+                }],
+            )]),
+        }));
+        wait_workspace(&mut events, 2, false).await;
+        let snapshot = client.snapshot();
+        assert!(snapshot.thread_runtimes[&thread].busy);
+        assert_eq!(snapshot.thread_runtimes[&thread].extras, vec![2]);
+        assert_eq!(snapshot.queued[&thread].len(), 1);
+
+        host.send(HostFrame::Event(HostEvent::WorkspaceDelta(
+            WorkspaceDelta {
+                generation: 3,
+                upserted_thread_runtimes: BTreeMap::from([(
+                    thread.clone(),
+                    ThreadRuntime {
+                        resting: true,
+                        ..ThreadRuntime::default()
+                    },
+                )]),
+                removed_queued: vec![thread.clone()],
+                ..WorkspaceDelta::default()
+            },
+        )));
+        wait_workspace(&mut events, 3, true).await;
+        let snapshot = client.snapshot();
+        assert!(snapshot.thread_runtimes[&thread].resting);
+        assert!(!snapshot.queued.contains_key(&thread));
+        client.close();
+    }
+
+    #[tokio::test]
+    async fn preference_changes_do_not_trigger_get_rpcs() {
+        let host = spawn_host(Handshake::Okay {
+            host_id: None,
+            protocol: PROTOCOL_VERSION,
+        })
+        .await;
+        let client = connect(host.addr).await;
+        let mut host = host;
+        let _initial_subscribe = host.next_frame().await;
+        let keys: Vec<String> = (0..31).map(|index| format!("pref-{index}")).collect();
+        for key in &keys {
+            let result = client
+                .dispatch(Op::Preference(PreferenceOp::Get { key: key.clone() }))
+                .await
+                .unwrap();
+            assert_eq!(result, OpResult::Setting(serde_json::json!(key)));
+            let frame = host.next_frame().await;
+            assert!(matches!(frame, ClientFrame::Dispatch { .. }));
+        }
+        let mut events = client.events();
+        host.send(HostFrame::Event(HostEvent::PreferenceChanged(
+            PreferenceDelta {
+                key: keys[0].clone(),
+                value: serde_json::json!("changed"),
+            },
+        )));
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if matches!(
+                    events.recv().await,
+                    Some(crate::ClientEvent::Preference { .. })
+                ) {
+                    return;
+                }
+            }
+        })
+        .await
+        .expect("preference event");
+        for (index, key) in keys.iter().enumerate() {
+            let result = client
+                .dispatch(Op::Preference(PreferenceOp::Get { key: key.clone() }))
+                .await
+                .unwrap();
+            let expected = if index == 0 {
+                serde_json::json!("changed")
+            } else {
+                serde_json::json!(key)
+            };
+            assert_eq!(result, OpResult::Setting(expected));
+        }
+        assert!(
+            host.frames.try_recv().is_err(),
+            "cached preference reads must not send RPCs"
+        );
+        client.close();
+    }
+
+    #[tokio::test]
+    async fn lagged_clears_cached_shared_preferences() {
+        let mut host = spawn_host(Handshake::Okay {
+            host_id: None,
+            protocol: PROTOCOL_VERSION,
+        })
+        .await;
+        let client = connect(host.addr).await;
+        prime_notify(&mut host, &client).await;
+        let mut events = client.events();
+        host.send(HostFrame::Event(HostEvent::Lagged { skipped: 1 }));
+        await_event(&mut events, "lagged event", |event| {
+            matches!(event, crate::ClientEvent::Lagged { skipped: 1 })
+        })
+        .await;
+        assert_eq!(
+            client.dispatch(notify_get()).await.unwrap(),
+            OpResult::Setting(serde_json::json!("notify"))
+        );
+        assert!(
+            matches!(host.next_topic_frame().await, ClientFrame::Dispatch { .. }),
+            "lagged cache stayed stale"
+        );
+        client.close();
+    }
+
+    #[tokio::test]
+    async fn reconnect_clears_cached_shared_preferences() {
+        let mut host = spawn_host(Handshake::Okay {
+            host_id: None,
+            protocol: PROTOCOL_VERSION,
+        })
+        .await;
+        let client = connect(host.addr).await;
+        prime_notify(&mut host, &client).await;
+        let mut events = client.events();
+        client.reconnect().unwrap();
+        await_event(&mut events, "reconnected event", |event| {
+            matches!(event, crate::ClientEvent::Connected { .. })
+        })
+        .await;
+        assert_eq!(
+            client.dispatch(notify_get()).await.unwrap(),
+            OpResult::Setting(serde_json::json!("notify"))
+        );
+        assert!(
+            matches!(host.next_topic_frame().await, ClientFrame::Dispatch { .. }),
+            "reconnect kept the stale preference cache"
+        );
+        client.close();
+    }
+
+    #[tokio::test]
+    async fn device_local_preferences_are_never_cached() {
+        let mut host = spawn_host(Handshake::Okay {
+            host_id: None,
+            protocol: PROTOCOL_VERSION,
+        })
+        .await;
+        let client = connect(host.addr).await;
+        let _initial_subscribe = host.next_frame().await;
+        let key = "density".to_owned();
+        for _ in 0..2 {
+            assert_eq!(
+                client
+                    .dispatch(Op::Preference(PreferenceOp::Get { key: key.clone() }))
+                    .await
+                    .unwrap(),
+                OpResult::Setting(serde_json::json!("density"))
+            );
+            assert!(
+                matches!(host.next_frame().await, ClientFrame::Dispatch { .. }),
+                "device-local preference was cached"
+            );
+        }
+        client.close();
+    }
+
     #[tokio::test]
     async fn lagged_resubscribes_threads_and_terminals_and_requests_full_grids() {
         let mut host = spawn_host(Handshake::Okay {
@@ -524,10 +881,9 @@ mod behavior {
                 ClientFrame::Subscribe {
                     topics,
                     since_seq: None,
-                } if topics
-                    == vec![Topic::TerminalScreen {
-                        thread_id: thread.clone(),
-                    }] =>
+                } if topics.contains(&Topic::TerminalScreen {
+                    thread_id: thread.clone(),
+                }) =>
                 {
                     resubscribed_terminal = true;
                 }
@@ -691,19 +1047,10 @@ mod behavior {
             protocol: PROTOCOL_VERSION,
         })
         .await;
-        let mut config = client_config(host.addr);
-        config.reconnect_delay = Duration::from_millis(200);
-        let client = NoiseClient::connect_noise(config).await.unwrap();
-        let mut events = client.events();
-        host.close();
-        loop {
-            if matches!(
-                events.recv().await,
-                Some(crate::ClientEvent::Disconnected { .. })
-            ) {
-                break;
-            }
-        }
+        let (client, mut events) = connect_closing(&host, |config| {
+            config.reconnect_delay = Duration::from_millis(200);
+        })
+        .await;
         let device = SigningKeypair::from_seed(CLIENT_SEED);
         let mut receipt = ApprovalReceipt {
             host_id: host_key().host_id(),
@@ -782,7 +1129,9 @@ mod behavior {
                 }],
             },
         ];
-        state.grids.insert((thread.clone(), None), grid);
+        state
+            .grids
+            .insert((thread.clone(), None), CachedGrid::new(grid));
         let update = kg_protocol::GridUpdate {
             full: false,
             terminal: None,
@@ -828,7 +1177,9 @@ mod behavior {
         let mut grid = kg_protocol::CompactGrid::default();
         grid.meta.version = 10;
         grid.rows = vec![kg_protocol::CompactRow::default(); 2];
-        state.grids.insert((thread.clone(), None), grid);
+        state
+            .grids
+            .insert((thread.clone(), None), CachedGrid::new(grid));
         let update = kg_protocol::GridUpdate {
             full: false,
             terminal: None,
@@ -942,5 +1293,487 @@ mod behavior {
             offset += 2 + len;
         }
         assert_eq!(got, Some(b"from client".to_vec()));
+    }
+
+    #[test]
+    fn noise_config_uses_15s_ping_5s_pong_and_request_timeout() {
+        let config = NoiseConfig::new(
+            "127.0.0.1:1",
+            SigningKeypair::from_seed(CLIENT_SEED),
+            host_key(),
+        );
+        assert_eq!(config.ping_interval, Duration::from_secs(15));
+        assert_eq!(config.pong_timeout, Duration::from_secs(5));
+        assert_eq!(config.request_timeout, Duration::from_secs(30));
+    }
+
+    #[tokio::test]
+    async fn pair_tries_every_endpoint_until_one_answers() {
+        let device_seed = [11; 32];
+        let device = SigningKeypair::from_seed(device_seed);
+        let host_device = SigningKeypair::from_seed([12; 32]);
+        let host_key = host_device.verifying_key();
+        let host_id = host_key.host_id();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let good = listener.local_addr().unwrap();
+        let dead = {
+            let socket = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            socket.local_addr().unwrap()
+        };
+        let ticket = "00ff".to_owned();
+        let uri = PairingUri {
+            host_id,
+            ticket: ticket.clone(),
+            endpoints: vec![dead.to_string(), good.to_string()],
+        };
+        let expected_id = device.verifying_key().device_id().to_string();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            stream.set_nodelay(true).unwrap();
+            let session = accept_ik_session(&mut stream, &host_device).await;
+            let hash = session.handshake_hash();
+            let (mut reader, mut writer) = session.split();
+            let frame = loop {
+                let frame = read_wire_frame(&mut stream).await.unwrap().unwrap();
+                if let Some(message) = reader.accept_frame(&frame, 1024 * 1024).unwrap() {
+                    break String::from_utf8(message).unwrap();
+                }
+            };
+            let ClientFrame::PairRedeem {
+                id,
+                ticket,
+                device_id,
+                label,
+                signature,
+            } = decode_line::<ClientFrame>(&frame).unwrap()
+            else {
+                panic!("expected pair redeem");
+            };
+            assert_eq!(ticket, "00ff");
+            assert_eq!(label, "phone");
+            let parsed = device_id.parse().unwrap();
+            let payload = redeem_payload(&hash, &ticket, &parsed, &label);
+            let signature: [u8; 64] = kg_domain::hex::decode(&signature)
+                .unwrap()
+                .try_into()
+                .unwrap();
+            SigningKeypair::from_seed(device_seed)
+                .verifying_key()
+                .verify_strict(Domain::PairRedeem, &payload, &signature)
+                .unwrap();
+            let reply = HostFrame::PairRedeemed {
+                id,
+                host_id: host_id.to_string(),
+                device_id,
+                scope: DeviceScope::Viewer,
+            };
+            let mut line = encode_line(&reply).unwrap();
+            line.push('\n');
+            let wire = writer.encrypt_message(line.as_bytes()).unwrap();
+            stream.write_all(&wire).await.unwrap();
+            stream.flush().await.unwrap();
+        });
+        let outcome = NoiseClient::pair(&uri, &device, "phone").await.unwrap();
+        assert_eq!(outcome.endpoint, good.to_string());
+        assert_eq!(outcome.host_id, host_id.to_string());
+        assert_eq!(outcome.device_id, expected_id);
+        assert_eq!(outcome.scope, DeviceScope::Viewer);
+        server.await.unwrap();
+
+        let empty = PairingUri {
+            host_id,
+            ticket,
+            endpoints: Vec::new(),
+        };
+        assert!(matches!(
+            NoiseClient::pair(&empty, &device, "phone").await,
+            Err(ClientError::NoEndpoint)
+        ));
+    }
+
+    #[tokio::test]
+    async fn missing_pong_disconnects_and_matching_pongs_keep_the_session() {
+        let mut host = spawn_host(Handshake::Okay {
+            host_id: None,
+            protocol: PROTOCOL_VERSION,
+        })
+        .await;
+        let mut config = client_config(host.addr);
+        config.ping_interval = Duration::from_millis(40);
+        config.pong_timeout = Duration::from_millis(60);
+        config.reconnect_delay = Duration::from_secs(60);
+        let client = NoiseClient::connect_noise(config).await.unwrap();
+        let mut events = client.events();
+        let mut pings = 0;
+        while pings < 2 {
+            if let ClientFrame::Ping { seq } = host.next_frame().await {
+                host.send(HostFrame::Pong { seq });
+                pings += 1;
+            }
+        }
+        assert!(client.is_connected());
+        loop {
+            if matches!(
+                events.recv().await,
+                Some(crate::ClientEvent::Disconnected { reason }) if reason.contains("pong timeout")
+            ) {
+                break;
+            }
+        }
+        assert!(!client.is_connected());
+        client.close();
+    }
+
+    #[tokio::test]
+    async fn request_timeout_fails_a_host_that_never_replies() {
+        let mut host = spawn_host(Handshake::Okay {
+            host_id: None,
+            protocol: PROTOCOL_VERSION,
+        })
+        .await;
+        let mut config = client_config(host.addr);
+        config.request_timeout = Duration::from_millis(60);
+        config.ping_interval = Duration::from_secs(60);
+        let client = NoiseClient::connect_noise(config).await.unwrap();
+        let task = tokio::spawn({
+            let client = client.clone();
+            async move { client.dispatch(Op::Sidebar).await }
+        });
+        let frame = host.next_topic_frame().await;
+        assert!(matches!(frame, ClientFrame::Dispatch { .. }));
+        let result = tokio::time::timeout(Duration::from_secs(2), task)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(matches!(result, Err(ClientError::Timeout)), "{result:?}");
+        client.close();
+    }
+
+    #[tokio::test]
+    async fn unsubscribe_clears_subscriptions_grids_and_reconnect_state() {
+        let mut host = spawn_host(Handshake::Okay {
+            host_id: None,
+            protocol: PROTOCOL_VERSION,
+        })
+        .await;
+        let mut config = client_config(host.addr);
+        config.reconnect_delay = Duration::from_millis(20);
+        let client = NoiseClient::connect_noise(config).await.unwrap();
+        let thread = ThreadId("thr_unsubscribe".into());
+        client.subscribe_thread(thread.clone(), None).unwrap();
+        assert!(matches!(
+            host.next_topic_frame().await,
+            ClientFrame::Subscribe {
+                topics,
+                since_seq: None,
+            } if topics == vec![Topic::ThreadEvents { thread_id: thread.clone() }]
+        ));
+        client
+            .subscribe_terminal(thread.clone(), None)
+            .await
+            .unwrap();
+        assert!(client.terminal_compact(&thread, None).is_some());
+        let mut saw_subscribe = false;
+        let mut saw_grid = false;
+        while !saw_subscribe || !saw_grid {
+            match host.next_frame().await {
+                ClientFrame::Subscribe { topics, .. }
+                    if topics
+                        == vec![Topic::TerminalScreen {
+                            thread_id: thread.clone(),
+                        }] =>
+                {
+                    saw_subscribe = true;
+                }
+                ClientFrame::Grid { .. } => saw_grid = true,
+                other => panic!("unexpected terminal frame: {other:?}"),
+            }
+        }
+        let unsub_thread = tokio::spawn({
+            let client = client.clone();
+            let thread = thread.clone();
+            async move { client.unsubscribe_thread(thread) }
+        });
+        assert!(unsub_thread.await.unwrap().is_ok());
+        assert!(matches!(
+            host.next_frame().await,
+            ClientFrame::Unsubscribe { topics }
+                if topics == vec![Topic::ThreadEvents { thread_id: thread.clone() }]
+        ));
+        client.unsubscribe_terminal(thread.clone(), None).unwrap();
+        assert!(matches!(
+            host.next_frame().await,
+            ClientFrame::Unsubscribe { topics }
+                if topics == vec![Topic::TerminalScreen { thread_id: thread.clone() }]
+        ));
+        assert!(client.terminal_compact(&thread, None).is_none());
+        client.reconnect().unwrap();
+        let mut events = client.events();
+        loop {
+            if matches!(
+                events.recv().await,
+                Some(crate::ClientEvent::Connected { .. })
+            ) {
+                break;
+            }
+        }
+        assert!(matches!(
+            host.next_frame().await,
+            ClientFrame::Subscribe {
+                topics,
+                since_seq: None,
+            } if topics.first() == Some(&Topic::Workspace)
+                && !topics.iter().any(|topic| matches!(
+                    topic,
+                    Topic::ThreadEvents { .. } | Topic::TerminalScreen { .. }
+                ))
+        ));
+        client.close();
+    }
+
+    #[tokio::test]
+    async fn suspend_fails_queued_requests_when_already_disconnected() {
+        let host = spawn_host(Handshake::Okay {
+            host_id: None,
+            protocol: PROTOCOL_VERSION,
+        })
+        .await;
+        let (client, _events) = connect_closing(&host, |config| {
+            config.reconnect_delay = Duration::from_secs(60);
+            config.request_timeout = Duration::from_secs(30);
+        })
+        .await;
+        let mut tasks = Vec::new();
+        for _ in 0..4 {
+            let client = client.clone();
+            tasks.push(tokio::spawn(
+                async move { client.dispatch(Op::Sidebar).await },
+            ));
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        client.suspend().unwrap();
+        for task in tasks {
+            let result = tokio::time::timeout(Duration::from_secs(1), task)
+                .await
+                .expect("suspend must fail queued requests")
+                .unwrap();
+            assert!(
+                matches!(result, Err(ClientError::Disconnected)),
+                "{result:?}"
+            );
+        }
+        client.close();
+    }
+
+    #[tokio::test]
+    async fn suspend_stops_reconnect_until_resume() {
+        let host = spawn_host(Handshake::Okay {
+            host_id: None,
+            protocol: PROTOCOL_VERSION,
+        })
+        .await;
+        let mut config = client_config(host.addr);
+        config.reconnect_delay = Duration::from_millis(20);
+        let client = NoiseClient::connect_noise(config).await.unwrap();
+        let mut events = client.events();
+        client.suspend().unwrap();
+        assert!(matches!(
+            events.recv().await,
+            Some(crate::ClientEvent::Disconnected { .. })
+        ));
+        tokio::time::sleep(Duration::from_millis(120)).await;
+        assert!(!client.is_connected());
+        client.resume().unwrap();
+        loop {
+            if matches!(
+                events.recv().await,
+                Some(crate::ClientEvent::Connected { .. })
+            ) {
+                break;
+            }
+        }
+        assert!(client.is_connected());
+        client.close();
+    }
+
+    #[tokio::test]
+    async fn disconnect_fails_non_idempotent_ops_and_bounds_the_outbox() {
+        let host = spawn_host(Handshake::Okay {
+            host_id: None,
+            protocol: PROTOCOL_VERSION,
+        })
+        .await;
+        let (client, _events) = connect_closing(&host, |config| {
+            config.reconnect_delay = Duration::from_secs(60);
+        })
+        .await;
+        let send = Op::Thread(ThreadOp::Send {
+            id: ThreadId("thr".into()),
+            text: Some("late".into()),
+            file: None,
+        });
+        let result = tokio::time::timeout(Duration::from_secs(1), client.dispatch(send))
+            .await
+            .unwrap();
+        assert!(
+            matches!(result, Err(ClientError::Disconnected)),
+            "{result:?}"
+        );
+        let mut tasks = Vec::new();
+        for _ in 0..MAX_OUTBOX {
+            let client = client.clone();
+            tasks.push(tokio::spawn(
+                async move { client.dispatch(Op::Sidebar).await },
+            ));
+            tokio::task::yield_now().await;
+        }
+        let overflow = tokio::time::timeout(Duration::from_secs(1), client.dispatch(Op::Sidebar))
+            .await
+            .unwrap();
+        assert!(
+            matches!(overflow, Err(ClientError::QueueFull)),
+            "{overflow:?}"
+        );
+        client.close();
+        for task in tasks {
+            let result = task.await.unwrap();
+            assert!(matches!(
+                result,
+                Err(ClientError::Closed | ClientError::QueueFull | ClientError::Disconnected)
+            ));
+        }
+    }
+
+    #[tokio::test]
+    async fn in_flight_send_fails_cleanly_when_the_host_drops() {
+        let mut host = spawn_host(Handshake::Okay {
+            host_id: None,
+            protocol: PROTOCOL_VERSION,
+        })
+        .await;
+        let client = connect(host.addr).await;
+        let task = tokio::spawn({
+            let client = client.clone();
+            async move {
+                client
+                    .dispatch(Op::Thread(ThreadOp::Send {
+                        id: ThreadId("thr".into()),
+                        text: Some("hi".into()),
+                        file: None,
+                    }))
+                    .await
+            }
+        });
+        assert!(matches!(
+            host.next_topic_frame().await,
+            ClientFrame::Dispatch { .. }
+        ));
+        host.close();
+        let result = tokio::time::timeout(Duration::from_secs(2), task)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            matches!(result, Err(ClientError::Disconnected)),
+            "{result:?}"
+        );
+        client.close();
+    }
+
+    #[tokio::test]
+    async fn reconnect_keeps_none_and_recorded_thread_cursors() {
+        let mut host = spawn_host(Handshake::Okay {
+            host_id: None,
+            protocol: PROTOCOL_VERSION,
+        })
+        .await;
+        let mut config = client_config(host.addr);
+        config.reconnect_delay = Duration::from_millis(20);
+        let client = NoiseClient::connect_noise(config).await.unwrap();
+        let mut events = client.events();
+        let no_cursor = ThreadId("thr_none".into());
+        let cursor = ThreadId("thr_some".into());
+        client.subscribe_thread(no_cursor.clone(), None).unwrap();
+        assert!(matches!(
+            host.next_topic_frame().await,
+            ClientFrame::Subscribe {
+                since_seq: None,
+                ..
+            }
+        ));
+        client.subscribe_thread(cursor.clone(), Some(5)).unwrap();
+        assert!(matches!(
+            host.next_topic_frame().await,
+            ClientFrame::Subscribe {
+                since_seq: Some(5),
+                ..
+            }
+        ));
+        host.send(HostFrame::Event(HostEvent::ThreadEvent {
+            thread_id: cursor.clone(),
+            event: Box::new(Event {
+                thread_id: cursor.clone(),
+                seq: 9,
+                at: Timestamp(1),
+                kind: EventKind::Idle,
+            }),
+        }));
+        loop {
+            if matches!(
+                events.recv().await,
+                Some(crate::ClientEvent::ThreadEvent { .. })
+            ) {
+                break;
+            }
+        }
+        client.reconnect().unwrap();
+        loop {
+            if matches!(
+                events.recv().await,
+                Some(crate::ClientEvent::Connected { .. })
+            ) {
+                break;
+            }
+        }
+        let mut seen_none = false;
+        let mut seen_cursor = false;
+        while !seen_none || !seen_cursor {
+            match host.next_frame().await {
+                ClientFrame::Subscribe {
+                    topics,
+                    since_seq: None,
+                } => {
+                    let has_none = topics.contains(&Topic::ThreadEvents {
+                        thread_id: no_cursor.clone(),
+                    });
+                    assert!(
+                        !topics.contains(&Topic::ThreadEvents {
+                            thread_id: cursor.clone(),
+                        }),
+                        "a tracked cursor arrived with since_seq None"
+                    );
+                    if has_none {
+                        seen_none = true;
+                    }
+                }
+                ClientFrame::Subscribe {
+                    topics,
+                    since_seq: Some(9),
+                } if topics
+                    == vec![Topic::ThreadEvents {
+                        thread_id: cursor.clone(),
+                    }] =>
+                {
+                    seen_cursor = true;
+                }
+                other => panic!("unexpected reconnect frame: {other:?}"),
+            }
+        }
+        assert!(seen_none, "a None subscription became Some(0) on reconnect");
+        assert!(
+            seen_cursor,
+            "a tracked cursor was not restored on reconnect"
+        );
+        client.close();
     }
 }

@@ -1,9 +1,7 @@
-use super::text::renamed_from;
-
-use gpui::{Context, Window};
-
 use crate::kagan::Kagan;
-
+use gpui::{Context, Window};
+use kg_ui_shared::review::rows::split_row_in;
+use kg_ui_shared::review::text::renamed_from;
 pub(in crate::kagan) fn close_review(
     kagan: &mut Kagan,
     window: &mut Window,
@@ -25,7 +23,6 @@ pub(in crate::kagan) fn close_review(
     }
     leave_review(kagan, window, cx);
 }
-
 pub(in crate::kagan) fn leave_review(
     kagan: &mut Kagan,
     window: &mut Window,
@@ -41,7 +38,6 @@ pub(in crate::kagan) fn leave_review(
     kagan.return_focus(crate::kagan::screen::FocusReturn::Center, window, cx);
     cx.notify();
 }
-
 pub(in crate::kagan) fn sync_review_after_changes(kagan: &mut Kagan, cx: &mut Context<Kagan>) {
     let Some(review) = kagan.screen.review() else {
         return;
@@ -82,7 +78,6 @@ pub(in crate::kagan) fn sync_review_after_changes(kagan: &mut Kagan, cx: &mut Co
     }
     cx.notify();
 }
-
 pub(in crate::kagan) fn next_change(kagan: &mut Kagan, cx: &mut Context<Kagan>) {
     let Some(review) = kagan.screen.review_mut() else {
         return;
@@ -93,7 +88,6 @@ pub(in crate::kagan) fn next_change(kagan: &mut Kagan, cx: &mut Context<Kagan>) 
     let at = review.at.map_or(0, |at| (at + 1).min(last));
     go_to_change(kagan, at, cx);
 }
-
 pub(in crate::kagan) fn prev_change(kagan: &mut Kagan, cx: &mut Context<Kagan>) {
     let Some(review) = kagan.screen.review_mut() else {
         return;
@@ -104,7 +98,6 @@ pub(in crate::kagan) fn prev_change(kagan: &mut Kagan, cx: &mut Context<Kagan>) 
     let at = review.at.map_or(0, |at| at.saturating_sub(1));
     go_to_change(kagan, at, cx);
 }
-
 pub(in crate::kagan) fn move_comment_cursor(
     kagan: &mut Kagan,
     forward: bool,
@@ -116,7 +109,9 @@ pub(in crate::kagan) fn move_comment_cursor(
     let Some(review) = kagan.screen.review_mut() else {
         return;
     };
-    let Some((next, row)) = super::lines::step_line(&review.rows, review.cursor, forward) else {
+    let Some((next, row)) =
+        kg_ui_shared::review::lines::step_line(&review.rows, review.cursor, forward)
+    else {
         return;
     };
     if !extend || review.anchor.is_none() {
@@ -125,7 +120,6 @@ pub(in crate::kagan) fn move_comment_cursor(
     review.cursor = Some(next);
     scroll_to_review_row(review, side_by_side, row, virtual_rows, cx);
 }
-
 pub(super) fn scroll_to_review_row(
     review: &mut super::model::Review,
     side_by_side: bool,
@@ -134,14 +128,13 @@ pub(super) fn scroll_to_review_row(
     cx: &mut Context<Kagan>,
 ) {
     let row = if side_by_side {
-        super::split::split_row_in(&review.split, row).unwrap_or(row)
+        split_row_in(&review.split, row).unwrap_or(row)
     } else {
         row
     };
     review.scroll_to(row, virtual_rows, false);
     cx.notify();
 }
-
 pub(in crate::kagan) fn comment_on_cursor(
     kagan: &mut Kagan,
     window: &mut Window,
@@ -154,7 +147,7 @@ pub(in crate::kagan) fn comment_on_cursor(
         return;
     };
     let anchor = review.anchor.unwrap_or(cursor);
-    let lines = super::lines::line_keys(&review.rows);
+    let lines = kg_ui_shared::review::lines::line_keys(&review.rows);
     let at = |key: (kg_domain::DiffSide, u32)| lines.iter().position(|line| *line == key);
     let (start, end) = match (at(anchor), at(cursor)) {
         // A range has one side: stepping onto a line of the other column, a removal under an
@@ -167,7 +160,6 @@ pub(in crate::kagan) fn comment_on_cursor(
     };
     kagan.begin_comment(start.0, start.1.min(end.1), start.1.max(end.1), window, cx);
 }
-
 fn go_to_change(kagan: &mut Kagan, at: usize, cx: &mut Context<Kagan>) {
     let side_by_side = kagan.review_side_by_side(cx);
     let virtual_rows = kagan.review_virtual_rows(cx);
@@ -177,7 +169,7 @@ fn go_to_change(kagan: &mut Kagan, at: usize, cx: &mut Context<Kagan>) {
     review.at = Some(at);
     let row = review.hunks[at] as usize;
     let row = if side_by_side {
-        super::split::split_row_in(&review.split, row).unwrap_or(row)
+        split_row_in(&review.split, row).unwrap_or(row)
     } else {
         row
     };

@@ -6,7 +6,7 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-use kg_protocol::{DeviceId, DeviceScope, Domain, SigningKeypair, VerifyingPubkey};
+use kg_protocol::{DeviceId, DeviceScope, Domain, SigningKeypair, VerifyingPubkey, redeem_payload};
 use serde::{Deserialize, Serialize};
 
 use super::host_token::{constant_time_eq, random_hex, replace_private, secure_private_file};
@@ -62,6 +62,7 @@ struct PendingTicket {
     expires_at: Instant,
     label: String,
     attempts: u8,
+    auto_confirm: bool,
 }
 
 pub(crate) struct HostTrustStore {
@@ -104,22 +105,6 @@ struct StoredDevice {
 struct TrustPayload<'a> {
     version: u32,
     devices: &'a [StoredDevice],
-}
-
-pub(crate) fn redeem_payload(
-    handshake_hash: &[u8; 32],
-    ticket: &str,
-    device_id: &DeviceId,
-    label: &str,
-) -> Vec<u8> {
-    let mut payload = Vec::new();
-    payload.extend_from_slice(handshake_hash);
-    payload.extend_from_slice(device_id.as_pubkey_bytes());
-    let len = u32::try_from(ticket.len()).unwrap_or(u32::MAX);
-    payload.extend_from_slice(&len.to_be_bytes());
-    payload.extend_from_slice(ticket.as_bytes());
-    payload.extend_from_slice(label.as_bytes());
-    payload
 }
 
 impl HostTrustStore {
@@ -172,9 +157,19 @@ impl HostTrustStore {
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn start_pairing(
         &mut self,
         label: impl Into<String>,
+        now: Instant,
+    ) -> io::Result<PairingChallenge> {
+        self.start_pairing_with(label, false, now)
+    }
+
+    pub(crate) fn start_pairing_with(
+        &mut self,
+        label: impl Into<String>,
+        auto_confirm: bool,
         now: Instant,
     ) -> io::Result<PairingChallenge> {
         self.prune(now);
@@ -201,6 +196,7 @@ impl HostTrustStore {
                 expires_at,
                 label,
                 attempts: 0,
+                auto_confirm,
             },
         );
         Ok(challenge)
@@ -212,7 +208,14 @@ impl HostTrustStore {
         now: Instant,
     ) -> io::Result<(PairedDevice, String)> {
         self.prune(now);
-        if let Some((mut device, _)) = self.pending.remove(code) {
+        let pending_key = self
+            .pending
+            .iter()
+            .find(|(key, (device, _))| key.as_str() == code || device.id.to_string() == code)
+            .map(|(key, _)| key.clone());
+        if let Some(key) = pending_key
+            && let Some((mut device, _)) = self.pending.remove(&key)
+        {
             device.scope = DeviceScope::Operator;
             self.install_device(device.clone(), "")?;
             return Ok((device, String::new()));
@@ -278,6 +281,12 @@ impl HostTrustStore {
             revoked_at: None,
         };
         self.challenges.remove(&found.0);
+        if found.1.auto_confirm {
+            let mut device = device;
+            device.scope = DeviceScope::Operator;
+            self.install_device(device.clone(), "")?;
+            return Ok(device);
+        }
         self.pending
             .insert(code, (device.clone(), now + PAIRING_TTL));
         Ok(device)

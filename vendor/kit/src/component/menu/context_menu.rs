@@ -462,10 +462,6 @@ thread_local! {
 }
 
 fn open_menu(trigger: &Rc<Trigger>, position: Point<Pixels>, window: &mut Window, cx: &mut App) {
-    if let Some(overlay) = WindowState::tooltip_overlay(window, cx) {
-        overlay.update(cx, |overlay, cx| overlay.hide(cx));
-    }
-
     let mut candidates = vec![trigger.clone()];
     let mut parent = trigger.parent.clone();
     while let Some(trigger) = parent {
@@ -530,10 +526,8 @@ fn open_menu(trigger: &Rc<Trigger>, position: Point<Pixels>, window: &mut Window
                 shared_state.position = position;
                 shared_state.open = true;
             }
-            let trigger_focus_handle = shared_state.borrow().trigger_focus_handle.clone();
-            menu.update(cx, |menu, cx| {
-                menu.set_trigger_focus(trigger_focus_handle, cx);
-                menu.set_previous_focus(previous_focus_handle, cx);
+            menu.update(cx, |menu, _| {
+                menu.set_previous_focus(previous_focus_handle);
             });
 
             let selection_input = selection_input.filter(|input| {

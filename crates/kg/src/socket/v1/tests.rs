@@ -10,21 +10,22 @@ use async_channel::Receiver;
 use kg_core::{CoreEvent, CoreEventBus, CoreEventSubscription, WorkspaceEvent, WorkspaceSnapshot};
 use kg_domain::{
     Op, OpError, OpResult, PendingInteraction, PendingInteractionId, PreferenceChanged, Project,
-    ProjectId, ProjectKind, ThreadId, Timestamp,
+    ProjectId, ProjectKind, QueuedMessage, ThreadId, ThreadRuntime, Timestamp,
 };
 use kg_protocol::{
     AnswerTarget, ApprovalReceipt, Capabilities, ClientFrame, ClientHello, ClientRole, DeviceScope,
     Domain, GridSnapshot, HostEvent, HostFrame, HostId, NoiseHandshake, NoiseStream,
     NotificationEvent, PROTOCOL_VERSION, ServerHello, SigningKeypair, Topic, approval_digests,
-    decode_line, encode_line, setup_prompt,
+    decode_line, encode_line, redeem_payload, setup_prompt,
 };
 
 use super::*;
 use crate::local_socket::Stream;
 use crate::socket::host_listener::{
-    bind_loopback, serve_loopback_with_auth, serve_loopback_with_auth_timeout, serve_with_auth,
+    Advertise, Listen, bind_loopback, serve_loopback_with_auth, serve_loopback_with_auth_timeout,
+    serve_with_auth, start_with_auth_advertise,
 };
-use crate::socket::pairing::{PairedDevice, redeem_payload};
+use crate::socket::pairing::PairedDevice;
 
 fn test_name(label: &str) -> (tempfile::TempDir, OsString) {
     let dir = tempfile::Builder::new()
@@ -75,6 +76,26 @@ fn read_frame(reader: &mut impl BufRead) -> HostFrame {
 fn spawn_server(name: &OsStr, host: Arc<dyn Host>, auth: Option<Arc<HostAuth>>) {
     let listener = crate::socket::bind(name).unwrap().unwrap();
     crate::socket::serve_host_with_auth(listener, host, auth);
+}
+
+fn workspace_client(
+    name: &OsStr,
+    host: Arc<dyn Host>,
+    auth: Option<Arc<HostAuth>>,
+    dir: &tempfile::TempDir,
+) -> TestClient {
+    spawn_server(name, host, auth);
+    let caps = Capabilities {
+        workspace_deltas: true,
+        compact_grid: false,
+    };
+    let (mut client, _) =
+        TestClient::hello_with(name, ClientRole::Cli, Some(host_token(dir)), caps);
+    client.send(&ClientFrame::Subscribe {
+        topics: vec![Topic::Workspace],
+        since_seq: None,
+    });
+    client
 }
 
 struct TestClient {
@@ -147,13 +168,17 @@ impl TestClient {
 struct AuthHost {
     bus: CoreEventBus,
     snapshot: Mutex<Arc<WorkspaceSnapshot>>,
+    runtimes: Mutex<BTreeMap<ThreadId, ThreadRuntime>>,
+    queued: Mutex<BTreeMap<ThreadId, Vec<QueuedMessage>>>,
     pending: Mutex<Vec<PendingInteraction>>,
     answers: Mutex<Vec<String>>,
     terminal: Mutex<Vec<Option<u32>>>,
     barrier: Option<Arc<Barrier>>,
+    snapshot_barrier: Mutex<Option<Arc<Barrier>>>,
     dispatch_threads: Mutex<Vec<Option<String>>>,
     snapshot_for: Mutex<Vec<(bool, bool)>>,
     replay: Mutex<Vec<kg_domain::Event>>,
+    replay_delay: Mutex<Option<Duration>>,
 }
 
 impl AuthHost {
@@ -176,13 +201,17 @@ impl AuthHost {
                 sections: Vec::new(),
                 saved_programs: Vec::new(),
             })),
+            runtimes: Mutex::new(BTreeMap::new()),
+            queued: Mutex::new(BTreeMap::new()),
             pending: Mutex::new(vec![sample_approval()]),
             answers: Mutex::new(Vec::new()),
             terminal: Mutex::new(Vec::new()),
             barrier: None,
+            snapshot_barrier: Mutex::new(None),
             dispatch_threads: Mutex::new(Vec::new()),
             snapshot_for: Mutex::new(Vec::new()),
             replay: Mutex::new(Vec::new()),
+            replay_delay: Mutex::new(None),
         })
     }
 
@@ -190,6 +219,13 @@ impl AuthHost {
         let host = Self::new();
         let mut host = Arc::try_unwrap(host).unwrap_or_else(|_| panic!("unique host"));
         host.barrier = Some(barrier);
+        Arc::new(host)
+    }
+
+    fn with_snapshot_barrier(barrier: Arc<Barrier>) -> Arc<Self> {
+        let host = Self::new();
+        let mut host = Arc::try_unwrap(host).unwrap_or_else(|_| panic!("unique host"));
+        host.snapshot_barrier = Mutex::new(Some(barrier));
         Arc::new(host)
     }
 
@@ -254,21 +290,20 @@ impl Host for AuthHost {
             sections: workspace.sections.clone(),
             saved_programs: workspace.saved_programs.clone(),
             workspace,
-            thread_runtimes: std::collections::BTreeMap::new(),
-            queued: std::collections::BTreeMap::new(),
+            thread_runtimes: kg_process::lock(&self.runtimes).clone(),
+            queued: kg_process::lock(&self.queued).clone(),
             pending_interactions,
             standalone_approvals,
         })
     }
 
     fn snapshot_for(&self, workspace: bool, pending: bool) -> Result<EventSnapshot, OpError> {
+        if let Some(barrier) = kg_process::lock(&self.snapshot_barrier).take() {
+            barrier.wait();
+            barrier.wait();
+        }
         kg_process::lock(&self.snapshot_for).push((workspace, pending));
-        let snapshot = self.snapshot()?;
-        let pending = pending.then(|| snapshot.pending());
-        Ok(EventSnapshot {
-            workspace: workspace.then_some(snapshot.workspace),
-            pending,
-        })
+        Ok(self.snapshot()?.into_event(workspace, pending))
     }
 
     fn subscribe(&self) -> Result<CoreEventSubscription, OpError> {
@@ -300,6 +335,9 @@ impl Host for AuthHost {
         thread_id: &ThreadId,
         after: u64,
     ) -> Result<Vec<kg_domain::Event>, OpError> {
+        if let Some(delay) = *kg_process::lock(&self.replay_delay) {
+            thread::sleep(delay);
+        }
         Ok(kg_process::lock(&self.replay)
             .iter()
             .filter(|event| &event.thread_id == thread_id && event.seq > after)
@@ -340,6 +378,7 @@ impl Host for AuthHost {
         _op: Op,
         _gone: &Receiver<()>,
         _waiting: &mut dyn FnMut(&str),
+        _remote: bool,
     ) -> Result<OpResult, OpError> {
         kg_process::lock(&self.dispatch_threads).push(thread::current().name().map(str::to_owned));
         if let Some(barrier) = &self.barrier {
@@ -414,6 +453,24 @@ fn host_token(dir: &tempfile::TempDir) -> String {
         .to_owned()
 }
 
+fn pair_ui(ui: &mut TestClient) -> (String, String) {
+    ui.send(&ClientFrame::PairStart {
+        id: 7,
+        label: "phone".into(),
+        advertise: None,
+        auto_confirm: false,
+    });
+    let challenge = parse_text_reply(ui.frame());
+    let code = challenge["code"].as_str().unwrap().to_owned();
+    assert_eq!(challenge["label"], "phone");
+    ui.send(&ClientFrame::PairConfirm { id: 8, code });
+    let confirmed = parse_text_reply(ui.frame());
+    (
+        confirmed["token"].as_str().unwrap().to_owned(),
+        confirmed["id"].as_str().unwrap().to_owned(),
+    )
+}
+
 fn parse_text_reply(frame: HostFrame) -> serde_json::Value {
     let HostFrame::Reply { result, .. } = frame else {
         panic!("expected a reply");
@@ -479,7 +536,6 @@ fn paired_tokens_accept_ui_role_and_person_answers() {
         Arc::clone(&host) as Arc<dyn Host>,
         Some(Arc::clone(&auth)),
     );
-
     let (_key, _device, ui_token) = pair_for_test(&auth, "ui");
     let (mut ui, _) = TestClient::hello(&name, ClientRole::Ui, Some(ui_token));
     ui.send(&ClientFrame::Subscribe {
@@ -537,17 +593,7 @@ fn paired_tokens_accept_ui_role_and_person_answers() {
         ]
     );
 
-    ui.send(&ClientFrame::PairStart {
-        id: 7,
-        label: "phone".into(),
-    });
-    let challenge = parse_text_reply(ui.frame());
-    let code = challenge["code"].as_str().unwrap().to_owned();
-    assert_eq!(challenge["label"], "phone");
-    ui.send(&ClientFrame::PairConfirm { id: 8, code });
-    let confirmed = parse_text_reply(ui.frame());
-    let paired_token = confirmed["token"].as_str().unwrap().to_owned();
-    let device_id = confirmed["id"].as_str().unwrap().to_owned();
+    let (paired_token, device_id) = pair_ui(&mut ui);
     ui.send(&ClientFrame::PairList { id: 9 });
     let list = parse_text_reply(ui.frame());
     assert!(
@@ -599,9 +645,70 @@ fn local_socket_without_auth_refuses_ui_and_person_answers() {
     cli.send(&ClientFrame::PairStart {
         id: 12,
         label: "phone".into(),
+        advertise: None,
+        auto_confirm: false,
     });
     assert!(matches!(cli.reply(12), Err(OpError::Invalid(message)) if message == WINDOW_ONLY));
     assert!(kg_process::lock(&host.answers).is_empty());
+}
+
+#[test]
+fn workspace_updates_carry_only_changed_runtimes_and_queued_rows() {
+    let (dir, auth) = auth_dir();
+    let host = AuthHost::new();
+    let (_socket_dir, name) = test_name("workspace-runtime");
+    let mut client = workspace_client(
+        &name,
+        Arc::clone(&host) as Arc<dyn Host>,
+        Some(Arc::clone(&auth)),
+        &dir,
+    );
+    let HostFrame::Snapshot { .. } = client.frame() else {
+        panic!("expected the initial snapshot");
+    };
+    let thread = ThreadId("t1".into());
+    kg_process::lock(&host.runtimes).insert(
+        thread.clone(),
+        ThreadRuntime {
+            busy: true,
+            extras: vec![2],
+            ..ThreadRuntime::default()
+        },
+    );
+    kg_process::lock(&host.queued).insert(
+        thread.clone(),
+        vec![QueuedMessage {
+            id: 1,
+            text: "waiting".into(),
+            attachments: Vec::new(),
+            origin: None,
+        }],
+    );
+    set_generation(&host, 2);
+    assert!(
+        host.bus
+            .publish(CoreEvent::WorkspaceChanged { generation: 2 })
+    );
+    let HostFrame::Event(HostEvent::WorkspaceDelta(delta)) = client.frame() else {
+        panic!("expected a workspace delta");
+    };
+    assert!(delta.upserted_projects.is_empty());
+    assert!(delta.upserted_threads.is_empty());
+    assert!(delta.upserted_thread_runtimes[&thread].busy);
+    assert_eq!(delta.upserted_thread_runtimes[&thread].extras, vec![2]);
+    assert_eq!(delta.upserted_queued[&thread].len(), 1);
+
+    kg_process::lock(&host.queued).remove(&thread);
+    set_generation(&host, 3);
+    assert!(
+        host.bus
+            .publish(CoreEvent::WorkspaceChanged { generation: 3 })
+    );
+    let HostFrame::Event(HostEvent::WorkspaceDelta(delta)) = client.frame() else {
+        panic!("expected a workspace delta");
+    };
+    assert!(delta.upserted_queued.is_empty());
+    assert_eq!(delta.removed_queued, vec![thread]);
 }
 
 #[test]
@@ -609,21 +716,12 @@ fn workspace_generation_jump_emits_resync_before_the_full_workspace() {
     let (dir, auth) = auth_dir();
     let host = AuthHost::new();
     let (_socket_dir, name) = test_name("resync");
-    spawn_server(
+    let mut client = workspace_client(
         &name,
         Arc::clone(&host) as Arc<dyn Host>,
         Some(Arc::clone(&auth)),
+        &dir,
     );
-    let caps = Capabilities {
-        workspace_deltas: true,
-        compact_grid: false,
-    };
-    let (mut client, _) =
-        TestClient::hello_with(&name, ClientRole::Cli, Some(host_token(&dir)), caps);
-    client.send(&ClientFrame::Subscribe {
-        topics: vec![Topic::Workspace],
-        since_seq: None,
-    });
     let HostFrame::Snapshot { generation: 1, .. } = client.frame() else {
         panic!("expected the initial snapshot");
     };
@@ -656,9 +754,8 @@ fn screen_dirty_main_and_extra_terminal_are_both_delivered() {
         }],
         since_seq: None,
     });
-    let HostFrame::Snapshot { .. } = client.frame() else {
-        panic!("expected a snapshot");
-    };
+    client.send(&ClientFrame::Ping { seq: 1 });
+    assert_eq!(client.frame(), HostFrame::Pong { seq: 1 });
     assert!(host.bus.publish(CoreEvent::ScreenDirty {
         thread_id: thread_id.clone(),
         extra: None,
@@ -734,9 +831,8 @@ fn workspace_changed_sends_workspace_without_pending_when_not_subscribed() {
         topics: vec![Topic::Interactions],
         since_seq: None,
     });
-    let HostFrame::Snapshot { .. } = cli.frame() else {
-        panic!("expected a snapshot");
-    };
+    cli.send(&ClientFrame::Ping { seq: 1 });
+    assert_eq!(cli.frame(), HostFrame::Pong { seq: 1 });
     kg_process::lock(&host.snapshot_for).clear();
     kg_process::lock(&host.pending).push(sample_approval());
     assert!(
@@ -748,6 +844,54 @@ fn workspace_changed_sends_workspace_without_pending_when_not_subscribed() {
     };
     assert_eq!(pending.len(), 2);
     assert_eq!(*kg_process::lock(&host.snapshot_for), vec![(false, true)]);
+}
+
+#[test]
+fn lagged_interactions_only_subscriber_receives_fresh_pending() {
+    let (dir, auth) = auth_dir();
+    let barrier = Arc::new(Barrier::new(2));
+    let host = AuthHost::with_snapshot_barrier(Arc::clone(&barrier));
+    let (_socket_dir, name) = test_name("lagged-interactions");
+    spawn_server(
+        &name,
+        Arc::clone(&host) as Arc<dyn Host>,
+        Some(Arc::clone(&auth)),
+    );
+    let (mut client, _) = TestClient::hello(&name, ClientRole::Cli, Some(host_token(&dir)));
+    client.send(&ClientFrame::Subscribe {
+        topics: vec![Topic::Interactions],
+        since_seq: None,
+    });
+    client.send(&ClientFrame::Ping { seq: 1 });
+    assert_eq!(client.frame(), HostFrame::Pong { seq: 1 });
+
+    set_generation(&host, 2);
+    assert!(
+        host.bus
+            .publish(CoreEvent::WorkspaceChanged { generation: 2 })
+    );
+    barrier.wait();
+    let mut second = sample_approval();
+    second.id = PendingInteractionId("appr_2".into());
+    kg_process::lock(&host.pending).push(second);
+    for generation in 3..40 {
+        set_generation(&host, generation);
+        assert!(host.bus.publish(CoreEvent::WorkspaceChanged { generation }));
+    }
+    barrier.wait();
+
+    let mut saw_lagged = false;
+    loop {
+        match client.frame() {
+            HostFrame::Event(HostEvent::Lagged { .. }) => saw_lagged = true,
+            HostFrame::Event(HostEvent::PendingChanged { pending }) if saw_lagged => {
+                assert_eq!(pending.len(), 2);
+                break;
+            }
+            HostFrame::Event(HostEvent::PendingChanged { .. }) => {}
+            other => panic!("unexpected frame {other:?}"),
+        }
+    }
 }
 
 #[test]
@@ -845,9 +989,8 @@ fn notifications_and_shared_preferences_are_mirrored_to_subscribed_sessions() {
         topics: vec![Topic::Notifications, Topic::Preferences],
         since_seq: None,
     });
-    let HostFrame::Snapshot { .. } = client.frame() else {
-        panic!("expected a snapshot");
-    };
+    client.send(&ClientFrame::Ping { seq: 1 });
+    assert_eq!(client.frame(), HostFrame::Pong { seq: 1 });
     let thread_id = ThreadId("t1".into());
     assert!(
         host.bus
@@ -1942,9 +2085,6 @@ fn since_seq_replay_over_the_outbound_queue_cap_does_not_disconnect() {
         }],
         since_seq: Some(0),
     });
-    let HostFrame::Snapshot { .. } = client.frame() else {
-        panic!("expected a snapshot");
-    };
     let mut seen = 0u64;
     while seen < total {
         let HostFrame::Event(kg_protocol::HostEvent::ThreadEvent { event, .. }) = client.frame()
@@ -1954,5 +2094,242 @@ fn since_seq_replay_over_the_outbound_queue_cap_does_not_disconnect() {
         seen = event.seq;
     }
     assert_eq!(seen, total);
+    drop(dir);
+}
+
+#[test]
+fn unsubscribe_clears_thread_cursor_for_replay_from_zero() {
+    let (dir, auth) = auth_dir();
+    let host = AuthHost::new();
+    let thread = ThreadId("thr_resubscribe".into());
+    *kg_process::lock(&host.replay) = (1..=3)
+        .map(|seq| kg_domain::Event {
+            thread_id: thread.clone(),
+            seq,
+            at: Timestamp(i64::try_from(seq).unwrap()),
+            kind: kg_domain::EventKind::Idle,
+        })
+        .collect();
+    let (_socket_dir, name) = test_name("resubscribe");
+    spawn_server(
+        &name,
+        Arc::clone(&host) as Arc<dyn Host>,
+        Some(Arc::clone(&auth)),
+    );
+    let (mut client, _) = TestClient::hello(&name, ClientRole::Cli, Some(host_token(&dir)));
+    let subscribe = || ClientFrame::Subscribe {
+        topics: vec![Topic::ThreadEvents {
+            thread_id: thread.clone(),
+        }],
+        since_seq: Some(0),
+    };
+    client.send(&subscribe());
+    for seq in 1..=3u64 {
+        let HostFrame::Event(HostEvent::ThreadEvent { event, .. }) = client.frame() else {
+            panic!("expected replayed event {seq}");
+        };
+        assert_eq!(event.seq, seq);
+    }
+    client.send(&ClientFrame::Unsubscribe {
+        topics: vec![Topic::ThreadEvents {
+            thread_id: thread.clone(),
+        }],
+    });
+    *kg_process::lock(&host.replay_delay) = Some(Duration::from_millis(50));
+    client.send(&subscribe());
+    thread::sleep(Duration::from_millis(500));
+    client.send(&ClientFrame::Ping { seq: 41 });
+    let mut replayed = Vec::new();
+    loop {
+        match client.frame() {
+            HostFrame::Pong { seq: 41 } => break,
+            HostFrame::Event(HostEvent::ThreadEvent { event, .. }) => replayed.push(event.seq),
+            other => panic!("unexpected frame {other:?}"),
+        }
+    }
+    assert_eq!(replayed, vec![1, 2, 3]);
+    drop(dir);
+}
+
+#[test]
+fn local_cli_confirms_a_redeemed_device_but_tcp_cli_cannot() {
+    let (dir, auth) = auth_dir();
+    let host = AuthHost::new();
+    let (_socket_dir, name) = test_name("confirm-local");
+    spawn_server(
+        &name,
+        Arc::clone(&host) as Arc<dyn Host>,
+        Some(Arc::clone(&auth)),
+    );
+    let challenge = auth.start_pairing("phone").unwrap();
+    let key = SigningKeypair::from_seed([71; 32]);
+    let device_id = key.verifying_key().device_id();
+    let payload = redeem_payload(&[9; 32], &challenge.ticket, &device_id, "phone");
+    let signature = kg_domain::hex::encode(&key.sign(Domain::PairRedeem, &payload));
+    auth.redeem_pairing(
+        &challenge.ticket,
+        &device_id.to_string(),
+        "phone",
+        &[9; 32],
+        &signature,
+    )
+    .unwrap();
+    let (mut local, _) = TestClient::hello(&name, ClientRole::Cli, Some(host_token(&dir)));
+    local.send(&ClientFrame::PairConfirm {
+        id: 1,
+        code: device_id.to_string(),
+    });
+    let confirmed = parse_text_reply(local.frame());
+    assert_eq!(confirmed["id"], device_id.to_string());
+    assert_eq!(confirmed["scope"], "operator");
+    assert_eq!(confirmed["token"], "");
+    assert!(
+        auth.paired_device_for_token(&kg_domain::hex::encode(key.seed()))
+            .is_some()
+    );
+
+    let addr = loopback_server(Arc::clone(&host) as Arc<dyn Host>, Arc::clone(&auth));
+    let mut tcp = noise_ik(addr, &key, &auth.identity().verifying_key());
+    tcp.write_frame_line(&ClientHello {
+        protocol: PROTOCOL_VERSION,
+        role: ClientRole::Cli,
+        token: Some(host_token(&dir)),
+        client: "tcp-cli".into(),
+        capabilities: Capabilities::default(),
+    })
+    .unwrap();
+    let line = tcp.read_frame_line().unwrap().unwrap();
+    let _: ServerHello = decode_line(&line).unwrap();
+    tcp.write_frame_line(&ClientFrame::PairConfirm {
+        id: 2,
+        code: "000000".into(),
+    })
+    .unwrap();
+    let line = tcp.read_frame_line().unwrap().unwrap();
+    let HostFrame::Reply { result, .. } = decode_line(&line).unwrap() else {
+        panic!("expected a refusal");
+    };
+    let result: Result<Box<OpResult>, OpError> = result.into();
+    assert!(matches!(result, Err(OpError::Invalid(message)) if message == WINDOW_ONLY));
+    drop(dir);
+}
+
+#[test]
+fn pair_start_advertise_overrides_bound_endpoint_and_host_listener_sets_it() {
+    let (dir, auth) = auth_dir();
+    let host = AuthHost::new();
+    auth.set_endpoint("127.0.0.1:4312".into());
+    let (_socket_dir, name) = test_name("advertise");
+    spawn_server(
+        &name,
+        Arc::clone(&host) as Arc<dyn Host>,
+        Some(Arc::clone(&auth)),
+    );
+    let (mut cli, _) = TestClient::hello(&name, ClientRole::Cli, Some(host_token(&dir)));
+    cli.send(&ClientFrame::PairStart {
+        id: 1,
+        label: "phone".into(),
+        advertise: Some("192.168.1.20:4312".into()),
+        auto_confirm: false,
+    });
+    let challenge = parse_text_reply(cli.frame());
+    assert_eq!(
+        challenge["endpoints"],
+        serde_json::json!(["192.168.1.20:4312"])
+    );
+    let uri = challenge["uri"].as_str().unwrap();
+    assert!(uri.contains("e=192.168.1.20:4312"), "{uri}");
+    assert!(!uri.contains("127.0.0.1"), "{uri}");
+
+    let (listener_dir, listener_auth) = auth_dir();
+    let advertise: Advertise = "192.168.1.20:4312".parse().unwrap();
+    start_with_auth_advertise(
+        Listen::Addr("0.0.0.0:0".parse().unwrap()),
+        Arc::clone(&host) as Arc<dyn Host>,
+        Arc::clone(&listener_auth),
+        Some(advertise),
+    )
+    .unwrap();
+    assert_eq!(
+        listener_auth.endpoints(),
+        vec!["192.168.1.20:4312".to_owned()]
+    );
+    drop(listener_dir);
+    drop(dir);
+}
+
+#[test]
+fn auto_confirm_pair_start_activates_a_redeemed_device() {
+    let (dir, auth) = auth_dir();
+    let host = AuthHost::new();
+    let (_socket_dir, name) = test_name("auto-confirm");
+    spawn_server(
+        &name,
+        Arc::clone(&host) as Arc<dyn Host>,
+        Some(Arc::clone(&auth)),
+    );
+    let addr = loopback_server(Arc::clone(&host) as Arc<dyn Host>, Arc::clone(&auth));
+    let (mut local, _) = TestClient::hello(&name, ClientRole::Cli, Some(host_token(&dir)));
+    local.send(&ClientFrame::PairStart {
+        id: 1,
+        label: "phone".into(),
+        advertise: None,
+        auto_confirm: true,
+    });
+    let challenge = parse_text_reply(local.frame());
+    let ticket = challenge["ticket"].as_str().unwrap().to_owned();
+    let key = SigningKeypair::from_seed([72; 32]);
+    let mut stream = noise_ik(addr, &key, &auth.identity().verifying_key());
+    let hash = stream.handshake_hash();
+    stream
+        .write_frame_line(&redeeming_frame(2, &ticket, &key, &hash, "phone"))
+        .unwrap();
+    let line = stream.read_frame_line().unwrap().unwrap();
+    let HostFrame::PairRedeemed { scope, .. } = decode_line(&line).unwrap() else {
+        panic!("expected pair redeemed");
+    };
+    assert_eq!(scope, DeviceScope::Operator);
+    assert!(
+        auth.paired_device_for_token(&kg_domain::hex::encode(key.seed()))
+            .is_some()
+    );
+    drop(dir);
+}
+
+#[test]
+fn slow_replay_does_not_stall_ping_frames() {
+    let (dir, auth) = auth_dir();
+    let host = AuthHost::new();
+    let thread = ThreadId("thr_slow".into());
+    *kg_process::lock(&host.replay) = (1..=2)
+        .map(|seq| kg_domain::Event {
+            thread_id: thread.clone(),
+            seq,
+            at: Timestamp(i64::try_from(seq).unwrap()),
+            kind: kg_domain::EventKind::Idle,
+        })
+        .collect();
+    *kg_process::lock(&host.replay_delay) = Some(Duration::from_millis(500));
+    let (_socket_dir, name) = test_name("slow-replay");
+    spawn_server(
+        &name,
+        Arc::clone(&host) as Arc<dyn Host>,
+        Some(Arc::clone(&auth)),
+    );
+    let (mut client, _) = TestClient::hello(&name, ClientRole::Cli, Some(host_token(&dir)));
+    client.send(&ClientFrame::Subscribe {
+        topics: vec![Topic::ThreadEvents {
+            thread_id: thread.clone(),
+        }],
+        since_seq: Some(0),
+    });
+    client.send(&ClientFrame::Ping { seq: 77 });
+    assert_eq!(client.frame(), HostFrame::Pong { seq: 77 });
+    for seq in 1..=2u64 {
+        let HostFrame::Event(HostEvent::ThreadEvent { event, .. }) = client.frame() else {
+            panic!("expected replayed event {seq}");
+        };
+        assert_eq!(event.seq, seq);
+    }
     drop(dir);
 }

@@ -1,11 +1,11 @@
 use std::{
     fmt, io,
-    net::{Ipv4Addr, SocketAddr, TcpListener},
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener},
     str::FromStr,
     sync::{Arc, atomic::AtomicUsize},
 };
 
-use kg_protocol::{NoiseHandshake, SigningKeypair};
+use kg_protocol::{SigningKeypair, accept_noise_async};
 
 #[cfg(test)]
 use std::path::PathBuf;
@@ -15,13 +15,83 @@ use super::{
     v1::{self, Exposure},
 };
 
-const IK_FIRST_MESSAGES: [u16; 2] = [80, 96];
-const XX_FIRST_MESSAGE: u16 = 32;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Listen {
     Port(u16),
     Addr(SocketAddr),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Advertise(String);
+
+impl Advertise {
+    pub(crate) fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for Advertise {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl FromStr for Advertise {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        if text.is_empty()
+            || text.len() > 255
+            || text.chars().any(|ch| ch.is_control() || ch.is_whitespace())
+        {
+            return Err("--advertise needs <host>:<port>".into());
+        }
+        let (host, port, bracketed) = if let Some(rest) = text.strip_prefix('[') {
+            let (host, port) = rest
+                .split_once("]:")
+                .ok_or_else(|| "--advertise needs a bracketed IPv6 address and port".to_owned())?;
+            (host, port, true)
+        } else {
+            let (host, port) = text
+                .rsplit_once(':')
+                .ok_or_else(|| "--advertise needs <host>:<port>".to_owned())?;
+            if host.contains(':') {
+                return Err("--advertise needs brackets around an IPv6 address".into());
+            }
+            (host, port, false)
+        };
+        let port: u16 = port
+            .parse()
+            .map_err(|_| "--advertise port must be from 1 to 65535".to_owned())?;
+        if host.is_empty() || port == 0 {
+            return Err("--advertise needs a reachable <host>:<port>".into());
+        }
+        let reachable = if bracketed {
+            host.parse::<Ipv6Addr>()
+                .is_ok_and(|ip| !ip.is_unspecified())
+        } else if let Ok(ip) = host.parse::<IpAddr>() {
+            !ip.is_unspecified()
+        } else {
+            valid_hostname(host)
+        };
+        if !reachable {
+            return Err("--advertise needs a reachable <host>:<port>".into());
+        }
+        Ok(Self(text.to_owned()))
+    }
+}
+
+fn valid_hostname(host: &str) -> bool {
+    host.len() <= 253
+        && host.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '-')
+        })
 }
 
 impl Listen {
@@ -104,7 +174,7 @@ pub(crate) fn serve_with_auth(
     host: Arc<dyn v1::Host>,
     auth: Arc<v1::HostAuth>,
 ) {
-    serve_with_timeout(listener, host, auth, HANDSHAKE_TIMEOUT);
+    serve_with_timeout(listener, host, auth, HANDSHAKE_TIMEOUT, None);
 }
 
 #[cfg(test)]
@@ -114,7 +184,7 @@ pub(crate) fn serve_with_auth_timeout(
     auth: Arc<v1::HostAuth>,
     timeout: std::time::Duration,
 ) {
-    serve_with_timeout(listener, host, auth, timeout);
+    serve_with_timeout(listener, host, auth, timeout, None);
 }
 
 fn serve_with_timeout(
@@ -122,15 +192,18 @@ fn serve_with_timeout(
     host: Arc<dyn v1::Host>,
     auth: Arc<v1::HostAuth>,
     handshake_timeout: std::time::Duration,
+    advertise: Option<String>,
 ) {
     let serving = Arc::new(AtomicUsize::new(0));
     let exposure = match listener.local_addr() {
         Ok(addr) => {
-            let endpoint = if addr.ip().is_unspecified() {
-                format!("127.0.0.1:{}", addr.port())
-            } else {
-                addr.to_string()
-            };
+            let endpoint = advertise.unwrap_or_else(|| {
+                if addr.ip().is_unspecified() {
+                    format!("127.0.0.1:{}", addr.port())
+                } else {
+                    addr.to_string()
+                }
+            });
             auth.set_endpoint(endpoint);
             if addr.ip().is_loopback() {
                 Exposure::Loopback
@@ -204,52 +277,8 @@ async fn accept_noise(
     exposure: Exposure,
 ) -> io::Result<v1::Transport> {
     stream.set_nodelay(true)?;
-    let first = super::v1::transport::read_frame_async(&mut stream)
-        .await?
-        .ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::UnexpectedEof,
-                "the peer closed before the noise handshake",
-            )
-        })?;
-    let len = u16::try_from(first.len())
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "noise frame is too large"))?;
-    let ik = if IK_FIRST_MESSAGES.contains(&len) {
-        true
-    } else if len == XX_FIRST_MESSAGE {
-        if exposure == Exposure::Remote {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "non-loopback listeners require a noise ik handshake",
-            ));
-        }
-        false
-    } else {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "the peer did not start a noise handshake",
-        ));
-    };
-    let mut handshake = if ik {
-        NoiseHandshake::accept_ik(keypair)?
-    } else {
-        NoiseHandshake::accept_xx(keypair)?
-    };
-    handshake.read_message(&first)?;
-    let second = handshake.write_message()?;
-    super::v1::transport::write_frame_async(&mut stream, &second).await?;
-    if !ik {
-        let third = super::v1::transport::read_frame_async(&mut stream)
-            .await?
-            .ok_or_else(|| {
-                io::Error::new(
-                    io::ErrorKind::UnexpectedEof,
-                    "the peer closed during the noise handshake",
-                )
-            })?;
-        handshake.read_message(&third)?;
-    }
-    let session = handshake.into_session()?;
+    let (session, ik) =
+        accept_noise_async(&mut stream, keypair, exposure != Exposure::Remote).await?;
     Ok(v1::Transport::noise(stream, session, ik))
 }
 
@@ -261,5 +290,20 @@ pub(crate) fn start_with_auth(
     let listener = bind(&listen)?;
     let addr = listener.local_addr()?;
     serve_with_auth(listener, host, auth);
+    Ok(addr)
+}
+
+pub(crate) fn start_with_auth_advertise(
+    listen: Listen,
+    host: Arc<dyn v1::Host>,
+    auth: Arc<v1::HostAuth>,
+    advertise: Option<Advertise>,
+) -> io::Result<SocketAddr> {
+    let Some(advertise) = advertise else {
+        return start_with_auth(listen, host, auth);
+    };
+    let listener = bind(&listen)?;
+    let addr = listener.local_addr()?;
+    serve_with_timeout(listener, host, auth, HANDSHAKE_TIMEOUT, Some(advertise.0));
     Ok(addr)
 }

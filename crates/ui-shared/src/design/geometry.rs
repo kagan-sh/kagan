@@ -1,3 +1,22 @@
+use gpui::{App, ElementId, FocusHandle, Window};
+
+pub const ROW_ONE_LINE: f32 = 28.;
+pub const ROW_TWO_LINE: f32 = 44.;
+
+pub fn tab_stop(window: &mut Window, cx: &mut App, key: impl Into<ElementId>) -> FocusHandle {
+    window
+        .use_keyed_state(key, cx, |_, cx| cx.focus_handle().tab_stop(true))
+        .read(cx)
+        .clone()
+}
+
+pub fn control_label(text: impl Into<gpui::SharedString>, cx: &gpui::App) -> gpui::Div {
+    use gpui::{ParentElement as _, Styled as _};
+    gpui::div()
+        .text_size(gpui::px(crate::theme::type_body(cx)))
+        .child(text.into())
+}
+
 pub mod chat {
     pub const BODY_MAX: f32 = 240.;
     pub const FILE_CHIP_MAX: f32 = 280.;
@@ -135,9 +154,6 @@ pub mod shell {
     pub const FAILED_HEIGHT: f32 = 240.;
     /// The corner of kagan-app-icon.svg: rx 229 on a 1024 side.
     pub const ABOUT_ICON_RADIUS: f32 = 229. / 1024.;
-    pub const ABOUT_TRAFFIC_LIGHT_INSET: f32 = 9.;
-    pub const TRAFFIC_LIGHT_X: f32 = 16.;
-    pub const TRAFFIC_LIGHT_Y: f32 = 20.;
     pub const ABOUT_LINKS_MT: f32 = 20.;
     pub const TERMINAL_LINE_HEIGHT: f32 = 1.3;
 }

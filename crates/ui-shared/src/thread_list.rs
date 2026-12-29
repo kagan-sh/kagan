@@ -9,6 +9,8 @@ use kg_domain::{
     newest_first,
 };
 
+pub mod view;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum ThreadOrder {
     #[default]

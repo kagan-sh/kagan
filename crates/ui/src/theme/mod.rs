@@ -1,10 +1,17 @@
 use gpui::App;
 
+pub(crate) const TRAFFIC_LIGHT_INSET: f32 = 80.;
+pub(crate) const ABOUT_TRAFFIC_LIGHT_INSET: f32 = 9.;
+pub(crate) const TRAFFIC_LIGHT_X: f32 = 16.;
+pub(crate) const TRAFFIC_LIGHT_Y: f32 = 20.;
+
 pub(crate) use kg_ui_shared::theme::colors::Tone;
+#[cfg(test)]
+pub(crate) use kg_ui_shared::theme::terminal_selection;
 pub(crate) use kg_ui_shared::theme::{
-    FOCUS_WIDTH, SpaceScale, SpaceStep, TypeScale, added, control_height, cursor_color,
-    disabled_ink, fixed, mono_columns, mono_font, mono_width, quiet_ink, radius, row_height, sky,
-    space, terminal_color, terminal_selection, type_body, type_caption, type_mono, type_title,
+    FOCUS_WIDTH, SpaceScale, SpaceStep, TypeScale, added, control_height, disabled_ink, fixed,
+    mono_columns, mono_font, mono_width, radius, row_height, sky, space, terminal_color, type_body,
+    type_caption, type_mono, type_title,
 };
 #[cfg(test)]
 pub(crate) use kg_ui_shared::theme::{look, turning_marks};
@@ -13,8 +20,6 @@ mod catalog;
 mod colors;
 pub(super) mod palette;
 mod state;
-#[cfg(test)]
-mod terminal;
 pub(crate) mod watch;
 
 #[cfg(feature = "desktop")]

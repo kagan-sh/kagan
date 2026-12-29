@@ -12,12 +12,11 @@ use kg_domain::{PluginId, Project, ProjectId, Thread, ThreadId};
 use kg_kit::component::menu::PopupMenu;
 
 mod menu;
-mod options;
 mod order;
 mod shelf;
 
 use super::shown::thread_menu;
-use options::ListOptions;
+use kg_ui_shared::thread_list::ListOptions;
 
 pub(super) fn bindings() -> Vec<KeyBinding> {
     vec![
@@ -445,7 +444,7 @@ mod marks;
 mod rail;
 mod rows;
 
-pub(in crate::kagan) use crate::kagan::sidebar::names::{parent_suffixes, project_name};
+pub(in crate::kagan) use kg_ui_shared::thread_list::{parent_suffixes, project_name};
 
 use crate::kagan::sidebar::tree::sidebar_rows;
 
@@ -460,7 +459,6 @@ pub(in crate::kagan) fn archived_count(records: &[Thread]) -> usize {
         .filter(|thread| crate::kagan::archived::state::in_archived_list(thread))
         .count()
 }
-mod names;
 #[cfg(test)]
 mod options_test;
 pub(super) mod state;

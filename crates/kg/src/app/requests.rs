@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::future::Future;
 use std::pin::pin;
 
 use async_channel::{Receiver, Sender};
@@ -106,6 +107,15 @@ impl AppHost {
             .recv_blocking()
             .map_err(|_| OpError::Failed("kagan dropped the request".into()))?
     }
+
+    fn option_request<T>(&self, build: impl FnOnce(Sender<Option<T>>) -> Request) -> Option<T>
+    where
+        T: Send + 'static,
+    {
+        let (reply, replied) = async_channel::bounded(1);
+        self.requests.send_blocking(build(reply)).ok()?;
+        replied.recv_blocking().ok().flatten()
+    }
 }
 
 impl v1::Host for AppHost {
@@ -172,15 +182,11 @@ impl v1::Host for AppHost {
     }
 
     fn compact_grid(&self, thread_id: &ThreadId, terminal: Option<u32>) -> Option<CompactGrid> {
-        let (reply, replied) = async_channel::bounded(1);
-        self.requests
-            .send_blocking(Request::CompactGrid {
-                thread_id: thread_id.clone(),
-                terminal,
-                reply,
-            })
-            .ok()?;
-        replied.recv_blocking().ok().flatten()
+        self.option_request(|reply| Request::CompactGrid {
+            thread_id: thread_id.clone(),
+            terminal,
+            reply,
+        })
     }
 
     fn notification(&self, event: &WorkspaceEvent) -> Result<Option<NotificationEvent>, OpError> {
@@ -195,10 +201,16 @@ impl v1::Host for AppHost {
         op: Op,
         gone: &Receiver<()>,
         waiting: &mut dyn FnMut(&str),
+        remote: bool,
     ) -> Result<OpResult, OpError> {
         let (reply, replied) = async_channel::bounded(1);
         let (questions, asked) = async_channel::unbounded();
         let requester = kg_core::Requester::new(gone.clone()).waiting_on(questions);
+        let requester = if remote {
+            requester.remote()
+        } else {
+            requester
+        };
         self.requests
             .send_blocking(Request::Dispatch {
                 op: Box::new(op),
@@ -214,15 +226,11 @@ impl v1::Host for AppHost {
     }
 
     fn grid_terminal(&self, thread_id: &ThreadId, terminal: Option<u32>) -> Option<GridSnapshot> {
-        let (reply, replied) = async_channel::bounded(1);
-        self.requests
-            .send_blocking(Request::Grid {
-                thread_id: thread_id.clone(),
-                terminal,
-                reply,
-            })
-            .ok()?;
-        replied.recv_blocking().ok().flatten()
+        self.option_request(|reply| Request::Grid {
+            thread_id: thread_id.clone(),
+            terminal,
+            reply,
+        })
     }
 
     fn answer(
@@ -280,6 +288,10 @@ impl v1::Host for AppHost {
     }
 }
 
+async fn reject<T>(reply: Sender<Result<T, OpError>>, error: &OpError) {
+    let _ = reply.send(Err(error.clone())).await;
+}
+
 pub(super) async fn refuse_requests(incoming: Receiver<Request>, error: OpError) -> bool {
     while let Ok(request) = incoming.recv().await {
         match request {
@@ -288,41 +300,25 @@ pub(super) async fn refuse_requests(incoming: Receiver<Request>, error: OpError)
                     let _ = reply.send(Ok(OpResult::Done)).await;
                     return true;
                 }
-                let _ = reply.send(Err(error.clone())).await;
+                reject(reply, &error).await;
             }
-            Request::Snapshot { reply } => {
-                let _ = reply.send(Err(error.clone())).await;
-            }
-            Request::EventSnapshot { reply, .. } => {
-                let _ = reply.send(Err(error.clone())).await;
-            }
-            Request::Subscribe { reply } => {
-                let _ = reply.send(Err(error.clone())).await;
-            }
-            Request::ReplayEvents { reply, .. } => {
-                let _ = reply.send(Err(error.clone())).await;
-            }
-            Request::InteractionTitle { reply, .. } => {
-                let _ = reply.send(Err(error.clone())).await;
-            }
-            Request::InteractionDetail { reply, .. } => {
-                let _ = reply.send(Err(error.clone())).await;
-            }
+            Request::Snapshot { reply } => reject(reply, &error).await,
+            Request::EventSnapshot { reply, .. } => reject(reply, &error).await,
+            Request::Subscribe { reply } => reject(reply, &error).await,
+            Request::ReplayEvents { reply, .. } => reject(reply, &error).await,
+            Request::InteractionTitle { reply, .. } => reject(reply, &error).await,
+            Request::InteractionDetail { reply, .. } => reject(reply, &error).await,
             Request::CompactGrid { reply, .. } => {
                 let _ = reply.send(None).await;
             }
-            Request::Notification { reply, .. } => {
-                let _ = reply.send(Err(error.clone())).await;
-            }
+            Request::Notification { reply, .. } => reject(reply, &error).await,
             Request::Grid { reply, .. } => {
                 let _ = reply.send(None).await;
             }
             Request::Answer { reply, .. }
             | Request::AnswerStandalone { reply, .. }
             | Request::CancelQuestion { reply, .. }
-            | Request::ApproveSetup { reply, .. } => {
-                let _ = reply.send(Err(error.clone())).await;
-            }
+            | Request::ApproveSetup { reply, .. } => reject(reply, &error).await,
         }
     }
     false
@@ -347,6 +343,23 @@ pub(super) fn serve_requests(
     }
 }
 
+fn spawn<T: Send + 'static>(
+    runtime: &Runtime,
+    work: impl Future<Output = T> + Send + 'static,
+    reply: Sender<T>,
+) {
+    runtime
+        .spawn(async move {
+            let value = work.await;
+            let _ = reply.send(value).await;
+        })
+        .detach();
+}
+
+fn reply_result<T: Send + 'static>(reply: &Sender<Result<T, OpError>>, result: Result<T, OpError>) {
+    let _ = reply.send_blocking(result);
+}
+
 fn handle_request(
     request: Request,
     workspace: &WorkspaceHandle,
@@ -358,92 +371,69 @@ fn handle_request(
             op,
             requester,
             reply,
-        } => match (*op, updater) {
-            (Op::Update(update), Some(updater)) => {
-                let updater = updater.clone();
-                runtime
-                    .spawn(async move {
-                        let result = updater.op(update).await;
-                        let _ = reply.send(result).await;
-                    })
-                    .detach();
-            }
-            (op, _) => {
-                let workspace = workspace.clone();
-                runtime
-                    .spawn(async move {
-                        let result = workspace.dispatch_for(op, requester).await;
-                        let _ = reply.send(result).await;
-                    })
-                    .detach();
-            }
-        },
-        Request::Snapshot { reply } => snapshot_request(workspace, &reply),
+        } => dispatch_request(workspace, runtime, updater, *op, requester, reply),
+        Request::Snapshot { reply } => reply_result(&reply, host_snapshot(workspace)),
         Request::EventSnapshot {
             workspace: include_workspace,
             pending: include_pending,
             reply,
-        } => event_snapshot_request(workspace, include_workspace, include_pending, &reply),
-        Request::Subscribe { reply } => {
-            let result = workspace
-                .read(|workspace, _| workspace.subscribe_events())
-                .map_err(|_| workspace_closed());
-            let _ = reply.send_blocking(result);
-        }
+        } => reply_result(
+            &reply,
+            event_snapshot(workspace, include_workspace, include_pending),
+        ),
+        Request::Subscribe { reply } => reply_result(
+            &reply,
+            read_workspace(workspace, kg_core::Workspace::subscribe_events),
+        ),
         Request::ReplayEvents {
             thread_id,
             after,
             reply,
-        } => replay_events_request(workspace, runtime, &thread_id, after, &reply),
+        } => replay_events(runtime, workspace, thread_id, after, reply),
         Request::InteractionTitle {
             thread_id,
             interaction_id,
             reply,
-        } => interaction_title_request(workspace, thread_id.as_ref(), &interaction_id, &reply),
+        } => reply_result(
+            &reply,
+            read_workspace(workspace, |workspace| {
+                workspace.interaction_title(thread_id.as_ref(), &interaction_id)
+            }),
+        ),
         Request::InteractionDetail {
             thread_id,
             interaction_id,
             reply,
-        } => interaction_detail_request(workspace, thread_id.as_ref(), &interaction_id, &reply),
+        } => reply_result(
+            &reply,
+            read_workspace(workspace, |workspace| {
+                workspace.interaction_detail(thread_id.as_ref(), &interaction_id)
+            }),
+        ),
         Request::CompactGrid {
             thread_id,
             terminal,
             reply,
-        } => compact_grid_request(workspace, &thread_id, terminal, &reply),
+        } => {
+            let _ = reply.send_blocking(compact_grid(workspace, &thread_id, terminal));
+        }
         Request::Notification { event, reply } => {
-            let workspace = workspace.clone();
-            runtime
-                .spawn(async move {
-                    let result = notification_request(&workspace, &event).await;
-                    let _ = reply.send(result).await;
-                })
-                .detach();
+            notify(runtime, workspace, event, reply);
         }
         Request::Grid {
             thread_id,
             terminal,
             reply,
         } => {
-            let grid = workspace
-                .read(|workspace, _| workspace.grid(&thread_id, terminal))
-                .ok()
-                .flatten()
-                .map(|grid| GridSnapshot::from(&*grid));
-            let _ = reply.send_blocking(grid);
+            let _ = reply.send_blocking(grid_snapshot(workspace, &thread_id, terminal));
         }
-        request => handle_person_request(request, workspace, runtime),
-    }
-}
-
-fn handle_person_request(request: Request, workspace: &WorkspaceHandle, runtime: &Runtime) {
-    match request {
         Request::Answer {
             thread_id,
             interaction_id,
             option_id,
             fields,
             reply,
-        } => spawn_answer(
+        } => spawn(
             runtime,
             workspace.answer_fields(&thread_id, interaction_id, option_id, fields),
             reply,
@@ -452,7 +442,7 @@ fn handle_person_request(request: Request, workspace: &WorkspaceHandle, runtime:
             interaction_id,
             option_id,
             reply,
-        } => spawn_answer(
+        } => spawn(
             runtime,
             workspace.answer_standalone(interaction_id, option_id),
             reply,
@@ -461,7 +451,7 @@ fn handle_person_request(request: Request, workspace: &WorkspaceHandle, runtime:
             thread_id,
             interaction_id,
             reply,
-        } => spawn_answer(
+        } => spawn(
             runtime,
             workspace.cancel_question(&thread_id, interaction_id),
             reply,
@@ -471,138 +461,165 @@ fn handle_person_request(request: Request, workspace: &WorkspaceHandle, runtime:
             hash,
             run,
             reply,
-        } => {
-            let task = workspace.approve_setup(project_id, &hash, run);
-            runtime
-                .spawn(async move {
-                    let result = task.await.map(|()| OpResult::Done);
-                    let _ = reply.send(result).await;
-                })
-                .detach();
-        }
-        _ => {}
+        } => approve_setup(runtime, workspace, project_id, hash, run, reply),
     }
 }
 
-fn replay_events_request(
+fn dispatch_request(
     workspace: &WorkspaceHandle,
     runtime: &Runtime,
-    thread_id: &ThreadId,
+    updater: Option<&crate::update::Updater>,
+    op: Op,
+    requester: Option<kg_core::Requester>,
+    reply: Sender<Result<OpResult, OpError>>,
+) {
+    match (op, updater) {
+        (Op::Update(update), Some(updater)) => {
+            let updater = updater.clone();
+            spawn(runtime, async move { updater.op(update).await }, reply);
+        }
+        (op, _) => {
+            let workspace = workspace.clone();
+            spawn(
+                runtime,
+                async move { workspace.dispatch_for(op, requester).await },
+                reply,
+            );
+        }
+    }
+}
+
+fn replay_events(
+    runtime: &Runtime,
+    workspace: &WorkspaceHandle,
+    thread_id: ThreadId,
     after: u64,
-    reply: &Sender<Result<Vec<Event>, OpError>>,
+    reply: Sender<Result<Vec<Event>, OpError>>,
 ) {
     let workspace = workspace.clone();
-    let thread_id = thread_id.clone();
-    let reply = reply.clone();
-    runtime
-        .spawn(async move {
-            let result = workspace.events_after(&thread_id, after).await;
-            let _ = reply.send(result).await;
-        })
-        .detach();
+    spawn(
+        runtime,
+        async move { workspace.events_after(&thread_id, after).await },
+        reply,
+    );
 }
 
-fn interaction_title_request(
+fn notify(
+    runtime: &Runtime,
     workspace: &WorkspaceHandle,
-    thread_id: Option<&ThreadId>,
-    interaction_id: &PendingInteractionId,
-    reply: &Sender<Result<Option<String>, OpError>>,
+    event: WorkspaceEvent,
+    reply: Sender<Result<Option<NotificationEvent>, OpError>>,
 ) {
-    let result = workspace
-        .read(|workspace, _| workspace.interaction_title(thread_id, interaction_id))
-        .map_err(|_| workspace_closed());
-    let _ = reply.send_blocking(result);
+    let workspace = workspace.clone();
+    spawn(
+        runtime,
+        async move { notification(&workspace, &event).await },
+        reply,
+    );
 }
 
-fn interaction_detail_request(
+fn approve_setup(
+    runtime: &Runtime,
     workspace: &WorkspaceHandle,
-    thread_id: Option<&ThreadId>,
-    interaction_id: &PendingInteractionId,
-    reply: &Sender<Result<Option<ApprovalDetail>, OpError>>,
+    project_id: ProjectId,
+    hash: String,
+    run: bool,
+    reply: Sender<Result<OpResult, OpError>>,
 ) {
-    let result = workspace
-        .read(|workspace, _| workspace.interaction_detail(thread_id, interaction_id))
-        .map_err(|_| workspace_closed());
-    let _ = reply.send_blocking(result);
-}
-
-fn compact_grid_request(
-    workspace: &WorkspaceHandle,
-    thread_id: &ThreadId,
-    terminal: Option<u32>,
-    reply: &Sender<Option<CompactGrid>>,
-) {
-    let grid = workspace
-        .read(|workspace, _| {
+    let workspace = workspace.clone();
+    spawn(
+        runtime,
+        async move {
             workspace
-                .grid(thread_id, terminal)
-                .map(|grid| CompactGrid::from_grid(grid.as_ref()))
-        })
-        .ok()
-        .flatten();
-    let _ = reply.send_blocking(grid);
+                .approve_setup(project_id, &hash, run)
+                .await
+                .map(|()| OpResult::Done)
+        },
+        reply,
+    );
 }
 
-fn snapshot_request(
+fn read_workspace<T>(
     workspace: &WorkspaceHandle,
-    reply: &Sender<Result<v1::HostSnapshot, OpError>>,
-) {
-    let result = workspace
-        .read(|workspace, _| {
-            let snapshot = workspace.snapshot();
-            let sections = snapshot.sections.clone();
-            let saved_programs = snapshot.saved_programs.clone();
-            v1::HostSnapshot {
-                workspace: snapshot,
-                sections,
-                saved_programs,
-                thread_runtimes: workspace.thread_runtimes(),
-                queued: workspace.queued_messages(),
-                pending_interactions: workspace.thread_pending_interactions(),
-                standalone_approvals: workspace.standalone_pending_approvals(),
-            }
-        })
-        .map_err(|_| workspace_closed());
-    let _ = reply.send_blocking(result);
+    read: impl FnOnce(&kg_core::Workspace) -> T,
+) -> Result<T, OpError> {
+    workspace
+        .read(|workspace, _| read(workspace))
+        .map_err(|_| workspace_closed())
 }
 
-fn event_snapshot_request(
+fn host_snapshot(workspace: &WorkspaceHandle) -> Result<v1::HostSnapshot, OpError> {
+    read_workspace(workspace, |workspace| {
+        let snapshot = workspace.snapshot();
+        let sections = snapshot.sections.clone();
+        let saved_programs = snapshot.saved_programs.clone();
+        v1::HostSnapshot {
+            workspace: snapshot,
+            sections,
+            saved_programs,
+            thread_runtimes: workspace.thread_runtimes(),
+            queued: workspace.queued_messages(),
+            pending_interactions: workspace.thread_pending_interactions(),
+            standalone_approvals: workspace.standalone_pending_approvals(),
+        }
+    })
+}
+
+fn event_snapshot(
     workspace: &WorkspaceHandle,
     include_workspace: bool,
     include_pending: bool,
-    reply: &Sender<Result<v1::EventSnapshot, OpError>>,
-) {
-    let result = workspace
-        .read(|workspace, _| {
-            let workspace_snapshot = include_workspace.then(|| workspace.snapshot());
-            let pending = include_pending.then(|| {
-                let mut pending = workspace.thread_pending_interactions();
-                pending.extend(workspace.standalone_pending_approvals());
-                pending
-            });
-            v1::EventSnapshot {
-                workspace: workspace_snapshot,
-                pending,
-            }
-        })
-        .map_err(|_| workspace_closed());
-    let _ = reply.send_blocking(result);
+) -> Result<v1::EventSnapshot, OpError> {
+    read_workspace(workspace, |workspace| {
+        let (workspace_snapshot, thread_runtimes, queued) = if include_workspace {
+            (
+                Some(workspace.snapshot()),
+                workspace.thread_runtimes(),
+                workspace.queued_messages(),
+            )
+        } else {
+            (None, BTreeMap::new(), BTreeMap::new())
+        };
+        let pending = include_pending.then(|| {
+            let mut pending = workspace.thread_pending_interactions();
+            pending.extend(workspace.standalone_pending_approvals());
+            pending
+        });
+        v1::EventSnapshot {
+            workspace: workspace_snapshot,
+            thread_runtimes,
+            queued,
+            pending,
+        }
+    })
 }
 
-fn spawn_answer(
-    runtime: &Runtime,
-    task: kg_core::RuntimeTask<Result<OpResult, OpError>>,
-    reply: Sender<Result<OpResult, OpError>>,
-) {
-    runtime
-        .spawn(async move {
-            let result = task.await;
-            let _ = reply.send(result).await;
-        })
-        .detach();
+fn compact_grid(
+    workspace: &WorkspaceHandle,
+    thread_id: &ThreadId,
+    terminal: Option<u32>,
+) -> Option<CompactGrid> {
+    read_workspace(workspace, |workspace| {
+        workspace
+            .grid(thread_id, terminal)
+            .map(|grid| CompactGrid::from_grid(grid.as_ref()))
+    })
+    .ok()
+    .flatten()
 }
 
-async fn notification_request(
+fn grid_snapshot(
+    workspace: &WorkspaceHandle,
+    thread_id: &ThreadId,
+    terminal: Option<u32>,
+) -> Option<GridSnapshot> {
+    read_workspace(workspace, |workspace| workspace.grid(thread_id, terminal))
+        .ok()
+        .flatten()
+        .map(|grid| GridSnapshot::from(&*grid))
+}
+
+async fn notification(
     workspace: &WorkspaceHandle,
     event: &WorkspaceEvent,
 ) -> Result<Option<NotificationEvent>, OpError> {

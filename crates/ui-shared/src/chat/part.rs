@@ -2,25 +2,20 @@ use crate::chat::part::model::{
     GroupState, Row, RowKey, RowKind, Staged, ThoughtRow, ToolRow, ToolStage, TurnRow,
 };
 use gpui::SharedString;
+use kg_domain::{
+    Attachment, Event, EventKind, PendingInteractionId, PlanEntry, Role, ThreadCommand, ThreadId,
+    ThreadOption, Timestamp, ToolCall, ToolKind, ToolStatus, TurnOutcome, WorkKind,
+};
 use std::{
     collections::BTreeMap,
     ops::Range,
     rc::Rc,
     time::{Duration, Instant},
 };
-
-use kg_domain::{
-    Attachment, Event, EventKind, PendingInteractionId, PlanEntry, Role, ThreadCommand, ThreadId,
-    ThreadOption, Timestamp, ToolCall, ToolKind, ToolStatus, TurnOutcome, WorkKind,
-};
-
 mod diff;
 mod rows;
-
 use super::kind;
-
 pub const OUTPUT_LINES: usize = 40;
-
 fn clock(at: Timestamp) -> SharedString {
     jiff::Timestamp::from_millisecond(at.0).map_or_else(
         |_| SharedString::default(),
@@ -35,7 +30,6 @@ fn clock(at: Timestamp) -> SharedString {
 }
 use crate::design::prose;
 use model::merge_range;
-
 pub fn refs_of(text: &str) -> Vec<ThreadId> {
     kg_domain::bare_ids(text)
         .into_iter()
@@ -44,11 +38,8 @@ pub fn refs_of(text: &str) -> Vec<ThreadId> {
         .collect()
 }
 pub use model::{Boundary, Fold};
-
 const SETTLE_ROWS: usize = 32;
-
 mod history;
-
 impl Row {
     #[must_use]
     pub fn key(&self) -> RowKey {
@@ -59,7 +50,6 @@ impl Row {
         }
     }
 }
-
 impl TurnRow {
     fn touch(&mut self, at: Timestamp) {
         if self.state == GroupState::Open {
@@ -67,7 +57,6 @@ impl TurnRow {
         }
     }
 }
-
 impl ToolRow {
     #[must_use]
     pub fn new(mut call: ToolCall, at: Timestamp) -> Self {
@@ -128,14 +117,12 @@ impl ToolRow {
         }
     }
 }
-
 #[derive(Clone, Copy)]
 struct Stream {
     top: usize,
     member: Option<usize>,
     id: u64,
 }
-
 #[derive(Default)]
 pub struct Transcript {
     pub rows: Vec<Rc<Row>>,
@@ -155,7 +142,6 @@ pub struct Transcript {
     group: Option<u64>,
     plan: Option<(u64, Vec<PlanEntry>)>,
 }
-
 impl Transcript {
     pub fn fold_from(&mut self, events: &[Event]) {
         let open = std::mem::take(&mut self.open);
@@ -176,7 +162,6 @@ impl Transcript {
         self.settling.clear();
         self.seed_offered(options, commands);
     }
-
     pub fn absorb_live(&mut self, event: &Event, now: Instant) -> Fold {
         let fold = self.absorb_inner(event);
         if let Fold::Dirty(range) = &fold
@@ -196,7 +181,6 @@ impl Transcript {
         }
         fold
     }
-
     pub fn flush_messages(&mut self) -> Option<Range<usize>> {
         let mut dirty = self.dirty.take()?;
         let start = dirty.start.min(self.rows.len());
@@ -234,14 +218,12 @@ impl Transcript {
         }
         Some(dirty)
     }
-
     #[must_use]
     pub fn settling(&self, id: u64, now: Instant) -> bool {
         self.settling
             .get(&id)
             .is_some_and(|at| now.saturating_duration_since(*at) < crate::design::motion::SETTLE)
     }
-
     pub fn seed_offered(
         &mut self,
         options: Option<(u64, Vec<ThreadOption>)>,
@@ -260,13 +242,11 @@ impl Transcript {
             self.commands = offered;
         }
     }
-
     pub fn absorb(&mut self, event: &Event) -> Fold {
         let fold = self.absorb_inner(event);
         let _ = self.flush_messages();
         fold
     }
-
     fn absorb_inner(&mut self, event: &Event) -> Fold {
         if self.last_seq.is_some_and(|seq| event.seq <= seq) {
             return Fold::Ignored;
@@ -337,25 +317,21 @@ impl Transcript {
         }
         fold
     }
-
     pub fn messages(&self) -> impl Iterator<Item = (u64, Role)> + '_ {
         self.rows.iter().filter_map(|row| match &row.kind {
             RowKind::Message { role, .. } => Some((row.id, *role)),
             _ => None,
         })
     }
-
     fn push(&mut self, row: Row) -> usize {
         self.rows.push(Rc::new(row));
         self.rows.len() - 1
     }
-
     #[must_use]
     pub fn plan(&self) -> Option<(u64, &[PlanEntry])> {
         let (id, entries) = self.plan.as_ref()?;
         Some((*id, entries))
     }
-
     #[must_use]
     pub fn approval(&self, id: &PendingInteractionId) -> Option<&ToolRow> {
         fn find<'a>(row: &'a Row, id: &PendingInteractionId) -> Option<&'a ToolRow> {
@@ -370,7 +346,6 @@ impl Transcript {
         }
         self.rows.iter().rev().find_map(|row| find(row, id))
     }
-
     fn close_run(&mut self, at: Timestamp) {
         let Some((_, turn)) = self.group_mut() else {
             return;
@@ -380,7 +355,6 @@ impl Transcript {
             turn.to = at;
         }
     }
-
     fn finish(&mut self, state: GroupState, to: Option<Timestamp>) -> Fold {
         let Some((top, turn)) = self.group_mut() else {
             return Fold::Ignored;
@@ -397,7 +371,6 @@ impl Transcript {
         self.group = None;
         Fold::Dirty(top..top + 1)
     }
-
     fn group_mut(&mut self) -> Option<(usize, &mut TurnRow)> {
         let id = self.group?;
         let top = self
@@ -409,7 +382,6 @@ impl Transcript {
             _ => None,
         }
     }
-
     fn find_tool(&self, id: &str) -> Option<(usize, Option<usize>)> {
         self.rows
             .iter()
@@ -433,7 +405,6 @@ impl Transcript {
                 _ => None,
             })
     }
-
     fn chunk(
         &mut self,
         role: Role,
@@ -541,7 +512,6 @@ impl Transcript {
         self.open_stream(false, message_id, top, None, event.seq);
         Fold::Dirty(top..top + 1)
     }
-
     fn join_step(&mut self, text: &str, at: Timestamp) -> Option<usize> {
         let (top, turn) = self.group_mut()?;
         let RowKind::Thought(seen) = &mut Rc::make_mut(turn.members.last_mut()?).kind else {
@@ -555,7 +525,6 @@ impl Transcript {
         turn.touch(at);
         Some(top)
     }
-
     fn open_stream(
         &mut self,
         thought: bool,
@@ -571,7 +540,6 @@ impl Transcript {
                 .insert((thought, message_id), Stream { top, member, id });
         }
     }
-
     fn stream_row(&mut self, thought: bool, message_id: &str) -> Option<Stream> {
         let key = (thought, message_id.to_owned());
         let stream = *self.streams.get(&key)?;
@@ -587,7 +555,6 @@ impl Transcript {
         self.streams.insert(key, moved);
         Some(moved)
     }
-
     fn row_id(&self, stream: Stream) -> Option<u64> {
         let row = self.rows.get(stream.top)?;
         match (stream.member, &row.kind) {
@@ -596,7 +563,6 @@ impl Transcript {
             _ => None,
         }
     }
-
     fn placed(&self, id: u64) -> Option<(usize, Option<usize>)> {
         let top = self.place(RowKey::Row(id))?;
         match &self.rows[top].kind {
@@ -607,7 +573,6 @@ impl Transcript {
             _ => (self.rows[top].id == id).then_some((top, None)),
         }
     }
-
     fn append(&mut self, stream: Stream, text: &str, at: Timestamp) -> usize {
         match (
             &mut Rc::make_mut(&mut self.rows[stream.top]).kind,
@@ -629,7 +594,6 @@ impl Transcript {
         }
         stream.top
     }
-
     fn tool(&mut self, seq: u64, delta: ToolRow) -> Fold {
         if let Some((top, index)) = self.find_tool(&delta.call.id) {
             let at = delta.to;
@@ -675,7 +639,6 @@ impl Transcript {
         let bundled = bundle(&mut self.rows, index);
         Fold::Dirty(bundled..bundled + 1)
     }
-
     fn group_step(&mut self, row: Rc<Row>, at: Timestamp) -> (usize, usize) {
         if let Some((top, turn)) = self.group_mut()
             && turn.state == GroupState::Open
@@ -703,7 +666,6 @@ impl Transcript {
         self.group = Some(id);
         (self.rows.len() - 1, 0)
     }
-
     #[must_use]
     pub fn live_last(&self) -> bool {
         match self.rows.last().map(|row| &row.kind) {
@@ -713,7 +675,6 @@ impl Transcript {
             _ => false,
         }
     }
-
     #[must_use]
     pub fn ticking(&self, live: bool) -> bool {
         fn counts(row: &Row) -> bool {
@@ -728,7 +689,6 @@ impl Transcript {
         }
         live && self.rows.iter().any(|row| counts(row))
     }
-
     #[must_use]
     pub fn auto_open(&self, index: usize, answering: bool) -> bool {
         let Some(row) = self.rows.get(index) else {
@@ -746,13 +706,11 @@ impl Transcript {
             _ => false,
         }
     }
-
     fn frontier(&self) -> Option<usize> {
         self.rows
             .iter()
             .rposition(|row| !matches!(row.kind, RowKind::Notice(_)))
     }
-
     #[must_use]
     pub fn is_open(&self, index: usize, answering: bool) -> bool {
         let Some(row) = self.rows.get(index) else {
@@ -763,12 +721,10 @@ impl Transcript {
             .copied()
             .unwrap_or_else(|| self.auto_open(index, answering))
     }
-
     #[must_use]
     pub fn member_choice(&self, key: RowKey) -> Option<bool> {
         self.open.get(&key).copied()
     }
-
     pub fn toggle(&mut self, key: RowKey, answering: bool) -> Option<usize> {
         let top = self.place(key)?;
         let open = if self.rows.get(top)?.key() == key {
@@ -779,7 +735,6 @@ impl Transcript {
         self.open.insert(key, !open);
         Some(top)
     }
-
     fn place(&self, key: RowKey) -> Option<usize> {
         fn holds(rows: &[Rc<Row>], key: RowKey) -> bool {
             rows.iter().any(|row| {
@@ -803,11 +758,9 @@ impl Transcript {
         })
     }
 }
-
 fn staged(attachments: &[Attachment]) -> Vec<Staged> {
     attachments.iter().cloned().map(Staged::new).collect()
 }
-
 fn bundle(rows: &mut Vec<Rc<Row>>, index: usize) -> usize {
     let first = if index > 0 && joins(rows, index - 1) {
         index - 1
@@ -819,7 +772,6 @@ fn bundle(rows: &mut Vec<Rc<Row>>, index: usize) -> usize {
     }
     first
 }
-
 fn joins(rows: &[Rc<Row>], index: usize) -> bool {
     rows.get(index).is_some_and(|row| match &row.kind {
         RowKind::Work(tool) => tool.folds(),
@@ -827,7 +779,6 @@ fn joins(rows: &[Rc<Row>], index: usize) -> bool {
         _ => false,
     })
 }
-
 fn join(rows: &mut Vec<Rc<Row>>, first: usize) -> usize {
     let second = rows.remove(first + 1);
     let lead = rows.remove(first);
@@ -853,18 +804,15 @@ fn join(rows: &mut Vec<Rc<Row>>, first: usize) -> usize {
     );
     first
 }
-
 fn shared(row: Rc<Row>) -> Row {
     Rc::try_unwrap(row).unwrap_or_else(|row| (*row).clone())
 }
-
 fn tool_at(members: &mut [Rc<Row>], index: usize) -> Option<&mut ToolRow> {
     match &mut Rc::make_mut(members.get_mut(index)?).kind {
         RowKind::Work(tool) => Some(tool.as_mut()),
         _ => None,
     }
 }
-
 fn merge(seen: &mut ToolRow, delta: ToolRow) {
     let ToolRow {
         call,
@@ -888,7 +836,6 @@ fn merge(seen: &mut ToolRow, delta: ToolRow) {
     }
     seen.to = to;
 }
-
 pub mod model;
 #[cfg(test)]
 mod tests;

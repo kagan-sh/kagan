@@ -103,72 +103,25 @@ pub enum AutomationOp {
     },
 }
 
-impl From<TimeFlags> for kg_domain::TimeFlags {
-    fn from(value: TimeFlags) -> Self {
-        let TimeFlags {
-            every,
-            daily,
-            weekdays,
-            cron,
-            in_minutes,
-        } = value;
-        Self {
-            every,
-            daily,
-            weekdays,
-            cron,
-            in_minutes,
-        }
+forward_struct! {
+    TimeFlags => kg_domain::TimeFlags {
+        every,
+        daily,
+        weekdays,
+        cron,
+        in_minutes,
     }
 }
 
-impl From<AutomationOp> for kg_domain::AutomationOp {
-    fn from(value: AutomationOp) -> Self {
-        match value {
-            AutomationOp::Add {
-                name,
-                body,
-                project_id,
-                program,
-                time,
-                environment,
-                link,
-                options,
-            } => Self::Add {
-                name,
-                body,
-                project_id,
-                program,
-                time: time.into(),
-                environment,
-                link: link.into(),
-                options,
-            },
-            AutomationOp::Update {
-                id,
-                name,
-                text,
-                program,
-                time,
-                environment,
-                link,
-                options,
-            } => Self::Update {
-                id,
-                name,
-                text,
-                program,
-                time: time.into(),
-                environment,
-                link: link.map(Into::into),
-                options,
-            },
-            AutomationOp::Run { id } => Self::Run { id },
-            AutomationOp::Pause { id } => Self::Pause { id },
-            AutomationOp::Resume { id } => Self::Resume { id },
-            AutomationOp::Delete { id, confirmed } => Self::Delete { id, confirmed },
-            AutomationOp::List { project_id } => Self::List { project_id },
-            AutomationOp::Open { project_id } => Self::Open { project_id },
-        }
+forward_enum! {
+    AutomationOp => kg_domain::AutomationOp {
+        Add { name, body, project_id, program, time: into, environment, link: into, options };
+        Update { id, name, text, program, time: into, environment, link: map, options };
+        Run { id };
+        Pause { id };
+        Resume { id };
+        Delete { id, confirmed };
+        List { project_id };
+        Open { project_id };
     }
 }

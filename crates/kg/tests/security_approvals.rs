@@ -160,6 +160,8 @@ fn pair_starting(client: &mut Client, id: u64) -> (String, String) {
     client.send(&ClientFrame::PairStart {
         id,
         label: "phone".into(),
+        advertise: None,
+        auto_confirm: false,
     });
     let Ok(boxed) = reply(client, id) else {
         panic!("expected a pairing challenge");
@@ -175,7 +177,7 @@ fn pair_starting(client: &mut Client, id: u64) -> (String, String) {
 }
 
 #[test]
-fn local_cli_can_pair_start_but_cannot_answer_or_confirm_for_the_person() {
+fn local_cli_can_pair_start_but_cannot_answer_and_confirms_only_with_the_host_token() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
     let data = dir.path().join("data");
@@ -195,8 +197,8 @@ fn local_cli_can_pair_start_but_cannot_answer_or_confirm_for_the_person() {
         code: "000000".into(),
     });
     assert!(
-        matches!(error(&mut local_cli, 7), OpError::Invalid(_)),
-        "a CLI session must not confirm a pairing"
+        matches!(error(&mut local_cli, 7), OpError::Failed(_)),
+        "a local host-token CLI may confirm, and an unknown code is refused"
     );
 
     let output = Command::new(env!("CARGO_BIN_EXE_kg"))
@@ -284,6 +286,8 @@ fn token_tcp_cli_refusals(stream: &mut NoiseStream<std::net::TcpStream>, code: &
             ClientFrame::PairStart {
                 id: 1,
                 label: "attacker".into(),
+                advertise: None,
+                auto_confirm: false,
             },
         ),
         (
@@ -355,6 +359,27 @@ fn unconfirmed_device_cannot_answer(socket: &Path, token: String) {
 }
 
 #[test]
+fn unauthenticated_local_cli_cannot_auto_confirm_pairing() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    let data = dir.path().join("data");
+    let socket = dir.path().join("kg.sock");
+    let _host = Host(kg(dir.path(), &data, &socket).spawn().unwrap());
+    host_token(&data);
+    let mut cli = connect_cli(&socket, None);
+    cli.send(&ClientFrame::PairStart {
+        id: 1,
+        label: "attacker".into(),
+        advertise: None,
+        auto_confirm: true,
+    });
+    assert!(
+        matches!(error(&mut cli, 1), OpError::Invalid(_)),
+        "an unauthenticated local cli must not auto-confirm pairing"
+    );
+}
+
+#[test]
 fn token_tcp_cli_cannot_start_pairing_revoke_devices_or_mint_an_operator() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -415,4 +440,24 @@ fn token_tcp_cli_cannot_start_pairing_revoke_devices_or_mint_an_operator() {
         "an unconfirmed redeemed device must not mint Operator"
     );
     unconfirmed_device_cannot_answer(&socket, kg_domain::hex::encode(key.seed()));
+
+    let confirm = Command::new(env!("CARGO_BIN_EXE_kg"))
+        .args(["host", "confirm", &code])
+        .env("HOME", dir.path())
+        .env("USERPROFILE", dir.path())
+        .env("KG_SOCKET", &socket)
+        .env("KG_DATA_DIR", &data)
+        .env_remove("KG_HOST_TOKEN")
+        .output()
+        .unwrap();
+    assert!(
+        confirm.status.success(),
+        "kg host confirm failed: {}",
+        String::from_utf8_lossy(&confirm.stderr)
+    );
+    let confirmed = String::from_utf8_lossy(&confirm.stdout);
+    assert!(
+        confirmed.contains(&device_id.to_string()) && confirmed.contains("operator"),
+        "kg host confirm printed {confirmed:?}"
+    );
 }

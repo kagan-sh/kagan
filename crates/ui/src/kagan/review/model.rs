@@ -1,23 +1,19 @@
-use crate::kagan::{
-    ThreadKey,
-    review::rows::{ReviewRow, SplitRow},
-};
+use crate::kagan::ThreadKey;
 use gpui::{
     AnyWindowHandle, Entity, FocusHandle, ScrollHandle, ScrollStrategy, Subscription, Task,
     UniformListScrollHandle, UniformListScrollState,
 };
 use kg_domain::{DiffAnnotation, DiffNote, DiffScope, DiffSide, ThreadId};
 use kg_kit::component::input::{InputState, TextareaState};
+use kg_ui_shared::review::rows::{ReviewRow, SplitRow};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Pane {
     File,
     Files,
 }
-
 pub(in crate::kagan) struct Review {
     pub(in crate::kagan) key: Option<ThreadKey>,
     pub(in crate::kagan) thread: ThreadId,
@@ -64,7 +60,6 @@ pub(in crate::kagan) struct Review {
     pub(super) scroll: ScrollHandle,
     pub(super) list_scroll: UniformListScrollHandle,
 }
-
 impl Review {
     pub(super) fn list_scroll_for(scroll: &ScrollHandle) -> UniformListScrollHandle {
         UniformListScrollHandle(Rc::new(RefCell::new(UniformListScrollState {
@@ -72,7 +67,6 @@ impl Review {
             ..UniformListScrollState::default()
         })))
     }
-
     pub(super) fn scroll_to(&self, row: usize, uniform: bool, top: bool) {
         if uniform {
             self.list_scroll.scroll_to_item(
@@ -90,16 +84,13 @@ impl Review {
         }
     }
 }
-
 #[derive(Default)]
 pub(in crate::kagan) struct Drafts(pub(super) BTreeMap<ThreadId, Notes>);
-
 impl Drafts {
     pub(in crate::kagan) fn prune<'a>(&mut self, live: impl IntoIterator<Item = &'a ThreadId>) {
         let live: std::collections::HashSet<&ThreadId> = live.into_iter().collect();
         self.0.retain(|thread, _| live.contains(thread));
     }
-
     pub(super) fn has_notes(&self, thread: &ThreadId, scope: DiffScope, path: &str) -> bool {
         self.0.get(thread).is_some_and(|notes| {
             notes
@@ -113,7 +104,6 @@ impl Drafts {
         })
     }
 }
-
 #[derive(Default)]
 pub(super) struct Notes {
     pub(super) saved: Vec<DiffNote>,
@@ -121,7 +111,6 @@ pub(super) struct Notes {
     pub(super) pending: Vec<Draft>,
     by_line: HashMap<(DiffScope, DiffSide, u32), HashMap<String, Vec<usize>>>,
 }
-
 impl Notes {
     pub(super) fn add_saved(&mut self, note: DiffNote) {
         let key = (note.scope, note.side, note.end);
@@ -135,7 +124,6 @@ impl Notes {
             .or_default()
             .push(index);
     }
-
     pub(super) fn saved_for(
         &self,
         scope: DiffScope,
@@ -148,7 +136,6 @@ impl Notes {
             .and_then(|paths| paths.get(path))
             .map_or(&[], Vec::as_slice)
     }
-
     pub(super) fn rebuild_index(&mut self) {
         self.by_line.clear();
         for (index, note) in self.saved.iter().enumerate() {
@@ -160,22 +147,18 @@ impl Notes {
                 .push(index);
         }
     }
-
     pub(super) fn clear_saved(&mut self) {
         self.saved.clear();
         self.by_line.clear();
     }
-
     pub(super) fn discard_saved(&mut self) {
         self.discarded = std::mem::take(&mut self.saved);
         self.by_line.clear();
     }
-
     pub(super) fn restore_discarded(&mut self) {
         self.saved.append(&mut self.discarded);
         self.rebuild_index();
     }
-
     pub(super) fn remove_saved(&mut self, index: usize) {
         if index < self.saved.len() {
             self.saved.remove(index);
@@ -183,33 +166,28 @@ impl Notes {
         }
     }
 }
-
 pub(super) struct Draft {
     pub(super) input: gpui::Entity<TextareaState>,
     pub(super) _watch: Subscription,
     pub(super) note: DiffNote,
 }
-
 #[derive(Default)]
 pub(in crate::kagan) struct AgentAnnotations {
     pub(super) by_thread: BTreeMap<ThreadId, ThreadAnnotations>,
     #[cfg(feature = "desktop")]
     pub(super) next: u64,
 }
-
 impl AgentAnnotations {
     pub(in crate::kagan) fn prune<'a>(&mut self, live: impl IntoIterator<Item = &'a ThreadId>) {
         let live: std::collections::HashSet<&ThreadId> = live.into_iter().collect();
         self.by_thread.retain(|thread, _| live.contains(thread));
     }
 }
-
 #[derive(Default)]
 pub(super) struct ThreadAnnotations {
     pub(super) annotations: Vec<DiffAnnotation>,
     pub(super) by_file: HashMap<DiffScope, HashMap<String, FileAnnotations>>,
 }
-
 #[derive(Default)]
 pub(super) struct FileAnnotations {
     pub(super) count: usize,

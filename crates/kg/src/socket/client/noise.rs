@@ -1,16 +1,16 @@
 use std::{
-    collections::VecDeque,
     io::{self, Read, Write},
     net::TcpStream,
     time::Duration,
 };
 
-use kg_protocol::{MAX_FRAME_BYTES, NoiseStream};
+use kg_protocol::NoiseStream;
 
 pub(super) struct NoiseConn {
     stream: NoiseStream<TcpStream>,
     control: TcpStream,
-    incoming: VecDeque<u8>,
+    pending: Vec<u8>,
+    offset: usize,
 }
 
 impl NoiseConn {
@@ -18,7 +18,8 @@ impl NoiseConn {
         Self {
             stream,
             control,
-            incoming: VecDeque::new(),
+            pending: Vec::new(),
+            offset: 0,
         }
     }
 
@@ -29,29 +30,18 @@ impl NoiseConn {
 
 impl Read for NoiseConn {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        loop {
-            if !self.incoming.is_empty() {
-                let count = buf.len().min(self.incoming.len());
-                for slot in buf.iter_mut().take(count) {
-                    *slot = self.incoming.pop_front().unwrap_or(0);
-                }
-                return Ok(count);
-            }
-            let Some(message) = self
-                .stream
-                .read_message(MAX_FRAME_BYTES.saturating_add(2))?
-            else {
+        if self.offset >= self.pending.len() {
+            let Some(line) = self.stream.read_frame_line()? else {
                 return Ok(0);
             };
-            if message.is_empty() {
-                continue;
-            }
-            let missing_newline = message.last() != Some(&b'\n');
-            self.incoming.extend(message);
-            if missing_newline {
-                self.incoming.push_back(b'\n');
-            }
+            self.pending = line.into_bytes();
+            self.offset = 0;
         }
+        let remaining = &self.pending[self.offset..];
+        let count = buf.len().min(remaining.len());
+        buf[..count].copy_from_slice(&remaining[..count]);
+        self.offset += count;
+        Ok(count)
     }
 }
 

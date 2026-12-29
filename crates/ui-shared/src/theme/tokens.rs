@@ -10,7 +10,6 @@ pub mod fixed {
     pub const CHILD_INDENT: f32 = 24.;
     pub const BAR_HEIGHT: f32 = 36.;
     pub const KEY_ROW: f32 = 36.;
-    pub const TRAFFIC_LIGHT_INSET: f32 = 80.;
     pub const PAGE_INSET: f32 = 8.;
     pub const HEADER_HEIGHT: f32 = 36.;
     pub const HEADER_PROJECT: f32 = 240.;

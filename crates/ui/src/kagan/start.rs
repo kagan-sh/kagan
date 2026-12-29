@@ -4,7 +4,7 @@ use crate::kagan::start::state::{
 use gpui::{App, AsyncApp, Context, FocusHandle, Window, actions};
 use kg_domain::{
     EnvironmentOp, EnvironmentStatus, Op, OpError, OpResult, PinnedSetup, ProjectId, ProjectKind,
-    SetupFile, ThreadId, ThreadOp,
+    ThreadId, ThreadOp,
 };
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -15,17 +15,6 @@ use crate::kagan::screen::state::Shown;
 
 pub(super) const NO_AGENT: &str =
     "No agent is installed, so kagan cannot start a thread. Install an agent, then try again.";
-
-fn setup_announcement(setup: &PinnedSetup) -> Option<&'static str> {
-    setup.mode.map(|mode| match mode {
-        SetupFile::Link => ".kagan/setup is a link, so kagan will not run it.",
-        SetupFile::Script => "Runs .kagan/setup in the new worktree before the program starts.",
-    })
-}
-
-fn setup_script(setup: &PinnedSetup) -> Option<(&str, bool)> {
-    (!setup.text.is_empty()).then_some((setup.text.as_str(), setup.truncated))
-}
 
 impl Reuse {
     pub(super) fn of(thread: &ThreadId, cx: &App) -> Option<Self> {

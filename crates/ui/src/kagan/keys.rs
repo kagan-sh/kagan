@@ -19,6 +19,7 @@ use std::time::Duration;
 use super::{settings, sidebar};
 use crate::HostClient;
 use crate::terminal;
+use kg_ui_shared::client::UiClient as _;
 
 const COPY: &str = if cfg!(target_os = "macos") {
     "cmd-c"
@@ -324,7 +325,11 @@ pub(crate) fn install_keys(cx: &mut App) {
 const KEYMAP_POLL: Duration = Duration::from_secs(2);
 
 fn watch_keymap(cx: &mut App) -> Option<Task<()>> {
-    let dir: PathBuf = HostClient::global(cx).data_dir(cx)?;
+    let client = HostClient::global(cx);
+    if client.is_remote() {
+        return None;
+    }
+    let dir: PathBuf = client.data_dir(cx)?;
     let path = keymap_file(&dir);
     Some(cx.spawn(async move |cx| {
         let mut seen = stamp(&path, cx).await;

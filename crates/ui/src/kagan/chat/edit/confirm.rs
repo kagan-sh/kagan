@@ -1,6 +1,5 @@
 use crate::design::note::ComposerNote;
 use crate::design::{SpaceStep, space};
-use crate::kagan::chat::part::model::RowKind;
 use crate::kagan::chat::view::{ChatView, EditTarget};
 use crate::kagan::controls::confirm_footer;
 use crate::ui_observe::UiObserveExt as _;
@@ -12,7 +11,7 @@ use gpui::{
 };
 use kg_domain::{Op, Role, ThreadOp};
 use kg_kit::component::{ActiveTheme as _, v_flex};
-
+use kg_ui_shared::chat::part::model::RowKind;
 impl ChatView {
     pub(super) fn open_confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.editing_loading() {
@@ -96,7 +95,6 @@ impl ChatView {
             })
             .open(window, cx);
     }
-
     fn confirm_sent(
         &mut self,
         action: crate::kagan::PersonAction,
@@ -148,13 +146,11 @@ impl ChatView {
         );
     }
 }
-
 struct ConfirmPrompt {
     replies: Option<String>,
     files: bool,
     waiting: usize,
 }
-
 impl gpui::Render for ConfirmPrompt {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let waiting = (self.waiting > 0).then(|| {

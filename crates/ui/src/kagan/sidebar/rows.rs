@@ -1,6 +1,8 @@
-use crate::kagan::sidebar::marks::{icon_button, icon_command};
+use crate::kagan::sidebar::marks::{
+    icon_button, icon_command, project_menu, row_actions, thread_controls,
+};
 use crate::kagan::sidebar::state::{Event, Kind, PROJECT_ROW, Row, Sidebar};
-use crate::theme::{FOCUS_WIDTH, SpaceStep, TypeScale as _, control_height, fixed, radius, space};
+use crate::theme::{SpaceStep, control_height, fixed, space};
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -16,15 +18,12 @@ use kg_kit::component::{IconName, h_flex};
 
 use super::order::{DragProject, Place};
 
-use crate::design::{IconButton, Row as DesignRow};
+use crate::design::IconButton;
 use crate::kagan::controls::{control, tip};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-use super::marks::{
-    project_menu, project_text_ids, row_actions, row_marks, row_text, row_tip, thread_controls,
-    thread_indent,
-};
+use kg_ui_shared::thread_list::view::{row_tip, thread_indent};
 
 pub(super) fn project_line(
     row: &Row,
@@ -330,7 +329,7 @@ pub(super) fn row_line(
         Kind::Thread { id, .. } => sidebar.menu_for(id),
         Kind::Project { .. } => None,
     };
-    let face = row_face(row, id, focus, focused, inset, popup, cx);
+    let face = row_face(row, id, focus, focused, inset, popup.as_ref(), cx);
     let line = div().w_full();
     if let Some(depth) = thread_indent(&row.kind) {
         line.pl(px(depth)).child(
@@ -351,75 +350,24 @@ pub(super) fn row_face(
     focus: FocusHandle,
     focused: bool,
     inset: bool,
-    popup: Option<Entity<PopupMenu>>,
+    popup: Option<&Entity<PopupMenu>>,
     cx: &mut Context<Sidebar>,
 ) -> AnyElement {
     let kind = &row.kind;
-    let project = matches!(kind, Kind::Project { .. });
-    let name = match kind {
-        Kind::Project { name, .. } => name.clone(),
-        Kind::Thread { .. } => row.label.clone(),
-    };
-    let detail = row.detail.clone();
-    let tip = row_tip(row);
-    let (state, mark, pin) = row_marks(kind, cx);
-    let (name_id, suffix_id) = project_text_ids(kind, detail.is_some());
-    let height = if project {
-        control_height(cx)
-    } else {
-        crate::kagan::layout::presets::thread_row_height(cx)
-    };
-    if project {
-        let face = div()
-            .id(ElementId::Name(id.into()))
-            .group("thread-row")
-            .h(px(height))
-            .w_full()
-            .min_h(px(height))
-            .max_h(px(height))
-            .flex_shrink_0()
-            .when(inset, |line| {
-                line.px(px(space(SpaceStep::Sm, cx) - FOCUS_WIDTH))
-            })
-            .gap(px(
-                space(SpaceStep::Sm, cx) - if inset { 0. } else { FOCUS_WIDTH }
-            ))
-            .flex()
-            .items_center()
-            .rounded(px(radius(cx)))
-            .type_caption(cx)
-            .text_color(cx.theme().muted_foreground)
-            .border(px(FOCUS_WIDTH))
-            .border_color(cx.theme().transparent)
-            .focus_visible(|line| line.border_color(cx.theme().ring))
-            .when(row.selected, |line| line.bg(cx.theme().sidebar_accent))
-            .when(mark.is_none() && inset, |line| {
-                line.child(div().w(px(fixed::MARK_SLOT)).flex_shrink_0())
-            })
-            .when_some(mark, gpui::ParentElement::child)
-            .child(row_text(name, detail, name_id, suffix_id, cx))
-            .when_some(pin, gpui::ParentElement::child);
-        return row_interaction(face, row, focus, state, tip, cx);
-    }
-    let title = h_flex()
-        .flex_1()
-        .min_w_0()
-        .child(row_text(name, detail, name_id, suffix_id, cx))
-        .when_some(pin, gpui::ParentElement::child);
-    let mut line = DesignRow::new(id, title)
-        .selected(row.selected)
-        .focused(focused || popup.is_some());
-    if let Some(mark) = mark {
-        line = line.leading(mark);
-    }
-    if let Some(action) = thread_controls(kind, popup, cx) {
-        line = line.trailing(action);
-    }
-    let face = line
-        .build(cx)
-        .type_body(cx)
-        .when(row.selected, kg_kit::component::StyledExt::font_medium);
-    row_interaction(face, row, focus, state, tip, cx)
+    let trailing = thread_controls(kind, popup.cloned(), cx);
+    let client = crate::HostClient::global(cx);
+    let (face, state) = kg_ui_shared::thread_list::view::row_face(
+        kg_ui_shared::thread_list::view::RowFace {
+            row,
+            id,
+            focused: focused || popup.is_some(),
+            inset,
+            trailing,
+            client: &client,
+        },
+        cx,
+    );
+    row_interaction(face, row, focus, state, row_tip(row), cx)
 }
 
 fn row_interaction<E>(

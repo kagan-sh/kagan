@@ -1,5 +1,12 @@
+use super::card::card;
+use crate::design::{SpaceStep, control_height, popover::PopoverTrigger, radius, space};
+use crate::kagan::chat::option_menu::state::{Menu, place};
 use crate::kagan::chat::thread_option;
 use crate::kagan::chat::thread_option::{EFFORT, MODEL};
+use crate::kagan::chat::view::{ActivePopover, ChatView, Handoff};
+use crate::theme::TypeScale as _;
+use crate::ui_observe::UiObserveExt as _;
+use crate::ui_registry::Facts;
 use gpui::{
     Anchor, AnyElement, App, Bounds, Context, InteractiveElement as _, IntoElement, KeyDownEvent,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, point, px,
@@ -9,16 +16,7 @@ use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::popover::Popover;
 use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{Icon, Sizable as _, h_flex};
-
-use super::card::card;
-use crate::design::{SpaceStep, control_height, popover::PopoverTrigger, radius, space};
-use crate::kagan::chat::chip::interactive_chip;
-use crate::kagan::chat::option_menu::state::{Menu, place};
-use crate::kagan::chat::view::{ActivePopover, ChatView, Handoff};
-use crate::theme::TypeScale as _;
-use crate::ui_observe::UiObserveExt as _;
-use crate::ui_registry::Facts;
-
+use kg_ui_shared::chat::chip::interactive_chip;
 fn headline(
     primary: &ThreadOption,
     rest: &[&ThreadOption],
@@ -47,7 +45,6 @@ fn headline(
     tip = format!("{tip}. Opens every option the agent offers.");
     (value, effort, name, shown, tip)
 }
-
 fn chip_label(
     primary: &ThreadOption,
     value: &ThreadOptionValue,
@@ -85,7 +82,6 @@ fn chip_label(
         }))
         .into_any_element()
 }
-
 fn handoff_headline(
     handoff: &Handoff,
 ) -> (
@@ -108,7 +104,6 @@ fn handoff_headline(
     );
     (value, None, name, shown, tip)
 }
-
 fn handoff_label(handoff: &Handoff, cx: &App) -> AnyElement {
     let text = handoff.model.as_ref().map_or_else(
         || format!("{} · Default", handoff.provider_label),
@@ -129,7 +124,6 @@ fn handoff_label(handoff: &Handoff, cx: &App) -> AnyElement {
         )
         .into_any_element()
 }
-
 fn no_model_headline(
     who: &str,
 ) -> (
@@ -151,7 +145,6 @@ fn no_model_headline(
         format!("Opens every option the agent offers. {who}."),
     )
 }
-
 fn no_model_label(shown: &str, cx: &App) -> AnyElement {
     h_flex()
         .min_w_0()
@@ -172,7 +165,6 @@ fn no_model_label(shown: &str, cx: &App) -> AnyElement {
         )
         .into_any_element()
 }
-
 pub(in crate::kagan::chat) fn model_chip(
     view: &ChatView,
     rest: &[&ThreadOption],

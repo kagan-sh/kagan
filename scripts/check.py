@@ -1670,7 +1670,7 @@ def cmd_crate_boundaries(root, out, err):
         "kg-test-macro": set(),
     }
     expected_dev = {
-        "kg": {"kg-client", "kg-core", "kg-ui"},
+        "kg": {"kg-client", "kg-core", "kg-plugins", "kg-ui"},
         "kg-client": set(),
         "kg-ui": {"kg-core", "kg-plugins", "kg-store", "kg-kit", "kg-ui-shared"},
         "kg-ui-shared": set(),
@@ -2301,7 +2301,10 @@ def cmd_pr_body(root, out, err, body_text, env):
     )
     if env.get("UI_CHANGED") == "1":
         screens = next((line for line in lines if re.match(r"^Screens:", line)), "")
-        if not re.match(r"^Screens:\s*\S", screens):
+        none_match = re.match(r"^Screens:\s*none,\s*\S", screens)
+        if none_match:
+            pass
+        elif not re.match(r"^Screens:\s*\S", screens):
             errors.append(
                 'a user-facing UI change needs a "Screens: <scene>" line from sh scripts/smoke.sh --scene'
             )
@@ -2322,20 +2325,21 @@ def cmd_pr_body(root, out, err, body_text, env):
                     "browser and chat page pixels are skipped offscreen; say "
                     '"skipped" on the Screens line so a skipped proof is not counted as proven'
                 )
-        urls = embedded_image_urls(body)
-        valid_urls = [url for url in urls if is_github_attachment_url(url)]
-        if not urls or not valid_urls:
-            errors.append(
-                "a user-facing UI change needs an embedded screenshot in the PR body: "
-                "add ![after](https://github.com/user-attachments/assets/...) or "
-                '<img src="https://github.com/user-attachments/assets/..."> '
-                "(GitHub attachment hosts only; local paths do not render on GitHub)"
-            )
-        for url in valid_urls:
-            if screenshot_in_git_log(root, screenshot_key(url)):
+        if not none_match:
+            urls = embedded_image_urls(body)
+            valid_urls = [url for url in urls if is_github_attachment_url(url)]
+            if not urls or not valid_urls:
                 errors.append(
-                    f"screenshot URL already appears in git log: {url}; attach a fresh capture"
+                    "a user-facing UI change needs an embedded screenshot in the PR body: "
+                    "add ![after](https://github.com/user-attachments/assets/...) or "
+                    '<img src="https://github.com/user-attachments/assets/..."> '
+                    "(GitHub attachment hosts only; local paths do not render on GitHub)"
                 )
+            for url in valid_urls:
+                if screenshot_in_git_log(root, screenshot_key(url)):
+                    errors.append(
+                        f"screenshot URL already appears in git log: {url}; attach a fresh capture"
+                    )
     if errors:
         for error in errors:
             err.write(f"pr-body-check: {error}\n")
@@ -2978,6 +2982,16 @@ def cmd_selftest(root, out, err):
     check("pr-body multiple cost lines", rc == 0, log)
     rc, log = pr("## What\nChanged.\n\n## Why\nBecause.\n", {"UI_CHANGED": "1"})
     check("pr-body screens", rc == 1 and "Screens:" in log, log)
+    rc, log = pr(
+        "## What\nChanged.\n\n## Why\nBecause.\n\n## Notes\nScreens: none, internal refactor\n",
+        {"UI_CHANGED": "1"},
+    )
+    check("pr-body screens none with reason", rc == 0, log)
+    rc, log = pr(
+        "## What\nChanged.\n\n## Why\nBecause.\n\n## Notes\nScreens: none\n",
+        {"UI_CHANGED": "1"},
+    )
+    check("pr-body screens none needs reason", rc == 1, log)
     ui = "## What\nChanged.\n\n## Why\nBecause.\n\n## Notes\nScreens: threads\n"
     rc, log = pr(ui, {"UI_CHANGED": "1"})
     check("pr-body ui needs screenshot", rc == 1 and "embedded screenshot" in log, log)

@@ -14,7 +14,6 @@ mod dispatch;
 mod end;
 mod environment;
 mod host;
-pub mod http;
 mod instructions;
 pub mod keymap;
 pub mod keys;
@@ -65,6 +64,7 @@ pub use runtime::{OrderedRuntime, Runtime, RuntimeTask, RuntimeTimer, tokio_runt
 pub use runtime::{TestExecutor, TestHandle, TestOutcome};
 #[cfg(any(test, feature = "test"))]
 pub use settings::preference_help_keys;
+pub use settings::validate_preference;
 #[cfg(any(test, feature = "test"))]
 pub use skill::bundled_skills;
 pub use skill::{hash_tree, parse_skill};

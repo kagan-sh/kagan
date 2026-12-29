@@ -28,11 +28,6 @@ impl CursorBlink {
         }
     }
 
-    pub const fn with_idle_timeout(mut self, timeout: Duration) -> Self {
-        self.idle_timeout = Some(timeout);
-        self
-    }
-
     pub fn interval(&self) -> Option<Duration> {
         (!self.interval.is_zero()).then_some(self.interval)
     }

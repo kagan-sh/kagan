@@ -979,10 +979,12 @@ use kg_protocol::{
     encode_line,
 };
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-use kg_protocol::{FrameReader, MAX_FRAME_BYTES, NoiseHandshake};
+use kg_protocol::{
+    FrameReader, MAX_FRAME_BYTES, NoiseHandshake, read_handshake_frame, write_handshake_frame,
+};
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-use crate::socket::v1::transport::{Transport, read_frame_async, write_frame_async};
+use crate::socket::v1::transport::Transport;
 use crate::socket::v1::{Host, HostSnapshot};
 use crate::socket::{
     host_listener::{bind_loopback, serve_loopback},
@@ -1082,6 +1084,7 @@ impl Host for TestHost {
         _op: Op,
         _gone: &async_channel::Receiver<()>,
         _waiting: &mut dyn FnMut(&str),
+        _remote: bool,
     ) -> Result<OpResult, OpError> {
         let call = self.calls.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
         if call == 0 {
@@ -1143,6 +1146,7 @@ impl Host for WaitingHost {
         _op: Op,
         _gone: &async_channel::Receiver<()>,
         waiting: &mut dyn FnMut(&str),
+        _remote: bool,
     ) -> Result<OpResult, OpError> {
         waiting("Approve deleting the build folder?");
         if let Some(asked) = kg_process::lock(&self.asked).take() {
@@ -1356,9 +1360,8 @@ fn v1_subscribe_caps_topics_per_session() {
         topics,
         since_seq: None,
     });
-    let HostFrame::Snapshot { .. } = client.frame() else {
-        panic!("expected a snapshot at the topic cap");
-    };
+    client.send(&ClientFrame::Ping { seq: 1 });
+    assert_eq!(client.frame(), HostFrame::Pong { seq: 1 });
     client.send(&ClientFrame::Subscribe {
         topics: vec![Topic::Workspace],
         since_seq: None,
@@ -1905,6 +1908,7 @@ fn twenty_concurrent_socket_sessions_add_at_most_one_os_thread() {
             worker.await;
         }
     });
+    std::thread::sleep(std::time::Duration::from_millis(50));
     let before = os_thread_count();
     let clients = token.clone();
     futures::executor::block_on(runtime.spawn(async move {
@@ -1949,13 +1953,13 @@ async fn connect_noise_session(
     let device = SigningKeypair::generate();
     let mut handshake = NoiseHandshake::connect_xx(&device)?;
     let first = handshake.write_message()?;
-    write_frame_async(&mut stream, &first).await?;
-    let second = read_frame_async(&mut stream).await?.ok_or_else(|| {
+    write_handshake_frame(&mut stream, &first).await?;
+    let second = read_handshake_frame(&mut stream).await?.ok_or_else(|| {
         std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "handshake closed")
     })?;
     handshake.read_message(&second)?;
     let third = handshake.write_message()?;
-    write_frame_async(&mut stream, &third).await?;
+    write_handshake_frame(&mut stream, &third).await?;
     let session = handshake.into_session()?;
     let mut transport = Transport::noise(stream, session, false);
     transport

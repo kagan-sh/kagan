@@ -1,14 +1,8 @@
-use std::{
-    cell::Cell,
-    path::{Path, PathBuf},
-    rc::Rc,
-    time::Duration,
-};
+use std::{cell::Cell, rc::Rc};
 
 use gpui::{
-    AnyWindowHandle, App, AppContext as _, AsyncApp, BackgroundExecutor, Bounds, Hitbox,
-    HitboxBehavior, MouseDownEvent, Pixels, PlatformInput, Point, Task, Window,
-    WindowCompositionSurface,
+    AnyWindowHandle, App, AsyncApp, BackgroundExecutor, Bounds, Hitbox, HitboxBehavior,
+    MouseDownEvent, Pixels, PlatformInput, Point, Task, Window, WindowCompositionSurface,
 };
 
 mod capture;
@@ -41,7 +35,6 @@ pub(crate) struct Platform {
     pointer_buttons: Rc<Cell<u8>>,
     window: AnyWindowHandle,
     cx: AsyncApp,
-    user_data: Option<PathBuf>,
     executor: BackgroundExecutor,
 }
 
@@ -90,7 +83,6 @@ impl Platform {
                 pointer_layer: Cell::new(None),
                 window: window.window_handle(),
                 cx: async_cx,
-                user_data: None,
                 executor: cx.background_executor().clone(),
             };
             platform.forward(raw.clone(), window)?;
@@ -112,18 +104,8 @@ impl Platform {
         }
     }
 
-    pub(crate) fn load_html(&mut self, html: &str) {
-        if let Err(error) = self.raw.load_html(html) {
-            crate::log::error(format_args!("the page could not load: {error}"));
-        }
-    }
-
     pub(crate) fn set_theme(&self, theme: Theme) -> Result<(), Error> {
         self.raw.set_theme(theme)
-    }
-
-    pub(crate) fn set_zoom(&self, zoom: f64) -> Result<(), Error> {
-        self.raw.set_zoom(zoom)
     }
 
     pub(crate) fn set_visible(&self, visible: bool) -> Result<(), Error> {
@@ -193,10 +175,6 @@ impl Platform {
 
     pub(crate) fn quiet_dialogs(&self) -> Result<(), Error> {
         self.raw.quiet_dialogs()
-    }
-
-    pub(crate) fn remove_user_data_when_closed(&mut self, path: PathBuf) {
-        self.user_data = Some(path);
     }
 
     fn place(&self, bounds: Bounds<Pixels>, scale: f32) -> Result<(), Error> {
@@ -288,27 +266,10 @@ impl Platform {
         let raw = Rc::clone(&self.raw);
         let window = self.window;
         let cx = self.cx.clone();
-        let user_data = self.user_data.take();
         cx.clone()
             .spawn(async move |cx| {
-                let exited = user_data
-                    .as_ref()
-                    .and_then(|_| raw.browser_process_exited().ok());
                 crate::composition::remove_surface_when_free(window, cx, surface_id).await;
                 drop(raw);
-                if let Some(path) = user_data {
-                    if let Some((rx, env)) = exited {
-                        cx.background_spawn(async move {
-                            let _ = rx.recv_timeout(Duration::from_secs(5));
-                        })
-                        .await;
-                        drop(env);
-                    }
-                    cx.background_spawn(async move {
-                        remove_user_data(&path);
-                    })
-                    .detach();
-                }
             })
             .detach();
     }
@@ -337,18 +298,4 @@ fn composed_visual(handle: Box<dyn std::any::Any>) -> Result<windows::core::IUnk
         .downcast::<windows::core::IUnknown>()
         .map(|keep| *keep)
         .map_err(|_| Error::io("native surface is not a DirectComposition visual"))
-}
-
-fn remove_user_data(path: &Path) {
-    for _ in 0..40 {
-        match std::fs::remove_dir_all(path) {
-            Ok(()) => return,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
-            Err(_) => std::thread::sleep(Duration::from_millis(50)),
-        }
-    }
-    crate::log::error(format_args!(
-        "could not remove WebView2 data at {}",
-        path.display()
-    ));
 }

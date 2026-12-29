@@ -21,26 +21,7 @@ use crate::theme::{TypeScale as _, fixed};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 
-pub(super) fn state_mark(
-    id: String,
-    icon: kg_kit::icons::IconName,
-    label: &'static str,
-    cx: &App,
-) -> AnyElement {
-    div()
-        .id(ElementId::Name(id.into()))
-        .size(px(fixed::MARK_SLOT))
-        .flex()
-        .flex_shrink_0()
-        .justify_center()
-        .items_center()
-        .ui_container()
-        .aria_label(label)
-        .tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
-        .text_color(cx.theme().muted_foreground)
-        .child(kg_kit::component::Icon::new(icon).small())
-        .into_any_element()
-}
+pub(super) use kg_ui_shared::thread_list::view::state_mark;
 
 pub(super) fn anchored_card(card: impl IntoElement + 'static, cx: &App) -> AnyElement {
     div()

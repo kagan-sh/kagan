@@ -1,11 +1,8 @@
-use std::path::Path;
-use std::time::Duration;
-
+use crate::chat::part::model::{ToolRow, ToolStage};
 use kg_domain::{Timestamp, ToolCall, ToolKind, ToolStatus, WorkKind};
 use kg_kit::icons::IconName;
-
-use crate::chat::part::model::{ToolRow, ToolStage};
-
+use std::path::Path;
+use std::time::Duration;
 #[must_use]
 pub fn icon(kind: &WorkKind) -> IconName {
     match kind {
@@ -22,11 +19,9 @@ pub fn icon(kind: &WorkKind) -> IconName {
         WorkKind::Other => IconName::Wrench,
     }
 }
-
 const A_TOOL: &str = "a tool";
 const NAME: usize = 28;
 const BADGE: usize = 14;
-
 #[must_use]
 pub fn label(kind: &WorkKind, call: &ToolCall, stage: ToolStage) -> String {
     let word = match kind {
@@ -83,7 +78,6 @@ pub fn label(kind: &WorkKind, call: &ToolCall, stage: ToolStage) -> String {
     };
     word.to_owned()
 }
-
 #[must_use]
 pub fn name(kind: &WorkKind, call: &ToolCall) -> Option<String> {
     match kind {
@@ -92,7 +86,6 @@ pub fn name(kind: &WorkKind, call: &ToolCall) -> Option<String> {
         _ => None,
     }
 }
-
 #[must_use]
 pub fn badge(kind: &WorkKind) -> Option<String> {
     match kind {
@@ -101,7 +94,6 @@ pub fn badge(kind: &WorkKind) -> Option<String> {
         _ => None,
     }
 }
-
 #[must_use]
 pub fn mono_title(kind: &WorkKind) -> bool {
     match kind {
@@ -116,24 +108,20 @@ pub fn mono_title(kind: &WorkKind) -> bool {
         WorkKind::Think | WorkKind::Skill { .. } | WorkKind::Other => false,
     }
 }
-
 fn probe<'a>(call: &'a ToolCall, keys: &[&str]) -> Option<&'a str> {
     keys.iter()
         .find_map(|key| call.input.as_ref()?.get(*key)?.as_str())
 }
-
 #[must_use]
 pub fn command(call: &ToolCall) -> Option<&str> {
     probe(call, &["command", "cmd"])
 }
-
 #[must_use]
 pub fn from_folder(path: &str, folder: Option<&Path>) -> String {
     folder
         .and_then(|folder| Path::new(path).strip_prefix(folder).ok())
         .map_or_else(|| path.to_owned(), |rest| rest.display().to_string())
 }
-
 pub fn title(kind: &WorkKind, call: &ToolCall, folder: Option<&Path>) -> Option<String> {
     let named = match kind {
         WorkKind::Read => probe(call, &["file_path", "path"]).map(str::to_owned),
@@ -155,7 +143,6 @@ pub fn title(kind: &WorkKind, call: &ToolCall, folder: Option<&Path>) -> Option<
         .filter(|title| Some(title.as_str()) != call.name.as_deref())
         .map(|title| one_line(&title))
 }
-
 fn action(kind: &WorkKind) -> Option<&'static str> {
     match kind {
         WorkKind::Read => Some("Read"),
@@ -170,7 +157,6 @@ fn action(kind: &WorkKind) -> Option<&'static str> {
         WorkKind::Mcp { .. } | WorkKind::Other => None,
     }
 }
-
 #[must_use]
 pub fn leads_with_verb(title: &str, kind: &WorkKind) -> bool {
     let Some(action) = action(kind) else {
@@ -181,12 +167,10 @@ pub fn leads_with_verb(title: &str, kind: &WorkKind) -> bool {
         .next()
         .is_some_and(|word| word.eq_ignore_ascii_case(action))
 }
-
 #[must_use]
 pub fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
-
 pub fn meta(kind: &WorkKind, tool: &ToolRow, now: Option<Timestamp>) -> Option<String> {
     let span = tool.span(now).map(span_text);
     let outcome = match kind {
@@ -210,7 +194,6 @@ pub fn meta(kind: &WorkKind, tool: &ToolRow, now: Option<Timestamp>) -> Option<S
         (span, outcome) => outcome.or(span),
     }
 }
-
 pub fn mcp_items(call: &ToolCall) -> Option<usize> {
     if !matches!(of(call), WorkKind::Mcp { .. }) {
         return None;
@@ -227,7 +210,6 @@ pub fn mcp_items(call: &ToolCall) -> Option<usize> {
     };
     list.map(<[serde_json::Value]>::len)
 }
-
 #[must_use]
 pub fn lines(call: &ToolCall) -> Option<usize> {
     if call.kind != Some(ToolKind::Read) {
@@ -237,7 +219,6 @@ pub fn lines(call: &ToolCall) -> Option<usize> {
         .as_deref()
         .map(|output| unfenced(output).lines().count())
 }
-
 #[must_use]
 pub fn has_body(kind: &WorkKind, tool: &ToolRow) -> bool {
     match kind {
@@ -245,7 +226,6 @@ pub fn has_body(kind: &WorkKind, tool: &ToolRow) -> bool {
         _ => tool.call.input.is_some() || tool.call.output.is_some(),
     }
 }
-
 #[must_use]
 pub fn of(call: &ToolCall) -> WorkKind {
     WorkKind::of(
@@ -255,12 +235,10 @@ pub fn of(call: &ToolCall) -> WorkKind {
         call.input.as_ref(),
     )
 }
-
 #[must_use]
 pub fn title_of(tool: &ToolRow, folder: Option<&Path>) -> Option<String> {
     title(&of(&tool.call), &tool.call, folder)
 }
-
 #[must_use]
 pub fn step(call: &ToolCall, folder: Option<&Path>) -> (String, Option<String>) {
     let kind = of(call);
@@ -269,7 +247,6 @@ pub fn step(call: &ToolCall, folder: Option<&Path>) -> (String, Option<String>) 
         title(&kind, call, folder),
     )
 }
-
 #[must_use]
 pub fn stage_of(status: Option<ToolStatus>) -> ToolStage {
     match status {
@@ -278,12 +255,10 @@ pub fn stage_of(status: Option<ToolStatus>) -> ToolStage {
         _ => ToolStage::Settled,
     }
 }
-
 #[must_use]
 pub fn pick(done: bool, done_word: &'static str, now_word: &'static str) -> &'static str {
     if done { done_word } else { now_word }
 }
-
 #[must_use]
 pub fn tell(
     stage: ToolStage,
@@ -297,7 +272,6 @@ pub fn tell(
         ToolStage::Settled => done_word,
     }
 }
-
 #[must_use]
 pub fn unfenced(output: &str) -> &str {
     let text = output.trim();
@@ -316,7 +290,6 @@ pub fn unfenced(output: &str) -> &str {
         _ => body,
     }
 }
-
 #[must_use]
 pub fn cut(text: &str, max: usize) -> String {
     if text.chars().count() <= max {
@@ -339,7 +312,6 @@ pub fn cut(text: &str, max: usize) -> String {
     }
     format!("{}…", text[..end].trim_end())
 }
-
 #[must_use]
 pub fn span_text(span: Duration) -> String {
     let secs = span.as_secs().max(1);
@@ -349,7 +321,6 @@ pub fn span_text(span: Duration) -> String {
         format!("{secs} s")
     }
 }
-
 fn exit_word(output: &str) -> Option<String> {
     let line = unfenced(output)
         .lines()
@@ -372,17 +343,14 @@ fn exit_word(output: &str) -> Option<String> {
     }
     None
 }
-
 #[must_use]
 pub fn plural(count: usize, one: &'static str, many: &'static str) -> &'static str {
     if count == 1 { one } else { many }
 }
-
 #[must_use]
 pub fn span_of(from: Timestamp, to: Timestamp) -> Duration {
     Duration::from_millis(u64::try_from(to.0.saturating_sub(from.0).max(0)).unwrap_or(0))
 }
-
 #[cfg(test)]
 #[path = "kind_test.rs"]
 mod tests;

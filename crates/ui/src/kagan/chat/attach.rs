@@ -1,10 +1,15 @@
+use crate::design::popover::PopoverTrigger;
+use crate::design::{
+    self, SpaceStep, control_height, fixed, geometry::composer as geo, note::ComposerNote, radius,
+    space,
+};
 use crate::kagan::actions::CHAT_MENU;
-use crate::kagan::chat::part::model::Staged;
 use crate::kagan::chat::view::{ActivePopover, ChatView, ComposerMenu, PickComposerRow};
+use crate::kagan::controls::reported;
 use crate::kagan::main_window;
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
-
+use crate::theme::{TypeScale as _, row_height};
+use crate::ui_observe::UiObserveExt as _;
+use crate::ui_registry::Facts;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, AnyElement, App, AppContext as _, ClipboardEntry, Context, ElementId, ExternalPaths,
@@ -19,19 +24,11 @@ use kg_kit::component::popover::Popover;
 use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use kg_kit::icons::IconName;
-
-use crate::design::popover::PopoverTrigger;
-use crate::design::{
-    self, SpaceStep, control_height, fixed, geometry::composer as geo, note::ComposerNote, radius,
-    space,
-};
-use crate::kagan::chat::chip::interactive_chip;
-use crate::kagan::chat::composer::state::Shown;
-use crate::kagan::controls::reported;
-use crate::theme::{TypeScale as _, row_height};
-use crate::ui_observe::UiObserveExt as _;
-use crate::ui_registry::Facts;
-
+use kg_ui_shared::chat::chip::interactive_chip;
+use kg_ui_shared::chat::composer::Shown;
+use kg_ui_shared::chat::part::model::Staged;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 pub(super) fn plus(
     view: &mut ChatView,
     shown: &Shown,
@@ -99,14 +96,12 @@ pub(super) fn plus(
         .into_any_element(),
     )
 }
-
 fn pick_attachments(weak: &WeakEntity<ChatView>, window: &mut Window, cx: &mut App) {
     _ = weak.update(cx, |this, cx| {
         this.close_composer_menu(cx);
         this.pick_attachments(window, cx);
     });
 }
-
 fn attach_menu(
     weak: &WeakEntity<ChatView>,
     row: &FocusHandle,
@@ -180,7 +175,6 @@ fn attach_menu(
     .ui_container()
     .into_any_element()
 }
-
 pub(super) fn row(
     view: &mut ChatView,
     window: &mut Window,
@@ -201,7 +195,6 @@ pub(super) fn row(
     }
     Some(list.into_any_element())
 }
-
 fn staged_card(
     staged: &Staged,
     remove: Option<usize>,
@@ -277,7 +270,6 @@ fn staged_card(
     }
     card.child(chip).into_any_element()
 }
-
 // Click fires inside window's update, so it reads the front entity rather than reopening.
 fn preview_file(path: String, window: &mut Window, cx: &mut App) {
     let Some((_, kagan)) = main_window::front(cx) else {
@@ -287,21 +279,16 @@ fn preview_file(path: String, window: &mut Window, cx: &mut App) {
         kagan.show_preview(None, path, window, cx);
     });
 }
-
 fn tile_height(cx: &App) -> f32 {
     row_height(cx) * 2.
 }
-
 fn tile_width(cx: &App) -> f32 {
     tile_height(cx) + space(SpaceStep::Lg, cx)
 }
-
 fn file_height(cx: &App) -> f32 {
     control_height(cx) + space(SpaceStep::Lg, cx)
 }
-
 type Card = crate::ui_registry::Observed<gpui::Stateful<gpui::Div>>;
-
 fn card_body(
     staged: &Staged,
     name: &str,
@@ -320,7 +307,6 @@ fn card_body(
     }
     file_card(name, &size, id, tip, open, facts, cx)
 }
-
 fn tile(id: &str, cx: &App) -> gpui::Stateful<gpui::Div> {
     div()
         .id(ElementId::Name(id.into()))
@@ -332,7 +318,6 @@ fn tile(id: &str, cx: &App) -> gpui::Stateful<gpui::Div> {
         .border_1()
         .border_color(cx.theme().border)
 }
-
 fn with_preview(
     card: gpui::Stateful<gpui::Div>,
     tip: String,
@@ -346,7 +331,6 @@ fn with_preview(
     .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
     .ui_observe_as(facts)
 }
-
 fn image_card(
     image: &ImageSource,
     id: &str,
@@ -361,7 +345,6 @@ fn image_card(
             .object_fit(gpui::ObjectFit::Cover),
     )
 }
-
 // Kagan has no video decoder, so a video gets the tile place with a play mark and its name and
 // size, rather than a frame it cannot draw.
 fn video_card(
@@ -424,7 +407,6 @@ fn video_card(
             ),
     )
 }
-
 fn file_card(
     name: &str,
     size: &str,
@@ -476,7 +458,6 @@ fn file_card(
                 ),
         )
 }
-
 pub(super) fn sent(attachments: &[&Staged], cx: &mut App) -> Option<AnyElement> {
     if attachments.is_empty() {
         return None;
@@ -507,7 +488,6 @@ pub(super) fn sent(attachments: &[&Staged], cx: &mut App) -> Option<AnyElement> 
     }
     Some(list.into_any_element())
 }
-
 impl ChatView {
     pub(super) fn pick_attachments(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.notice = None;
@@ -531,7 +511,6 @@ impl ChatView {
         })
         .detach();
     }
-
     pub(crate) fn attach_paths(
         &mut self,
         paths: Vec<PathBuf>,
@@ -548,6 +527,7 @@ impl ChatView {
         }
         self.notice = None;
         cx.notify();
+        let remote = kg_ui_shared::client::UiClient::is_remote(&crate::HostClient::global(cx));
         let read = cx.background_spawn(async move {
             let mut staged = Vec::new();
             let mut refused = None;
@@ -556,7 +536,7 @@ impl ChatView {
                     refused = Some(format!("A message carries up to {ATTACHMENT_LIMIT} files."));
                     break;
                 }
-                match stage(&path) {
+                match stage(&path, remote) {
                     Ok(item) => staged.push(item),
                     Err(reason) => refused = Some(reason),
                 }
@@ -586,7 +566,6 @@ impl ChatView {
         })
         .detach();
     }
-
     pub(super) fn attach_image(&mut self, image: &Image, cx: &mut Context<Self>) {
         if self.attachments.len() >= ATTACHMENT_LIMIT {
             self.notice = Some(ComposerNote::needs(format!(
@@ -630,7 +609,6 @@ impl ChatView {
         self.keep_draft(cx);
         cx.notify();
     }
-
     pub(super) fn remove_attachment(&mut self, index: usize, cx: &mut Context<Self>) {
         if index < self.attachments.len() {
             self.attachments.remove(index);
@@ -639,7 +617,6 @@ impl ChatView {
             cx.notify();
         }
     }
-
     // Run before textarea paste so files, images and thread ids land where they belong.
     pub(super) fn paste_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(clipboard) = cx.read_from_clipboard() else {
@@ -679,24 +656,20 @@ impl ChatView {
         }
         cx.stop_propagation();
     }
-
     pub(super) fn attachments(&self) -> Vec<Attachment> {
         self.attachments
             .iter()
             .map(|staged| staged.attachment.clone())
             .collect()
     }
-
     pub(super) fn clear_attachments(&mut self, cx: &mut Context<Self>) {
         self.attachments.clear();
         self.keep_draft(cx);
     }
-
     fn keep_draft(&mut self, cx: &mut Context<Self>) {
         let text = self.draft(cx);
         super::draft::keep(&self.thread, text, self.attachments(), cx);
     }
-
     pub(super) fn take_drop(
         &mut self,
         paths: &ExternalPaths,
@@ -709,12 +682,11 @@ impl ChatView {
         }
     }
 }
-
 #[expect(
     clippy::disallowed_methods,
     reason = "desktop client-local attachment staging reads the chosen file's metadata"
 )]
-fn stage(path: &Path) -> Result<Attachment, String> {
+fn stage(path: &Path, remote: bool) -> Result<Attachment, String> {
     // The box reads this file now and the prompt reads it later from another folder, so the path
     // an attachment carries is absolute from the start.
     let path = std::path::absolute(path).map_err(|error| format!("{}: {error}", path.display()))?;
@@ -736,6 +708,25 @@ fn stage(path: &Path) -> Result<Attachment, String> {
         ));
     }
     Ok(match image_kind(&path) {
+        Some(format) if remote => {
+            let bytes =
+                std::fs::read(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+            if bytes.len() as u64 > ATTACHMENT_MAX_BYTES {
+                return Err(format!(
+                    "{name} is {}; the limit is {} MB per file.",
+                    kg_core::human_size(bytes.len() as u64),
+                    ATTACHMENT_MAX_BYTES >> 20
+                ));
+            }
+            let size = bytes.len() as u64;
+            Attachment::Image {
+                name,
+                mime_type: mime_of(format).into(),
+                data: kg_domain::base64::encode(&bytes),
+                uri: None,
+                size,
+            }
+        }
         Some(format) => Attachment::Image {
             name,
             mime_type: mime_of(format).into(),
@@ -743,6 +734,11 @@ fn stage(path: &Path) -> Result<Attachment, String> {
             uri: Some(path.display().to_string()),
             size: metadata.len(),
         },
+        None if remote => {
+            return Err(format!(
+                "{name} is not an image; a remote host only accepts image attachments."
+            ));
+        }
         None => Attachment::File {
             name,
             uri: path.display().to_string(),
@@ -751,7 +747,6 @@ fn stage(path: &Path) -> Result<Attachment, String> {
         },
     })
 }
-
 fn image_kind(path: &Path) -> Option<ImageFormat> {
     Some(match extension(path).as_str() {
         "png" => ImageFormat::Png,
@@ -766,7 +761,6 @@ fn image_kind(path: &Path) -> Option<ImageFormat> {
         _ => return None,
     })
 }
-
 fn mime_of(format: ImageFormat) -> &'static str {
     match format {
         ImageFormat::Png => "image/png",
@@ -780,7 +774,6 @@ fn mime_of(format: ImageFormat) -> &'static str {
         ImageFormat::Pnm => "image/x-portable-anymap",
     }
 }
-
 fn mime_of_path(path: &Path) -> &'static str {
     match extension(path).as_str() {
         "png" => "image/png",
@@ -802,14 +795,12 @@ fn mime_of_path(path: &Path) -> &'static str {
         _ => "application/octet-stream",
     }
 }
-
 fn extension(path: &Path) -> String {
     path.extension()
         .and_then(std::ffi::OsStr::to_str)
         .unwrap_or_default()
         .to_ascii_lowercase()
 }
-
 fn parse_pasted_paths(text: &str) -> Vec<PathBuf> {
     let mut paths = Vec::new();
     for raw in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
@@ -820,7 +811,6 @@ fn parse_pasted_paths(text: &str) -> Vec<PathBuf> {
     }
     paths
 }
-
 fn parse_one_pasted_path(raw: &str) -> Option<PathBuf> {
     if raw.starts_with("file://") {
         let path = url::Url::parse(raw).ok()?.to_file_path().ok()?;
@@ -845,7 +835,6 @@ fn parse_one_pasted_path(raw: &str) -> Option<PathBuf> {
     }
     None
 }
-
 #[cfg(unix)]
 fn unescape_posix_path(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
@@ -861,16 +850,13 @@ fn unescape_posix_path(raw: &str) -> String {
     }
     out
 }
-
 #[cfg(test)]
 mod tests {
     #![expect(
         clippy::disallowed_methods,
         reason = "tests create temporary fixture files"
     )]
-
     use super::*;
-
     // The box reads a file where the app runs and the prompt reads it from the thread's folder,
     // so the path an attachment carries must be absolute or the two reads name different files.
     #[test]
@@ -883,20 +869,19 @@ mod tests {
         let file = folder.path().join("relcheck.txt");
         std::fs::write(&file, "worktree\n").unwrap();
         let relative = file.strip_prefix(&cwd).unwrap();
-        let attachment = stage(relative).unwrap();
+        let attachment = stage(relative, false).unwrap();
         let Attachment::File { uri, .. } = attachment else {
             panic!("a text file is a file attachment");
         };
         assert_eq!(Path::new(&uri), std::path::absolute(&file).unwrap());
     }
-
     #[test]
     fn an_image_file_is_staged_without_inline_data() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("shot.png");
         let bytes = b"\x89PNG\r\n\x1a\npixels";
         std::fs::write(&file, bytes).unwrap();
-        let staged = Staged::new(stage(&file).unwrap());
+        let staged = Staged::new(stage(&file, false).unwrap());
         let Attachment::Image {
             data, uri, size, ..
         } = &staged.attachment
@@ -913,7 +898,32 @@ mod tests {
             Some(ImageSource::Resource(gpui::Resource::Path(_)))
         ));
     }
-
+    #[test]
+    fn a_remote_image_is_staged_with_inline_data() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("shot.png");
+        let bytes = b"\x89PNG\r\n\x1a\npixels";
+        std::fs::write(&file, bytes).unwrap();
+        let Attachment::Image {
+            data, uri, size, ..
+        } = stage(&file, true).unwrap()
+        else {
+            panic!("a png file is an image attachment");
+        };
+        assert_eq!(data, kg_domain::base64::encode(bytes));
+        assert!(uri.is_none());
+        assert_eq!(size, bytes.len() as u64);
+    }
+    #[test]
+    fn a_remote_non_image_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("notes.txt");
+        std::fs::write(&file, "hi").unwrap();
+        let error = stage(&file, true)
+            .expect_err("a remote host must not receive a client-local file path");
+        assert!(error.contains("notes.txt"), "{error}");
+        assert!(error.contains("image"), "{error}");
+    }
     #[test]
     fn a_uri_backed_image_is_staged_without_reading_the_file() {
         let dir = tempfile::tempdir().unwrap();
@@ -931,7 +941,6 @@ mod tests {
         };
         assert_eq!(resource.as_ref(), path.as_path());
     }
-
     #[test]
     fn pasted_local_file_paths_attach_and_plain_text_stays_text() {
         let dir = tempfile::tempdir().unwrap();
@@ -939,7 +948,6 @@ mod tests {
         let second = dir.path().join("notes.txt");
         std::fs::write(&spaced, b"png").unwrap();
         std::fs::write(&second, b"hi").unwrap();
-
         assert_eq!(
             parse_pasted_paths(&spaced.to_string_lossy()),
             vec![spaced.clone()]

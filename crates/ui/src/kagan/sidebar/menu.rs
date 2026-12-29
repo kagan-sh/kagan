@@ -12,8 +12,8 @@ use kg_domain::{Op, PreferenceOp};
 use kg_kit::component::menu::{PopupMenu, PopupMenuItem};
 use serde_json::{Value, json};
 
-use super::options::ThreadOrder;
 use crate::kagan::sidebar::state::{ActivateRow, EnterRow, Sidebar};
+use kg_ui_shared::thread_list::ThreadOrder;
 
 impl Sidebar {
     fn open_list_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {

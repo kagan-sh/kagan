@@ -192,9 +192,13 @@ impl Kagan {
             .filter_map(|thread| thread.environment_id.as_ref())
             .filter_map(|id| environments.get(id).map(|path| (*path).to_path_buf()))
             .collect();
+        let remote = kg_ui_shared::client::UiClient::is_remote(&crate::HostClient::global(cx));
         cx.spawn(async move |this, cx| {
             let busy = cx
                 .background_spawn(async move {
+                    if remote {
+                        return paths.iter().any(|environment| environment == &path);
+                    }
                     let folder = dunce::canonicalize(&path).unwrap_or(path);
                     paths.iter().any(|environment| {
                         dunce::canonicalize(environment).unwrap_or_else(|_| environment.clone())

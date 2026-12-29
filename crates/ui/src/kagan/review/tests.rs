@@ -1,7 +1,9 @@
 use kg_domain::{DiffFileView, DiffHunk, DiffLine, DiffLineKind, DiffNote, DiffScope, DiffSide};
 
-use super::rows::{ReviewRow, SplitRow, review_rows, split_rows};
-use super::split::split_row_in;
+use kg_ui_shared::review::lines::step_line;
+use kg_ui_shared::review::rows::{
+    ReviewRow, SplitRow, hunk_rows, review_rows, split_row_in, split_rows, widest_row,
+};
 
 use crate::kagan::Kagan;
 
@@ -331,29 +333,14 @@ fn step_line_walks_line_rows_and_clamps_at_both_ends() {
     ];
     let first = (DiffSide::New, 1);
     let second = (DiffSide::New, 2);
-    assert_eq!(super::lines::step_line(&rows, None, true), Some((first, 1)));
+    assert_eq!(step_line(&rows, None, true), Some((first, 1)));
+    assert_eq!(step_line(&rows, None, false), Some((second, 3)));
+    assert_eq!(step_line(&rows, Some(first), true), Some((second, 3)));
+    assert_eq!(step_line(&rows, Some(second), true), Some((second, 3)));
+    assert_eq!(step_line(&rows, Some(first), false), Some((first, 1)));
+    assert_eq!(step_line(&rows, Some(second), false), Some((first, 1)));
     assert_eq!(
-        super::lines::step_line(&rows, None, false),
-        Some((second, 3))
-    );
-    assert_eq!(
-        super::lines::step_line(&rows, Some(first), true),
-        Some((second, 3))
-    );
-    assert_eq!(
-        super::lines::step_line(&rows, Some(second), true),
-        Some((second, 3))
-    );
-    assert_eq!(
-        super::lines::step_line(&rows, Some(first), false),
-        Some((first, 1))
-    );
-    assert_eq!(
-        super::lines::step_line(&rows, Some(second), false),
-        Some((first, 1))
-    );
-    assert_eq!(
-        super::lines::step_line(&rows, Some((DiffSide::Old, 9)), true),
+        step_line(&rows, Some((DiffSide::Old, 9)), true),
         Some((first, 1))
     );
 }
@@ -477,7 +464,7 @@ fn hunk_rows_answers_one_row_per_hunk_in_row_order() {
         ],
     };
     let rows = review_rows(&view);
-    let hunks = super::rows::hunk_rows(&rows, &view.hunks);
+    let hunks = hunk_rows(&rows, &view.hunks);
     assert_eq!(hunks.len(), 2);
     for (index, hunk) in hunks.iter().zip(&view.hunks) {
         let ReviewRow::Line { line, .. } = &rows[*index as usize] else {
@@ -503,7 +490,7 @@ fn widest_row_picks_the_longest_text_or_fold_label() {
             lines: vec![numbered_line(DiffLineKind::Context, Some(1), Some(1), "y")],
         },
     ];
-    assert_eq!(super::rows::widest_row(&rows), Some(0));
+    assert_eq!(widest_row(&rows), Some(0));
 }
 
 #[test]

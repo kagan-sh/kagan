@@ -3,7 +3,7 @@ use std::ops::Deref;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use async_channel::Sender;
-use kg_domain::{DiffSide, PluginId, ProjectId, ThreadId};
+use kg_domain::{PluginId, ProjectId, ThreadId};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -51,7 +51,6 @@ impl std::fmt::Debug for HostUiEvent {
             Self::OpenNewThread { .. } => "OpenNewThread",
             Self::OpenPanel { .. } => "OpenPanel",
             Self::Toast { .. } => "Toast",
-            Self::Comment { .. } => "Comment",
             Self::PostPage { .. } => "PostPage",
             Self::LoadPage { .. } => "LoadPage",
         };
@@ -81,11 +80,6 @@ pub enum HostUiEvent {
         action: Option<ToastAction>,
         reply: Sender<Result<(), String>>,
     },
-    Comment {
-        plugin: PluginId,
-        comment: ReviewComment,
-        reply: Sender<Result<(), String>>,
-    },
     /// The plugin script asked to deliver JSON to its web panel's page.
     PostPage {
         plugin: PluginId,
@@ -99,18 +93,6 @@ pub enum HostUiEvent {
         url: Option<String>,
         reply: Sender<Result<(), String>>,
     },
-}
-
-/// A note a review plugin adds to the review on screen. The host keeps it with its own notes.
-#[derive(Clone, Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ReviewComment {
-    pub path: String,
-    #[serde(default)]
-    pub side: DiffSide,
-    pub start: u32,
-    pub end: u32,
-    pub text: String,
 }
 
 pub struct UiCx;

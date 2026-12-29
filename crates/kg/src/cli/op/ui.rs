@@ -105,86 +105,20 @@ pub enum UiOp {
     },
 }
 
-impl From<UiOp> for kg_domain::UiOp {
-    fn from(value: UiOp) -> Self {
-        match value {
-            UiOp::Snapshot { window } => Self::Snapshot { window },
-            UiOp::Click {
-                element_id,
-                within,
-                window,
-            } => Self::Click {
-                element_id,
-                within,
-                window,
-            },
-            UiOp::Fill {
-                element_id,
-                text,
-                window,
-            } => Self::Fill {
-                element_id,
-                text,
-                window,
-            },
-            UiOp::Type { text, window } => Self::Type { text, window },
-            UiOp::Press {
-                element_id,
-                key,
-                window,
-            } => Self::Press {
-                element_id,
-                key,
-                window,
-            },
-            UiOp::Select {
-                element_id,
-                option,
-                window,
-            } => Self::Select {
-                element_id,
-                option,
-                window,
-            },
-            UiOp::Key { keystroke, window } => Self::Key { keystroke, window },
-            UiOp::Attach { path, window } => Self::Attach { path, window },
-            UiOp::Scroll {
-                element_id,
-                dy,
-                within,
-                window,
-            } => Self::Scroll {
-                element_id,
-                dy,
-                within,
-                window,
-            },
-            UiOp::Drag {
-                from,
-                to,
-                at,
-                within,
-                hold,
-                window,
-            } => Self::Drag {
-                from,
-                to,
-                at: at.into(),
-                within,
-                hold,
-                window,
-            },
-            UiOp::Drop { window } => Self::Drop { window },
-            UiOp::Screenshot { path, window } => Self::Screenshot { path, window },
-            UiOp::Resize {
-                width,
-                height,
-                window,
-            } => Self::Resize {
-                width,
-                height,
-                window,
-            },
-        }
+forward_enum! {
+    UiOp => kg_domain::UiOp {
+        Snapshot { window };
+        Click { element_id, within, window };
+        Fill { element_id, text, window };
+        Type { text, window };
+        Press { element_id, key, window };
+        Select { element_id, option, window };
+        Key { keystroke, window };
+        Attach { path, window };
+        Scroll { element_id, dy, within, window };
+        Drag { from, to, at: into, within, hold, window };
+        Drop { window };
+        Screenshot { path, window };
+        Resize { width, height, window };
     }
 }

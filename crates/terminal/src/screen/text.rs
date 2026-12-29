@@ -1,19 +1,9 @@
 use alacritty_terminal::grid::{Dimensions, GridCell};
 use alacritty_terminal::index::{Column, Line, Point};
 use alacritty_terminal::term::cell::Flags;
-use alacritty_terminal::vte::ansi::{Color, NamedColor, Rgb};
+use alacritty_terminal::vte::ansi::{Color, NamedColor};
 
-use super::{MAX_COLS, MAX_ROWS, Screen, Snapshot};
-
-pub(super) const ATTRIBUTES: [(Flags, u8); 7] = [
-    (Flags::BOLD, 1),
-    (Flags::DIM, 2),
-    (Flags::ITALIC, 3),
-    (Flags::ALL_UNDERLINES, 4),
-    (Flags::INVERSE, 7),
-    (Flags::HIDDEN, 8),
-    (Flags::STRIKEOUT, 9),
-];
+use super::{MAX_COLS, MAX_ROWS, Screen, Snapshot, painted, write_sgr};
 
 impl Screen {
     pub(crate) fn transcript(&self) -> String {
@@ -270,58 +260,4 @@ fn used_end(
         }
     }
     end.min(cols)
-}
-
-pub(super) fn painted(flags: Flags) -> Flags {
-    flags.intersection(
-        Flags::BOLD
-            | Flags::DIM
-            | Flags::ITALIC
-            | Flags::ALL_UNDERLINES
-            | Flags::INVERSE
-            | Flags::HIDDEN
-            | Flags::STRIKEOUT,
-    )
-}
-
-pub(super) fn write_sgr(out: &mut impl std::fmt::Write, (fg, bg, flags): (Color, Color, Flags)) {
-    let _ = out.write_str("\x1b[0");
-    for (flag, code) in ATTRIBUTES {
-        if flags.intersects(flag) {
-            let _ = write!(out, ";{code}");
-        }
-    }
-    let _ = out.write_char(';');
-    write_color(out, fg, false);
-    let _ = out.write_char(';');
-    write_color(out, bg, true);
-    let _ = out.write_char('m');
-}
-
-pub(super) fn write_color(out: &mut impl std::fmt::Write, color: Color, background: bool) {
-    let base = if background { 40 } else { 30 };
-    match color {
-        Color::Named(name) => match crate::grid::dim_index(name) {
-            Some(index) => {
-                let _ = write!(out, "{}", base + index);
-            }
-            None => match name as usize {
-                index @ 0..8 => {
-                    let _ = write!(out, "{}", base + index);
-                }
-                index @ 8..16 => {
-                    let _ = write!(out, "{}", base + 60 + index - 8);
-                }
-                _ => {
-                    let _ = write!(out, "{}", base + 9);
-                }
-            },
-        },
-        Color::Indexed(index) => {
-            let _ = write!(out, "{};5;{index}", base + 8);
-        }
-        Color::Spec(Rgb { r, g, b }) => {
-            let _ = write!(out, "{};2;{r};{g};{b}", base + 8);
-        }
-    }
 }

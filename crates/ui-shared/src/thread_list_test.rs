@@ -1,4 +1,5 @@
 use super::*;
+use kg_domain::Link as KGLink;
 use kg_domain::{Link, Project, ProjectKind, ThreadStatus, Timestamp, Visibility};
 
 fn project(id: &str, name: &str, path: &str) -> Project {
@@ -180,4 +181,48 @@ fn project_suffixes_name_colliding_projects() {
         project_name(&projects, &suffixes, &ProjectId("missing".into())),
         "missing"
     );
+}
+
+#[test]
+fn a_thread_seal_prefers_the_saved_icon_over_chat_and_terminal() {
+    use super::view::seal_glyph;
+    use crate::design::Glyph as SealGlyph;
+    let icon: std::sync::Arc<[u8]> = std::sync::Arc::from("<svg></svg>".as_bytes());
+    assert!(matches!(
+        seal_glyph(None, KGLink::Acp, Some(icon.clone())),
+        SealGlyph::Custom(_)
+    ));
+    assert!(matches!(
+        seal_glyph(None, KGLink::Acp, None),
+        SealGlyph::Chat
+    ));
+    assert!(matches!(
+        seal_glyph(None, KGLink::Terminal, None),
+        SealGlyph::Terminal
+    ));
+    assert!(matches!(
+        seal_glyph(
+            Some(("claude", "agents/claude.svg")),
+            KGLink::Acp,
+            Some(icon)
+        ),
+        SealGlyph::Agent(_)
+    ));
+}
+
+#[test]
+fn every_indicator_maps_to_its_status_tone() {
+    use super::view::indicator_tone;
+    use crate::theme::Tone;
+    use kg_domain::ThreadIndicator;
+    for (indicator, tone) in [
+        (ThreadIndicator::Needs, Tone::Needs),
+        (ThreadIndicator::Failed, Tone::Failed),
+        (ThreadIndicator::Working, Tone::Busy),
+        (ThreadIndicator::Ended, Tone::Ended),
+        (ThreadIndicator::Unread, Tone::Done),
+        (ThreadIndicator::Idle, Tone::Idle),
+    ] {
+        assert_eq!(indicator_tone(indicator), tone);
+    }
 }

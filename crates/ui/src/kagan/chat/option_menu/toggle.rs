@@ -2,7 +2,6 @@ use crate::{
     design::{self, SpaceStep, space},
     kagan::{
         chat::{
-            chip::interactive_chip,
             thread_option::{self, Ends},
             view::ChatView,
         },
@@ -17,7 +16,7 @@ use gpui::{
 };
 use kg_domain::ThreadOption;
 use kg_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, tooltip::Tooltip};
-
+use kg_ui_shared::chat::chip::interactive_chip;
 pub(super) fn toggle_row(
     option: &ThreadOption,
     ends: &Ends<'_>,

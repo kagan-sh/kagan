@@ -1,12 +1,11 @@
+use super::{draft, embed};
+use crate::design::note::ComposerNote;
 use crate::kagan::attention;
-use crate::kagan::chat::part::model::{RowKey, Staged};
 use crate::kagan::chat::picker::state::Files;
 use crate::kagan::chat::view::{
     ActivePopover, BOX_ROWS, Cards, ChatRequest, ChatView, Editing, FrameState, Handoff, Pages,
     Place, TICK, Ticker,
 };
-use std::collections::{BTreeMap, BTreeSet};
-
 use gpui::{
     App, AppContext as _, Context, FocusHandle, Focusable, ScrollHandle, SharedString,
     Subscription, Window,
@@ -15,11 +14,9 @@ use kg_domain::{ThreadId, program_label};
 use kg_kit::base::TextSelection;
 use kg_kit::component::input::TextareaState;
 use kg_kit::component::message_scroller::MessageScrollerState;
-
-use super::part;
-use super::{draft, embed};
-use crate::design::note::ComposerNote;
-
+use kg_ui_shared::chat::part;
+use kg_ui_shared::chat::part::model::{RowKey, Staged};
+use std::collections::{BTreeMap, BTreeSet};
 fn box_keys(window: &Window, cx: &mut Context<ChatView>) -> Subscription {
     let this = cx.weak_entity();
     let here = window.window_handle();
@@ -74,13 +71,11 @@ fn box_keys(window: &Window, cx: &mut Context<ChatView>) -> Subscription {
         }
     })
 }
-
 struct Restored {
     attachments: Vec<Staged>,
     thread_refs: Vec<ThreadId>,
     handoff: Option<Handoff>,
 }
-
 fn restore_draft(
     thread: &ThreadId,
     prompt: &gpui::Entity<TextareaState>,
@@ -106,7 +101,6 @@ fn restore_draft(
     });
     restored
 }
-
 fn watch_workspace(window: &mut Window, cx: &mut Context<ChatView>) -> Subscription {
     crate::HostClient::global(cx).subscribe_workspace_in(window, cx, |this, event, window, cx| {
         let sync = match event {
@@ -132,7 +126,6 @@ fn watch_workspace(window: &mut Window, cx: &mut Context<ChatView>) -> Subscript
         }
     })
 }
-
 impl ChatView {
     pub(crate) fn new(
         thread: ThreadId,
@@ -163,7 +156,12 @@ impl ChatView {
             this.sync_in(window, cx);
         });
         let events = watch_workspace(window, cx);
-        crate::HostClient::global(cx).watch_thread(&thread);
+        kg_ui_shared::client::UiClient::watch_thread(&crate::HostClient::global(cx), &thread);
+        let release = cx.on_release(|this, cx| {
+            if let Some(client) = crate::HostClient::try_global(cx) {
+                kg_ui_shared::client::UiClient::unwatch_thread(&client, &this.thread);
+            }
+        });
         let folder_key = crate::kagan::ThreadKey::of(thread.clone(), cx);
         let mut this = Self {
             thread,
@@ -220,6 +218,7 @@ impl ChatView {
             _scroller: scroller_watch,
             _questions: questions,
             _keys: keys,
+            _release: release,
         };
         if place == Place::Embedded {
             let chat = cx.weak_entity();
@@ -229,11 +228,9 @@ impl ChatView {
         this.load(cx);
         this
     }
-
     pub(crate) fn thread(&self) -> &ThreadId {
         &self.thread
     }
-
     #[cfg(test)]
     pub(crate) fn scroller_state(&self, cx: &App) -> (usize, usize, bool) {
         let state = self.scroller.read(cx);
@@ -243,16 +240,13 @@ impl ChatView {
             state.is_scrolled_up(),
         )
     }
-
     #[cfg(test)]
     pub(crate) fn following_tail(&self, cx: &App) -> bool {
         self.scroller.read(cx).is_following_tail()
     }
-
     pub(crate) fn draft(&self, cx: &App) -> String {
         self.prompt.read(cx).value().to_string()
     }
-
     pub(crate) fn set_draft(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
         self.history.reset();
         self.prompt
@@ -260,7 +254,6 @@ impl ChatView {
         self.sync_placeholder(window, cx);
         cx.notify();
     }
-
     pub(in crate::kagan) fn paste_review(
         &mut self,
         text: &str,
@@ -280,12 +273,10 @@ impl ChatView {
         let focus = self.prompt.read(cx).focus_handle(cx);
         window.focus(&focus, cx);
     }
-
     #[cfg(test)]
     pub(crate) fn is_visible(&self) -> bool {
         self.visible
     }
-
     pub(in crate::kagan) fn set_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
         if self.visible == visible {
             return;
@@ -299,7 +290,6 @@ impl ChatView {
             self.tick(cx);
         }
     }
-
     pub(crate) fn reshown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.visible = true;
         self.history.reset();
@@ -320,13 +310,11 @@ impl ChatView {
             this.frame.scroller_quiet = false;
         });
     }
-
     pub(super) fn sync_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.sync(cx);
         self.sync_placeholder(window, cx);
         self.sync_overlays(window, cx);
     }
-
     pub(super) fn sync(&mut self, cx: &mut Context<Self>) {
         self.sync_editing(cx);
         self.sync_asking(cx);
@@ -367,7 +355,6 @@ impl ChatView {
             cx.notify();
         }
     }
-
     fn sync_message_focus(&mut self, cx: &mut Context<Self>) {
         let keys: BTreeSet<u64> = self.transcript.messages().map(|(key, _)| key).collect();
         self.message_focus.retain(|id, _| keys.contains(id));
@@ -377,7 +364,6 @@ impl ChatView {
                 .or_insert_with(|| cx.focus_handle().tab_stop(true));
         }
     }
-
     fn sync_editing(&mut self, cx: &App) {
         let Some(id) = self.editing.as_ref().and_then(Editing::queued_id) else {
             return;
@@ -387,7 +373,6 @@ impl ChatView {
             self.editing = None;
         }
     }
-
     fn sync_asking(&mut self, cx: &App) {
         if self.asked(cx).is_some() || self.waiting_question(cx) {
             self.asking = true;
@@ -396,7 +381,6 @@ impl ChatView {
             }
         }
     }
-
     pub(super) fn tick(&mut self, cx: &mut Context<Self>) {
         self.ticker.live = self.visible && self.transcript.ticking(self.busy(cx));
         if !self.ticker.live || self.ticker.running {
@@ -422,12 +406,10 @@ impl ChatView {
             }
         }));
     }
-
     pub(super) fn row_changed(&mut self, index: usize, cx: &mut Context<Self>) -> bool {
         self.scroller
             .update(cx, |state, cx| state.remeasure_items(index..index + 1, cx))
     }
-
     pub(super) fn read_children(&mut self, cx: &mut Context<Self>) {
         let snapshot = crate::HostClient::global(cx).snapshot(cx);
         let children = snapshot
@@ -441,7 +423,6 @@ impl ChatView {
         self.cards
             .update(cx, |cards, cx| cards.set_children(children, cx));
     }
-
     pub(super) fn toggle(&mut self, key: RowKey, cx: &mut Context<Self>) {
         let answering = self.answering(cx);
         if let Some(index) = self.transcript.toggle(key, answering) {
@@ -449,11 +430,9 @@ impl ChatView {
         }
         cx.notify();
     }
-
     pub(super) fn is_open(&self, index: usize, cx: &App) -> bool {
         self.transcript.is_open(index, self.answering(cx))
     }
-
     pub(super) fn toggle_more(&mut self, row: u64, cx: &mut Context<Self>) {
         if !self.more.remove(&row) {
             self.more.insert(row);
@@ -463,12 +442,10 @@ impl ChatView {
         }
         cx.notify();
     }
-
     pub(super) fn say(&mut self, text: String, cx: &mut Context<Self>) {
         self.notice = Some(ComposerNote::failed(text));
         cx.notify();
     }
-
     pub(super) fn copied_release(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !TextSelection::has_selection(window, cx) {
             return;
@@ -482,7 +459,6 @@ impl ChatView {
         }
         cx.emit(ChatRequest::Copied(text));
     }
-
     pub(in crate::kagan) fn say_copied(&mut self, cx: &mut Context<Self>) {
         self.prompt.update(cx, |prompt, cx| {
             let end = prompt.selected_range().end;
@@ -490,31 +466,25 @@ impl ChatView {
         });
         cx.notify();
     }
-
     pub(super) fn answering(&self, cx: &App) -> bool {
         self.running(cx) && self.busy(cx)
     }
-
     pub(super) fn busy(&self, cx: &App) -> bool {
         self.thread_state(cx).is_some_and(|(_, busy)| busy)
     }
-
     pub(super) fn running(&self, cx: &App) -> bool {
         self.thread_state(cx)
             .is_some_and(|(status, _)| status.running())
             || crate::HostClient::global(cx).resting(&self.thread, cx)
     }
-
     pub(super) fn archived(&self, cx: &App) -> bool {
         crate::HostClient::global(cx)
             .thread(&self.thread, cx)
             .is_some_and(|thread| thread.archived_at.is_some())
     }
-
     pub(super) fn thread_state(&self, cx: &App) -> Option<(kg_domain::ThreadStatus, bool)> {
         crate::HostClient::global(cx).thread_state(&self.thread, cx)
     }
-
     pub(super) fn who(&self, cx: &App) -> SharedString {
         crate::HostClient::global(cx)
             .thread(&self.thread, cx)
@@ -524,7 +494,6 @@ impl ChatView {
             )
     }
 }
-
 impl Focusable for ChatView {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
         self.prompt.read(cx).focus_handle(cx)

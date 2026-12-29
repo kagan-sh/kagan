@@ -4,8 +4,9 @@ use kg_domain::{
     WindowOp,
 };
 
-use super::{refreshes, tone};
+use super::refreshes;
 use crate::theme::Tone;
+use kg_ui_shared::thread_list::view::indicator_tone as tone;
 
 fn thread_event(id: &ThreadId, kind: EventKind) -> WorkspaceEvent {
     WorkspaceEvent::Event {

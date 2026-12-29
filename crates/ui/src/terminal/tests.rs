@@ -3,17 +3,18 @@ use std::sync::Arc;
 use gpui::{FontStyle, FontWeight, ShapedLine, SharedString, TestAppContext, font, px, size};
 use kg_domain::{Cell, Grid, GridColor, Weight, ZeroWidth};
 
-use super::glyphs::{Glyphs, Style, background_spans, runs, text_run};
 use super::pointer::{
     cell_at, copy_on_select_enabled, finishes_selection, hovered_link, wheel_bytes,
 };
-use super::{cell_size_from, dimensions, fits_program, is_new_fit, scoped_id, steps};
+use super::{cell_size_from, dimensions, fits_program, is_new_fit, scoped_id};
+use kg_ui_shared::terminal::glyphs::{Glyphs, Style, background_spans, runs, text_run};
+use kg_ui_shared::terminal::{draws_cursor, steps};
 
 #[test]
 fn an_ended_terminal_keeps_its_cursor_out_of_the_paint() {
-    assert!(!super::draws_cursor(false, true));
-    assert!(super::draws_cursor(true, true));
-    assert!(!super::draws_cursor(true, false));
+    assert!(!draws_cursor(false, true));
+    assert!(draws_cursor(true, true));
+    assert!(!draws_cursor(true, false));
 }
 
 #[test]

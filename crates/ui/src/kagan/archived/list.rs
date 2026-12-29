@@ -7,8 +7,7 @@ use gpui::{
     AnyElement, App, Context, FocusHandle, IntoElement, ParentElement as _, Styled as _, Window,
     div, point, px,
 };
-use kg_core::WorkspaceSnapshot;
-use kg_domain::{EnvironmentId, EnvironmentProvider, ProjectId, Thread, ThreadId};
+use kg_domain::{EnvironmentId, EnvironmentProvider, HostProjection, ProjectId, Thread, ThreadId};
 use kg_kit::component::v_flex;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -65,7 +64,7 @@ fn build_filtered(
     id: gpui::EntityId,
     query: &str,
     threads: &[Thread],
-    snapshot: &WorkspaceSnapshot,
+    snapshot: &HostProjection,
     cx: &mut Context<Kagan>,
 ) -> Filtered {
     let row = row_height(cx);
@@ -350,7 +349,7 @@ pub(in crate::kagan) fn body(
     render_rows(threads, visible, total, &names, shown.as_ref(), cx)
 }
 
-fn failed_removals(snapshot: &WorkspaceSnapshot) -> HashMap<&EnvironmentId, &str> {
+fn failed_removals(snapshot: &HostProjection) -> HashMap<&EnvironmentId, &str> {
     snapshot
         .environments
         .iter()

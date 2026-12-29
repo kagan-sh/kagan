@@ -48,8 +48,4 @@ impl IndexPath {
         self.column = column;
         self
     }
-
-    pub fn eq_row(&self, index: IndexPath) -> bool {
-        self.section == index.section && self.row == index.row
-    }
 }

@@ -2,7 +2,7 @@ use kg_domain::{
     ProjectId, ThreadId, ThreadMark, ThreadNotify, ThreadStatus, Timestamp, Visibility,
 };
 
-use super::options::{ListOptions, ThreadOrder, sort_threads};
+use kg_ui_shared::thread_list::{ListOptions, ThreadOrder, sort_threads};
 
 fn thread(id: &str, created: i64, attention: i64, pinned: bool, read: bool) -> kg_domain::Thread {
     kg_domain::Thread {

@@ -85,11 +85,7 @@ impl TextSelectionEndpoint {
         self.entity_id
     }
 
-    pub const fn content_point(&self) -> Point<Pixels> {
-        self.point
-    }
-
-    pub const fn content_key(&self) -> Option<TextSelectionContentKey> {
+    pub(crate) fn content_key(&self) -> Option<TextSelectionContentKey> {
         self.content_key
     }
 }
@@ -241,11 +237,6 @@ impl TextSelectionRegistration {
         self
     }
 
-    pub fn with_scope(mut self, scope: TextSelectionScopeId) -> Self {
-        self.scope = scope;
-        self
-    }
-
     pub fn with_document_order(mut self, document_order: u64) -> Self {
         self.document_order = document_order;
         self
@@ -259,10 +250,6 @@ impl TextSelectionRegistration {
     pub fn with_text_bounds(mut self, text_bounds: Vec<Bounds<Pixels>>) -> Self {
         self.text_bounds = text_bounds;
         self
-    }
-
-    pub fn hitbox(&self) -> &Hitbox {
-        &self.hitbox
     }
 
     pub const fn bounds(&self) -> Bounds<Pixels> {
@@ -279,10 +266,6 @@ impl TextSelectionRegistration {
 
     pub const fn document_order(&self) -> u64 {
         self.document_order
-    }
-
-    pub fn text_bounds(&self) -> &[Bounds<Pixels>] {
-        &self.text_bounds
     }
 }
 
@@ -1274,10 +1257,6 @@ impl TextSelectionHandle {
     pub fn set_local_selection(&self, active: bool, cx: &mut App) {
         self.0
             .update(cx, |state, _| state.set_local_selection(active));
-    }
-
-    pub fn has_local_selection(&self, cx: &App) -> bool {
-        self.0.read(cx).local_selection
     }
 
     pub fn register(

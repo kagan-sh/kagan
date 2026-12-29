@@ -1,6 +1,6 @@
 use super::{PromptHistory, Snapshot, entries};
-use crate::kagan::chat::part::Transcript;
 use kg_domain::{Event, EventKind, Role, ThreadId, Timestamp};
+use kg_ui_shared::chat::part::Transcript;
 use std::ops::Range;
 
 fn snapshot<'a>(text: &'a str, selection: Range<usize>, entries: &'a [String]) -> Snapshot<'a> {

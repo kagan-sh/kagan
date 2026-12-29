@@ -42,6 +42,22 @@ use tempfile::TempDir;
 
 use crate::PluginHostGlobal;
 
+pub(crate) fn run_self(test: &str, env: &[(&str, &str)], remove: &[&str]) {
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    command.args(["--exact", test, "--nocapture"]);
+    for key in remove {
+        command.env_remove(key);
+    }
+    command.envs(env.iter().copied());
+    let output = command.output().unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "{test}: {stderr}"
+    );
+}
+
 fn git_url(repo: &Path) -> String {
     crate::git_daemon_url(repo).unwrap()
 }

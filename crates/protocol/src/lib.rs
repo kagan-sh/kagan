@@ -24,12 +24,18 @@ mod v2;
 
 pub use compact::{CompactGrid, CompactRow, GridMeta, GridRowDiff, GridUpdate, StyledSpan};
 pub use crypto::{
-    CryptoError, DeviceId, DeviceScope, Domain, HostId, PairingUri, SigningKeypair, VerifyingPubkey,
+    CryptoError, DeviceId, DeviceScope, Domain, HostId, PairingUri, SigningKeypair,
+    VerifyingPubkey, redeem_payload,
 };
 pub use digest::{
     ApprovalDigests, ApprovalReceipt, approval_digests, detail_digest, fields_digest, prompt_digest,
 };
 pub use framing::FrameReader;
+#[cfg(feature = "tokio")]
+pub use noise::{
+    NoiseAsyncReader, NoiseAsyncWriter, accept_noise_async, connect_ik_async, read_handshake_frame,
+    write_handshake_frame,
+};
 pub use noise::{NoiseHandshake, NoiseReader, NoiseSession, NoiseStream, NoiseWriter};
 pub use snapshot::{
     GridAnsi, GridCell, GridColor, GridCursor, GridHyperlink, GridMotion, GridMouse, GridSelection,
@@ -160,6 +166,10 @@ pub enum ClientFrame {
     PairStart {
         id: u64,
         label: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        advertise: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        auto_confirm: bool,
     },
     PairConfirm {
         id: u64,
@@ -243,6 +253,10 @@ pub enum HostEvent {
         sections: Vec<Section>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         saved_programs: Vec<SavedProgram>,
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        thread_runtimes: BTreeMap<ThreadId, ThreadRuntime>,
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        queued: BTreeMap<ThreadId, Vec<QueuedMessage>>,
     },
     ThreadEvent {
         thread_id: ThreadId,

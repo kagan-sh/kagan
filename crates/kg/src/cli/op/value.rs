@@ -139,192 +139,42 @@ pub enum KeyPlatform {
     Linux,
 }
 
-/// Where a saved binding applies. The window is the parent of every surface, so its bindings can
-/// fire while a deeper context holds the keyboard.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, ValueEnum)]
-pub enum KeyContext {
-    Window,
-    /// Reserved: the terminal program owns these keys.
-    Terminal,
-    Review,
-    ReviewTree,
-    Chat,
-    Sidebar,
-    Settings,
-    Picker,
-    Start,
-    Pages,
-    SavedPrompts,
-}
-
-impl From<Link> for kg_domain::Link {
-    fn from(value: Link) -> Self {
-        match value {
-            Link::Terminal => Self::Terminal,
-            Link::Acp => Self::Acp,
-        }
+clap_enum! {
+    /// Where a saved binding applies. The window is the parent of every surface, so its bindings can
+    /// fire while a deeper context holds the keyboard.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, ValueEnum)]
+    pub enum KeyContext => kg_domain::KeyContext {
+        Window;
+        /// Reserved: the terminal program owns these keys.
+        Terminal;
+        Review;
+        ReviewTree;
+        Chat;
+        Sidebar;
+        Settings;
+        Picker;
+        Start;
+        Pages;
+        SavedPrompts;
     }
 }
 
-impl From<Visibility> for kg_domain::Visibility {
-    fn from(value: Visibility) -> Self {
-        match value {
-            Visibility::Visible => Self::Visible,
-            Visibility::Hidden => Self::Hidden,
-        }
+forward_units! {
+    Link => kg_domain::Link { Terminal, Acp }
+    Visibility => kg_domain::Visibility { Visible, Hidden }
+    NotifyLevel => kg_domain::NotifyLevel { All, Asks, Off }
+    ThreadNotify => kg_domain::ThreadNotify { Default, All, Asks, Muted }
+    DiffScope => kg_domain::DiffScope { Uncommitted, Branch, Commit }
+    DiffSide => kg_domain::DiffSide { Old, New }
+    AnnotationKind => kg_domain::AnnotationKind { Note, Warn, Issue }
+    Appearance => kg_domain::Appearance { Light, Dark, System }
+    GuideChapter => kg_domain::GuideChapter {
+        Threads, Projects, Environments, Plugins, Skills, Ui, Customize, Json
     }
-}
-
-impl From<NotifyLevel> for kg_domain::NotifyLevel {
-    fn from(value: NotifyLevel) -> Self {
-        match value {
-            NotifyLevel::All => Self::All,
-            NotifyLevel::Asks => Self::Asks,
-            NotifyLevel::Off => Self::Off,
-        }
-    }
-}
-
-impl From<ThreadNotify> for kg_domain::ThreadNotify {
-    fn from(value: ThreadNotify) -> Self {
-        match value {
-            ThreadNotify::Default => Self::Default,
-            ThreadNotify::All => Self::All,
-            ThreadNotify::Asks => Self::Asks,
-            ThreadNotify::Muted => Self::Muted,
-        }
-    }
-}
-
-impl From<DiffScope> for kg_domain::DiffScope {
-    fn from(value: DiffScope) -> Self {
-        match value {
-            DiffScope::Uncommitted => Self::Uncommitted,
-            DiffScope::Branch => Self::Branch,
-            DiffScope::Commit => Self::Commit,
-        }
-    }
-}
-
-impl From<DiffSide> for kg_domain::DiffSide {
-    fn from(value: DiffSide) -> Self {
-        match value {
-            DiffSide::Old => Self::Old,
-            DiffSide::New => Self::New,
-        }
-    }
-}
-
-impl From<AnnotationKind> for kg_domain::AnnotationKind {
-    fn from(value: AnnotationKind) -> Self {
-        match value {
-            AnnotationKind::Note => Self::Note,
-            AnnotationKind::Warn => Self::Warn,
-            AnnotationKind::Issue => Self::Issue,
-        }
-    }
-}
-
-impl From<Appearance> for kg_domain::Appearance {
-    fn from(value: Appearance) -> Self {
-        match value {
-            Appearance::Light => Self::Light,
-            Appearance::Dark => Self::Dark,
-            Appearance::System => Self::System,
-        }
-    }
-}
-
-impl From<GuideChapter> for kg_domain::GuideChapter {
-    fn from(value: GuideChapter) -> Self {
-        match value {
-            GuideChapter::Threads => Self::Threads,
-            GuideChapter::Projects => Self::Projects,
-            GuideChapter::Environments => Self::Environments,
-            GuideChapter::Plugins => Self::Plugins,
-            GuideChapter::Skills => Self::Skills,
-            GuideChapter::Ui => Self::Ui,
-            GuideChapter::Customize => Self::Customize,
-            GuideChapter::Json => Self::Json,
-        }
-    }
-}
-
-impl From<SkillTemplate> for kg_domain::SkillTemplate {
-    fn from(value: SkillTemplate) -> Self {
-        match value {
-            SkillTemplate::Blank => Self::Blank,
-            SkillTemplate::ReviewPr => Self::ReviewPr,
-            SkillTemplate::ReleaseNotes => Self::ReleaseNotes,
-            SkillTemplate::DebugTest => Self::DebugTest,
-        }
-    }
-}
-
-impl From<Order> for kg_domain::Order {
-    fn from(value: Order) -> Self {
-        match value {
-            Order::Asc => Self::Asc,
-            Order::Desc => Self::Desc,
-        }
-    }
-}
-
-impl From<SelectMode> for kg_domain::SelectMode {
-    fn from(value: SelectMode) -> Self {
-        match value {
-            SelectMode::Simple => Self::Simple,
-            SelectMode::Word => Self::Word,
-            SelectMode::Line => Self::Line,
-            SelectMode::Block => Self::Block,
-            SelectMode::Extend => Self::Extend,
-        }
-    }
-}
-
-impl From<DropSide> for kg_domain::DropSide {
-    fn from(value: DropSide) -> Self {
-        match value {
-            DropSide::Top => Self::Top,
-            DropSide::Middle => Self::Middle,
-            DropSide::Bottom => Self::Bottom,
-        }
-    }
-}
-
-impl From<RailAction> for kg_domain::RailAction {
-    fn from(value: RailAction) -> Self {
-        match value {
-            RailAction::Hide => Self::Hide,
-            RailAction::Show => Self::Show,
-        }
-    }
-}
-
-impl From<KeyPlatform> for kg_domain::KeyPlatform {
-    fn from(value: KeyPlatform) -> Self {
-        match value {
-            KeyPlatform::Mac => Self::Mac,
-            KeyPlatform::Windows => Self::Windows,
-            KeyPlatform::Linux => Self::Linux,
-        }
-    }
-}
-
-impl From<KeyContext> for kg_domain::KeyContext {
-    fn from(value: KeyContext) -> Self {
-        match value {
-            KeyContext::Window => Self::Window,
-            KeyContext::Terminal => Self::Terminal,
-            KeyContext::Review => Self::Review,
-            KeyContext::ReviewTree => Self::ReviewTree,
-            KeyContext::Chat => Self::Chat,
-            KeyContext::Sidebar => Self::Sidebar,
-            KeyContext::Settings => Self::Settings,
-            KeyContext::Picker => Self::Picker,
-            KeyContext::Start => Self::Start,
-            KeyContext::Pages => Self::Pages,
-            KeyContext::SavedPrompts => Self::SavedPrompts,
-        }
-    }
+    SkillTemplate => kg_domain::SkillTemplate { Blank, ReviewPr, ReleaseNotes, DebugTest }
+    Order => kg_domain::Order { Asc, Desc }
+    SelectMode => kg_domain::SelectMode { Simple, Word, Line, Block, Extend }
+    DropSide => kg_domain::DropSide { Top, Middle, Bottom }
+    RailAction => kg_domain::RailAction { Hide, Show }
+    KeyPlatform => kg_domain::KeyPlatform { Mac, Windows, Linux }
 }

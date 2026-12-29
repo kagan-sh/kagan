@@ -1,6 +1,6 @@
 use gpui::{
-    App, BoxShadow, Corners, DefiniteLength, Div, Edges, FocusHandle, Hsla, Pixels,
-    Refineable as _, Role, StyleRefinement, Styled, Window, div, hsla, point,
+    Corners, DefiniteLength, Div, Edges, Pixels, Refineable as _, Role, StyleRefinement, Styled,
+    div,
 };
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -37,22 +37,6 @@ pub fn h_flex() -> Div {
 
 pub fn v_flex() -> Div {
     div().v_flex()
-}
-
-pub fn box_shadow(
-    x: impl Into<Pixels>,
-    y: impl Into<Pixels>,
-    blur: impl Into<Pixels>,
-    spread: impl Into<Pixels>,
-    color: Hsla,
-) -> BoxShadow {
-    BoxShadow {
-        offset: point(x.into(), y.into()),
-        blur_radius: blur.into(),
-        spread_radius: spread.into(),
-        inset: false,
-        color,
-    }
 }
 
 macro_rules! font_weight {
@@ -99,54 +83,6 @@ pub trait StyledExt: Styled + Sized {
             .mr(margins.right.into())
     }
 
-    fn debug_red(self) -> Self {
-        if cfg!(debug_assertions) {
-            self.border_1().border_color(hsl(0., 72.2, 50.6))
-        } else {
-            self
-        }
-    }
-
-    fn debug_blue(self) -> Self {
-        if cfg!(debug_assertions) {
-            self.border_1().border_color(hsl(217.2, 91.2, 59.8))
-        } else {
-            self
-        }
-    }
-
-    fn debug_yellow(self) -> Self {
-        if cfg!(debug_assertions) {
-            self.border_1().border_color(hsl(47.9, 95.8, 53.1))
-        } else {
-            self
-        }
-    }
-
-    fn debug_green(self) -> Self {
-        if cfg!(debug_assertions) {
-            self.border_1().border_color(hsl(142.1, 70.6, 45.3))
-        } else {
-            self
-        }
-    }
-
-    fn debug_pink(self) -> Self {
-        if cfg!(debug_assertions) {
-            self.border_1().border_color(hsl(330.4, 81.2, 60.4))
-        } else {
-            self
-        }
-    }
-
-    fn debug_focused(self, focus_handle: &FocusHandle, window: &Window, cx: &App) -> Self {
-        if cfg!(debug_assertions) && focus_handle.contains_focused(window, cx) {
-            self.debug_blue()
-        } else {
-            self
-        }
-    }
-
     font_weight!(font_thin, THIN);
     font_weight!(font_extralight, EXTRA_LIGHT);
     font_weight!(font_light, LIGHT);
@@ -166,7 +102,3 @@ pub trait StyledExt: Styled + Sized {
 }
 
 impl<E: Styled> StyledExt for E {}
-
-fn hsl(hue: f32, saturation: f32, lightness: f32) -> Hsla {
-    hsla(hue / 360., saturation / 100., lightness / 100., 1.)
-}

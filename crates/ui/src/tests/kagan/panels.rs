@@ -534,7 +534,7 @@ fn full_screen_tab_row_starts_clear_of_the_traffic_lights(cx: &mut TestAppContex
     wait_until(cx, |cx| !shows(cx, window, "center"));
     let first = f32::from(bounds_of(cx, window, "changes-header").origin.x);
     assert!(
-        first >= crate::design::fixed::TRAFFIC_LIGHT_INSET,
+        first >= crate::theme::TRAFFIC_LIGHT_INSET,
         "the first tab starts at {first}, under the window's buttons"
     );
 }

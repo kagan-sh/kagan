@@ -6,7 +6,6 @@ use ropey::Rope;
 pub use super::text_wrapper::WrappingIndent;
 use super::text_wrapper::{LineItem, WrapDisplayPoint};
 use super::wrap_map::WrapMap;
-use super::{BufferPoint, DisplayPoint, WrapPoint};
 use crate::base::input::Point as TreeSitterPoint;
 
 pub struct DisplayMap {
@@ -18,21 +17,6 @@ impl DisplayMap {
         Self {
             wrap_map: WrapMap::new(font, font_size, wrap_width),
         }
-    }
-
-    pub fn buffer_pos_to_display_pos(&self, pos: BufferPoint) -> DisplayPoint {
-        let wrap_pos = self.wrap_map.buffer_pos_to_wrap_pos(pos);
-        DisplayPoint::new(wrap_pos.row, wrap_pos.col)
-    }
-
-    pub fn display_pos_to_buffer_pos(&self, pos: DisplayPoint) -> BufferPoint {
-        let wrap_pos = WrapPoint::new(pos.row, pos.col);
-        self.wrap_map.wrap_pos_to_buffer_pos(wrap_pos)
-    }
-
-    #[inline]
-    pub fn version(&self) -> usize {
-        self.wrap_map.wrapper().version()
     }
 
     #[inline]
@@ -97,10 +81,6 @@ impl DisplayMap {
         self.wrap_map.ensure_text_prepared(text, cx);
     }
 
-    pub fn set_text(&mut self, text: &Rope, cx: &mut App) {
-        self.wrap_map.set_text(text, cx);
-    }
-
     #[inline]
     pub(crate) fn offset_to_wrap_display_point(&self, offset: usize) -> WrapDisplayPoint {
         self.wrap_map.wrapper().offset_to_display_point(offset)
@@ -161,11 +141,6 @@ impl DisplayMap {
     #[inline]
     pub(crate) fn line(&self, row: usize) -> Option<&LineItem> {
         self.wrap_map.line(row)
-    }
-
-    #[inline]
-    pub fn text(&self) -> &Rope {
-        self.wrap_map.text()
     }
 
     #[inline]

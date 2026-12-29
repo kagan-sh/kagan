@@ -1,4 +1,4 @@
-use std::{ops::Range, rc::Rc, sync::Arc};
+use std::{rc::Rc, sync::Arc};
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -18,13 +18,9 @@ use crate::base::{GlobalState, TextSelection, text::TextViewStyle};
 pub(crate) type CodeBlockActionsFn =
     dyn Fn(&CodeBlock, &mut Window, &mut App) -> AnyElement + Send + Sync;
 
-pub(crate) type CodeBlockHighlighterFn =
-    dyn Fn(&CodeBlock) -> Vec<(Range<usize>, gpui::HighlightStyle)> + Send + Sync;
-
 #[derive(Clone, Default)]
 pub struct TextViewDefaults {
     style: Option<TextViewStyle>,
-    code_block_highlighter: Option<Arc<CodeBlockHighlighterFn>>,
     inherit_text_color: bool,
 }
 
@@ -40,14 +36,6 @@ impl TextViewDefaults {
         self
     }
 
-    pub fn with_code_block_highlighter<F>(mut self, highlighter: F) -> Self
-    where
-        F: Fn(&CodeBlock) -> Vec<(Range<usize>, gpui::HighlightStyle)> + Send + Sync + 'static,
-    {
-        self.code_block_highlighter = Some(Arc::new(highlighter));
-        self
-    }
-
     pub fn with_inherit_text_color(mut self, inherit: bool) -> Self {
         self.inherit_text_color = inherit;
         self
@@ -59,10 +47,6 @@ impl TextViewDefaults {
 
     pub fn global(cx: &App) -> Self {
         cx.try_global::<Self>().cloned().unwrap_or_default()
-    }
-
-    pub fn has_code_block_highlighter(&self) -> bool {
-        self.code_block_highlighter.is_some()
     }
 
     pub fn inherit_text_color(&self) -> bool {
@@ -106,49 +90,8 @@ impl Link {
 pub(crate) type LinkClickHandlerFn =
     dyn Fn(&SharedString, &ClickEvent, &mut Window, &mut App) -> bool + Send + Sync;
 
-#[derive(Clone, Debug, PartialEq)]
-#[non_exhaustive]
-pub struct TextViewSelection {
-    pub text: String,
-    pub source_range: Option<std::ops::Range<usize>>,
-    pub position: Option<gpui::Point<Pixels>>,
-}
-
-pub(crate) type SelectionChangeHandlerFn =
-    dyn Fn(Option<&TextViewSelection>, &mut Window, &mut App);
-
 pub(crate) type LinkTooltipFn =
     dyn Fn(&SharedString, &mut Window, &mut App) -> AnyView + Send + Sync;
-pub(crate) type TaskToggleHandlerFn = dyn Fn(&TaskToggleEvent, &mut Window, &mut App) + Send + Sync;
-
-#[derive(Debug, Clone)]
-pub struct TaskToggleEvent {
-    checked: bool,
-    item_range: Range<usize>,
-    marker_range: Range<usize>,
-}
-
-impl TaskToggleEvent {
-    pub(crate) fn new(checked: bool, item_range: Range<usize>, marker_range: Range<usize>) -> Self {
-        Self {
-            checked,
-            item_range,
-            marker_range,
-        }
-    }
-
-    pub fn checked(&self) -> bool {
-        self.checked
-    }
-
-    pub fn item_range(&self) -> Range<usize> {
-        self.item_range.clone()
-    }
-
-    pub fn marker_range(&self) -> Range<usize> {
-        self.marker_range.clone()
-    }
-}
 
 pub(super) fn linked_image(
     image: Stateful<Img>,
@@ -209,16 +152,13 @@ pub struct TextView {
     scrollable: bool,
     max_lines: Option<usize>,
     code_block_actions: Option<Arc<CodeBlockActionsFn>>,
-    code_block_highlighter: Option<Arc<CodeBlockHighlighterFn>>,
     table_actions: Option<Arc<TableActionsFn>>,
     link_click_handler: Option<Arc<LinkClickHandlerFn>>,
     link_hook: Option<Arc<LinkFn>>,
     link_tooltip: Option<Arc<LinkTooltipFn>>,
-    task_toggle_handler: Option<Arc<TaskToggleHandlerFn>>,
     image_source: Option<Arc<ImageSourceFn>>,
     markdown_extensions: Arc<MarkdownExtensions>,
     selection_order: Option<u64>,
-    selection_change_handler: Option<Rc<SelectionChangeHandlerFn>>,
 }
 
 impl Styled for TextView {
@@ -244,15 +184,12 @@ impl TextView {
             scrollable: false,
             max_lines: None,
             code_block_actions: None,
-            code_block_highlighter: None,
             table_actions: None,
             link_click_handler: None,
             link_hook: None,
             link_tooltip: None,
-            task_toggle_handler: None,
             image_source: None,
             markdown_extensions: Arc::default(),
-            selection_change_handler: None,
         }
     }
 
@@ -272,15 +209,12 @@ impl TextView {
             scrollable: false,
             max_lines: None,
             code_block_actions: None,
-            code_block_highlighter: None,
             table_actions: None,
             link_click_handler: None,
             link_hook: None,
             link_tooltip: None,
-            task_toggle_handler: None,
             image_source: None,
             markdown_extensions: Arc::default(),
-            selection_change_handler: None,
         }
     }
 
@@ -327,14 +261,6 @@ impl TextView {
         self
     }
 
-    pub fn on_selection_change<F>(mut self, handler: F) -> Self
-    where
-        F: Fn(Option<&TextViewSelection>, &mut Window, &mut App) + 'static,
-    {
-        self.selection_change_handler = Some(Rc::new(handler));
-        self
-    }
-
     pub fn scrollable(mut self, scrollable: bool) -> Self {
         self.scrollable = scrollable;
         self
@@ -353,25 +279,6 @@ impl TextView {
         self.code_block_actions = Some(Arc::new(move |code_block, window, cx| {
             f(&code_block, window, cx).into_any_element()
         }));
-        self
-    }
-
-    pub fn code_block_highlighter<F>(mut self, highlighter: F) -> Self
-    where
-        F: Fn(&CodeBlock) -> Vec<(Range<usize>, gpui::HighlightStyle)> + Send + Sync + 'static,
-    {
-        self.code_block_highlighter = Some(Arc::new(highlighter));
-        self
-    }
-
-    #[doc(hidden)]
-    pub fn shared_code_block_highlighter(
-        mut self,
-        highlighter: Arc<
-            dyn Fn(&CodeBlock) -> Vec<(Range<usize>, gpui::HighlightStyle)> + Send + Sync,
-        >,
-    ) -> Self {
-        self.code_block_highlighter = Some(highlighter);
         self
     }
 
@@ -410,34 +317,15 @@ impl TextView {
         self
     }
 
-    pub fn on_task_toggle<F>(mut self, handler: F) -> Self
-    where
-        F: Fn(&TaskToggleEvent, &mut Window, &mut App) + Send + Sync + 'static,
-    {
-        self.task_toggle_handler = Some(Arc::new(handler));
-        self
-    }
-
-    pub fn markdown_extensions(mut self, extensions: MarkdownExtensions) -> Self {
-        self.markdown_extensions = Arc::new(extensions);
-        self
-    }
-
-    pub fn markdown_mdx(mut self) -> Self {
-        let extensions = Arc::make_mut(&mut self.markdown_extensions);
-        *extensions = extensions.clone().mdx();
-        self
-    }
-
     pub fn markdown_breaks(mut self) -> Self {
         let extensions = Arc::make_mut(&mut self.markdown_extensions);
         *extensions = extensions.clone().breaks();
         self
     }
 
-    pub fn markdown_raw_html(mut self, enabled: bool) -> Self {
+    pub fn markdown_parser_revision(mut self, revision: u64) -> Self {
         let extensions = Arc::make_mut(&mut self.markdown_extensions);
-        *extensions = extensions.clone().raw_html(enabled);
+        *extensions = extensions.clone().parser_revision(revision);
         self
     }
 
@@ -577,11 +465,14 @@ impl Element for TextView {
             state
         } else {
             let default_text = self.text.clone().unwrap_or_default();
+            let extensions = self.markdown_extensions.clone();
 
             let state = window.use_keyed_state(
                 SharedString::from(format!("{}/state", self.id)),
                 cx,
-                move |_, cx| TextViewState::markdown(default_text.as_str(), cx),
+                move |_, cx| {
+                    TextViewState::markdown_with_extensions(default_text.as_str(), extensions, cx)
+                },
             );
             self.state = Some(state.clone());
             state
@@ -602,7 +493,6 @@ impl Element for TextView {
             }
         };
         let surface_style;
-        let mut on_inverted_surface = false;
         if self.text_view_style.is_none() && defaults.is_some_and(|d| d.inherit_text_color) {
             let color = self
                 .style
@@ -610,7 +500,6 @@ impl Element for TextView {
                 .color
                 .unwrap_or_else(|| window.text_style().color);
             if color != text_view_style.foreground() {
-                on_inverted_surface = text_view_style.is_inverted_by(color);
                 surface_style = text_view_style.on_text_color(color);
                 text_view_style = &surface_style;
             }
@@ -641,36 +530,22 @@ impl Element for TextView {
         let foreground = text_view_style.foreground();
         let text_view_style = (*state.read(cx).text_view_style != *text_view_style)
             .then(|| Arc::new(text_view_style.clone()));
-        let code_block_highlighter = self.code_block_highlighter.clone().or_else(|| {
-            defaults
-                .filter(|_| !on_inverted_surface)
-                .and_then(|d| d.code_block_highlighter.clone())
-        });
 
         state.update(cx, |state, cx| {
-            if text_view_style.is_some()
-                || match (&state.code_block_highlighter, &code_block_highlighter) {
-                    (Some(previous), Some(next)) => !Arc::ptr_eq(previous, next),
-                    (None, None) => false,
-                    _ => true,
-                }
-            {
+            if text_view_style.is_some() {
                 state.preserve_selection_for_reflow();
             }
             state.code_block_actions = self.code_block_actions.clone();
-            state.code_block_highlighter = code_block_highlighter;
             state.table_actions = self.table_actions.clone();
             state.link_click_handler = self.link_click_handler.clone();
             state.link_hook = self.link_hook.clone();
             state.link_tooltip = self.link_tooltip.clone();
-            state.task_toggle_handler = self.task_toggle_handler.clone();
             state.image_source = self.image_source.clone();
             state.set_markdown_extensions(self.markdown_extensions.clone(), cx);
             state.selectable = self.selectable;
             state
                 .selection_adapter
                 .set_document_order(self.selection_order);
-            state.set_selection_reporting(self.selection_change_handler.is_some());
             state.hover_cursor = self.style.mouse_cursor;
             state.selection_format = self.selection_format;
             state.scrollable = self.scrollable;
@@ -815,16 +690,6 @@ impl Element for TextView {
             request_layout.element.paint(window, cx);
         }
         GlobalState::global(cx).pop_text_view_state();
-
-        if let Some(handler) = &self.selection_change_handler
-            && state.read(cx).selection_report_pending
-            && let Some(selection) = state.update(cx, |state, cx| state.take_selection_report(cx))
-        {
-            let handler = handler.clone();
-            window.defer(cx, move |window, cx| {
-                handler(selection.as_ref(), window, cx)
-            });
-        }
 
         if self.selectable {
             let (adapter, scroll_offset, content_bounds, self_scroll) = {

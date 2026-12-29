@@ -1,6 +1,6 @@
 mod a11y_disabled;
 pub mod actions;
-pub mod animation;
+mod animation;
 #[doc(hidden)]
 pub mod async_util;
 mod auto_scroll;
@@ -58,9 +58,8 @@ pub use layout_direction::{LayoutDirection, LogicalStyledExt};
 #[doc(hidden)]
 pub use macos_accessibility::install_window_hit_test_forwarder;
 pub use motion::{
-    Easing, EasingError, Interpolate, LinearStop, MotionStatus, MotionValue, Presence,
-    PresencePhase, PresenceSample, ReducedMotion, Spring, SpringError, StepPosition, Transition,
-    TransitionId, spring, transition, transition_with_status,
+    Interpolate, MotionStatus, MotionValue, Transition, TransitionId, transition,
+    transition_with_status,
 };
 pub use observe::{ObservedElement, TestSupportExt};
 pub use popover::{Popover, PopoverState};
@@ -74,20 +73,17 @@ pub use resizable::{
     resizable_panel, resize_handle, v_resizable,
 };
 pub use root::{Root, RootPlugin};
-pub use scrollable_mask::{
-    HorizontalScrollClaim, RoundedFrameCover, ScrollableMask, last_horizontal_scroll_claim,
-};
+pub use scrollable_mask::ScrollableMask;
 pub use scrollbar::{
     Scrollbar, ScrollbarAxis, ScrollbarEntrance, ScrollbarHandle, ScrollbarMode, ScrollbarMotion,
     ScrollbarPlacement, ScrollbarStyles, ScrollbarThumbStyle, ScrollbarTrackStyle,
 };
 pub use selectable_text::SelectableText;
 pub use state_style::StateStyle;
-pub use styled::{RoleOverride, StyledExt, box_shadow, h_flex, v_flex};
+pub use styled::{RoleOverride, StyledExt, h_flex, v_flex};
 pub use text::{
-    MarkdownExtensions, MarkdownNode, MarkdownParseContext, SelectionFormat, TableData,
-    TaskToggleEvent, TextView, TextViewDefaults, TextViewSelection, TextViewState, TextViewStyle,
-    markdown_ast,
+    MarkdownExtensions, MarkdownNode, MarkdownParseContext, SelectionFormat, TableData, TextView,
+    TextViewDefaults, TextViewState, TextViewStyle, markdown_ast,
 };
 pub use text_selection::{
     TextSelection, TextSelectionContentKey, TextSelectionCoverage, TextSelectionEndpoint,
@@ -97,22 +93,14 @@ pub use text_selection::{
 };
 pub use theme::{ResizableTheme, ScrollbarTheme, Theme, ThemeAppearance};
 pub use theme_tokens::{
-    ColorTokens, RadiusTokens, SemanticThemeTokens, ShadowTokens, SpacingTokens, TextStyleToken,
-    TypographyTokens,
+    ColorTokens, RadiusTokens, SemanticThemeTokens, TextStyleToken, TypographyTokens,
 };
-pub use tooltip::{
-    Tooltip, TooltipDefaults, TooltipOverlay, TooltipPositioner, TooltipRequest, TooltipTransition,
-};
+pub use tooltip::Tooltip;
 #[doc(hidden)]
 pub use virtual_list::virtual_list;
-pub use virtual_list::{VirtualList, VirtualListScrollHandle, h_virtual_list, v_virtual_list};
+pub use virtual_list::{VirtualList, VirtualListScrollHandle, v_virtual_list};
 
 use gpui::App;
-
-#[inline]
-pub const fn is_mobile() -> bool {
-    cfg!(any(target_os = "ios", target_os = "android"))
-}
 
 pub fn init(cx: &mut App) {
     let _ = Theme::global_mut(cx);

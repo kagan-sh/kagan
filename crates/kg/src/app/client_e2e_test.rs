@@ -11,8 +11,8 @@ use kg_client::{
 };
 use kg_core::{Runtime, Workspace, WorkspaceHandle};
 use kg_domain::{
-    EnvironmentSpec, Link, Op, OpError, OpResult, PendingInteraction, Project, ProjectId,
-    ProjectOp, Run, Thread, ThreadId, ThreadOp,
+    EnvironmentSpec, Link, Op, OpError, OpResult, PendingInteraction, PreferenceOp, Project,
+    ProjectId, ProjectOp, Run, Thread, ThreadId, ThreadOp,
 };
 use kg_protocol::{AnswerTarget, CompactGrid, HostId, SigningKeypair, VerifyingPubkey};
 use serde_json::json;
@@ -192,7 +192,7 @@ async fn wait_event(
 async fn wait_snapshot(
     client: &Client,
     mut matches: impl FnMut(&HostSnapshot) -> bool,
-) -> HostSnapshot {
+) -> Arc<HostSnapshot> {
     tokio::time::timeout(Duration::from_secs(20), async {
         loop {
             let snapshot = client.snapshot();
@@ -732,6 +732,90 @@ async fn reconnect_and_verify(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn desktop_gpui_remote_quit_and_device_local_preferences_stay_client_local() {
+    let host = TestHost::new();
+    let client = host.client().await;
+    let control = client.clone();
+    let ui_data = tempfile::tempdir().unwrap();
+    let mut cx = mount_remote_desktop(&client, ui_data.path());
+    assert!(
+        cx.update(|cx| kg_ui::HostClient::global(cx).data_dir(cx))
+            .is_none()
+    );
+    let set = dispatch_ui(
+        &mut cx,
+        Op::Preference(PreferenceOp::Set {
+            key: kg_domain::prefs::FONT_UI.into(),
+            value: json!("Menlo"),
+        }),
+    )
+    .expect("device-local preference stored on the client");
+    assert_eq!(set, OpResult::Setting(json!("Menlo")));
+    assert_eq!(
+        host.handle
+            .dispatch(Op::Preference(PreferenceOp::Get {
+                key: kg_domain::prefs::FONT_UI.into(),
+            }))
+            .await
+            .unwrap(),
+        OpResult::Setting(json!(null))
+    );
+    let folder = new_project_folder(&host, "remote-quit");
+    let OpResult::Project(project) = host
+        .handle
+        .dispatch(Op::Project(ProjectOp::Add { path: folder }))
+        .await
+        .unwrap()
+    else {
+        panic!("expected a project");
+    };
+    let run = shell_run(project.id.clone(), "Remote quit thread");
+    let OpResult::Thread(_thread) = host
+        .handle
+        .dispatch(Op::Thread(ThreadOp::Run(Box::new(run))))
+        .await
+        .unwrap()
+    else {
+        panic!("expected a thread");
+    };
+    ui_wait(&mut cx, "the running host thread in the snapshot", |cx| {
+        cx.update(kg_ui::testing::elements).iter().any(|element| {
+            element
+                .label
+                .as_deref()
+                .is_some_and(|label| label.contains("Remote quit thread"))
+                || element
+                    .value
+                    .as_deref()
+                    .is_some_and(|value| value.contains("Remote quit thread"))
+        })
+    })
+    .await;
+    assert_eq!(
+        cx.update(|cx| kg_ui::HostClient::global(cx).running_programs(cx)),
+        0
+    );
+    let window = cx.update(|cx| cx.windows()[0]);
+    let chord = if cfg!(target_os = "macos") {
+        "cmd-q"
+    } else {
+        "ctrl-shift-q"
+    };
+    cx.simulate_keystrokes(window, chord);
+    ui_wait(&mut cx, "the remote window closes on quit", |cx| {
+        cx.update(|cx| cx.windows().is_empty())
+    })
+    .await;
+    assert!(
+        host.handle
+            .read(|workspace, _| workspace.running_programs())
+            .unwrap()
+            > 0
+    );
+    control.close();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn desktop_gpui_mounts_remote_host_over_noise_ik() {
     let host = TestHost::new();
     let client = host.client().await;
@@ -739,6 +823,25 @@ async fn desktop_gpui_mounts_remote_host_over_noise_ik() {
     let ui_data = tempfile::tempdir().unwrap();
     let mut cx = mount_remote_desktop(&client, ui_data.path());
     let (_project, thread) = create_remote_thread(&mut cx, &host).await;
+    ui_wait(&mut cx, "the remote grid", |cx| {
+        cx.update(|cx| {
+            kg_ui::HostClient::global(cx)
+                .grid(&thread, None, cx)
+                .is_some()
+        })
+    })
+    .await;
+    let first_grid = cx.update(|cx| {
+        kg_ui::HostClient::global(cx)
+            .grid(&thread, None, cx)
+            .expect("remote grid")
+    });
+    let second_grid = cx.update(|cx| {
+        kg_ui::HostClient::global(cx)
+            .grid(&thread, None, cx)
+            .expect("remote grid")
+    });
+    assert!(Arc::ptr_eq(&first_grid, &second_grid));
     send_and_wait(&mut cx, &thread, "echo remote-e2e", "remote-e2e").await;
     approve_remote_action(&mut cx, &host).await;
     reconnect_and_verify(&mut cx, &control, &host, &thread).await;

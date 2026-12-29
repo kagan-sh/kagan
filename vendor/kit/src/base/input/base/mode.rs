@@ -111,7 +111,6 @@ impl LayoutMode {
         .max(1)
     }
 
-    #[allow(unused)]
     pub(super) fn max_rows(&self) -> usize {
         match self {
             LayoutMode::AutoGrow { max_rows, .. } => *max_rows,

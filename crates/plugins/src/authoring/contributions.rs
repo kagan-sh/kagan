@@ -13,10 +13,6 @@ pub struct Contributions {
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum Error {
-    #[error(
-        "panel {0} must be placed left, right or center: bottom panels are not in this version of kagan"
-    )]
-    BottomPanel(String),
     #[error("panel {0} needs a plain title")]
     PlainTitle(String),
     #[error(
@@ -66,7 +62,6 @@ pub struct PanelContribution {
 pub enum Placement {
     Left,
     Right,
-    Bottom,
     Center,
 }
 
@@ -97,9 +92,6 @@ impl Contributions {
         let mut ids = BTreeSet::new();
         for panel in &self.panels {
             check_id(&panel.id, &mut ids)?;
-            if matches!(panel.placement, Placement::Bottom) {
-                return Err(Error::BottomPanel(panel.id.clone()));
-            }
             check_body(panel)?;
             if panel.title.trim().is_empty() || panel.title.chars().any(kg_domain::unsafe_char) {
                 return Err(Error::PlainTitle(panel.id.clone()));

@@ -8,7 +8,7 @@ use gpui::QuitMode;
 
 use crate::data_folder::{data_dir_from_env, lock_data_dir, non_empty};
 use crate::socket;
-use crate::socket::host_listener::Listen;
+use crate::socket::host_listener::{Advertise, Listen};
 
 mod requests;
 
@@ -174,7 +174,20 @@ fn subscribe_open(cx: &mut gpui::App) -> gpui::Subscription {
     })
 }
 
-fn prepare(host_port: Option<Listen>) -> Result<(HostSetup, SocketCleanup, std::fs::File)> {
+fn release_remote(client: &kg_client::NoiseClient) {
+    for thread in &client.snapshot().threads {
+        let _ = client.unsubscribe_thread(thread.id.clone());
+    }
+    for (thread, terminal) in client.state().grid_keys() {
+        let _ = client.unsubscribe_terminal(thread, terminal);
+    }
+    let _ = client.suspend();
+}
+
+fn prepare(
+    host_port: Option<Listen>,
+    advertise: Option<Advertise>,
+) -> Result<(HostSetup, SocketCleanup, std::fs::File)> {
     let data_dir = data_dir_from_env()?;
     let data_folder = lock_data_dir(&data_dir)?;
     let (requests, incoming) = async_channel::unbounded::<Request>();
@@ -217,9 +230,17 @@ fn prepare(host_port: Option<Listen>) -> Result<(HostSetup, SocketCleanup, std::
         },
     };
     if let Some(listen) = listen {
-        let addr =
+        let addr = if let Some(advertise) = advertise {
+            socket::host_listener::start_with_auth_advertise(
+                listen,
+                Arc::clone(&host),
+                Arc::clone(&auth),
+                Some(advertise),
+            )
+        } else {
             socket::host_listener::start_with_auth(listen, Arc::clone(&host), Arc::clone(&auth))
-                .context("cannot start the host listener")?;
+        }
+        .context("cannot start the host listener")?;
         eprintln!("kg: host protocol listening on {addr}");
     }
     socket::serve_host_with_auth(listener, host, Some(auth));
@@ -245,19 +266,11 @@ pub(crate) fn run(
     run_with_host_port(presentation, safe_mode, None, open_window)
 }
 
-pub(crate) fn run_with_host_port(
-    presentation: kg_ui::Presentation,
-    safe_mode: bool,
-    host_port: Option<Listen>,
-    open_window: bool,
-) -> Result<()> {
+fn run_app(presentation: kg_ui::Presentation, on_start: impl FnOnce(&mut gpui::App) + 'static) {
     #[cfg(target_os = "linux")]
     if presentation == kg_ui::Presentation::Window {
         prepare_window_env();
     }
-    let (setup, _cleanup, _data_folder) = prepare(host_port)?;
-    #[cfg(unix)]
-    let quit_socket_path = PathBuf::from(&setup.location);
     let app = desktop(presentation)
         .with_assets(kg_ui::Assets)
         .with_quit_mode(QuitMode::Explicit);
@@ -271,6 +284,20 @@ pub(crate) fn run_with_host_port(
         kg_ui::set_presentation(cx, presentation);
         #[cfg(target_os = "macos")]
         crate::icon::install();
+        on_start(cx);
+    });
+}
+
+pub(crate) fn run_with_host_port(
+    presentation: kg_ui::Presentation,
+    safe_mode: bool,
+    host_port: Option<Listen>,
+    open_window: bool,
+) -> Result<()> {
+    let (setup, _cleanup, _data_folder) = prepare(host_port, None)?;
+    #[cfg(unix)]
+    let quit_socket_path = PathBuf::from(&setup.location);
+    run_app(presentation, move |cx| {
         #[cfg(unix)]
         cx.on_app_quit(move |_| {
             let _ = std::fs::remove_file(&quit_socket_path);
@@ -290,22 +317,7 @@ pub(crate) fn run_remote(
     config: kg_client::NoiseConfig,
     data_dir: PathBuf,
 ) {
-    #[cfg(target_os = "linux")]
-    if presentation == kg_ui::Presentation::Window {
-        prepare_window_env();
-    }
-    let app = desktop(presentation)
-        .with_assets(kg_ui::Assets)
-        .with_quit_mode(QuitMode::Explicit);
-    app.on_reopen(|cx| {
-        if cx.has_global::<Opened>() {
-            open_window_soon(cx);
-        }
-    });
-    app.run(move |cx| {
-        kg_ui::set_presentation(cx, presentation);
-        #[cfg(target_os = "macos")]
-        crate::icon::install();
+    run_app(presentation, move |cx| {
         cx.spawn(async move |cx| {
             let runtime = kg_core::tokio_runtime();
             let connected = runtime
@@ -314,6 +326,12 @@ pub(crate) fn run_remote(
             match connected {
                 Ok(client) => {
                     cx.update(|cx| {
+                        let quit = client.clone();
+                        cx.on_app_quit(move |_| {
+                            release_remote(&quit);
+                            async {}
+                        })
+                        .detach();
                         kg_kit::init(cx);
                         kg_ui::HostClient::install_remote(cx, client, data_dir);
                         kg_ui::init(cx);
@@ -334,8 +352,12 @@ pub(crate) fn run_remote(
     });
 }
 
-pub(crate) fn run_headless(safe_mode: bool, host_port: Option<Listen>) -> Result<()> {
-    let (setup, _cleanup, _data_folder) = prepare(host_port)?;
+pub(crate) fn run_headless(
+    safe_mode: bool,
+    host_port: Option<Listen>,
+    advertise: Option<Advertise>,
+) -> Result<()> {
+    let (setup, _cleanup, _data_folder) = prepare(host_port, advertise)?;
     let HostSetup {
         data_dir,
         location,

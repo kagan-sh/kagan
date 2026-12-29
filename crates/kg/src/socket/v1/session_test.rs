@@ -97,10 +97,14 @@ fn coalesced_events_replace_queued_entries_in_place() {
             pending: pending.clone(),
         }),
     ));
-    let outbound = kg_process::lock(&session.outbound);
-    assert_eq!(outbound.queue.len(), 1);
-    assert!(outbound.queue[0].line.contains("\"Approve?\""));
-    drop(outbound);
+    let session_state = session.lock_state();
+    assert_eq!(session_state.outbound.queue.len(), 1);
+    assert!(
+        session_state.outbound.queue[0]
+            .line
+            .contains("\"Approve?\"")
+    );
+    drop(session_state);
     state.release();
     session.disconnect();
 }
@@ -123,6 +127,77 @@ fn a_full_outbound_queue_disconnects_the_session() {
     assert!(!session.send(&HostFrame::Pong { seq: 100 }));
     assert!(session.is_closed());
     state.release();
+}
+
+#[test]
+fn older_replay_generation_cannot_emit_or_clear_newer_replay() {
+    let (outgoing, state, _entered) = blocked_outgoing();
+    let (session, _stopped) = Session::open_with(outgoing, false);
+    let thread = ThreadId("thr_gen".into());
+    let first = session
+        .subscribe_topics(
+            vec![Topic::ThreadEvents {
+                thread_id: thread.clone(),
+            }],
+            std::slice::from_ref(&thread),
+            0,
+            true,
+        )
+        .expect("first subscribe");
+    let second = session
+        .subscribe_topics(
+            vec![Topic::ThreadEvents {
+                thread_id: thread.clone(),
+            }],
+            std::slice::from_ref(&thread),
+            0,
+            true,
+        )
+        .expect("second subscribe");
+    assert_ne!(first[0].generation, second[0].generation);
+    let event = |seq| kg_domain::Event {
+        thread_id: thread.clone(),
+        seq,
+        at: kg_domain::Timestamp(i64::try_from(seq).unwrap()),
+        kind: kg_domain::EventKind::Idle,
+    };
+    assert!(matches!(
+        session.emit_replay_event(&event(5), first[0].generation),
+        ReplayEmit::Stale
+    ));
+    assert!(matches!(
+        session.take_deferred_replay(&thread, first[0].generation),
+        DeferredReplay::Stale
+    ));
+    session.abort_replay(&thread, first[0].generation);
+    assert!(session.deliver_thread_event(&event(1)));
+    let DeferredReplay::Events(deferred) =
+        session.take_deferred_replay(&thread, second[0].generation)
+    else {
+        panic!("newer replay must stay active");
+    };
+    assert_eq!(deferred.len(), 1);
+    assert_eq!(deferred[0].seq, 1);
+    assert!(matches!(
+        session.take_deferred_replay(&thread, second[0].generation),
+        DeferredReplay::Done
+    ));
+    session.unsubscribe(vec![Topic::ThreadEvents {
+        thread_id: thread.clone(),
+    }]);
+    let third = session
+        .subscribe_topics(
+            vec![Topic::ThreadEvents {
+                thread_id: thread.clone(),
+            }],
+            std::slice::from_ref(&thread),
+            0,
+            true,
+        )
+        .expect("third subscribe");
+    assert_eq!(third[0].after, 0);
+    state.release();
+    session.disconnect();
 }
 
 #[test]

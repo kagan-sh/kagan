@@ -1,7 +1,8 @@
+use crate::design::{SpaceStep, space};
 use crate::kagan::chat::view::{Cards, ChatRequest, ChatView};
-use std::collections::BTreeSet;
-use std::rc::Rc;
-
+use crate::theme::{Tone, TypeScale as _, control_height};
+use crate::ui_observe::UiObserveExt as _;
+use crate::ui_registry::Facts;
 use gpui::{
     AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window,
@@ -12,15 +13,9 @@ use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use kg_kit::icons::IconName;
-
-use super::body;
-use super::kind;
-use super::work;
-use crate::design::{SpaceStep, space};
-use crate::theme::{Tone, TypeScale as _, control_height};
-use crate::ui_observe::UiObserveExt as _;
-use crate::ui_registry::Facts;
-
+use kg_ui_shared::chat::{body, kind, work};
+use std::collections::BTreeSet;
+use std::rc::Rc;
 impl Cards {
     pub(super) fn new(chat: WeakEntity<ChatView>) -> Self {
         Self {
@@ -30,11 +25,9 @@ impl Cards {
             chat,
         }
     }
-
     pub(super) fn has_cards(&self) -> bool {
         !self.children.is_empty() || self.plan.is_some()
     }
-
     pub(super) fn set_children(
         &mut self,
         children: Vec<(ThreadId, SharedString)>,
@@ -45,14 +38,12 @@ impl Cards {
             cx.notify();
         }
     }
-
     pub(super) fn set_plan(&mut self, plan: Option<(u64, Vec<PlanEntry>)>, cx: &mut Context<Self>) {
         if self.plan != plan {
             self.plan = plan;
             cx.notify();
         }
     }
-
     fn stack(&self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut cards = Vec::new();
         if !self.children.is_empty() {
@@ -109,7 +100,6 @@ impl Cards {
         cards
     }
 }
-
 impl Render for Cards {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         v_flex()
@@ -118,7 +108,6 @@ impl Render for Cards {
             .children(self.stack(window, cx))
     }
 }
-
 fn children_body(view: &Cards, window: &mut Window, cx: &mut Context<Cards>) -> AnyElement {
     let rows: Vec<AnyElement> = view
         .children
@@ -168,7 +157,6 @@ fn children_body(view: &Cards, window: &mut Window, cx: &mut Context<Cards>) -> 
         .children(rows)
         .into_any_element()
 }
-
 struct Head {
     id: &'static str,
     icon: IconName,
@@ -176,7 +164,6 @@ struct Head {
     detail: SharedString,
     open: bool,
 }
-
 fn card(
     head: Head,
     body: Option<AnyElement>,
@@ -240,7 +227,6 @@ fn card(
                 .child(body)
         }))
 }
-
 fn flip(cards: &WeakEntity<Cards>, id: &'static str, cx: &mut App) {
     _ = cards.update(cx, |cards, cx| {
         if !cards.open.remove(id) {

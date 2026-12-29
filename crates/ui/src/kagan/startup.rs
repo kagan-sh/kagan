@@ -360,6 +360,7 @@ fn listen(
                 WorkspaceEvent::AutomationPaused(name, reason) => {
                     this.activity
                         .automation_paused(name, reason, super::activity::now());
+                    cx.notify();
                 }
                 WorkspaceEvent::Screen(id, _) => {
                     if this.shown_thread(cx).as_ref() == Some(id) {

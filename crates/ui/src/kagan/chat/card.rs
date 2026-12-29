@@ -1,6 +1,9 @@
-use crate::kagan::chat::{ids, kind};
-use std::rc::Rc;
-
+use crate::design::{SpaceStep, space};
+use crate::kagan::chat::view::ChatView;
+use crate::kagan::{ask_form, attention, question};
+use crate::theme::TypeScale as _;
+use crate::ui_observe::UiObserveExt as _;
+use crate::ui_registry::Facts;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Focusable as _, InteractiveElement as _, IntoElement,
@@ -9,22 +12,14 @@ use gpui::{
 use kg_domain::PendingInteraction;
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::tooltip::Tooltip;
-
-use crate::design::{SpaceStep, space};
-use crate::kagan::chat::view::ChatView;
-use crate::kagan::{ask_form, attention, question};
-use crate::theme::TypeScale as _;
-use crate::ui_observe::UiObserveExt as _;
-use crate::ui_registry::Facts;
-
+use kg_ui_shared::chat::{ids, kind};
+use std::rc::Rc;
 const SCOPE: &str = "Always allow stops this agent asking before this kind of call.";
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum RunsIn {
     Worktree,
     OwnFolder,
 }
-
 impl RunsIn {
     fn sentence(self) -> &'static str {
         match self {
@@ -33,7 +28,6 @@ impl RunsIn {
         }
     }
 }
-
 impl ChatView {
     // The permission this thread waits on, and how many wait behind it, oldest first.
     pub(super) fn asked(&self, cx: &App) -> Option<(PendingInteraction, usize)> {
@@ -46,7 +40,6 @@ impl ChatView {
         let first = waiting.next()?.clone();
         Some((first, 1 + waiting.count()))
     }
-
     pub(super) fn question(&self, cx: &App) -> Option<(PendingInteraction, ask_form::Draft, bool)> {
         let attention = attention::global(cx);
         let asked = attention
@@ -61,7 +54,6 @@ impl ChatView {
         let collapsed = asks.collapsed.contains(&asked.id);
         Some((asked, draft, collapsed))
     }
-
     pub(super) fn waiting_question(&self, cx: &App) -> bool {
         let attention = attention::global(cx);
         attention
@@ -70,7 +62,6 @@ impl ChatView {
             .iter()
             .any(|asked| asked.thread_id == self.thread && !asked.is_permission())
     }
-
     pub(super) fn question_left(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.asked(cx).is_none()
             && !self.waiting_question(cx)
@@ -84,7 +75,6 @@ impl ChatView {
             cx.defer_in(window, move |_, window, cx| window.focus(&focus, cx));
         }
     }
-
     pub(super) fn approval_detail(
         &self,
         id: &kg_domain::PendingInteractionId,
@@ -109,7 +99,6 @@ impl ChatView {
         )
     }
 }
-
 pub(super) fn approval_card(
     asked: &kg_domain::PendingInteraction,
     tool_title: Option<&str>,
@@ -138,7 +127,6 @@ pub(super) fn approval_card(
         .ui_container()
         .into_any_element()
 }
-
 pub(super) fn runs_in(kind: Option<kg_domain::ToolKind>, environment: bool) -> Option<RunsIn> {
     matches!(
         kind,
@@ -150,7 +138,6 @@ pub(super) fn runs_in(kind: Option<kg_domain::ToolKind>, environment: bool) -> O
         RunsIn::OwnFolder
     })
 }
-
 fn detail(
     id: &kg_domain::PendingInteractionId,
     tool_title: Option<&str>,
@@ -220,7 +207,6 @@ fn detail(
         })
         .into_any_element()
 }
-
 #[cfg(test)]
 #[path = "card_test.rs"]
 mod tests;

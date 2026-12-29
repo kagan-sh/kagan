@@ -1,13 +1,11 @@
 use crate::kagan::shown::state::ThreadPick;
-use crate::kagan::{
-    sidebar::{options::ListOptions, order::Place},
-    surface::state::OpenSurface,
-};
+use crate::kagan::{sidebar::order::Place, surface::state::OpenSurface};
 use gpui::WeakEntity;
 use gpui::{Entity, FocusHandle, ScrollHandle, SharedString, Subscription, actions};
 use kg_domain::{PluginId, ProjectId, ThreadId};
 use kg_kit::component::Icon;
 use kg_kit::component::menu::PopupMenu;
+use kg_ui_shared::thread_list::ListOptions;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 

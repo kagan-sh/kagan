@@ -47,22 +47,15 @@ pub(super) struct LongestLineKey {
 pub(super) struct EditorScrollbarSnapshot {
     layout: EditorScrollbarLayout,
     cursor_scroll_offset: Point<Pixels>,
-    scroll_height_f64: f64,
-    scroll_y_f64: f64,
     soft_wrap: bool,
-    line_height: Pixels,
-    wrap_width: Option<Pixels>,
     placement: ScrollbarPlacement,
 }
 
 impl EditorScrollbarSnapshot {
     fn new<M: InputModeKind>(
         input_bounds: Bounds<Pixels>,
-        last_layout: &LastLayout,
         scroll_size: Size<Pixels>,
-        scroll_height_f64: f64,
         cursor_scroll_offset: Point<Pixels>,
-        scroll_y_f64: f64,
         state: &InputBaseState<M>,
     ) -> Self {
         let paddings = state.paddings;
@@ -92,11 +85,7 @@ impl EditorScrollbarSnapshot {
         Self {
             layout,
             cursor_scroll_offset,
-            scroll_height_f64,
-            scroll_y_f64,
             soft_wrap: state.soft_wrap,
-            line_height: last_layout.line_height,
-            wrap_width: last_layout.wrap_width,
             placement: state.scrollbar_placement,
         }
     }
@@ -156,38 +145,16 @@ impl<M: InputModeKind> Element for EditorScrollbar<M> {
             scroll_handle.set_offset(snapshot.cursor_scroll_offset);
         }
 
-        let renderer = state.scrollbar_renderer.clone();
-        let mut scrollbar = if let Some(renderer) = renderer {
-            let padding_y_f64 = f64::from(f32::from(
-                snapshot.layout.bounds.size.height - snapshot.layout.scroll_viewport_size.height,
-            ));
-            let presentation = super::EditorScrollbarContext {
-                handle: scroll_handle,
-                viewport: snapshot.layout.bounds,
-                scroll_viewport: snapshot.layout.scroll_viewport_size,
-                content: snapshot.layout.scroll_size,
-                content_height_f64: snapshot.scroll_height_f64 + padding_y_f64,
-                scroll_y_f64: snapshot.scroll_y_f64,
-                axis: if snapshot.soft_wrap {
-                    crate::base::ScrollbarAxis::Vertical
-                } else {
-                    crate::base::ScrollbarAxis::Both
-                },
-                placement: snapshot.placement,
-            };
-            renderer(presentation, window, cx)
+        let mut scrollbar = if !snapshot.soft_wrap {
+            Scrollbar::new(&scroll_handle)
         } else {
-            if !snapshot.soft_wrap {
-                Scrollbar::new(&scroll_handle)
-            } else {
-                Scrollbar::vertical(&scroll_handle)
-            }
-            .placement(snapshot.placement)
-            .viewport_bounds(snapshot.layout.bounds)
-            .scroll_viewport_size(snapshot.layout.scroll_viewport_size)
-            .scroll_size(snapshot.layout.scroll_size)
-            .into_any_element()
-        };
+            Scrollbar::vertical(&scroll_handle)
+        }
+        .placement(snapshot.placement)
+        .viewport_bounds(snapshot.layout.bounds)
+        .scroll_viewport_size(snapshot.layout.scroll_viewport_size)
+        .scroll_size(snapshot.layout.scroll_size)
+        .into_any_element();
 
         scrollbar.prepaint_as_root(
             snapshot.layout.bounds.origin,
@@ -1091,8 +1058,6 @@ pub(super) struct PrepaintState {
     last_layout: LastLayout,
     scroll_size: Size<Pixels>,
     cursor_infos: Vec<CursorRenderInfo>,
-    #[allow(dead_code)]
-    cursor_scroll_offset: Point<Pixels>,
     selection_paths: Vec<Path>,
     hitbox: Hitbox,
     bounds: Bounds<Pixels>,
@@ -1538,11 +1503,8 @@ impl<M: InputModeKind> Element for TextElement<M> {
             .editor_scrollbar_snapshot
             .set(Some(EditorScrollbarSnapshot::new(
                 input_bounds,
-                &last_layout,
                 scroll_size,
-                scroll_height_f64,
                 cursor_scroll_offset,
-                final_scroll_y_f64,
                 state,
             )));
         let hitbox = window.insert_hitbox(input_bounds, HitboxBehavior::Normal);
@@ -1615,7 +1577,6 @@ impl<M: InputModeKind> Element for TextElement<M> {
             last_layout,
             scroll_size,
             cursor_infos,
-            cursor_scroll_offset,
             selection_paths,
         }
     }

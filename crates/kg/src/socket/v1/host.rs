@@ -26,11 +26,28 @@ impl HostSnapshot {
         pending.extend(self.standalone_approvals.iter().cloned());
         pending
     }
+
+    pub(crate) fn into_event(self, workspace: bool, pending: bool) -> EventSnapshot {
+        let pending = pending.then(|| self.pending());
+        let (workspace, thread_runtimes, queued) = if workspace {
+            (Some(self.workspace), self.thread_runtimes, self.queued)
+        } else {
+            (None, BTreeMap::new(), BTreeMap::new())
+        };
+        EventSnapshot {
+            workspace,
+            thread_runtimes,
+            queued,
+            pending,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
 pub(crate) struct EventSnapshot {
     pub(crate) workspace: Option<Arc<WorkspaceSnapshot>>,
+    pub(crate) thread_runtimes: BTreeMap<ThreadId, ThreadRuntime>,
+    pub(crate) queued: BTreeMap<ThreadId, Vec<QueuedMessage>>,
     pub(crate) pending: Option<Vec<PendingInteraction>>,
 }
 
@@ -38,12 +55,7 @@ pub(crate) trait Host: Send + Sync + 'static {
     fn hello(&self) -> ServerHello;
     fn snapshot(&self) -> Result<HostSnapshot, OpError>;
     fn snapshot_for(&self, workspace: bool, pending: bool) -> Result<EventSnapshot, OpError> {
-        let snapshot = self.snapshot()?;
-        let pending_items = pending.then(|| snapshot.pending());
-        Ok(EventSnapshot {
-            workspace: workspace.then_some(snapshot.workspace),
-            pending: pending_items,
-        })
+        Ok(self.snapshot()?.into_event(workspace, pending))
     }
     fn subscribe(&self) -> Result<CoreEventSubscription, OpError>;
     fn notification(&self, _event: &WorkspaceEvent) -> Result<Option<NotificationEvent>, OpError> {
@@ -71,6 +83,7 @@ pub(crate) trait Host: Send + Sync + 'static {
         op: Op,
         gone: &Receiver<()>,
         waiting: &mut dyn FnMut(&str),
+        remote: bool,
     ) -> Result<OpResult, OpError>;
     fn grid(&self, thread_id: &ThreadId) -> Option<GridSnapshot>;
     fn grid_terminal(&self, thread_id: &ThreadId, _terminal: Option<u32>) -> Option<GridSnapshot> {

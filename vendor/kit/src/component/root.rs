@@ -1,10 +1,8 @@
 use crate::base::{TextSelection, TextSelectionScopeId};
-use crate::component::{
-    ActiveTheme, input::AnyInputState, menu::ContextMenuOverlay, tooltip::tooltip_renderer,
-};
+use crate::component::{ActiveTheme, input::AnyInputState, menu::ContextMenuOverlay};
 use gpui::{
-    App, AppContext, Context, DispatchPhase, Entity, IntoElement, MouseDownEvent,
-    ParentElement as _, Render, Styled, Subscription, WeakEntity, Window, canvas, div,
+    App, AppContext, Context, Entity, IntoElement, ParentElement as _, Render, Styled,
+    Subscription, WeakEntity, Window, div,
 };
 
 pub(crate) fn init(cx: &mut App) {
@@ -51,7 +49,6 @@ impl Render for WindowStateHost {
 
 pub(crate) struct WindowState {
     pub(super) focused_input: Option<AnyInputState>,
-    pub(crate) tooltip_overlay: Entity<crate::base::TooltipOverlay>,
     context_menu_overlay: Entity<ContextMenuOverlay>,
     selection_scope: TextSelectionScopeId,
 }
@@ -60,8 +57,6 @@ impl WindowState {
     fn new(cx: &mut Context<Self>) -> Self {
         Self {
             focused_input: None,
-            tooltip_overlay: cx
-                .new(|_| crate::base::TooltipOverlay::new().render_with(tooltip_renderer())),
             context_menu_overlay: cx.new(|_| ContextMenuOverlay::new()),
             selection_scope: TextSelectionScopeId::default(),
         }
@@ -90,39 +85,12 @@ impl WindowState {
         Some(root.update(cx, |root, cx| f(root, window, cx)))
     }
 
-    pub(crate) fn tooltip_overlay(
-        window: &Window,
-        cx: &App,
-    ) -> Option<Entity<crate::base::TooltipOverlay>> {
-        let root = Self::entity(window, cx)?;
-        Some(root.read(cx).tooltip_overlay.clone())
-    }
-
     pub(crate) fn context_menu_overlay(
         window: &Window,
         cx: &App,
     ) -> Option<Entity<ContextMenuOverlay>> {
         let root = Self::entity(window, cx)?;
         Some(root.read(cx).context_menu_overlay.clone())
-    }
-
-    fn tooltip_press_listener(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
-        let press_state = cx.entity().downgrade();
-        canvas(
-            |_, _, _| {},
-            move |_, _, window, _| {
-                window.on_mouse_event(move |_: &MouseDownEvent, phase, _, cx| {
-                    if phase != DispatchPhase::Capture {
-                        return;
-                    }
-                    let Some(state) = press_state.upgrade() else {
-                        return;
-                    };
-                    let overlay = state.read(cx).tooltip_overlay.clone();
-                    overlay.update(cx, |overlay, cx| overlay.hide(cx));
-                });
-            },
-        )
     }
 }
 
@@ -148,12 +116,10 @@ impl crate::base::RootPlugin for WindowStateHost {
 }
 
 impl Render for WindowState {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .absolute()
             .inset_0()
-            .child(self.tooltip_overlay.clone())
-            .child(self.tooltip_press_listener(cx))
             .child(self.context_menu_overlay.clone())
     }
 }

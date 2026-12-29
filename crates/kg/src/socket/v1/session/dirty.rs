@@ -47,12 +47,15 @@ impl DirtyScreens {
         self.signal.close();
     }
 
-    pub(super) fn start(
+    pub(super) fn start<F, Fut>(
         self: Arc<Self>,
         dirty: Receiver<()>,
         mut cancel: watch::Receiver<bool>,
-        deliver: impl Fn(ThreadId, Option<u32>) + Send + Sync + 'static,
-    ) {
+        deliver: F,
+    ) where
+        F: Fn(ThreadId, Option<u32>) -> Fut + Send + Sync + 'static,
+        Fut: std::future::Future<Output = ()> + Send + 'static,
+    {
         super::super::transport::spawn_task(async move {
             loop {
                 let stopped = tokio::select! {
@@ -85,7 +88,7 @@ impl DirtyScreens {
                     std::mem::take(&mut state.threads)
                 };
                 for (thread_id, terminal) in batch {
-                    deliver(thread_id, terminal);
+                    deliver(thread_id, terminal).await;
                 }
             }
         });

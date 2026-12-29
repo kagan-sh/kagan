@@ -1,18 +1,15 @@
-use std::{
-    collections::BTreeMap,
-    fmt,
-    sync::{
-        Arc, Mutex, MutexGuard,
-        atomic::{AtomicBool, AtomicU64, Ordering},
-    },
-};
+use std::collections::BTreeMap;
+use std::fmt;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use kg_domain::{
     ApprovalDetail, Grid, HostProjection, InteractionOption, Op, OpError, OpResult,
-    PendingInteractionId, ProjectId, ThreadId,
+    PendingInteractionId, PreferenceOp, ProjectId, ThreadId,
 };
 use kg_protocol::{
-    AnswerTarget, ApprovalReceipt, ClientFrame, CompactGrid, HostId, SigningKeypair,
+    AnswerTarget, ApprovalReceipt, ClientFrame, CompactGrid, PairingUri, SigningKeypair,
     approval_digests, detail_digest, setup_interaction_id, setup_option_id, setup_prompt,
 };
 use serde_json::Value;
@@ -20,52 +17,20 @@ use tokio::sync::{broadcast, mpsc, oneshot, watch};
 
 use crate::{
     error::ClientError,
-    noise::{NoiseConfig, StoredConfig},
+    events::{ClientInner, Command, EventStream},
+    noise::{NoiseConfig, PairOutcome, StoredConfig},
     state::ClientState,
-    transport::{self, ClientEvent, Command, EventStream},
+    transport,
 };
 
 const EVENT_CAPACITY: usize = 256;
+const PAIR_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Copy, Debug)]
 pub struct ReceiptScope<'a> {
     pub action: &'a str,
     pub thread_id: Option<&'a ThreadId>,
     pub detail: Option<&'a ApprovalDetail>,
-}
-
-#[derive(Clone, Copy)]
-pub(crate) struct SessionAuth {
-    pub(crate) host_id: HostId,
-    pub(crate) handshake_hash: [u8; 32],
-}
-
-pub(crate) struct ClientInner {
-    pub(crate) config: StoredConfig,
-    next_id: AtomicU64,
-    state: Mutex<ClientState>,
-    pub(crate) events: broadcast::Sender<ClientEvent>,
-    pub(crate) shutdown: watch::Sender<bool>,
-    pub(crate) connected: AtomicBool,
-    session: Mutex<Option<SessionAuth>>,
-}
-
-impl ClientInner {
-    pub(crate) fn next_id(&self) -> u64 {
-        self.next_id.fetch_add(1, Ordering::Relaxed)
-    }
-
-    pub(crate) fn lock_state(&self) -> MutexGuard<'_, ClientState> {
-        self.state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-
-    pub(crate) fn lock_session(&self) -> MutexGuard<'_, Option<SessionAuth>> {
-        self.session
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
 }
 
 #[derive(Clone)]
@@ -84,10 +49,45 @@ impl fmt::Debug for NoiseClient {
 }
 
 impl NoiseClient {
+    /// Redeems a pairing URI at the first reachable endpoint.
+    /// # Errors
+    /// Returns an error when no endpoint accepts the pairing or the host refuses it.
+    pub async fn pair(
+        uri: &PairingUri,
+        device: &SigningKeypair,
+        label: &str,
+    ) -> Result<PairOutcome, ClientError> {
+        Self::pair_with_timeout(uri, device, label, PAIR_TIMEOUT).await
+    }
+
+    /// Redeems a pairing URI, trying every endpoint with a per-endpoint timeout.
+    /// # Errors
+    /// Returns an error when no endpoint accepts the pairing or the host refuses it.
+    pub async fn pair_with_timeout(
+        uri: &PairingUri,
+        device: &SigningKeypair,
+        label: &str,
+        timeout: Duration,
+    ) -> Result<PairOutcome, ClientError> {
+        if uri.endpoints.is_empty() {
+            return Err(ClientError::NoEndpoint);
+        }
+        let mut last = ClientError::NoEndpoint;
+        for endpoint in &uri.endpoints {
+            match crate::noise::pair_endpoint(uri, device, label, endpoint, timeout).await {
+                Ok(outcome) => return Ok(outcome),
+                Err(error @ ClientError::Host(_)) => return Err(error),
+                Err(error) => last = error,
+            }
+        }
+        Err(last)
+    }
+
     /// Connects to a paired host over a pinned `Noise_IK` TCP session.
     /// # Errors
     /// Returns an error when the handshake, host identity check, or first snapshot fails.
     pub async fn connect_noise(config: NoiseConfig) -> Result<Self, ClientError> {
+        let connect_timeout = config.connect_timeout;
         let (commands, incoming) = mpsc::unbounded_channel();
         let (events, _) = broadcast::channel(EVENT_CAPACITY);
         let (shutdown, _) = watch::channel(false);
@@ -102,7 +102,13 @@ impl NoiseClient {
         });
         let (ready, ready_rx) = oneshot::channel();
         let _supervisor = tokio::spawn(transport::supervise(Arc::clone(&inner), incoming, ready));
-        ready_rx.await.map_err(|_| ClientError::Closed)??;
+        let ready = if let Ok(result) = tokio::time::timeout(connect_timeout, ready_rx).await {
+            result.map_err(|_| ClientError::Closed)?
+        } else {
+            let _ = inner.shutdown.send_replace(true);
+            return Err(ClientError::Timeout);
+        };
+        ready?;
         Ok(Self { inner, commands })
     }
 
@@ -111,13 +117,18 @@ impl NoiseClient {
     }
 
     #[must_use]
-    pub fn snapshot(&self) -> HostProjection {
-        self.inner.lock_state().host.clone()
+    pub fn snapshot(&self) -> Arc<HostProjection> {
+        Arc::clone(&self.inner.lock_state().host)
     }
 
     #[must_use]
     pub fn state(&self) -> ClientState {
         self.inner.lock_state().clone()
+    }
+
+    #[must_use]
+    pub fn preference(&self, key: &str) -> Option<Value> {
+        self.inner.lock_state().prefs.get(key).cloned()
     }
 
     #[must_use]
@@ -143,6 +154,24 @@ impl NoiseClient {
     }
 
     #[must_use]
+    pub fn terminal_grid_arc(
+        &self,
+        thread_id: &ThreadId,
+        terminal: Option<u32>,
+    ) -> Option<Arc<Grid>> {
+        self.inner
+            .lock_state()
+            .terminal_grid_arc(thread_id, terminal)
+    }
+
+    #[must_use]
+    pub fn terminal_version(&self, thread_id: &ThreadId, terminal: Option<u32>) -> Option<u64> {
+        self.inner
+            .lock_state()
+            .terminal_version(thread_id, terminal)
+    }
+
+    #[must_use]
     pub fn events(&self) -> EventStream {
         EventStream::new(self.inner.events.subscribe())
     }
@@ -154,9 +183,43 @@ impl NoiseClient {
     /// Drops the current connection and reconnects with the saved subscriptions.
     /// # Errors
     /// Returns an error when the client is already closed.
-    #[cfg(any(test, feature = "test"))]
     pub fn reconnect(&self) -> Result<(), ClientError> {
         self.send_command(Command::Reconnect)
+    }
+
+    /// Drops the connection and stops reconnecting until [`Self::resume`].
+    /// # Errors
+    /// Returns an error when the client is already closed.
+    pub fn suspend(&self) -> Result<(), ClientError> {
+        self.send_command(Command::Suspend)
+    }
+
+    /// Reconnects after [`Self::suspend`].
+    /// # Errors
+    /// Returns an error when the client is already closed.
+    pub fn resume(&self) -> Result<(), ClientError> {
+        self.send_command(Command::Resume)
+    }
+
+    /// Stops a thread subscription and its replay cursor.
+    /// # Errors
+    /// Returns an error when the client is already closed.
+    pub fn unsubscribe_thread(&self, thread_id: ThreadId) -> Result<(), ClientError> {
+        self.send_command(Command::UnsubscribeThread { thread_id })
+    }
+
+    /// Stops a terminal subscription and drops its cached grid.
+    /// # Errors
+    /// Returns an error when the client is already closed.
+    pub fn unsubscribe_terminal(
+        &self,
+        thread_id: ThreadId,
+        terminal: Option<u32>,
+    ) -> Result<(), ClientError> {
+        self.send_command(Command::UnsubscribeTerminal {
+            thread_id,
+            terminal,
+        })
     }
 
     /// Subscribes to a thread's event log, replaying events after `since_seq`.
@@ -200,11 +263,30 @@ impl NoiseClient {
     /// # Errors
     /// Returns a typed host or transport error when the operation fails.
     pub async fn dispatch(&self, op: Op) -> Result<OpResult, ClientError> {
-        self.request_op(|id| ClientFrame::Dispatch {
-            id,
-            op: Box::new(op),
-        })
-        .await
+        let preference_key = match &op {
+            Op::Preference(PreferenceOp::Get { key } | PreferenceOp::Set { key, .. })
+                if kg_domain::prefs::scope(key) == kg_domain::PreferenceScope::Shared =>
+            {
+                Some(key.clone())
+            }
+            _ => None,
+        };
+        if let Op::Preference(PreferenceOp::Get { key }) = &op
+            && kg_domain::prefs::scope(key) == kg_domain::PreferenceScope::Shared
+            && let Some(value) = self.preference(key)
+        {
+            return Ok(OpResult::Setting(value));
+        }
+        let result = self
+            .request_op(|id| ClientFrame::Dispatch {
+                id,
+                op: Box::new(op),
+            })
+            .await?;
+        if let (Some(key), OpResult::Setting(value)) = (preference_key, &result) {
+            self.inner.lock_state().prefs.set(key, value.clone());
+        }
+        Ok(result)
     }
 
     /// Signs an approval receipt for the current encrypted session.

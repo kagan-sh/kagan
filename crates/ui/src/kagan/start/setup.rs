@@ -5,15 +5,25 @@ use gpui::{
     AnyElement, AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use kg_domain::{ProjectId, SetupFile};
+use kg_domain::{PinnedSetup, ProjectId, SetupFile};
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::v_flex;
 
-use super::{setup_announcement, setup_script};
 use crate::kagan::Kagan;
 use crate::kagan::controls::note;
 use crate::kagan::start::state::StartFolder;
 use crate::ui_observe::UiObserveExt as _;
+
+fn setup_announcement(setup: &PinnedSetup) -> Option<&'static str> {
+    setup.mode.map(|mode| match mode {
+        SetupFile::Link => ".kagan/setup is a link, so kagan will not run it.",
+        SetupFile::Script => "Runs .kagan/setup in the new worktree before the program starts.",
+    })
+}
+
+fn setup_script(setup: &PinnedSetup) -> Option<(&str, bool)> {
+    (!setup.text.is_empty()).then_some((setup.text.as_str(), setup.truncated))
+}
 
 // The lines the consent card draws. A longer script says the rest is not shown, the same note as
 // the body cut, so a repository cannot make the screen lay out a quarter million rows.

@@ -13,7 +13,6 @@ automations::OpenRow
 automations::PreviousField
 changes::ActivateChange
 chat::PickComposerRow
-input::ActivateToken
 input::AddCursorAbove
 input::AddCursorBelow
 input::Backspace
@@ -26,7 +25,6 @@ input::DeleteToNextWordEnd
 input::DeleteToPreviousWordStart
 input::Enter
 input::Escape
-input::GoToDefinition
 input::Indent
 input::IndentInline
 input::MoveDown
@@ -55,9 +53,6 @@ input::SelectToPreviousWordStart
 input::SelectToStart
 input::SelectToStartOfLine
 input::ShowCharacterPalette
-input::ShowCompletions
-input::ShowHover
-input::ToggleCodeActions
 input::Undo
 kagan::About
 kagan::ActualSize

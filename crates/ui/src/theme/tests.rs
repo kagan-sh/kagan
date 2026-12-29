@@ -265,7 +265,7 @@ fn a_light_theme_fills_a_light_terminal_on_its_page() {
             continue; // the xterm fallback: its fixed colours are not a theme's to tune
         }
         for name in NAMES {
-            let color = terminal::ansi(&terminal, name);
+            let color = kg_ui_shared::theme::colors::ansi(&terminal, name);
             if matches!(name, Ansi::Black) {
                 continue; // the dark set's background tone, which the light set keeps too
             }
@@ -291,8 +291,8 @@ fn the_dark_terminal_sets_stay_exactly_as_they_were() {
     assert_eq!(night.fg, Color::new(0xe5_e9f0));
     for name in NAMES {
         assert_eq!(
-            terminal::ansi(&night, name),
-            terminal::ansi(&FJORD_DARK, name),
+            kg_ui_shared::theme::colors::ansi(&night, name),
+            kg_ui_shared::theme::colors::ansi(&FJORD_DARK, name),
             "night dark: {name:?} changed"
         );
     }
@@ -324,7 +324,7 @@ fn every_named_terminal_set_has_sixteen_different_colours() {
     ] {
         let mut seen = Vec::new();
         for name in NAMES {
-            let color = terminal::ansi(&terminal, name);
+            let color = kg_ui_shared::theme::colors::ansi(&terminal, name);
             assert!(!seen.contains(&color), "{id}: {name:?} repeats a color");
             seen.push(color);
         }
@@ -342,9 +342,12 @@ fn a_theme_without_a_terminal_keeps_the_xterm_colors() {
     assert_eq!(ember.bg, Color::new(0x17_1614));
     assert_eq!(ember.fg, Color::new(0xec_e8e0));
     assert_eq!(ember.cursor, Color::new(0xec_e8e0));
-    assert_eq!(terminal::ansi(&ember, Ansi::Red), Color::new(0xcd_0000));
     assert_eq!(
-        terminal::ansi(&ember, Ansi::BrightBlue),
+        kg_ui_shared::theme::colors::ansi(&ember, Ansi::Red),
+        Color::new(0xcd_0000)
+    );
+    assert_eq!(
+        kg_ui_shared::theme::colors::ansi(&ember, Ansi::BrightBlue),
         Color::new(0x5c_5cff)
     );
 }

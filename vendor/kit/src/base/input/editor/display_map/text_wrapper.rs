@@ -384,7 +384,6 @@ pub(crate) struct TextWrapper {
     _initialized: bool,
 }
 
-#[allow(unused)]
 impl TextWrapper {
     pub(crate) fn new(font: Font, font_size: Pixels, wrap_width: Option<Pixels>) -> Self {
         Self {
@@ -419,18 +418,8 @@ impl TextWrapper {
     }
 
     #[inline]
-    pub(crate) fn text(&self) -> &Rope {
-        &self.text
-    }
-
-    #[inline]
     pub(crate) fn len(&self) -> usize {
         self.lines.summary().wrap_rows
-    }
-
-    #[inline]
-    pub(crate) fn version(&self) -> usize {
-        self.version
     }
 
     #[inline]
@@ -448,11 +437,6 @@ impl TextWrapper {
         let mut cursor = self.lines.cursor::<BufferRows>(&());
         cursor.seek(&BufferRows(row), Bias::Right);
         cursor.item()
-    }
-
-    #[inline]
-    pub(crate) fn iter_lines(&self) -> impl Iterator<Item = &LineItem> {
-        self.lines.iter()
     }
 
     pub(crate) fn buffer_line_to_first_wrap_row(&self, row: usize) -> usize {
@@ -476,14 +460,6 @@ impl TextWrapper {
             Some(_) => cursor.start().1.0,
             None => self.lines_count().saturating_sub(1),
         }
-    }
-
-    pub(crate) fn wrap_width(&self) -> Option<Pixels> {
-        self.wrap_width
-    }
-
-    pub(crate) fn font(&self) -> (&Font, Pixels) {
-        (&self.font, self.font_size)
     }
 
     pub(crate) fn set_wrap_width(&mut self, wrap_width: Option<Pixels>, cx: &mut App) {
@@ -1133,11 +1109,6 @@ impl TextWrapper {
     pub(crate) fn display_point_to_point(&self, point: WrapDisplayPoint) -> TreeSitterPoint {
         let offset = self.display_point_to_offset(point);
         self.text.offset_to_point(offset)
-    }
-
-    pub(crate) fn point_to_display_point(&self, point: TreeSitterPoint) -> WrapDisplayPoint {
-        let offset = self.text.point_to_offset(point);
-        self.offset_to_display_point(offset)
     }
 }
 

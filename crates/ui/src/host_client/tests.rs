@@ -9,6 +9,7 @@ use kg_domain::{
 use serde_json::json;
 
 use super::HostClient;
+use kg_ui_shared::client::UiClient as _;
 
 struct Listener {
     events: Vec<WorkspaceEvent>,
@@ -40,18 +41,73 @@ fn pending(cx: &mut TestAppContext, id: &ThreadId) -> Vec<kg_domain::PendingInte
     list
 }
 
+#[test]
+fn notification_kinds_do_not_collapse_into_turn_ended() {
+    let map = |kind: &str| {
+        super::events::map_notification(
+            ThreadId("thr_1".into()),
+            kind,
+            "Nightly".into(),
+            "paused".into(),
+        )
+    };
+    assert!(matches!(
+        map("queue"),
+        Some(kg_core::WorkspaceEvent::Queue(id)) if id == ThreadId("thr_1".into())
+    ));
+    assert!(matches!(
+        map("automation_paused"),
+        Some(kg_core::WorkspaceEvent::AutomationPaused(name, reason))
+            if name == "Nightly" && reason == "paused"
+    ));
+    assert!(matches!(
+        map("turn_ended"),
+        Some(kg_core::WorkspaceEvent::Notice(id, kg_domain::NotifyReason::TurnEnded))
+            if id == ThreadId("thr_1".into())
+    ));
+    assert!(map("unknown_future_kind").is_none());
+}
+
 #[gpui::test]
 fn in_process_client_installs_as_global_and_caches_snapshots(cx: &mut TestAppContext) {
     let _data = crate::tests::kagan::theme_only(cx);
     assert!(cx.update(|cx| cx.has_global::<HostClient>()));
-    cx.update(|cx| {
-        assert!(HostClient::global(cx).workspace().read(|_, _| true).is_ok());
-    });
     let first = cx.update(|cx| HostClient::global(cx).snapshot(cx));
     let second = cx.update(|cx| HostClient::global(cx).snapshot(cx));
     let direct = cx.update(|cx| Workspace::global(cx).read(cx).snapshot(cx));
     assert!(Arc::ptr_eq(&first, &second));
+    assert_eq!(first.generation, direct.generation);
+    assert_eq!(first.projects, direct.projects);
+    assert_eq!(first.environments, direct.environments);
+    assert_eq!(first.threads, direct.threads);
+    assert_eq!(first.sections, direct.sections);
+    assert_eq!(first.saved_programs, direct.saved_programs);
+}
+
+#[gpui::test]
+fn client_snapshot_dispatch_grid_and_subscriptions_share_the_host_seam(cx: &mut TestAppContext) {
+    let _data = crate::tests::kagan::theme_only(cx);
+    let client = cx.update(|cx| HostClient::global(cx));
+    let first = cx.update(|cx| client.snapshot(cx));
+    let direct = cx.update(|cx| client.snapshot(cx));
     assert!(Arc::ptr_eq(&first, &direct));
+    assert!(!client.is_remote());
+    let missing = ThreadId("thr_missing".into());
+    client.watch_thread(&missing);
+    client.unwatch_thread(&missing);
+    assert!(cx.update(|cx| client.grid(&missing, None, cx)).is_none());
+    let task = cx.update(|cx| {
+        client.dispatch(
+            Op::Preference(PreferenceOp::Get {
+                key: prefs::DENSITY.into(),
+            }),
+            cx,
+        )
+    });
+    let OpResult::Setting(value) = cx.foreground_executor().block_test(task).unwrap() else {
+        panic!("setting");
+    };
+    assert_eq!(value, json!(null));
 }
 
 #[gpui::test]

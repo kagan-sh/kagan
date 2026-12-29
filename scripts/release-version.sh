@@ -47,6 +47,9 @@ stamp_version() {
       sub(/"[^"]*"/, "\"" v "\"")
       done = 1
     }
+    $0 ~ /^kg-[a-z-]+[[:space:]]*=[[:space:]]*\{.*version[[:space:]]*=[[:space:]]*"=/ {
+      sub(/version[[:space:]]*=[[:space:]]*"=[^"]*"/, "version = \"=" v "\"")
+    }
     { print }
     END { if (!done) exit 1 }
   ' Cargo.toml > Cargo.toml.tmp
@@ -75,6 +78,17 @@ case "${1:-}" in
     exit 1
   fi
   check_version 1.3.0 | grep -qx 'previous=v1.3.0-rc.2'
+  cat > Cargo.toml <<'EOF'
+[workspace.package]
+version = "0.27.0"
+[workspace.dependencies]
+kg-domain = { version = "=0.27.0", path = "crates/domain" }
+kg-ui-shared = { version = "=0.27.0", path = "crates/ui-shared" }
+EOF
+  stamp_version 0.33.0
+  grep -qx 'version = "0.33.0"' Cargo.toml
+  grep -qx 'kg-domain = { version = "=0.33.0", path = "crates/domain" }' Cargo.toml
+  grep -qx 'kg-ui-shared = { version = "=0.33.0", path = "crates/ui-shared" }' Cargo.toml
   echo 'Release version checks passed.'
   ;;
 check)

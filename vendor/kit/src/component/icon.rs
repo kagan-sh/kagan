@@ -24,13 +24,6 @@ struct IconResolver(Rc<dyn Fn(&str, &App) -> Option<SharedString>>);
 
 impl Global for IconResolver {}
 
-pub fn set_icon_resolver(
-    cx: &mut App,
-    resolver: impl Fn(&str, &App) -> Option<SharedString> + 'static,
-) {
-    cx.set_global(IconResolver(Rc::new(resolver)));
-}
-
 pub fn resolve_icon_path(path: SharedString, cx: &App) -> SharedString {
     match cx.try_global::<IconResolver>() {
         Some(resolver) if !path.is_empty() => (resolver.0)(&path, cx).unwrap_or(path),

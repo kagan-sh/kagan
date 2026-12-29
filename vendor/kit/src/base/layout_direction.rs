@@ -1,4 +1,4 @@
-use gpui::{AbsoluteLength, App, DefiniteLength, Global, JustifyContent, Length, Styled};
+use gpui::{App, DefiniteLength, Global, Length, Styled};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
 pub enum LayoutDirection {
@@ -93,44 +93,6 @@ pub trait LogicalStyledExt: Styled + Sized {
     logical_edge!(inset_s, left, right, Length);
     logical_edge!(inset_e, right, left, Length);
 
-    fn border_s(mut self, width: impl Into<AbsoluteLength>, cx: &App) -> Self {
-        let width = Some(width.into());
-        let widths = &mut self.style().border_widths;
-        if LayoutDirection::global(cx).start_is_left() {
-            widths.left = width;
-        } else {
-            widths.right = width;
-        }
-        self
-    }
-
-    fn border_e(mut self, width: impl Into<AbsoluteLength>, cx: &App) -> Self {
-        let width = Some(width.into());
-        let widths = &mut self.style().border_widths;
-        if LayoutDirection::global(cx).start_is_left() {
-            widths.right = width;
-        } else {
-            widths.left = width;
-        }
-        self
-    }
-
-    fn rounded_s(self, radius: impl Into<AbsoluteLength> + Clone, cx: &App) -> Self {
-        if LayoutDirection::global(cx).start_is_left() {
-            self.rounded_l(radius)
-        } else {
-            self.rounded_r(radius)
-        }
-    }
-
-    fn rounded_e(self, radius: impl Into<AbsoluteLength> + Clone, cx: &App) -> Self {
-        if LayoutDirection::global(cx).start_is_left() {
-            self.rounded_r(radius)
-        } else {
-            self.rounded_l(radius)
-        }
-    }
-
     fn flex_row_dir(self, cx: &App) -> Self {
         if LayoutDirection::global(cx).is_rtl() {
             self.flex().flex_row_reverse()
@@ -139,29 +101,11 @@ pub trait LogicalStyledExt: Styled + Sized {
         }
     }
 
-    fn justify_flex_start(mut self) -> Self {
-        self.style().justify_content = Some(JustifyContent::FlexStart);
-        self
-    }
-
-    fn justify_flex_end(mut self) -> Self {
-        self.style().justify_content = Some(JustifyContent::FlexEnd);
-        self
-    }
-
     fn text_start(self, cx: &App) -> Self {
         if LayoutDirection::global(cx).start_is_left() {
             self.text_left()
         } else {
             self.text_right()
-        }
-    }
-
-    fn text_end(self, cx: &App) -> Self {
-        if LayoutDirection::global(cx).start_is_left() {
-            self.text_right()
-        } else {
-            self.text_left()
         }
     }
 }

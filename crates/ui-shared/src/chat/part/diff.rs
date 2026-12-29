@@ -1,9 +1,6 @@
-use std::collections::HashMap;
-
 use kg_domain::ToolDiff;
-
+use std::collections::HashMap;
 const LINES: usize = 120;
-
 pub(super) fn cap_output(output: Option<String>) -> Option<String> {
     let output = output?;
     let lines: Vec<&str> = output.lines().collect();
@@ -16,30 +13,25 @@ pub(super) fn cap_output(output: Option<String>) -> Option<String> {
     capped.push_str(&lines[lines.len() - keep..].join("\n"));
     Some(capped)
 }
-
 const CONTEXT: usize = 3;
 const LINE_CAP: usize = 100_000;
 const EDIT_CAP: usize = 1024;
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DiffBody {
     pub files: Vec<DiffFile>,
     pub more: bool,
 }
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DiffFile {
     pub path: String,
     pub lines: Vec<String>,
 }
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tag {
     Equal,
     Delete,
     Insert,
 }
-
 pub(super) fn of(diffs: &[ToolDiff]) -> ((usize, usize), Option<DiffBody>) {
     if diffs.is_empty() {
         return ((0, 0), None);
@@ -71,7 +63,6 @@ pub(super) fn of(diffs: &[ToolDiff]) -> ((usize, usize), Option<DiffBody>) {
     let more = shown >= LINES;
     (counts, Some(DiffBody { files, more }))
 }
-
 fn tokenize_lines(text: &str) -> Vec<&str> {
     let bytes = text.as_bytes();
     let mut lines = Vec::new();
@@ -101,7 +92,6 @@ fn tokenize_lines(text: &str) -> Vec<&str> {
     }
     lines
 }
-
 fn line_changes<'a>(old: &'a str, new: &'a str) -> Vec<(Tag, &'a str)> {
     let old_lines = tokenize_lines(old);
     let new_lines = tokenize_lines(new);
@@ -131,7 +121,6 @@ fn line_changes<'a>(old: &'a str, new: &'a str) -> Vec<(Tag, &'a str)> {
     }
     changes
 }
-
 fn middle<'a>(old: &[&'a str], new: &[&'a str]) -> Vec<(Tag, &'a str)> {
     enum Task<'a> {
         Diff(usize, usize, usize, usize),
@@ -176,7 +165,6 @@ fn middle<'a>(old: &[&'a str], new: &[&'a str]) -> Vec<(Tag, &'a str)> {
     }
     changes
 }
-
 fn anchors<'a>(old: &[&'a str], new: &[&'a str]) -> Vec<(usize, usize)> {
     #[derive(Default)]
     struct Seen {
@@ -224,7 +212,6 @@ fn anchors<'a>(old: &[&'a str], new: &[&'a str]) -> Vec<(usize, usize)> {
     ordered.reverse();
     ordered
 }
-
 fn myers<'a>(old: &[&'a str], new: &[&'a str]) -> Option<Vec<(Tag, &'a str)>> {
     let old_len = i32::try_from(old.len()).ok()?;
     let new_len = i32::try_from(new.len()).ok()?;
@@ -282,7 +269,6 @@ fn myers<'a>(old: &[&'a str], new: &[&'a str]) -> Option<Vec<(Tag, &'a str)>> {
     let last = found?;
     backtrack(old, new, &trace, last)
 }
-
 fn backtrack<'a>(
     old: &[&'a str],
     new: &[&'a str],
@@ -337,7 +323,6 @@ fn backtrack<'a>(
     changes.reverse();
     Some(changes)
 }
-
 fn unified(changes: &[(Tag, &str)]) -> String {
     let mut intervals: Vec<(usize, usize)> = Vec::new();
     for (at, (tag, _)) in changes.iter().enumerate() {
@@ -392,7 +377,6 @@ fn unified(changes: &[(Tag, &str)]) -> String {
     }
     out
 }
-
 fn range(start: usize, end: usize) -> String {
     let len = end - start;
     let beginning = if len == 1 {

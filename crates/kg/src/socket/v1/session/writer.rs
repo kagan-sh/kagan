@@ -1,4 +1,7 @@
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{BTreeMap, HashMap, HashSet},
+    sync::Arc,
+};
 
 use async_channel::Receiver;
 use kg_domain::ThreadId;
@@ -203,6 +206,8 @@ fn workspace_frames(
         environments: current.environments.clone(),
         sections: current.sections.clone(),
         saved_programs: current.saved_programs.clone(),
+        thread_runtimes: current.thread_runtimes.clone(),
+        queued: current.queued.clone(),
     }));
     frames
 }
@@ -210,41 +215,103 @@ fn workspace_frames(
 fn workspace_delta(previous: Option<&WorkspaceState>, current: &WorkspaceState) -> WorkspaceDelta {
     let default_state = WorkspaceState::default();
     let previous = previous.unwrap_or(&default_state);
-    WorkspaceDelta {
+    let mut delta = WorkspaceDelta {
         generation: current.generation,
-        upserted_projects: current.projects.clone(),
-        removed_projects: removed(&previous.projects, &current.projects, |item| {
-            item.id.clone()
-        }),
-        upserted_environments: current.environments.clone(),
-        removed_environments: removed(&previous.environments, &current.environments, |item| {
-            item.id.clone()
-        }),
-        upserted_threads: current.threads.clone(),
-        removed_threads: removed(&previous.threads, &current.threads, |item| item.id.clone()),
-        upserted_sections: current.sections.clone(),
-        removed_sections: removed(&previous.sections, &current.sections, |item| {
-            item.id.clone()
-        }),
-        upserted_saved_programs: current.saved_programs.clone(),
-        removed_saved_programs: removed(
-            &previous.saved_programs,
-            &current.saved_programs,
-            |item| item.name.clone(),
-        ),
+        ..WorkspaceDelta::default()
+    };
+    diff(
+        &previous.projects,
+        &current.projects,
+        &|item: &kg_domain::Project| item.id.clone(),
+        &mut delta.upserted_projects,
+        &mut delta.removed_projects,
+    );
+    diff(
+        &previous.environments,
+        &current.environments,
+        &|item: &kg_domain::Environment| item.id.clone(),
+        &mut delta.upserted_environments,
+        &mut delta.removed_environments,
+    );
+    diff(
+        &previous.threads,
+        &current.threads,
+        &|item: &kg_domain::Thread| item.id.clone(),
+        &mut delta.upserted_threads,
+        &mut delta.removed_threads,
+    );
+    diff(
+        &previous.sections,
+        &current.sections,
+        &|item: &kg_domain::Section| item.id.clone(),
+        &mut delta.upserted_sections,
+        &mut delta.removed_sections,
+    );
+    diff(
+        &previous.saved_programs,
+        &current.saved_programs,
+        &|item: &kg_domain::SavedProgram| item.name.clone(),
+        &mut delta.upserted_saved_programs,
+        &mut delta.removed_saved_programs,
+    );
+    diff_map(
+        &previous.thread_runtimes,
+        &current.thread_runtimes,
+        &mut delta.upserted_thread_runtimes,
+        &mut delta.removed_thread_runtimes,
+    );
+    diff_map(
+        &previous.queued,
+        &current.queued,
+        &mut delta.upserted_queued,
+        &mut delta.removed_queued,
+    );
+    delta
+}
+
+fn diff<T, K>(
+    previous: &[T],
+    current: &[T],
+    key: &impl Fn(&T) -> K,
+    upserted: &mut Vec<T>,
+    removed: &mut Vec<K>,
+) where
+    T: Clone + PartialEq,
+    K: Clone + Eq + std::hash::Hash,
+{
+    let previous_by_key: HashMap<K, &T> = previous.iter().map(|item| (key(item), item)).collect();
+    for item in current {
+        let item_key = key(item);
+        match previous_by_key.get(&item_key) {
+            Some(previous) if *previous == item => {}
+            _ => upserted.push(item.clone()),
+        }
+    }
+    let current_keys: HashSet<K> = current.iter().map(key).collect();
+    for item in previous {
+        let item_key = key(item);
+        if !current_keys.contains(&item_key) {
+            removed.push(item_key);
+        }
     }
 }
 
-fn removed<T, K: Clone + PartialEq>(
-    previous: &[T],
-    current: &[T],
-    key: impl Fn(&T) -> K,
-) -> Vec<K> {
-    previous
-        .iter()
-        .map(&key)
-        .filter(|item| !current.iter().any(|next| key(next) == *item))
-        .collect()
+fn diff_map<T: Clone + PartialEq>(
+    previous: &BTreeMap<kg_domain::ThreadId, T>,
+    current: &BTreeMap<kg_domain::ThreadId, T>,
+    upserted: &mut BTreeMap<kg_domain::ThreadId, T>,
+    removed: &mut Vec<kg_domain::ThreadId>,
+) {
+    for (id, item) in current {
+        if previous.get(id) != Some(item) {
+            upserted.insert(id.clone(), item.clone());
+        }
+    }
+    for id in previous.keys() {
+        if !current.contains_key(id) {
+            removed.push(id.clone());
+        }
+    }
 }
 
 #[cfg(test)]

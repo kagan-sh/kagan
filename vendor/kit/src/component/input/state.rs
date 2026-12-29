@@ -139,20 +139,6 @@ impl AnyInputState {
         }
     }
 
-    pub fn as_input(&self) -> Option<&Entity<InputState>> {
-        match self {
-            Self::Input(state) => Some(state),
-            _ => None,
-        }
-    }
-
-    pub fn as_textarea(&self) -> Option<&Entity<TextareaState>> {
-        match self {
-            Self::Textarea(state) => Some(state),
-            _ => None,
-        }
-    }
-
     pub fn value(&self, cx: &App) -> SharedString {
         match self {
             Self::Input(state) => state.read(cx).value(),

@@ -4,8 +4,8 @@ use gpui::{
 use serde::{Deserialize, Serialize};
 
 use crate::base::{
-    ColorTokens, RadiusTokens, ScrollbarMode, ScrollbarMotion, SemanticThemeTokens, ShadowTokens,
-    SpacingTokens, TypographyTokens, input::CursorBlink,
+    ColorTokens, RadiusTokens, ScrollbarMode, ScrollbarMotion, SemanticThemeTokens,
+    TypographyTokens, input::CursorBlink,
 };
 
 pub fn init(cx: &mut App) {
@@ -96,7 +96,6 @@ pub struct Theme {
     pub mono_font_size: Pixels,
     pub radius: Pixels,
     pub radius_lg: Pixels,
-    pub shadow: bool,
     pub focus_ring: bool,
     pub scrollbar_mode: ScrollbarMode,
     pub cursor_blink: CursorBlink,
@@ -159,7 +158,6 @@ impl Default for Theme {
             mono_font_size: px(13.),
             radius: px(6.),
             radius_lg: px(8.),
-            shadow: true,
             focus_ring: true,
             scrollbar_mode: ScrollbarMode::default(),
             cursor_blink: CursorBlink::default(),
@@ -237,7 +235,6 @@ impl Theme {
             background: self.background,
             foreground: self.foreground,
             surface: self.popover,
-            surface_foreground: self.popover_foreground,
             primary: self.primary,
             primary_foreground: self.primary_foreground,
             secondary: self.secondary,
@@ -247,20 +244,13 @@ impl Theme {
             accent: self.accent,
             accent_foreground: self.accent_foreground,
             destructive: self.danger,
-            destructive_foreground: self.danger_foreground,
             border: self.border,
             input: self.input,
             ring: self.ring,
             selection: self.selection,
         };
         tokens.radius = self.radius_tokens();
-        tokens.spacing = SpacingTokens::default();
         tokens.typography = self.typography_tokens();
-        tokens.shadow = if self.shadow {
-            ShadowTokens::elevations(self.transparent.alpha(0.18))
-        } else {
-            ShadowTokens::default()
-        };
         tokens
     }
 

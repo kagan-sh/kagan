@@ -5,7 +5,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::events::{accepted, emit_ui, ui};
-use super::{HostUiEvent, ReviewComment, ToastAction};
+use super::{HostUiEvent, ToastAction};
 use crate::area::{error, from_host, to_host};
 use crate::authoring::contributions::StatusContribution;
 use crate::module::{HostArguments, HostError, HostModule, HostValue};
@@ -30,7 +30,6 @@ pub(crate) fn extend(
     let panels = plugin.clone();
     let toasts = plugin.clone();
     let pastes = plugin.clone();
-    let comments = plugin.clone();
     let images = plugin.clone();
     let urls = plugin.clone();
     let statuses = plugin.clone();
@@ -44,9 +43,6 @@ pub(crate) fn extend(
         .async_function("openPanel", move |arguments| open_panel(&panels, arguments))
         .async_function("openUrl", move |arguments| open_url(&urls, arguments))
         .async_function("toast", move |arguments| toast(&toasts, arguments))
-        .async_function("addComment", move |arguments| {
-            add_comment(&comments, arguments)
-        })
         .async_function("pasteIntoThread", move |arguments| {
             paste_into_thread(&pastes, arguments)
         })
@@ -70,28 +66,6 @@ pub(crate) fn extend(
         .function("setCommandTitle", move |arguments| {
             set_command_title(&command_titles, generation, arguments)
         })
-}
-
-fn add_comment(
-    plugin: &PluginId,
-    arguments: &HostArguments,
-) -> Result<impl Future<Output = Result<HostValue, HostError>> + Send + use<>, HostError> {
-    let comment: ReviewComment = serde_json::from_value(from_host(arguments.value(0)?))
-        .map_err(|error| HostError::new(error.to_string()))?;
-    if comment.text.trim().is_empty() || comment.start == 0 || comment.end < comment.start {
-        return Err(HostError::new(
-            "a comment needs text and lines from start to end, counted from 1",
-        ));
-    }
-    let plugin = plugin.clone();
-    let replied = emit_ui(|reply| {
-        Ok(HostUiEvent::Comment {
-            plugin,
-            comment,
-            reply,
-        })
-    })?;
-    Ok(accepted(replied))
 }
 
 fn open_thread(
