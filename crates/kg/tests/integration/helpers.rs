@@ -2,7 +2,10 @@
     clippy::disallowed_types,
     reason = "temporary W0-B allowlist: std::process::Command call sites are cleaned up in W1 and W2"
 )]
-#![expect(clippy::unwrap_used, reason = "a test stops at the first broken step")]
+#![cfg_attr(
+    unix,
+    expect(clippy::unwrap_used, reason = "a test stops at the first broken step")
+)]
 use std::ops::{Deref, DerefMut};
 use std::path::Path;
 use std::process::{Child, Command};
