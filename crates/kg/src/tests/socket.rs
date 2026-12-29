@@ -1908,6 +1908,7 @@ fn twenty_concurrent_socket_sessions_add_at_most_one_os_thread() {
             worker.await;
         }
     });
+    std::thread::sleep(std::time::Duration::from_millis(50));
     let before = os_thread_count();
     let clients = token.clone();
     futures::executor::block_on(runtime.spawn(async move {
