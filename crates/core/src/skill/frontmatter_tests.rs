@@ -209,6 +209,56 @@ fn frontmatter_ignores_extra_fields_including_nested_metadata() {
 }
 
 #[test]
+fn frontmatter_skips_zero_indented_sequence_under_mapping_key() {
+    let (parsed, body) = parse_skill(
+        "demo",
+        "---\nname: demo\ndescription: Demo\nallowed-tools:\n- Read\n- Bash\n---\nBody",
+        SkillSource::User,
+        None,
+    )
+    .expect("zero-indented sequence");
+    assert_eq!(parsed.name, "demo");
+    assert_eq!(parsed.description, "Demo");
+    assert_eq!(body, "Body");
+    let value = parse("allowed-tools:\n- Read\n- Bash\ndescription: Demo\n").expect("sequence");
+    assert_eq!(value["allowed-tools"], json!(null));
+    assert_eq!(value["description"], json!("Demo"));
+}
+
+#[test]
+fn frontmatter_skips_column_zero_comments_in_nested_blocks() {
+    let value = parse("metadata:\n  a: 1\n# comment\n  b: 2\ndescription: Demo\n")
+        .expect("column-zero comment in nested block");
+    assert_eq!(value["metadata"], json!(null));
+    assert_eq!(value["description"], json!("Demo"));
+}
+
+#[test]
+fn frontmatter_ignores_colons_in_continuation_comments() {
+    let value = parse("description: first line\n  second line # note: detail\n")
+        .expect("colon in inline comment");
+    assert_eq!(value["description"], json!("first line second line"));
+}
+
+#[test]
+fn frontmatter_unquotes_top_level_mapping_keys() {
+    let value = parse("\"argument-hint\": <file>\n'name': demo\n").expect("quoted mapping keys");
+    assert_eq!(value["argument-hint"], json!("<file>"));
+    assert_eq!(value["name"], json!("demo"));
+    let (parsed, body) = parse_skill(
+        "demo",
+        "---\n\"name\": demo\n'description': Demo\n\"argument-hint\": <file>\n---\nBody",
+        SkillSource::User,
+        None,
+    )
+    .expect("quoted skill headers");
+    assert_eq!(parsed.name, "demo");
+    assert_eq!(parsed.description, "Demo");
+    assert_eq!(parsed.hint.as_deref(), Some("<file>"));
+    assert_eq!(body, "Body");
+}
+
+#[test]
 fn frontmatter_refuses_malformed_skill_headers() {
     for text in [
         "---\nname: demo\nname: other\n---\nBody",

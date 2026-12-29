@@ -55,6 +55,7 @@ embed-resource = "=3.0.12"
 [dev-dependencies]
 gpui-fast = { workspace = true, features = ["test-support"] }
 kg-client = { workspace = true, features = ["test"] }
+kg-plugins = { workspace = true, features = ["test"] }
 kg-ui = { workspace = true, features = ["test"] }
 image = { version = "=0.25.10", default-features = false, features = ["png"] }
 kg-core = { workspace = true, features = ["test"] }

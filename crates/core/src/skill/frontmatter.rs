@@ -76,8 +76,11 @@ impl Parser<'_> {
             let (at, content) = line_info(line, self.pos)?;
             if is_nested(content) {
                 while let Some(&l) = self.lines.get(self.pos) {
-                    if !l.trim().is_empty() && line_info(l, self.pos)?.0 == 0 {
-                        break;
+                    if !l.trim().is_empty() {
+                        let (at, text) = line_info(l, self.pos)?;
+                        if at == 0 && !text.starts_with('#') && !is_sequence_item(text) {
+                            break;
+                        }
                     }
                     self.pos += 1;
                 }
@@ -216,13 +219,15 @@ impl Parser<'_> {
     }
 }
 
-fn is_nested(content: &str) -> bool {
+fn is_sequence_item(content: &str) -> bool {
     content == "-"
         || content
             .strip_prefix('-')
             .is_some_and(|s| s.starts_with([' ', '\t']))
-        || content.starts_with(['[', '{'])
-        || split_key(content).is_some()
+}
+
+fn is_nested(content: &str) -> bool {
+    is_sequence_item(content) || content.starts_with(['[', '{']) || split_key(content).is_some()
 }
 
 fn line_info(line: &str, line_no: usize) -> R<(usize, &str)> {
@@ -234,6 +239,16 @@ fn line_info(line: &str, line_no: usize) -> R<(usize, &str)> {
 }
 
 fn split_key(line: &str) -> Option<(&str, &str)> {
+    let trimmed = line.trim_start_matches([' ', '\t']);
+    if let Some(quote) = trimmed.chars().next().filter(|c| matches!(c, '\'' | '"')) {
+        let body = &trimmed[1..];
+        let close = quote_close(trimmed, quote as u8)?;
+        let rest = body[close..]
+            .trim_start_matches([' ', '\t'])
+            .strip_prefix(':')?;
+        return Some((&body[..close - 1], rest));
+    }
+    let line = &line[..strip_comment(line).len()];
     line.match_indices(':')
         .find(|&(i, _)| {
             line.as_bytes()
