@@ -21,7 +21,6 @@ sha2.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
-ureq = { version = "=3.4.2", default-features = false, features = ["rustls"] }
 uuid.workspace = true
 
 [target.'cfg(unix)'.dependencies]

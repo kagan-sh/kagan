@@ -5,9 +5,9 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 use super::*;
+use crate::http::{HttpError, TestReply};
 use crate::manifest::Method;
 use crate::runtime::net::with_lookup;
-use kg_core::http::{HttpError, TestReply};
 
 fn fetch_grant(host: &str) -> Fetch {
     Fetch {
@@ -33,7 +33,7 @@ fn respond(
     responder: impl Fn(&Url) -> Result<TestReply, HttpError> + 'static,
 ) -> Result<kg_script::Response, HostError> {
     with_lookup(lookup, || {
-        kg_core::http::with_test_responder(responder, || execute(grants, request, cancel))
+        crate::http::with_test_responder(responder, || execute(grants, request, cancel))
     })
 }
 

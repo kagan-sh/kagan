@@ -86,10 +86,6 @@ fn frontmatter_accepts_quoted_continuations_anywhere() {
     assert_eq!(col0["description"], json!("first second"));
     let single = parse("description: 'first\nsecond'\n").expect("single column zero");
     assert_eq!(single["description"], json!("first second"));
-    let key_indent = parse("a:\n  b: \"first\n  second\"\n").expect("key-indent continuation");
-    assert_eq!(key_indent["a"]["b"], json!("first second"));
-    let seq = parse("items:\n  - \"first\n second\"\n").expect("sequence continuation");
-    assert_eq!(seq["items"][0], json!("first second"));
     let close =
         parse("description: \"first\n  second\n\"\n").expect("closing quote on its own line");
     assert_eq!(close["description"], json!("first second "));
@@ -109,8 +105,6 @@ fn frontmatter_reports_escape_error_line_in_multiline_quote() {
 fn frontmatter_plain_continuations_match_serde_shapes() {
     let dash = parse("description: first\n  - second\n").expect("dash continuation");
     assert_eq!(dash["description"], json!("first - second"));
-    let next_line = parse("description:\n  - second\n").expect("sequence on the next line");
-    assert_eq!(next_line["description"], json!(["second"]));
     let bracket = parse("description: first\n  [a]\n").expect("bracket continuation");
     assert_eq!(bracket["description"], json!("first [a]"));
     let braces = parse("description: first\n  {a:b}\n").expect("braces without mapping colon");
@@ -144,8 +138,6 @@ fn frontmatter_error_lines_cover_remaining_paths() {
     assert_eq!(tab.to_string(), "line 2: tab indentation is not allowed");
     let block = parse("description: |\n    one\n  two\n").expect_err("bad block indentation");
     assert_eq!(block.to_string(), "line 3: bad indentation in block scalar");
-    let trailing = parse("- one\nname: demo\n").expect_err("trailing content");
-    assert_eq!(trailing.to_string(), "line 2: unexpected trailing content");
 }
 
 #[test]
@@ -170,9 +162,6 @@ fn frontmatter_parses_the_math_olympiad_skill() {
 
 #[test]
 fn frontmatter_errors_name_the_line() {
-    let error = parse("name: demo\ndescription: [a, b\n").expect_err("bad flow sequence");
-    assert_eq!(error.line, 2);
-    assert_eq!(error.to_string(), "line 2: unterminated flow sequence");
     let error = parse("name: demo\ndescription: &x one\n").expect_err("anchor");
     assert_eq!(error.to_string(), "line 2: anchors are not supported");
     let error = parse("name: demo\ndescription: *x\n").expect_err("alias");
@@ -207,81 +196,32 @@ fn frontmatter_parses_literal_and_folded_blocks() {
 }
 
 #[test]
-fn frontmatter_parses_sequences_and_scalars() {
-    let value = parse(
-        "name: demo\ntags:\n  - one\n  - two\ninline: [a, 2, true, null]\nnested:\n  enabled: false\n  count: 12\n  ratio: 1.5\n  items:\n    - 'x'\n",
-    )
-    .expect("yaml");
-    assert_eq!(value["tags"], json!(["one", "two"]));
-    assert_eq!(value["inline"], json!(["a", 2, true, null]));
-    assert_eq!(value["nested"]["enabled"], json!(false));
-    assert_eq!(value["nested"]["count"], json!(12));
-    assert_eq!(value["nested"]["ratio"], json!(1.5));
-    assert_eq!(value["nested"]["items"], json!(["x"]));
+fn frontmatter_ignores_extra_fields_including_nested_metadata() {
     let (parsed, _) = parse_skill(
         "demo",
-        "---\nname: demo\ndescription: Demo\ntags: [one, two]\n---\nBody",
+        "---\nname: demo\ndescription: Demo\ncompatibility: kagan\nmetadata:\n  author: someone\n  tags: [one, two]\nlicense: MIT\n---\nBody",
         SkillSource::User,
         None,
     )
-    .expect("a skill with ignored extras");
+    .expect("a skill with ignored fields");
     assert_eq!(parsed.name, "demo");
+    assert_eq!(parsed.description, "Demo");
 }
 
 #[test]
-fn frontmatter_parses_flow_collections_and_sequence_comments() {
-    let value = parse("{name: demo, description: hi}").expect("flow mapping");
-    assert_eq!(value["name"], json!("demo"));
-    assert_eq!(value["description"], json!("hi"));
-    let (skill, _) = parse_skill(
-        "demo",
-        "---\n{name: demo, description: Flow}\n---\nBody",
-        SkillSource::User,
-        None,
-    )
-    .expect("a flow skill");
-    assert_eq!(skill.description, "Flow");
-    let value =
-        parse("items:\n  - {a: 1, b: 2}\n  - [\"a: b\"]\n  - foo # note: bar\n").expect("sequence");
-    assert_eq!(value["items"], json!([{"a": 1, "b": 2}, ["a: b"], "foo"]));
-}
-
-#[test]
-fn frontmatter_refuses_deep_nesting() {
-    let flow = format!("x: {}1{}", "[".repeat(200), "]".repeat(200));
-    assert!(parse(&flow).is_err());
-    let flow_map = format!("x: {}1{}", "{a: ".repeat(200), "}".repeat(200));
-    assert!(parse(&flow_map).is_err());
-    let ok = format!("x: {}1{}", "[".repeat(50), "]".repeat(50));
-    assert!(parse(&ok).is_ok());
-    let mut block = String::new();
-    for depth in 0..140 {
-        block.push_str(&" ".repeat(depth * 2));
-        block.push_str("x:\n");
-    }
-    block.push_str(&" ".repeat(280));
-    block.push_str("value\n");
-    assert!(parse(&block).is_err());
-    let mut sequence = String::new();
-    for depth in 0..200 {
-        sequence.push_str(&" ".repeat(depth * 2));
-        sequence.push_str("- x:\n");
-    }
-    assert!(parse(&sequence).is_err());
-}
-
-#[test]
-fn frontmatter_refuses_malformed_yaml() {
+fn frontmatter_refuses_malformed_skill_headers() {
     for text in [
-        "name: demo\nname: other\n",
-        "name: demo\n\tdescription: bad\n",
-        "name: demo\ndescription: \"unterminated\n",
-        "name: demo\ndescription: \"bad\\qescape\"\n",
-        "name: demo\ndescription: [a, b\n",
-        "name: demo\ndescription: &\n",
-        "name: demo\ndescription: one\n  nested: two\n",
+        "---\nname: demo\nname: other\n---\nBody",
+        "---\nname: demo\n\tdescription: bad\n---\nBody",
+        "---\nname: demo\ndescription: \"unterminated\n---\nBody",
+        "---\nname: demo\ndescription: \"bad\\qescape\"\n---\nBody",
+        "---\nname: demo\ndescription: &\n---\nBody",
+        "---\nname: demo\ndescription: one\n  nested: two\n---\nBody",
     ] {
-        assert!(parse(text).is_err(), "{text:?} should fail");
+        assert!(
+            parse_skill("demo", text, SkillSource::User, None).is_err(),
+            "{text:?} should fail"
+        );
     }
     for text in [
         "---\nname: demo\ndescription: 12\n---\nBody",
