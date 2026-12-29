@@ -11,7 +11,9 @@ use crate::design::Kbd;
 use crate::kagan::commands::found as commands_found;
 use crate::kagan::commands::state as commands_state;
 use crate::kagan::{Kagan, screen_read};
-use gpui::{AnyWindowHandle, AppContext as _, ElementId, Entity, TestAppContext, px, size};
+#[cfg(unix)]
+use gpui::ElementId;
+use gpui::{AnyWindowHandle, AppContext as _, Entity, TestAppContext, px, size};
 use kg_core::Workspace;
 #[cfg(unix)]
 use kg_domain::UiOp;
@@ -20,10 +22,10 @@ use kg_domain::{KeyPlatform, KeymapOp, Op, OpResult, WindowOp};
 use kg_domain::{PluginId, ThreadId, ThreadOp, ThreadStatus};
 
 #[cfg(unix)]
-use crate::tests::kagan::terminal_focused;
+use crate::tests::kagan::{bounds_found_id as bounds_of, hint_of_id, terminal_focused};
 use crate::tests::kagan::{
-    bounds_found_id as bounds_of, chord, click, focused_name, hint_of, hint_of_id,
-    install_navigator, label, open, open_with_plugins_then, press_key, shows, value_of, wait_until,
+    chord, click, focused_name, hint_of, install_navigator, label, open, open_with_plugins_then,
+    press_key, shows, value_of, wait_until,
 };
 #[cfg(unix)]
 use crate::tests::kagan::{
@@ -158,7 +160,6 @@ fn click_id(cx: &mut TestAppContext, window: AnyWindowHandle, id: &ElementId) {
     cx.run_until_parked();
 }
 
-#[cfg(unix)]
 fn dispatch(cx: &mut TestAppContext, op: Op) -> OpResult {
     let task = cx.update(|cx| Workspace::dispatch(op, cx));
     let result = cx.foreground_executor().block_test(task).unwrap();

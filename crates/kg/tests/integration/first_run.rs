@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+#[cfg(unix)]
 use crate::helpers::{ChildGuard, kg_bin, private_dir};
 
 #[cfg(unix)]

@@ -1,5 +1,7 @@
 use crate::updater::Updater;
-use gpui::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
+#[cfg(unix)]
+use gpui::ElementId;
+use gpui::{AnyWindowHandle, AppContext as _, TestAppContext, px, size};
 use kg_core::{Workspace, WorkspaceEvent};
 use kg_domain::InstallKind;
 use kg_domain::{

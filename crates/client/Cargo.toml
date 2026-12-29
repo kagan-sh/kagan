@@ -14,5 +14,8 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["net", "io-util", "macros"] }
 zeroize.workspace = true
 
+[features]
+test = []
+
 [lints]
 workspace = true

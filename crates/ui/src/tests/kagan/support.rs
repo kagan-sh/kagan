@@ -213,6 +213,7 @@ pub(in crate::tests) fn bounds_found_id(
     .unwrap()
 }
 
+#[cfg(unix)]
 pub(in crate::tests) fn hint_of_id(
     cx: &mut TestAppContext,
     window: AnyWindowHandle,

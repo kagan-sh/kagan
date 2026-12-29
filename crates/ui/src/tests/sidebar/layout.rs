@@ -2751,18 +2751,8 @@ fn a_long_name_takes_the_rows_width_and_keeps_its_whole_self_in_a_tooltip(cx: &m
         "the name is {name_width} of the row's {row_width}"
     );
 
-    let id = seed_idle_thread(cx);
     let title = "A thread title long enough that the row cannot hold all of it";
-    let renamed = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::Rename {
-                id: id.clone(),
-                title: title.into(),
-            }),
-            cx,
-        )
-    });
-    cx.foreground_executor().block_test(renamed).unwrap();
+    let id = named_thread(cx, title);
     wait_until(cx, |cx| {
         hint_of(cx, window, &format!("thread-{}", id.0)).as_deref() == Some(title)
     });

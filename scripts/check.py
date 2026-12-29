@@ -1668,9 +1668,9 @@ def cmd_crate_boundaries(root, out, err):
         "kg-test-macro": set(),
     }
     expected_dev = {
-        "kg": {"kg-core", "kg-ui"},
+        "kg": {"kg-client", "kg-core", "kg-ui"},
         "kg-client": set(),
-        "kg-ui": {"kg-core", "kg-plugins", "kg-store", "kg-kit"},
+        "kg-ui": {"kg-core", "kg-plugins", "kg-store", "kg-kit", "kg-ui-shared"},
         "kg-ui-shared": set(),
         "kg-plugins": {"kg-core", "kg-store"},
         "kg-script": set(),

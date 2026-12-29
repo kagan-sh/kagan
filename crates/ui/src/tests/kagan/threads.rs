@@ -1256,14 +1256,7 @@ fn archiving_the_shown_thread_leaves_before_the_next_thread_is_marked_read(
     release.try_send(()).unwrap();
 }
 
-#[gpui::test]
-fn the_archive_prompt_takes_the_keyboard_and_gives_it_back(cx: &mut TestAppContext) {
-    let (_kagan, window, _data) = open(cx);
-    let owner = parent_with_child(cx, window);
-    cx.dispatch_action(window, FocusSidebar);
-    wait_until(cx, |cx| focused_name(cx, window).is_some());
-    let before = focused_name(cx, window);
-
+fn open_archive_prompt_and_tab_to_checkbox(cx: &mut TestAppContext, window: AnyWindowHandle) {
     cx.dispatch_action(window, ArchiveThread);
     wait_until(cx, |cx| dialog_open(cx, window));
     wait_until(cx, |cx| {
@@ -1273,6 +1266,17 @@ fn the_archive_prompt_takes_the_keyboard_and_gives_it_back(cx: &mut TestAppConte
     wait_until(cx, |cx| {
         focused_of(cx, window, "archive-dont-ask") == Some(true)
     });
+}
+
+#[gpui::test]
+fn the_archive_prompt_takes_the_keyboard_and_gives_it_back(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open(cx);
+    let owner = parent_with_child(cx, window);
+    cx.dispatch_action(window, FocusSidebar);
+    wait_until(cx, |cx| focused_name(cx, window).is_some());
+    let before = focused_name(cx, window);
+
+    open_archive_prompt_and_tab_to_checkbox(cx, window);
     press_key(cx, window, "escape");
     wait_until(cx, |cx| !dialog_open(cx, window));
     // The dialog's exit overlay covers the window for its quarter-second exit; the keyboard comes
@@ -1301,15 +1305,7 @@ fn the_archive_prompt_fits_a_narrow_window(cx: &mut TestAppContext) {
 fn space_ticks_the_archive_checkbox_and_enter_offers_the_archive(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open(cx);
     let owner = parent_with_child(cx, window);
-    cx.dispatch_action(window, ArchiveThread);
-    wait_until(cx, |cx| dialog_open(cx, window));
-    wait_until(cx, |cx| {
-        focused_of(cx, window, "archive-confirm") == Some(true)
-    });
-    press_key(cx, window, "tab");
-    wait_until(cx, |cx| {
-        focused_of(cx, window, "archive-dont-ask") == Some(true)
-    });
+    open_archive_prompt_and_tab_to_checkbox(cx, window);
     assert_eq!(selected_of(cx, window, "archive-dont-ask"), Some(false));
 
     cx.simulate_keystrokes(window, "space");

@@ -154,6 +154,7 @@ impl NoiseClient {
     /// Drops the current connection and reconnects with the saved subscriptions.
     /// # Errors
     /// Returns an error when the client is already closed.
+    #[cfg(any(test, feature = "test"))]
     pub fn reconnect(&self) -> Result<(), ClientError> {
         self.send_command(Command::Reconnect)
     }

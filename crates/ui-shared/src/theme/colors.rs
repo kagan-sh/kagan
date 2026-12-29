@@ -148,10 +148,6 @@ pub fn cursor_color(cx: &App) -> Hsla {
     token_color(palette(cx).terminal().cursor)
 }
 
-pub fn brand_color(cx: &App) -> Hsla {
-    token_color(palette(cx).accent)
-}
-
 #[must_use]
 pub fn ansi(colors: &TerminalColors, name: Ansi) -> Color {
     match name {

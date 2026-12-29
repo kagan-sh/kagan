@@ -230,6 +230,10 @@ ui::SelectDown
 ui::SelectLeft
 ui::SelectRight
 ui::SelectUp
+webview::Copy
+webview::Cut
+webview::Paste
+webview::SelectAll
 zed::NoAction
 zed::Unbind
 bound

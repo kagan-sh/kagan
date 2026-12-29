@@ -88,33 +88,6 @@ fn sheen_highlights(
 }
 
 #[must_use]
-pub fn ember_highlights(
-    label: &str,
-    base: Hsla,
-    ink: Hsla,
-    delta: f32,
-) -> Vec<(Range<usize>, HighlightStyle)> {
-    let count = label.chars().count();
-    label
-        .char_indices()
-        .enumerate()
-        .map(|(index, (start, ch))| {
-            let weight = sheen_weight(index, count, delta);
-            (
-                start..start + ch.len_utf8(),
-                HighlightStyle {
-                    color: Some(
-                        base.opacity(0.55 + 0.45 * weight)
-                            .blend(ink.opacity(weight * 0.72)),
-                    ),
-                    ..HighlightStyle::default()
-                },
-            )
-        })
-        .collect()
-}
-
-#[must_use]
 pub fn rail_alpha(delta: f32) -> f32 {
     let breath = 0.5 - 0.5 * (delta * std::f32::consts::TAU).cos();
     RAIL_QUIET + (RAIL_PEAK - RAIL_QUIET) * breath

@@ -121,6 +121,7 @@ pub(crate) enum Command {
         thread_id: ThreadId,
         terminal: Option<u32>,
     },
+    #[cfg(any(test, feature = "test"))]
     Reconnect,
 }
 
@@ -421,6 +422,7 @@ impl Supervisor {
                     self.drop_connection("connection closed".into());
                 }
             }
+            #[cfg(any(test, feature = "test"))]
             Command::Reconnect => self.drop_connection("reconnect requested".into()),
         }
     }
@@ -787,6 +789,7 @@ pub(crate) async fn supervise(
         };
         match wake {
             Wake::Shutdown | Wake::Command(None) => break,
+            #[cfg(any(test, feature = "test"))]
             Wake::Command(Some(Command::Reconnect)) => {
                 supervisor.drop_connection("reconnect requested".into());
             }

@@ -269,24 +269,17 @@ fn wait_event_op() {
 
 #[test]
 fn ask_op() {
+    let opt = |id: &str, label: &str| InteractionOption {
+        id: id.into(),
+        label: label.into(),
+        description: None,
+        role: None,
+    };
     round_trip(
         &Op::Thread(ThreadOp::Ask {
             id: ThreadId("thr_1".into()),
             title: "Ship it?".into(),
-            options: vec![
-                InteractionOption {
-                    id: "yes".into(),
-                    label: "Yes".into(),
-                    description: None,
-                    role: None,
-                },
-                InteractionOption {
-                    id: "no".into(),
-                    label: "No".into(),
-                    description: None,
-                    role: None,
-                },
-            ],
+            options: vec![opt("yes", "Yes"), opt("no", "No")],
             describe: Vec::new(),
             other: false,
             fields: None,

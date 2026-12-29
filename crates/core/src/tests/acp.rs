@@ -6779,7 +6779,7 @@ async fn stop_as_the_rewind_is_saved_says_the_chat_rewound(cx: &mut TestAppConte
     let stop = Op::Thread(ThreadOp::Stop { id: id.clone() });
     let stopping = cx.update(|cx| Workspace::dispatch(stop, cx));
     while handle.update(|w, _| w.run_mut(&id).stops).unwrap() == before {
-        cx.executor().tick();
+        let _ = cx.executor().tick();
     }
     release.send(()).await.unwrap();
     stopping.await.unwrap();
