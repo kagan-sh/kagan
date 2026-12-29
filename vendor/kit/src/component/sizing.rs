@@ -1,4 +1,4 @@
-use gpui::{Edges, Pixels, Styled, px};
+use gpui::{Pixels, Styled, px};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Default, Copy, PartialEq, Eq, Debug, Deserialize, Serialize)]
@@ -39,47 +39,6 @@ impl Size {
             "md" | "medium" => Size::Medium,
             "lg" | "large" => Size::Large,
             _ => Size::Medium,
-        }
-    }
-
-    #[inline]
-    pub fn table_row_height(&self) -> Pixels {
-        match self {
-            Size::Size(size) => *size,
-            Size::XSmall => px(26.),
-            Size::Small => px(30.),
-            Size::Large => px(40.),
-            _ => px(32.),
-        }
-    }
-
-    #[inline]
-    pub fn table_cell_padding(&self) -> Edges<Pixels> {
-        match self {
-            Size::XSmall => Edges {
-                top: px(2.),
-                bottom: px(2.),
-                left: px(4.),
-                right: px(4.),
-            },
-            Size::Small => Edges {
-                top: px(3.),
-                bottom: px(3.),
-                left: px(6.),
-                right: px(6.),
-            },
-            Size::Large => Edges {
-                top: px(8.),
-                bottom: px(8.),
-                left: px(12.),
-                right: px(12.),
-            },
-            _ => Edges {
-                top: px(4.),
-                bottom: px(4.),
-                left: px(8.),
-                right: px(8.),
-            },
         }
     }
 
@@ -142,13 +101,7 @@ impl Size {
             _ => px(2.),
         }
     }
-
-    pub(crate) fn list_px(&self) -> Pixels {
-        self.input_px() + px(1.) - DROPDOWN_LIST_PADDING
-    }
 }
-
-pub(crate) const DROPDOWN_LIST_PADDING: Pixels = px(4.);
 
 impl From<Pixels> for Size {
     fn from(size: Pixels) -> Self {
@@ -159,11 +112,6 @@ impl From<Pixels> for Size {
 #[allow(patterns_in_fns_without_body)]
 pub trait Sizable: Sized {
     fn with_size(mut self, size: impl Into<Size>) -> Self;
-
-    #[doc(hidden)]
-    fn prepare_for_toolbar(self) -> Self {
-        self
-    }
 
     #[inline(always)]
     fn xsmall(self) -> Self {
@@ -181,21 +129,11 @@ pub trait Sizable: Sized {
     }
 }
 
-#[allow(unused)]
 pub trait StyleSized<T: Styled> {
     fn input_text_size(self, size: Size) -> Self;
-    fn input_size(self, size: Size) -> Self;
-    fn input_pl(self, size: Size) -> Self;
-    fn input_pr(self, size: Size) -> Self;
     fn input_px(self, size: Size) -> Self;
     fn input_py(self, size: Size) -> Self;
     fn input_h(self, size: Size) -> Self;
-    fn list_size(self, size: Size) -> Self;
-    fn list_px(self, size: Size) -> Self;
-    fn list_py(self, size: Size) -> Self;
-    fn size_with(self, size: Size) -> Self;
-    fn table_cell_size(self, size: Size) -> Self;
-    fn button_text_size(self, size: Size) -> Self;
 }
 
 impl<T: Styled> StyleSized<T> for T {
@@ -208,21 +146,6 @@ impl<T: Styled> StyleSized<T> for T {
             Size::Large => self.text_base(),
             Size::Size(size) => self.text_size(size * 0.875),
         }
-    }
-
-    #[inline]
-    fn input_size(self, size: Size) -> Self {
-        self.input_px(size).input_py(size).input_h(size)
-    }
-
-    #[inline]
-    fn input_pl(self, size: Size) -> Self {
-        self.pl(size.input_px())
-    }
-
-    #[inline]
-    fn input_pr(self, size: Size) -> Self {
-        self.pr(size.input_px())
     }
 
     #[inline]
@@ -242,61 +165,7 @@ impl<T: Styled> StyleSized<T> for T {
             Size::Medium => self.h_8(),
             Size::Small => self.h_6(),
             Size::XSmall => self.h_5(),
-            _ => self.h_6(),
-        }
-    }
-
-    #[inline]
-    fn list_size(self, size: Size) -> Self {
-        self.list_px(size).list_py(size).input_text_size(size)
-    }
-
-    #[inline]
-    fn list_px(self, size: Size) -> Self {
-        self.px(size.list_px())
-    }
-
-    #[inline]
-    fn list_py(self, size: Size) -> Self {
-        match size {
-            Size::Large => self.py_2(),
-            Size::Medium => self.py_1(),
-            Size::Small => self.py_0p5(),
-            _ => self.py_1(),
-        }
-    }
-
-    #[inline]
-    fn size_with(self, size: Size) -> Self {
-        match size {
-            Size::Large => self.size_11(),
-            Size::Medium => self.size_8(),
-            Size::Small => self.size_5(),
-            Size::XSmall => self.size_4(),
-            Size::Size(size) => self.size(size),
-        }
-    }
-
-    #[inline]
-    fn table_cell_size(self, size: Size) -> Self {
-        let padding = size.table_cell_padding();
-        match size {
-            Size::XSmall => self.text_xs(),
-            Size::Small | Size::Medium => self.text_sm(),
-            Size::Large => self.text_base(),
-            _ => self,
-        }
-        .pl(padding.left)
-        .pr(padding.right)
-        .pt(padding.top)
-        .pb(padding.bottom)
-    }
-
-    fn button_text_size(self, size: Size) -> Self {
-        match size {
-            Size::XSmall => self.text_xs(),
-            Size::Small | Size::Medium => self.text_sm(),
-            _ => self.text_base(),
+            Size::Size(_) => self.h_8(),
         }
     }
 }

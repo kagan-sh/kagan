@@ -14,7 +14,6 @@ use std::borrow::Cow;
 use std::cell::Cell;
 use std::ops::Range;
 use std::rc::Rc;
-use std::time::Duration;
 use sum_tree::Bias;
 
 use super::{
@@ -38,9 +37,7 @@ use crate::base::input::movement::MoveDirection;
 use crate::base::input::rope_ext::{
     next_grapheme_boundary, next_word_end, previous_grapheme_boundary, previous_word_start,
 };
-use crate::base::input::{
-    InputEdit, Position, RopeExt as _, element::RIGHT_MARGIN, layout::LastLayout,
-};
+use crate::base::input::{InputEdit, RopeExt as _, element::RIGHT_MARGIN, layout::LastLayout};
 use crate::base::{AutoScroll, TestSupportExt as _};
 
 pub(super) const EDITOR_ELEMENT_ID: &str = "input-state";
@@ -57,22 +54,9 @@ pub struct Enter {
     pub shift: bool,
 }
 
-impl Enter {
-    pub fn is_primary(action: &dyn Action) -> bool {
-        action.partial_eq(&Enter {
-            secondary: false,
-            shift: false,
-        }) || action.partial_eq(&Enter {
-            secondary: false,
-            shift: true,
-        })
-    }
-}
-
 actions!(
     input,
     [
-        ActivateToken,
         Backspace,
         Delete,
         DeleteToBeginningOfLine,
@@ -113,10 +97,6 @@ actions!(
         MoveToPreviousWord,
         MoveToNextWord,
         Escape,
-        ToggleCodeActions,
-        ShowCompletions,
-        ShowHover,
-        GoToDefinition,
     ]
 );
 
@@ -145,25 +125,25 @@ pub(crate) fn init(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("backspace", Backspace, Some(CONTEXT)),
         KeyBinding::new("shift-backspace", Backspace, Some(CONTEXT)),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         KeyBinding::new("ctrl-h", Backspace, Some(CONTEXT)),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         KeyBinding::new("ctrl-backspace", Backspace, Some(CONTEXT)),
         KeyBinding::new("delete", Delete, Some(CONTEXT)),
         KeyBinding::new("shift-delete", Delete, Some(CONTEXT)),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         KeyBinding::new("cmd-backspace", DeleteToBeginningOfLine, Some(CONTEXT)),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         KeyBinding::new("ctrl-k", DeleteToEndOfLine, Some(CONTEXT)),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         KeyBinding::new("cmd-delete", DeleteToEndOfLine, Some(CONTEXT)),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         KeyBinding::new("alt-backspace", DeleteToPreviousWordStart, Some(CONTEXT)),
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         KeyBinding::new("ctrl-backspace", DeleteToPreviousWordStart, Some(CONTEXT)),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         KeyBinding::new("alt-delete", DeleteToNextWordEnd, Some(CONTEXT)),
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         KeyBinding::new("ctrl-delete", DeleteToNextWordEnd, Some(CONTEXT)),
         KeyBinding::new(
             "enter",
@@ -182,7 +162,7 @@ pub(crate) fn init(cx: &mut App) {
             Some(CONTEXT),
         ),
         KeyBinding::new(
-            if cx.platform_info().is_mac() {
+            if cfg!(any(target_os = "macos", target_os = "ios")) {
                 "cmd-enter"
             } else {
                 "ctrl-enter"
@@ -196,121 +176,121 @@ pub(crate) fn init(cx: &mut App) {
         KeyBinding::new("escape", Escape, Some(CONTEXT)),
         KeyBinding::new("up", MoveUp, Some(CONTEXT)),
         KeyBinding::new("down", MoveDown, Some(CONTEXT)),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         KeyBinding::new("ctrl-b", MoveLeft, Some(CONTEXT)),
         KeyBinding::new("left", MoveLeft, Some(CONTEXT)),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         KeyBinding::new("ctrl-f", MoveRight, Some(CONTEXT)),
         KeyBinding::new("right", MoveRight, Some(CONTEXT)),
         KeyBinding::new("pageup", MovePageUp, Some(CONTEXT)),
         KeyBinding::new("pagedown", MovePageDown, Some(CONTEXT)),
         KeyBinding::new("tab", IndentInline, Some(CONTEXT)),
         KeyBinding::new("shift-tab", OutdentInline, Some(CONTEXT)),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         KeyBinding::new("cmd-]", Indent, Some(CONTEXT)),
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         KeyBinding::new("ctrl-]", Indent, Some(CONTEXT)),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         KeyBinding::new("cmd-[", Outdent, Some(CONTEXT)),
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         KeyBinding::new("ctrl-[", Outdent, Some(CONTEXT)),
         KeyBinding::new("shift-left", SelectLeft, Some(CONTEXT)),
         KeyBinding::new("shift-right", SelectRight, Some(CONTEXT)),
         KeyBinding::new("shift-up", SelectUp, Some(CONTEXT)),
         KeyBinding::new("shift-down", SelectDown, Some(CONTEXT)),
-        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "linux")))]
         KeyBinding::new("shift-alt-left", SelectLeft, Some(CONTEXT)),
-        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "linux")))]
         KeyBinding::new("shift-alt-right", SelectRight, Some(CONTEXT)),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         KeyBinding::new("cmd-alt-up", AddCursorAbove, Some(CONTEXT)),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         KeyBinding::new("cmd-alt-down", AddCursorBelow, Some(CONTEXT)),
         #[cfg(target_os = "windows")]
         KeyBinding::new("ctrl-alt-up", AddCursorAbove, Some(CONTEXT)),
-        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "windows")))]
         KeyBinding::new("shift-alt-up", AddCursorAbove, Some(CONTEXT)),
         #[cfg(target_os = "windows")]
         KeyBinding::new("ctrl-alt-down", AddCursorBelow, Some(CONTEXT)),
-        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "windows")))]
         KeyBinding::new("shift-alt-down", AddCursorBelow, Some(CONTEXT)),
         KeyBinding::new("home", MoveHome, Some(CONTEXT)),
         KeyBinding::new("end", MoveEnd, Some(CONTEXT)),
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         KeyBinding::new("ctrl-home", MoveToStart, Some(CONTEXT)),
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         KeyBinding::new("ctrl-end", MoveToEnd, Some(CONTEXT)),
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         KeyBinding::new("ctrl-shift-home", SelectToStart, Some(CONTEXT)),
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         KeyBinding::new("ctrl-shift-end", SelectToEnd, Some(CONTEXT)),
         KeyBinding::new("shift-home", SelectToStartOfLine, Some(CONTEXT)),
         KeyBinding::new("shift-end", SelectToEndOfLine, Some(CONTEXT)),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         KeyBinding::new("ctrl-shift-a", SelectToStartOfLine, Some(CONTEXT)),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         KeyBinding::new("ctrl-shift-e", SelectToEndOfLine, Some(CONTEXT)),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         KeyBinding::new("shift-cmd-left", SelectToStartOfLine, Some(CONTEXT)),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         KeyBinding::new("shift-cmd-right", SelectToEndOfLine, Some(CONTEXT)),
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
         KeyBinding::new("alt-shift-left", SelectToPreviousWordStart, Some(CONTEXT)),
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         KeyBinding::new("ctrl-shift-left", SelectToPreviousWordStart, Some(CONTEXT)),
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "linux"))]
         KeyBinding::new("alt-shift-right", SelectToNextWordEnd, Some(CONTEXT)),
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         KeyBinding::new("ctrl-shift-right", SelectToNextWordEnd, Some(CONTEXT)),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         KeyBinding::new("ctrl-cmd-space", ShowCharacterPalette, Some(CONTEXT)),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         KeyBinding::new("cmd-a", SelectAll, Some(CONTEXT)),
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         KeyBinding::new("ctrl-a", SelectAll, Some(CONTEXT)),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         KeyBinding::new("cmd-c", Copy, Some(CONTEXT)),
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         KeyBinding::new("ctrl-c", Copy, Some(CONTEXT)),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         KeyBinding::new("cmd-x", Cut, Some(CONTEXT)),
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         KeyBinding::new("ctrl-x", Cut, Some(CONTEXT)),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         KeyBinding::new("cmd-v", Paste, Some(CONTEXT)),
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         KeyBinding::new("ctrl-v", Paste, Some(CONTEXT)),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         KeyBinding::new("ctrl-a", MoveHome, Some(CONTEXT)),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         KeyBinding::new("cmd-left", MoveHome, Some(CONTEXT)),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         KeyBinding::new("ctrl-e", MoveEnd, Some(CONTEXT)),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         KeyBinding::new("cmd-right", MoveEnd, Some(CONTEXT)),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         KeyBinding::new("cmd-z", Undo, Some(CONTEXT)),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         KeyBinding::new("cmd-shift-z", Redo, Some(CONTEXT)),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         KeyBinding::new("cmd-up", MoveToStart, Some(CONTEXT)),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         KeyBinding::new("cmd-down", MoveToEnd, Some(CONTEXT)),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         KeyBinding::new("alt-left", MoveToPreviousWord, Some(CONTEXT)),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         KeyBinding::new("alt-right", MoveToNextWord, Some(CONTEXT)),
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         KeyBinding::new("ctrl-left", MoveToPreviousWord, Some(CONTEXT)),
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         KeyBinding::new("ctrl-right", MoveToNextWord, Some(CONTEXT)),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         KeyBinding::new("cmd-shift-up", SelectToStart, Some(CONTEXT)),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         KeyBinding::new("cmd-shift-down", SelectToEnd, Some(CONTEXT)),
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         KeyBinding::new("ctrl-z", Undo, Some(CONTEXT)),
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         KeyBinding::new("ctrl-y", Redo, Some(CONTEXT)),
     ]);
 }
@@ -437,7 +417,6 @@ pub struct InputBaseState<M: InputModeKind> {
     pub(super) style: InputStyle,
     projected_style: InputStyle,
     pub(super) accessibility: Option<InputAccessibility>,
-    pub(super) scrollbar_renderer: Option<crate::base::input::EditorScrollbarRenderer>,
 
     pub(super) placeholder: SharedString,
 
@@ -491,16 +470,6 @@ impl InputAccessibility {
 
     pub fn with_accessibility_id(mut self, id: Option<SharedString>) -> Self {
         self.accessibility_id = id;
-        self
-    }
-
-    pub fn with_expanded(mut self, expanded: Option<bool>) -> Self {
-        self.expanded = expanded;
-        self
-    }
-
-    pub fn with_value_exposed(mut self, exposed: bool) -> Self {
-        self.value_exposed = exposed;
         self
     }
 
@@ -584,14 +553,6 @@ impl<M: InputModeKind> EventEmitter<InputEditsEvent> for InputBaseState<M> {}
 
 impl<M: InputModeKind> InputBaseState<M> {
     #[doc(hidden)]
-    pub fn cursor_layout(&self) -> Option<(Bounds<Pixels>, Pixels)> {
-        let layout = self.last_layout.as_ref()?;
-        let mut bounds = layout.cursor_bounds?;
-        bounds.origin.y -= self.scroll_handle.offset().y;
-        Some((bounds, layout.line_height))
-    }
-
-    #[doc(hidden)]
     pub fn prepaint_caret_geometry(&self) -> Option<PrepaintCaretGeometry> {
         self.prepaint_caret_geometry
     }
@@ -606,25 +567,6 @@ impl<M: InputModeKind> InputBaseState<M> {
 
     pub fn display_map(&self) -> &DisplayMap {
         &self.display_map
-    }
-
-    pub fn prewrap(
-        &mut self,
-        font: gpui::Font,
-        font_size: Pixels,
-        width: Pixels,
-        cx: &mut Context<Self>,
-    ) {
-        if self.last_layout.is_some() {
-            return;
-        }
-        let wrap_width = (width - RIGHT_MARGIN).max(px(1.));
-        self.display_map.set_font(font, font_size, cx);
-        self.display_map
-            .on_layout_changed(self.soft_wrap.then_some(wrap_width), cx);
-        self.display_map
-            .set_wrapping_indent(self.wrapping_indent, cx);
-        self.display_map.ensure_text_prepared(&self.text, cx);
     }
 
     pub fn presentation(&self) -> InputPresentation {
@@ -681,11 +623,6 @@ impl<M: InputModeKind> InputBaseState<M> {
         }
 
         self.text_align = text_align;
-        cx.notify();
-    }
-
-    pub fn toggle_masked(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        self.masked = !self.masked;
         cx.notify();
     }
 
@@ -795,7 +732,6 @@ impl<M: InputModeKind> InputBaseState<M> {
             style: InputStyle::default(),
             projected_style: InputStyle::default(),
             accessibility: None,
-            scrollbar_renderer: None,
             context_menu_handler: None,
             pending_context_menu: None,
             context_menu_offset: None,
@@ -810,15 +746,6 @@ impl<M: InputModeKind> InputBaseState<M> {
 
     pub fn context_menu(mut self, enable: bool) -> Self {
         self.enable_context_menu = enable;
-        self
-    }
-
-    pub fn set_context_menu_enabled(&mut self, enabled: bool) {
-        self.enable_context_menu = enabled;
-    }
-
-    pub fn undo_group_interval(mut self, interval: Duration) -> Self {
-        self.undo_manager.set_group_interval(interval);
         self
     }
 
@@ -859,13 +786,6 @@ impl<M: InputModeKind> InputBaseState<M> {
     #[doc(hidden)]
     pub fn set_paddings(&mut self, paddings: Edges<Pixels>) {
         self.paddings = paddings;
-    }
-
-    pub fn set_scrollbar_renderer(
-        &mut self,
-        renderer: Option<crate::base::input::EditorScrollbarRenderer>,
-    ) {
-        self.scrollbar_renderer = renderer;
     }
 
     pub fn set_placeholder(
@@ -1014,13 +934,6 @@ impl<M: InputModeKind> InputBaseState<M> {
         }
     }
 
-    #[allow(unused)]
-    pub(crate) fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self.undo_manager.set_enabled(self.is_editable());
-        self
-    }
-
     pub fn set_disabled(&mut self, disabled: bool, cx: &mut Context<Self>) {
         if self.disabled == disabled {
             return;
@@ -1029,13 +942,6 @@ impl<M: InputModeKind> InputBaseState<M> {
         self.disabled = disabled;
         self.undo_manager.set_enabled(self.is_editable());
         cx.notify();
-    }
-
-    #[allow(unused)]
-    pub(crate) fn readonly(mut self, readonly: bool) -> Self {
-        self.readonly = readonly;
-        self.undo_manager.set_enabled(self.is_editable());
-        self
     }
 
     pub fn set_readonly(&mut self, readonly: bool, cx: &mut Context<Self>) {
@@ -1061,19 +967,10 @@ impl<M: InputModeKind> InputBaseState<M> {
         self
     }
 
-    pub fn set_clean_on_escape(&mut self, clean: bool) {
-        self.clean_on_escape = clean;
-    }
-
     #[doc(hidden)]
     pub fn submit_on_enter(mut self, submit: bool) -> Self {
         self.submit_on_enter = submit;
         self
-    }
-
-    pub fn set_submit_on_enter(&mut self, submit: bool, cx: &mut Context<Self>) {
-        self.submit_on_enter = submit;
-        cx.notify();
     }
 
     pub fn input_action(mut self, action: TextInputAction) -> Self {
@@ -1114,27 +1011,9 @@ impl<M: InputModeKind> InputBaseState<M> {
         self
     }
 
-    pub fn set_show_whitespaces(&mut self, show: bool, _: &mut Window, cx: &mut Context<Self>) {
-        self.show_whitespaces = show;
-        cx.notify();
-    }
-
     pub fn cursor_surrounding_lines(mut self, lines: Option<usize>) -> Self {
         self.cursor_surrounding_lines = lines;
         self
-    }
-
-    pub fn set_cursor_surrounding_lines(
-        &mut self,
-        lines: Option<usize>,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.cursor_surrounding_lines == lines {
-            return;
-        }
-        self.cursor_surrounding_lines = lines;
-        cx.notify();
     }
 
     pub fn default_value(mut self, value: impl Into<SharedString>) -> Self {
@@ -1180,25 +1059,6 @@ impl<M: InputModeKind> InputBaseState<M> {
             old_end_position: old_text.offset_to_point(old_text.len()),
             new_end_position: new_text.offset_to_point(new_text.len()),
         }
-    }
-
-    pub fn cursor_position(&self) -> Position {
-        let offset = self.cursor();
-        self.text.offset_to_position(offset)
-    }
-
-    pub fn set_cursor_position(
-        &mut self,
-        position: impl Into<Position>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let position: Position = position.into();
-        let offset = self.text.position_to_offset(&position);
-
-        self.move_to(offset, None, cx);
-        self.update_preferred_column();
-        self.focus(window, cx);
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -2043,19 +1903,6 @@ impl<M: InputModeKind> InputBaseState<M> {
         }
     }
 
-    #[allow(dead_code)]
-    pub(super) fn update_scroll_offset(
-        &mut self,
-        offset: Option<Point<Pixels>>,
-        cx: &mut Context<Self>,
-    ) {
-        let (x, y_f64) = match offset {
-            Some(offset) => (offset.x, f64::from(f32::from(offset.y))),
-            None => (self.scroll_handle.offset().x, self.effective_scroll_y_f64()),
-        };
-        self.update_scroll_offset_parts(x, y_f64, cx);
-    }
-
     pub(crate) fn scroll_to(
         &mut self,
         offset: usize,
@@ -2578,33 +2425,14 @@ impl<M: InputModeKind> InputBaseState<M> {
         active.reversed = false;
     }
 
-    pub fn visible_row_range(&self) -> Option<std::ops::Range<usize>> {
-        self.last_layout.as_ref().map(|l| l.visible_range.clone())
-    }
-
     pub fn scroll_offset(&self) -> gpui::Point<gpui::Pixels> {
         let mut offset = self.scroll_handle.offset();
         offset.y = px(self.effective_scroll_y_f64() as f32);
         offset
     }
 
-    pub fn set_scroll_offset(&mut self, offset: gpui::Point<gpui::Pixels>, cx: &mut Context<Self>) {
-        self.deferred_scroll_offset = Some(offset);
-        self.deferred_scroll_y_f64 = Some(f64::from(f32::from(offset.y)));
-        cx.notify();
-    }
-
     pub fn scroll_y_f64(&self) -> f64 {
         self.effective_scroll_y_f64()
-    }
-
-    pub fn set_scroll_y_f64(&mut self, y: f64, cx: &mut Context<Self>) {
-        let x = self
-            .deferred_scroll_offset
-            .map_or_else(|| self.scroll_handle.offset().x, |offset| offset.x);
-        self.deferred_scroll_offset = Some(point(x, px(y as f32)));
-        self.deferred_scroll_y_f64 = Some(y);
-        cx.notify();
     }
 
     pub fn scroll_by_y_f64(&mut self, delta_y: f64, cx: &mut Context<Self>) {
@@ -2647,31 +2475,6 @@ impl<M: InputModeKind> InputBaseState<M> {
         selections
     }
 
-    pub fn set_selections(
-        &mut self,
-        selections: Vec<(Range<usize>, bool)>,
-        cx: &mut Context<Self>,
-    ) {
-        let mut selections = selections.into_iter();
-        let Some((range, reversed)) = selections.next() else {
-            return;
-        };
-        self.set_selected_range_with_direction(range, reversed, cx);
-        if !self.is_multi_line() {
-            return;
-        }
-
-        for (range, reversed) in selections {
-            let range = self.clip_selection_range(range);
-            let id = self.selections.generate_id();
-            let mut selection = CursorSelection::new(id, range.start, range.end);
-            selection.reversed = reversed && !selection.is_empty();
-            selection.column_anchor = self.preferred_column_for(selection.cursor_offset());
-            self.selections.add(selection);
-        }
-        self.selections.merge_overlapping();
-    }
-
     pub fn select_all(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         self.undo_manager.break_transaction_coalescing();
         self.selections.remove_all_but_active();
@@ -2702,48 +2505,6 @@ impl<M: InputModeKind> InputBaseState<M> {
         self.active_selection_mut().reversed = false;
         self.selected_unit = None;
         self.select_to(head, cx);
-    }
-
-    pub fn add_selection(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
-        if !self.is_multi_line() {
-            self.set_selected_range(range, cx);
-            return;
-        }
-
-        let Range { start, end } = self.clip_selection_range(range);
-
-        for sel in self.selections.iter() {
-            if sel.start <= start && end <= sel.end {
-                return;
-            }
-        }
-
-        self.undo_manager.break_transaction_coalescing();
-        self.selected_unit = None;
-        self.pause_blink_cursor(cx);
-        let id = self.selections.generate_id();
-        let mut selection = CursorSelection::new(id, start, end);
-        selection.column_anchor = self.preferred_column_for(end);
-        self.selections.add(selection);
-        self.selections.merge_overlapping();
-        self.scroll_to(end, None, cx);
-        cx.notify();
-    }
-
-    fn clip_selection_range(&self, range: Range<usize>) -> Range<usize> {
-        let end_bias = if range.start == range.end {
-            Bias::Left
-        } else {
-            Bias::Right
-        };
-        let start = self.cursor_boundary(range.start, Bias::Left);
-        let end = self.cursor_boundary(self.text.clip_offset(range.end, end_bias), Bias::Left);
-        start..end
-    }
-
-    pub fn index_for_mouse_position(&self, position: Point<Pixels>) -> (usize, bool) {
-        let (offset, line_end_affinity, _) = self.resolve_mouse_position(position);
-        (offset, line_end_affinity)
     }
 
     pub(super) fn resolve_mouse_position(&self, position: Point<Pixels>) -> (usize, bool, usize) {
@@ -2917,13 +2678,6 @@ impl<M: InputModeKind> InputBaseState<M> {
         self.selections.merge_overlapping();
 
         self.scroll_to(self.cursor(), None, cx);
-        cx.notify()
-    }
-
-    pub fn unselect(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        self.undo_manager.break_transaction_coalescing();
-        let offset = self.cursor();
-        self.set_cursor_to(offset);
         cx.notify()
     }
 
@@ -3873,22 +3627,9 @@ impl InputBaseState<crate::base::input::InputMode> {
         self
     }
 
-    pub fn set_masked(&mut self, masked: bool, _: &mut Window, cx: &mut Context<Self>) {
-        self.masked = masked;
-        cx.notify();
-    }
-
     pub fn validate(mut self, f: impl Fn(&str, &mut App) -> bool + 'static) -> Self {
         self.validate = Some(Box::new(f));
         self
-    }
-
-    pub fn set_validator(
-        &mut self,
-        validate: impl Fn(&str, &mut App) -> bool + 'static,
-        _cx: &mut Context<Self>,
-    ) {
-        self.validate = Some(Box::new(validate));
     }
 
     pub fn set_loading(&mut self, loading: bool, _: &mut Window, cx: &mut Context<Self>) {
@@ -3903,39 +3644,10 @@ impl InputBaseState<crate::base::input::TextareaMode> {
         self
     }
 
-    pub fn set_scrollbar_placement(
-        &mut self,
-        placement: ScrollbarPlacement,
-        cx: &mut Context<Self>,
-    ) {
-        self.scrollbar_placement = placement;
-        cx.notify();
-    }
-
     #[doc(hidden)]
     pub fn soft_wrap(mut self, wrap: bool) -> Self {
         self.soft_wrap = wrap;
         self
-    }
-
-    pub fn set_soft_wrap(&mut self, wrap: bool, _: &mut Window, cx: &mut Context<Self>) {
-        self.soft_wrap = wrap;
-        if wrap {
-            let wrap_width = self
-                .last_layout
-                .as_ref()
-                .and_then(|b| b.wrap_width)
-                .unwrap_or(self.input_bounds.size.width);
-
-            self.display_map.on_layout_changed(Some(wrap_width), cx);
-
-            let mut offset = self.scroll_handle.offset();
-            offset.x = px(0.);
-            self.scroll_handle.set_offset(offset);
-        } else {
-            self.display_map.on_layout_changed(None, cx);
-        }
-        cx.notify();
     }
 
     pub fn indent_with_tab(mut self, indent_with_tab: bool) -> Self {
@@ -3943,28 +3655,10 @@ impl InputBaseState<crate::base::input::TextareaMode> {
         self
     }
 
-    pub fn set_indent_with_tab(&mut self, indent_with_tab: bool, cx: &mut Context<Self>) {
-        if self.indent_with_tab != indent_with_tab {
-            self.indent_with_tab = indent_with_tab;
-            cx.notify();
-        }
-    }
-
     #[doc(hidden)]
     pub fn wrapping_indent(mut self, wrapping_indent: WrappingIndent) -> Self {
         self.wrapping_indent = wrapping_indent;
         self
-    }
-
-    pub fn set_wrapping_indent(
-        &mut self,
-        wrapping_indent: WrappingIndent,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.wrapping_indent = wrapping_indent;
-        self.display_map.set_wrapping_indent(wrapping_indent, cx);
-        cx.notify();
     }
 }
 

@@ -3,9 +3,7 @@ use std::ops::Range;
 use gpui::{App, Font, Pixels};
 use ropey::Rope;
 
-use super::text_wrapper::{LineItem, TextWrapper, WrapDisplayPoint, WrappingIndent};
-use super::{BufferPoint, WrapPoint};
-use crate::base::input::RopeExt;
+use super::text_wrapper::{LineItem, TextWrapper, WrappingIndent};
 
 pub(super) struct WrapMap {
     wrapper: TextWrapper,
@@ -26,41 +24,6 @@ impl WrapMap {
     #[inline]
     pub(super) fn buffer_line_count(&self) -> usize {
         self.wrapper.lines_count()
-    }
-
-    pub(super) fn buffer_pos_to_wrap_pos(&self, pos: BufferPoint) -> WrapPoint {
-        let BufferPoint { line, col } = pos;
-
-        let line = line.min(self.buffer_line_count().saturating_sub(1));
-        let line_item = self.wrapper.line(line);
-
-        let col = if let Some(line_item) = line_item {
-            col.min(line_item.len())
-        } else {
-            0
-        };
-
-        let line_start_offset = self.wrapper.text().line_start_offset(line);
-        let offset = line_start_offset + col;
-
-        let display_point = self.wrapper.offset_to_display_point(offset);
-
-        WrapPoint::new(display_point.row, display_point.column)
-    }
-
-    pub(super) fn wrap_pos_to_buffer_pos(&self, pos: WrapPoint) -> BufferPoint {
-        let WrapPoint { row, col } = pos;
-
-        let row = row.min(self.wrap_row_count().saturating_sub(1));
-
-        let display_point = WrapDisplayPoint::new(row, 0, col);
-        let offset = self.wrapper.display_point_to_offset(display_point);
-
-        let point = self.wrapper.text().offset_to_point(offset);
-        let line_start = self.wrapper.text().line_start_offset(point.row);
-        let col = offset.saturating_sub(line_start);
-
-        BufferPoint::new(point.row, col)
     }
 
     pub(super) fn wrap_row_to_buffer_line(&self, wrap_row: usize) -> usize {

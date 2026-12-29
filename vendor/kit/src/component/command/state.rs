@@ -302,22 +302,6 @@ impl CommandState {
         cx.notify();
     }
 
-    pub fn reveal_selected_row(&mut self, cx: &mut Context<Self>) {
-        let Some(row_ix) = self
-            .selected_index
-            .and_then(|index| self.matched.get(index))
-            .map(|matched| matched.row_ix)
-        else {
-            return;
-        };
-        self.pending_scroll = Some((row_ix, ScrollStrategy::Top));
-        cx.notify();
-    }
-
-    pub fn matched_count(&self) -> usize {
-        self.matched.len()
-    }
-
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
         if self.model.searchable {
             self.query_input.focus_handle(cx).focus(window, cx);

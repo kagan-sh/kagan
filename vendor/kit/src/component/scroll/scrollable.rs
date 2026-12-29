@@ -29,21 +29,6 @@ pub trait ScrollableElement: InteractiveElement + Styled + ParentElement + Eleme
     }
 
     #[track_caller]
-    fn horizontal_scrollbar<H: ScrollbarHandle + Clone>(self, scroll_handle: &H) -> Self {
-        self.scrollbar(scroll_handle, ScrollbarAxis::Horizontal)
-    }
-
-    #[track_caller]
-    fn overflow_scrollbar(self) -> Scrollable<Self> {
-        Scrollable::new(self, ScrollbarAxis::Both)
-    }
-
-    #[track_caller]
-    fn overflow_x_scrollbar(self) -> Scrollable<Self> {
-        Scrollable::new(self, ScrollbarAxis::Horizontal)
-    }
-
-    #[track_caller]
     fn overflow_y_scrollbar(self) -> Scrollable<Self> {
         Scrollable::new(self, ScrollbarAxis::Vertical)
     }

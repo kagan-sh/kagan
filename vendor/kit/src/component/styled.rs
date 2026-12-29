@@ -41,10 +41,6 @@ pub trait ThemeStyled: Styled + Sized {
         Self: ParentElement;
 
     fn popover_style(self, cx: &App) -> Self;
-
-    fn rounded_full_style(self, cx: &App) -> Self {
-        self.rounded(cx.theme().radius_full())
-    }
 }
 
 impl<T: Styled + Sized> ThemeStyled for T {
