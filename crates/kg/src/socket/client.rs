@@ -562,6 +562,7 @@ mod tests {
             _op: Op,
             _gone: &Receiver<()>,
             _waiting: &mut dyn FnMut(&str),
+            _remote: bool,
         ) -> std::result::Result<OpResult, OpError> {
             Ok(OpResult::Done)
         }

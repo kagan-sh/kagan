@@ -763,6 +763,11 @@ fn stage(path: &Path, remote: bool) -> Result<Attachment, String> {
             uri: Some(path.display().to_string()),
             size: metadata.len(),
         },
+        None if remote => {
+            return Err(format!(
+                "{name} is not an image; a remote host only accepts image attachments."
+            ));
+        }
         None => Attachment::File {
             name,
             uri: path.display().to_string(),
@@ -949,6 +954,17 @@ mod tests {
         assert_eq!(data, kg_domain::base64::encode(bytes));
         assert!(uri.is_none());
         assert_eq!(size, bytes.len() as u64);
+    }
+
+    #[test]
+    fn a_remote_non_image_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("notes.txt");
+        std::fs::write(&file, "hi").unwrap();
+        let error = stage(&file, true)
+            .expect_err("a remote host must not receive a client-local file path");
+        assert!(error.contains("notes.txt"), "{error}");
+        assert!(error.contains("image"), "{error}");
     }
 
     #[test]

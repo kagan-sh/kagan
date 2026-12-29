@@ -195,10 +195,16 @@ impl v1::Host for AppHost {
         op: Op,
         gone: &Receiver<()>,
         waiting: &mut dyn FnMut(&str),
+        remote: bool,
     ) -> Result<OpResult, OpError> {
         let (reply, replied) = async_channel::bounded(1);
         let (questions, asked) = async_channel::unbounded();
         let requester = kg_core::Requester::new(gone.clone()).waiting_on(questions);
+        let requester = if remote {
+            requester.remote()
+        } else {
+            requester
+        };
         self.requests
             .send_blocking(Request::Dispatch {
                 op: Box::new(op),

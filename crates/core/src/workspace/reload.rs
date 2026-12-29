@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use kg_domain::SavedProgram;
+use kg_domain::{OpError, SavedProgram};
 use tokio::sync::oneshot;
 
 use crate::common::closed;
@@ -66,13 +66,9 @@ async fn run_refreshes(handle: &WorkspaceHandle) -> Result<()> {
         let Some(unshown) = applied else {
             stale_loads = stale_loads.saturating_add(1);
             if stale_loads >= STALE_LIMIT {
-                handle.update(|workspace, _| {
-                    workspace.refresh.running = false;
-                    for (_, waiter) in workspace.refresh.waiters.drain(..) {
-                        let _ = waiter.send(Ok(()));
-                    }
-                })?;
-                return Ok(());
+                return Err(OpError::Failed(
+                    "the workspace kept changing while it refreshed; try again".into(),
+                ));
             }
             if stale_loads > 1 {
                 runtime.timer(STALE_SETTLE).await;

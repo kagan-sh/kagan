@@ -345,6 +345,7 @@ async fn a_refresh_waits_while_stale_and_converges_when_it_stops(cx: &mut TestAp
 #[kg_test]
 async fn a_refresh_answers_waiters_when_generation_never_settles(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
+    let (id, _reap) = started(&fixture, program(), cx).await;
     let (release, entered) = hold_refresh(&fixture, cx);
     let this = fixture.workspace.downgrade();
     let refresh = cx.update(|cx| cx.spawn(async move |cx| Workspace::refresh(&this, cx).await));
@@ -372,9 +373,29 @@ async fn a_refresh_answers_waiters_when_generation_never_settles(cx: &mut TestAp
         answered,
         "a refresh answered while stale activity never pauses"
     );
-    assert!(stale >= 2, "the refresh did not pass through stale loads");
-    refresh.await.unwrap();
+    assert!(
+        (2..=3).contains(&stale),
+        "the refresh must stop after a bounded number of stale loads, saw {stale}"
+    );
+    let error = refresh
+        .await
+        .expect_err("a refresh that never settles must not report success");
+    assert!(error.to_string().contains("refreshed"), "{error}");
     release_refresh(&fixture, &release, cx);
+    let store = kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3")).unwrap();
+    store.set_title(&id, "Fresh").unwrap();
+    drop(store);
+    let this = fixture.workspace.downgrade();
+    cx.update(|cx| cx.spawn(async move |cx| Workspace::refresh(&this, cx).await))
+        .await
+        .unwrap();
+    let title = fixture.workspace.read_with(cx, |workspace, cx| {
+        workspace.thread(&id).unwrap().read(cx).record.title.clone()
+    });
+    assert_eq!(
+        title, "Fresh",
+        "a refresh after churn stops applies fresh state"
+    );
 }
 
 #[kg_test]

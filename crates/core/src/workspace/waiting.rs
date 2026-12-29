@@ -20,6 +20,7 @@ pub struct Approval {
 pub struct Requester {
     gone: Receiver<()>,
     waiting: Option<Sender<String>>,
+    remote: bool,
 }
 
 impl Requester {
@@ -28,13 +29,24 @@ impl Requester {
         Self {
             gone,
             waiting: None,
+            remote: false,
         }
+    }
+
+    #[must_use]
+    pub fn remote(mut self) -> Self {
+        self.remote = true;
+        self
     }
 
     #[must_use]
     pub fn waiting_on(mut self, notices: Sender<String>) -> Self {
         self.waiting = Some(notices);
         self
+    }
+
+    pub(crate) fn is_remote(&self) -> bool {
+        self.remote
     }
 
     pub(crate) fn waiting_for(&self, question: &str) {

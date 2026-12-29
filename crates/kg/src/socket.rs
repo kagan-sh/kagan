@@ -85,6 +85,7 @@ where
         op: Op,
         gone: &Receiver<()>,
         waiting: &mut dyn FnMut(&str),
+        _remote: bool,
     ) -> Result<OpResult, OpError> {
         (self.0)(op, gone, waiting)
     }

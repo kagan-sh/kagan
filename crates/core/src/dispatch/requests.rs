@@ -123,6 +123,24 @@ async fn dispatch_op(
         Op::Thread(kg_domain::ThreadOp::Rename { id, title }) if requester.is_some() => {
             crate::thread::rename_once(handle, id, title).await
         }
+        Op::Preview(kg_domain::PreviewOp::Show { thread_id, path })
+            if requester.as_ref().is_some_and(|who| !who.is_remote()) =>
+        {
+            let op = Op::Preview(kg_domain::PreviewOp::Show {
+                thread_id: thread_id.clone(),
+                path: path.clone(),
+            });
+            let result = crate::dispatch::execute(handle, op, requester, None).await?;
+            let _ = crate::workspace::drive(
+                handle,
+                crate::UiJob::Preview {
+                    thread: thread_id,
+                    path,
+                },
+            )
+            .await;
+            Ok(result)
+        }
         Op::Thread(
             op @ (kg_domain::ThreadOp::WaitEvent { .. }
             | kg_domain::ThreadOp::Wait { .. }
