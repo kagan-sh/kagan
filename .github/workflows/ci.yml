@@ -72,8 +72,8 @@ jobs:
             if [ -n "$pr_head" ]; then
               pr_tree=$(gh api "repos/$GH_REPO/git/commits/$pr_head" --jq '.tree.sha // ""' 2>/dev/null || true)
               if [ "$pr_tree" = "$head_tree" ]; then
-                passed=$(gh api "repos/$GH_REPO/commits/$pr_head/check-runs?per_page=100" --jq '
-                  .check_runs
+                passed=$(gh api --paginate --slurp "repos/$GH_REPO/commits/$pr_head/check-runs?per_page=100" --jq '
+                  [.[].check_runs[]]
                   | map(select(.name == "linux" or .name == "macos" or .name == "windows"))
                   | group_by(.name)
                   | map(max_by(.id))
@@ -445,7 +445,7 @@ jobs:
   macos-checks:
     needs: scope
     if: needs.scope.outputs.skip != 'true' && !inputs.skip_macos && (github.event_name != 'pull_request' || github.base_ref == 'main')
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -456,7 +456,6 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: macos
-          cache-all-crates: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - id: nextest
         run: echo "version=$(sed -n 's/^cargo-nextest = { version = "=\([^"]*\)".*/\1/p' Cargo.toml)" >> "$GITHUB_OUTPUT"
@@ -478,7 +477,7 @@ jobs:
         if: '!cancelled()'
         run: |
           cargo clippy --workspace --all-targets --locked -- -D warnings
-          cargo clippy --workspace --lib --bins --locked -- -D warnings
+          cargo clippy -p kg-webview -p kg-ui -p kg -p kg-plugins --lib --bins --locked -- -D warnings
       - name: Intel Mac build check
         if: '!cancelled()'
         run: cargo check -p kg --target x86_64-apple-darwin --locked
