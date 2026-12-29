@@ -3,44 +3,49 @@
   kagan
 </h3>
 
-<p align="center">An IDE you extend by asking.</p>
+<p align="center">An agentic IDE you extend by asking — built natively in Rust and GPUI.</p>
 
 <p align="center">
   <img src="https://img.shields.io/github/downloads/kagan-sh/kagan/total?style=flat-square&labelColor=191d23&color=f2a171" alt="Downloads" />
   <img src="https://img.shields.io/github/v/release/kagan-sh/kagan?style=flat-square&labelColor=191d23&color=f2a171" alt="Latest release" />
+  <img src="https://img.shields.io/github/actions/workflow/status/kagan-sh/kagan/ci.yml?branch=main&style=flat-square&labelColor=191d23&color=f2a171&label=CI" alt="CI" />
   <img src="https://img.shields.io/github/license/kagan-sh/kagan?style=flat-square&labelColor=191d23&color=f2a171" alt="Apache 2.0" />
 </p>
 
 <p align="center">
-  <a href="#install">Install</a> · <a href="https://docs.kagan.sh/">Docs</a> · <a href="https://docs.kagan.sh/plugins.html">Plugins</a>
+  <a href="https://kagan.sh/">Website</a> ·
+  <a href="#install">Install</a> ·
+  <a href="https://docs.kagan.sh/">Docs</a> ·
+  <a href="https://github.com/kagan-sh/plugins">Plugins</a> ·
+  <a href="https://github.com/kagan-sh/kagan/discussions">Discussions</a> ·
+  <a href="https://www.youtube.com/@kagan_sh">YouTube</a>
 </p>
 
-An agentic IDE for Claude Code, Codex, or any agent. Your agent writes the plugins. You approve them.
+A native cross-platform desktop IDE for Claude Code, Codex, OpenCode, and any coding agent — no Electron, no account, no telemetry. Your agent writes the plugins. You approve them.
 
 <p align="center">
   <img src="assets/readme/window.svg" alt="The kagan window: a thread list on the night sky with Archived, Automations, Skills, Plugins and Settings in the sidebar footer, twin rounded cards for the active thread and its Changes and Details pane, and sidebar toggles at the top corners of the center header. A chat thread fixes a flaky test in its own worktree with the diff beside it. Then New plugin asks an agent for a kanban board, kagan shows what the plugin can do, and after Install the Plugins shelf lists Kanban as a page and the board opens." width="1000" />
 </p>
 
-- **Threads**: isolated git worktrees; Chat (ACP) for `claude`, `codex`, `agy`, `opencode`, `kimi`, or Terminal for any program.
-- **Review & Preview**: inline diff comments back to the agent; opt-in `Run scripts`.
-- **Automations**: plain-English schedules, run history, 3-failure auto-pause.
-- **Plugins**: JavaScript with per-power approval; nothing runs until you press Install.
+- **Native Rust + GPUI**: fast GPU-rendered window on macOS, Windows, and Linux — not Electron.
+- **Threads in isolated git worktrees**: run multiple agents in parallel via Chat (ACP / Pi RPC) for `claude`, `codex`, `agy`, `opencode`, `kimi`, `pi`, or Terminal for any CLI program.
+- **Review & Preview**: inline diff comments sent back to the agent, built-in Browser driven by `kg browser`, and read-only Preview with opt-in `Run scripts`.
+- **Automations**: plain-English schedules, run history, and 3-failure auto-pause.
+- **Plugins your agent writes**: JavaScript in an isolated QuickJS VM with per-power human approval — an agent can scaffold and test a plugin in a hidden preview window, and nothing runs in yours until you press **Install**.
 
-Works with 14 agent programs, including Antigravity CLI, OpenCode, Grok, and GitHub Copilot CLI. Free and open source. No account. No telemetry.
+Works with 14 agent programs (`claude`, `codex`, `agy`, `opencode`, `kimi`, `pi`, `grok`, `amp`, `aider`, `goose`, `qwen`, `copilot`, `cline`, `droid`). Free and open source under Apache 2.0.
 
 ## Install
 
-From the [releases page](https://github.com/kagan-sh/kagan/releases) (recommended):
+### Download (macOS, Windows, Linux)
 
-For macOS 11 or later:
+Grab the latest build from [GitHub Releases](https://github.com/kagan-sh/kagan/releases):
 
-1. Download the signed `.dmg`.
-2. Move `kagan.app` to `/Applications`.
-3. Add `kg` to your `PATH`. The `.dmg` does not add `kg`. [Instructions](book/src/start.md#download).
+- **macOS 11+** (Apple Silicon & Intel): signed `.dmg` — drag `kagan.app` to `/Applications`, then add `kg` to `PATH` ([instructions](book/src/start.md#download)).
+- **Windows**: `.exe` installer ([instructions](book/src/start.md#windows)).
+- **Linux** (`x86_64` & `aarch64`): `.deb` or AppImage ([instructions](book/src/start.md#linux)).
 
-The releases page also has a Windows installer, plus a `.deb` and an AppImage for x86_64 and aarch64. [Windows and Linux](book/src/start.md).
-
-From Homebrew:
+### Homebrew (macOS)
 
 ```bash
 brew tap kagan-sh/tap
@@ -50,7 +55,7 @@ brew install --cask kagan-sh/tap/kagan
 
 Homebrew 7 requires trusting a tap outside `homebrew/cask`; the third command installs `kagan.app` in `/Applications` and adds `kg` to your `PATH`.
 
-Build from source:
+### Build from source
 
 ```bash
 git clone https://github.com/kagan-sh/kagan.git
@@ -58,24 +63,20 @@ cd kagan
 cargo run -p kg --release
 ```
 
-Read the [prerequisites](book/src/start.md#build-from-source). The first build takes several minutes.
+See [prerequisites](book/src/start.md#build-from-source). The first build takes several minutes.
 
-kagan is new and may make breaking changes. No account or telemetry. Update checks are off until you enable them. Data lives in `~/.kagan` on macOS and Linux and `%USERPROFILE%\.kagan` on Windows. [Privacy](book/src/data.md).
+kagan is under active development and may make breaking changes. No account or telemetry. Update checks stay off until you enable them. Data lives in `~/.kagan` on macOS/Linux and `%USERPROFILE%\.kagan` on Windows ([Privacy](book/src/data.md)).
 
-## Docs
+## Ecosystem
 
-- [Documentation](https://docs.kagan.sh)
-- [Contributing](CONTRIBUTING.md)
-- [Apache 2.0](LICENSE)
+| Project | What it does |
+|---|---|
+| **[kagan-sh/plugins](https://github.com/kagan-sh/plugins)** | Official plugins (`kanban`, `canvas`, `vscodium`, `acp-registry`, `auto-name`) installable via `kg plugin install` |
+| **[Vocodr](https://github.com/kagan-sh/vocodr)** ([vocodr.app](https://vocodr.app/)) | Local two-way voice & **Talk and Draw** for Claude Code, Codex, Cursor, Kagan, and any terminal agent (macOS Apple Silicon) |
+| **[gpui-fast](https://github.com/kagan-sh/gpui-fast)** | Kagan's fork of `longbridge/gpui-fast` powering retained-mode GPU rendering and offscreen capture |
 
----
+## Docs & Community
 
-<p align="center">
-  <a href="https://www.star-history.com/#kagan-sh/kagan&type=date">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=kagan-sh/kagan&type=date&theme=dark" />
-      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=kagan-sh/kagan&type=date" />
-      <img alt="Star History" src="https://api.star-history.com/svg?repos=kagan-sh/kagan&type=date" width="600" />
-    </picture>
-  </a>
-</p>
+- [Documentation](https://docs.kagan.sh) · [Build a plugin](https://docs.kagan.sh/build-plugin.html)
+- [GitHub Discussions](https://github.com/kagan-sh/kagan/discussions) · [YouTube demos](https://www.youtube.com/@kagan_sh)
+- [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE)
