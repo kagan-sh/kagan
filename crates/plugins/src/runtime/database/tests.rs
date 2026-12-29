@@ -68,6 +68,41 @@ fn blob_and_row_limits_refuse_oversized_queries() {
 }
 
 #[test]
+fn blob_results_are_capped_before_json_expansion() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("database.sqlite3");
+    let large = execute(
+        &path,
+        Request::Query(Statement {
+            sql: "SELECT zeroblob(4194305) AS a".into(),
+            params: Vec::new(),
+        }),
+    )
+    .unwrap_err();
+    assert!(large.to_string().contains("limit"), "{large}");
+    let cumulative = execute(
+        &path,
+        Request::Query(Statement {
+            sql: "SELECT zeroblob(600000) AS a, zeroblob(600000) AS b".into(),
+            params: Vec::new(),
+        }),
+    )
+    .unwrap_err();
+    assert!(cumulative.to_string().contains("limit"), "{cumulative}");
+    let small = execute(
+        &path,
+        Request::Query(Statement {
+            sql: "SELECT zeroblob(16) AS a, 'ok' AS b".into(),
+            params: Vec::new(),
+        }),
+    )
+    .unwrap();
+    let row = &small.as_array().unwrap()[0];
+    assert_eq!(row["a"].as_array().unwrap().len(), 16);
+    assert_eq!(row["b"], "ok");
+}
+
+#[test]
 fn a_runaway_recursive_query_is_interrupted() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("database.sqlite3");

@@ -5,9 +5,11 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::super::shared::{Frame, Shared, lock, store_frame};
-use super::within;
+#[cfg(unix)]
+use super::sh;
+use super::{Reap, quit_within, shell_launch, within};
 use crate::screen::{Edit, Screen};
-use crate::{SelectMode, View};
+use crate::{SelectMode, Terminal, View};
 
 fn running_view(cols: u16, rows: u16) -> View {
     let shared = Shared::running(Screen::new(cols, rows));
@@ -28,55 +30,70 @@ fn numbered_lines(count: u32) -> String {
     text
 }
 
+#[cfg(unix)]
 #[test]
 fn a_hold_that_is_never_released_does_not_freeze_the_screen_or_its_queries() {
-    let shared = Shared::running(Screen::new(80, 24));
-    let reply = shared.feed(b"\x1b[?2026hheld\x1b[6n");
-    assert!(reply.is_empty(), "the hold kept the query reply: {reply:?}");
-    let deadline = Instant::now() + Duration::from_secs(3);
-    let reply = loop {
-        let expired = {
-            let mut screen = lock(&shared.screen);
-            screen.expire_hold()
-        };
-        if let Some(reply) = expired {
-            break reply;
-        }
-        assert!(Instant::now() < deadline, "the hold never expired");
-        thread::sleep(Duration::from_millis(10));
-    };
-    assert_eq!(reply, b"\x1b[1;5R");
-    let screen = shared.drained(Screen::draw);
-    assert!(screen.contains("held"), "{screen:?}");
+    let terminal = Terminal::spawn(
+        sh("stty raw -echo; printf '\\033[?2026hheld\\033[6n'; reply=$(dd bs=1 count=6 2>/dev/null | od -An -c | tr -d ' \\n'); printf 'got:%s:end' \"$reply\"; sleep 30"),
+        80,
+        24,
+    )
+    .unwrap();
+    let reap = Reap(terminal.process_id());
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while !terminal.view().screen().contains(":end") {
+        assert!(Instant::now() < deadline, "{:?}", terminal.view().screen());
+        let _ = terminal.view().take_changed();
+        thread::sleep(Duration::from_millis(33));
+    }
+    assert!(
+        terminal.view().screen().contains("got:033[1;5R:end"),
+        "{:?}",
+        terminal.view().screen()
+    );
+    quit_within(terminal, Duration::from_secs(3));
+    drop(reap);
 }
 
 #[test]
 fn a_grid_is_read_while_the_reader_holds_the_screen() {
-    let shared = Shared::running(Screen::new(80, 24));
-    let probe = shared.clone();
+    let terminal = Terminal::spawn(shell_launch(), 80, 24).unwrap();
+    let reap = Reap(terminal.process_id());
+    let shared = terminal.view.shared.clone();
     let held = lock(&shared.screen);
     let observed = within(Duration::from_secs(2), move || {
-        probe.grid_arc(false).lines.len()
+        (
+            terminal.view().take_changed(),
+            terminal.view().grid().lines.len(),
+        )
     });
     drop(held);
-    assert_eq!(observed, Some(24), "the grid waited for the screen lock");
+    assert_eq!(
+        observed.map(|(_, rows)| rows),
+        Some(24),
+        "the grid waited for the screen lock"
+    );
+    drop(reap);
 }
 
 #[test]
 fn a_resize_under_a_busy_reader_returns_at_once_and_lands_later() {
-    let view = running_view(80, 24);
-    let shared = view.shared.clone();
+    let terminal = Terminal::spawn(shell_launch(), 80, 24).unwrap();
+    let reap = Reap(terminal.process_id());
+    let shared = terminal.view.shared.clone();
     let held = lock(&shared.screen);
     let (returned_tx, returned) = mpsc::channel();
+    let (go_tx, go) = mpsc::channel::<()>();
     let (landed_tx, landed) = mpsc::channel();
     thread::spawn(move || {
-        view.edit(Edit::Resize(100, 30));
-        let _ = returned_tx.send(true);
+        let resized = terminal.resize(100, 30).is_ok();
+        let _ = returned_tx.send(resized);
+        let _ = go.recv();
         // A call that finds the reader still holding the screen applies nothing, so keep asking.
         let deadline = Instant::now() + Duration::from_secs(1);
         let size = loop {
-            let _ = view.take_changed();
-            let grid = view.grid();
+            let _ = terminal.view().take_changed();
+            let grid = terminal.view().grid();
             let size = (grid.lines.len(), grid.lines[0].len());
             if size == (30, 100) || Instant::now() > deadline {
                 break size;
@@ -84,6 +101,7 @@ fn a_resize_under_a_busy_reader_returns_at_once_and_lands_later() {
             thread::sleep(Duration::from_millis(10));
         };
         let _ = landed_tx.send(size);
+        drop(terminal);
     });
     assert_eq!(
         returned.recv_timeout(Duration::from_secs(2)),
@@ -91,11 +109,13 @@ fn a_resize_under_a_busy_reader_returns_at_once_and_lands_later() {
         "resize waited for the reader"
     );
     drop(held);
+    go_tx.send(()).unwrap();
     assert_eq!(
         landed.recv_timeout(Duration::from_secs(2)),
         Ok((30, 100)),
         "the resize never landed"
     );
+    drop(reap);
 }
 #[test]
 fn a_built_grid_carries_the_screen_version_and_history_metrics() {
@@ -176,18 +196,38 @@ fn a_grid_asked_for_while_the_reader_is_busy_is_built_by_the_reader() {
 
 #[test]
 fn a_resize_shows_in_the_grid_at_once() {
-    let view = running_view(80, 24);
-    view.edit(Edit::Resize(100, 30));
-    let _ = view.take_changed();
-    let grid = view.grid();
+    let terminal = Terminal::spawn(shell_launch(), 80, 24).unwrap();
+    let reap = Reap(terminal.process_id());
+    terminal.resize(100, 30).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let grid = loop {
+        let _ = terminal.view().take_changed();
+        let grid = terminal.view().grid();
+        if (grid.lines.len(), grid.lines[0].len()) == (30, 100) || Instant::now() > deadline {
+            break grid;
+        }
+        thread::sleep(Duration::from_millis(10));
+    };
     assert_eq!((grid.lines.len(), grid.lines[0].len()), (30, 100));
+    quit_within(terminal, Duration::from_secs(3));
+    drop(reap);
 }
 
+#[cfg(unix)]
 #[test]
 fn the_title_the_program_sets_is_kept() {
-    let view = running_view(80, 24);
-    view.shared.feed(b"\x1b]2;\xe2\xa0\x8b work\x07");
-    assert_eq!(lock(&view.shared.title).as_deref(), Some("\u{280b} work"));
+    let terminal = Terminal::spawn(
+        sh("printf '\\033]2;\\342\\240\\213 work\\007'; sleep 5"),
+        80,
+        24,
+    )
+    .expect("spawn");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while terminal.title().is_none() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(terminal.title().as_deref(), Some("\u{280b} work"));
+    quit_within(terminal, Duration::from_secs(3));
 }
 
 pub(super) fn row_text(view: &View, row: usize) -> String {
@@ -295,13 +335,15 @@ fn a_change_sends_one_wake_until_it_is_taken() {
     assert_eq!(wakes.load(Ordering::Acquire), 2);
 }
 
+#[cfg(unix)]
 #[test]
 fn reading_the_title_does_not_wait_for_the_screen() {
-    let view = running_view(80, 24);
-    let shared = view.shared.clone();
-    let probe = shared.clone();
+    let terminal = Terminal::spawn(shell_launch(), 80, 24).unwrap();
+    let reap = Reap(terminal.process_id());
+    let shared = terminal.view.shared.clone();
     let held = lock(&shared.screen);
-    let title = within(Duration::from_secs(2), move || lock(&probe.title).clone());
+    let title = within(Duration::from_secs(2), move || terminal.title());
     drop(held);
+    drop(reap);
     assert_eq!(title, Some(None));
 }

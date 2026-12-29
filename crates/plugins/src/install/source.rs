@@ -325,11 +325,20 @@ fn check_host(source: &str, timeout: Duration, proxy: bool) -> Result<()> {
     }
 }
 
-const GIT_CONFIG: [&str; 5] = [
+#[cfg(windows)]
+const HOOKS_PATH: &str = "core.hooksPath=NUL";
+#[cfg(not(windows))]
+const HOOKS_PATH: &str = "core.hooksPath=/dev/null";
+
+const GIT_CONFIG: [&str; 9] = [
     "core.fsmonitor=false",
     "protocol.ext.allow=never",
-    "core.hooksPath=/dev/null",
+    HOOKS_PATH,
     "filter.lfs.smudge=",
+    "filter.lfs.process=",
+    "filter.lfs.clean=",
+    "filter.lfs.required=false",
+    "submodule.recurse=false",
     "core.symlinks=false",
 ];
 
@@ -340,7 +349,8 @@ fn git_program() -> Command {
     }
     command
         .env("GIT_TERMINAL_PROMPT", "0")
-        .env("GIT_ALLOW_PROTOCOL", "https:ssh");
+        .env("GIT_ALLOW_PROTOCOL", "https:ssh")
+        .env("GIT_LFS_SKIP_SMUDGE", "1");
     command
 }
 

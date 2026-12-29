@@ -1,5 +1,5 @@
 use std::io::{Read as _, Write as _};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
@@ -247,7 +247,9 @@ impl Fs {
 
     fn accept_read(&self, path: &str) -> Result<files::Opened<'_>, HostError> {
         let path = self.path(path);
-        files::accept(&self.read, &path).map_err(HostError::from)
+        let opened = files::accept(&self.read, &path).map_err(HostError::from)?;
+        path_key(&opened.relative)?;
+        Ok(opened)
     }
 
     fn path(&self, path: &str) -> PathBuf {
@@ -261,20 +263,24 @@ impl Fs {
 
     fn writable(&self, path: &str) -> Result<PathBuf, HostError> {
         let path = self.path(path);
-        files::relative_inside(&self.data.path, &path)
+        let relative = files::relative_inside(&self.data.path, &path)
             .map(|(relative, _)| relative)
             .ok_or_else(|| {
                 HostError::new(format!(
                     "{} is not inside the plugin's data folder",
                     path.display()
                 ))
-            })
+            })?;
+        path_key(&relative)?;
+        Ok(relative)
     }
 
     fn check_protected(&self, relative: &Path) -> Result<(), HostError> {
-        let key = path_key(relative);
+        let key = path_key(relative)?;
         if let Some(path) = self.protected.iter().find(|path| {
-            let protected_key = path_key(path);
+            let Ok(protected_key) = path_key(path) else {
+                return true;
+            };
             protected_key == key
                 || protected_key
                     .strip_prefix(&key)
@@ -485,16 +491,38 @@ impl Fs {
     }
 }
 
-fn path_key(path: &Path) -> String {
-    let text = path.to_string_lossy().replace('\\', "/");
+fn path_key(path: &Path) -> Result<String, HostError> {
+    let mut parts = Vec::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::Normal(part) => {
+                let mut part = part.to_string_lossy().into_owned();
+                if cfg!(windows) {
+                    if part.contains(':') {
+                        return Err(HostError::new(
+                            "a path cannot name an NTFS Alternate Data Stream",
+                        ));
+                    }
+                    while part.ends_with('.') || part.ends_with(' ') {
+                        part.pop();
+                    }
+                    if part.is_empty() {
+                        continue;
+                    }
+                }
+                parts.push(part);
+            }
+            Component::ParentDir => parts.push("..".into()),
+            Component::RootDir | Component::Prefix(_) => {
+                parts.push(component.as_os_str().to_string_lossy().into_owned());
+            }
+        }
+    }
+    let key = parts.join("/");
     #[cfg(any(windows, target_os = "macos"))]
-    {
-        text.to_ascii_lowercase()
-    }
-    #[cfg(not(any(windows, target_os = "macos")))]
-    {
-        text
-    }
+    let key = key.to_ascii_lowercase();
+    Ok(key)
 }
 
 fn bool_method(value: bool) -> HostValue {

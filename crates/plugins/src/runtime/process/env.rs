@@ -16,11 +16,7 @@ use crate::runtime::error_kind::HostErrorKind;
 const MAX_ENV_VALUE: usize = 4096;
 
 fn env_key(key: &OsStr) -> String {
-    let mut key = key.to_string_lossy().into_owned();
-    if cfg!(windows) {
-        key.make_ascii_uppercase();
-    }
-    key
+    key.to_string_lossy().to_ascii_uppercase()
 }
 
 fn env_allowed(key: &OsStr) -> bool {
@@ -37,7 +33,7 @@ fn is_kagan_env(key: &OsStr) -> bool {
 }
 
 fn leaks_token(key: &OsStr) -> bool {
-    const PREFIXES: [&str; 32] = [
+    const PREFIXES: [&str; 33] = [
         "ANTHROPIC_",
         "OPENAI_",
         "AWS_",
@@ -70,8 +66,9 @@ fn leaks_token(key: &OsStr) -> bool {
         "TWILIO_",
         "SENDGRID_",
         "SENTRY_",
+        "GIT_CONFIG_",
     ];
-    const SUFFIXES: [&str; 8] = [
+    const SUFFIXES: [&str; 10] = [
         "_TOKEN",
         "_SECRET",
         "_SECRET_KEY",
@@ -80,11 +77,19 @@ fn leaks_token(key: &OsStr) -> bool {
         "_PRIVATE_KEY",
         "_PASSWORD",
         "_CREDENTIALS",
+        "_PROXY",
+        "_KEY",
     ];
     let key = env_key(key);
     key == "SSH_AUTH_SOCK"
         || key == "KUBECONFIG"
         || key == "PGPASSWORD"
+        || key == "DATABASE_URL"
+        || key == "GIT_ASKPASS"
+        || key == "GIT_CONFIG"
+        || key == "TOKEN"
+        || key == "SECRET"
+        || key == "PASSWORD"
         || PREFIXES.iter().any(|prefix| key.starts_with(prefix))
         || SUFFIXES.iter().any(|suffix| key.ends_with(suffix))
 }

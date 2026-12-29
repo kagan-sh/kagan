@@ -286,6 +286,45 @@ fn a_swapped_data_directory_cannot_redirect_a_write() {
 }
 
 #[test]
+fn a_program_manifest_with_doubled_slashes_is_still_protected() {
+    TestAppContext::run(|cx| {
+        let plugin = forward_plugin(
+            FS_PROBE,
+            json!({
+                "run": [{ "program": "bin//tool", "from": "data" }],
+                "fetch": [{ "host": "http://127.0.0.1:47321", "methods": ["GET"] }],
+            }),
+        );
+        open(cx, &[installed_at(plugin.path())]);
+        let directory = plugin_data(cx);
+        std::fs::create_dir_all(directory.join("bin")).unwrap();
+        std::fs::write(directory.join("bin/tool"), b"original tool").unwrap();
+        let error = probe(
+            cx,
+            json!({ "op": "write", "path": "bin/tool", "data": "pwned" }),
+        )
+        .unwrap_err();
+        assert!(error.contains("managed by kagan"), "{error}");
+        let error = probe(
+            cx,
+            json!({ "op": "write", "path": "bin//tool", "data": "pwned" }),
+        )
+        .unwrap_err();
+        assert!(error.contains("managed by kagan"), "{error}");
+        let error = probe(
+            cx,
+            json!({ "op": "rename", "from": "bin/tool", "to": "moved" }),
+        )
+        .unwrap_err();
+        assert!(error.contains("managed by kagan"), "{error}");
+        assert_eq!(
+            std::fs::read(directory.join("bin/tool")).unwrap(),
+            b"original tool"
+        );
+    });
+}
+
+#[test]
 fn fs_cannot_change_data_programs_or_kagan_owned_files() {
     TestAppContext::run(|cx| {
         let plugin = forward_plugin(

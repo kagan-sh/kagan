@@ -34,7 +34,9 @@ pub(super) fn body(slot: &Slot, file: &str, window: &mut Window, cx: &mut App) -
     panel_body(
         &slot.id,
         shown.note.as_deref(),
-        shown.page.map(gpui::IntoElement::into_any_element),
+        shown.page.map(|view| {
+            gpui::IntoElement::into_any_element(crate::web_page::wrap_webview_edit_actions(view))
+        }),
         cx,
     )
 }

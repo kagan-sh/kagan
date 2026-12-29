@@ -26,11 +26,19 @@ fn git_runs_without_cleartext_protocols_hooks_or_lfs() {
         .get_args()
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
+    #[cfg(windows)]
+    let hooks_path = "core.hooksPath=NUL";
+    #[cfg(not(windows))]
+    let hooks_path = "core.hooksPath=/dev/null";
     for wanted in [
         "core.fsmonitor=false",
         "protocol.ext.allow=never",
-        "core.hooksPath=/dev/null",
+        hooks_path,
         "filter.lfs.smudge=",
+        "filter.lfs.process=",
+        "filter.lfs.clean=",
+        "filter.lfs.required=false",
+        "submodule.recurse=false",
         "core.symlinks=false",
     ] {
         assert!(
@@ -46,6 +54,10 @@ fn git_runs_without_cleartext_protocols_hooks_or_lfs() {
     assert_eq!(
         setting(&command, "GIT_TERMINAL_PROMPT").as_deref(),
         Some("0")
+    );
+    assert_eq!(
+        setting(&command, "GIT_LFS_SKIP_SMUDGE").as_deref(),
+        Some("1")
     );
 }
 
