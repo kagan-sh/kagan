@@ -435,6 +435,12 @@ impl TextView {
         self
     }
 
+    pub fn markdown_parser_revision(mut self, revision: u64) -> Self {
+        let extensions = Arc::make_mut(&mut self.markdown_extensions);
+        *extensions = extensions.clone().parser_revision(revision);
+        self
+    }
+
     pub fn markdown_raw_html(mut self, enabled: bool) -> Self {
         let extensions = Arc::make_mut(&mut self.markdown_extensions);
         *extensions = extensions.clone().raw_html(enabled);
@@ -577,11 +583,14 @@ impl Element for TextView {
             state
         } else {
             let default_text = self.text.clone().unwrap_or_default();
+            let extensions = self.markdown_extensions.clone();
 
             let state = window.use_keyed_state(
                 SharedString::from(format!("{}/state", self.id)),
                 cx,
-                move |_, cx| TextViewState::markdown(default_text.as_str(), cx),
+                move |_, cx| {
+                    TextViewState::markdown_with_extensions(default_text.as_str(), extensions, cx)
+                },
             );
             self.state = Some(state.clone());
             state

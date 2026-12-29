@@ -1,5 +1,7 @@
 use futures::Stream as _;
 use std::{
+    cell::RefCell,
+    collections::VecDeque,
     ops::{Range, RangeInclusive},
     pin::Pin,
     rc::Rc,
@@ -32,6 +34,61 @@ use crate::base::{
 const CONTEXT: &'static str = "TextView";
 const MAX_COALESCED_UPDATES_PER_PARSE: usize = 64;
 const MAX_SYNC_FULL_REPLACE_BYTES: usize = 4 * 1024;
+const PARSED_CACHE_ENTRIES: usize = 32;
+const PARSED_CACHE_BYTES: usize = 1024 * 1024;
+
+struct CachedParse {
+    extensions: Arc<MarkdownExtensions>,
+    content: ParsedContent,
+    bytes: usize,
+}
+
+thread_local! {
+    static PARSED_CACHE: RefCell<VecDeque<CachedParse>> = const { RefCell::new(VecDeque::new()) };
+}
+
+fn cache_lookup(text: &str, extensions: &MarkdownExtensions) -> Option<ParsedContent> {
+    PARSED_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        let index = cache.iter().position(|entry| {
+            entry.content.document.source.as_ref() == text
+                && entry.extensions.has_same_parser_configuration(extensions)
+        })?;
+        let entry = cache.remove(index)?;
+        let content = entry.content.clone();
+        cache.push_back(entry);
+        Some(content)
+    })
+}
+
+fn cache_store(extensions: Arc<MarkdownExtensions>, content: &ParsedContent) {
+    let bytes = content.document.source.len();
+    if bytes <= MAX_SYNC_FULL_REPLACE_BYTES {
+        return;
+    }
+    PARSED_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if let Some(index) = cache.iter().position(|entry| {
+            entry.content.document.source == content.document.source
+                && entry.extensions.has_same_parser_configuration(&extensions)
+        }) {
+            cache.remove(index);
+        }
+        cache.push_back(CachedParse {
+            extensions,
+            content: content.clone(),
+            bytes,
+        });
+        let mut total: usize = cache.iter().map(|entry| entry.bytes).sum();
+        while cache.len() > PARSED_CACHE_ENTRIES || (cache.len() > 1 && total > PARSED_CACHE_BYTES)
+        {
+            let Some(entry) = cache.pop_front() else {
+                break;
+            };
+            total = total.saturating_sub(entry.bytes);
+        }
+    });
+}
 
 pub(crate) fn init(cx: &mut App) {
     cx.bind_keys(vec![
@@ -116,10 +173,26 @@ pub struct TextViewState {
 
 impl TextViewState {
     pub fn markdown(text: &str, cx: &mut Context<Self>) -> Self {
-        Self::new(text, cx)
+        Self::new(text, Arc::default(), cx)
     }
 
-    fn new(text: &str, cx: &mut Context<Self>) -> Self {
+    pub(crate) fn markdown_with_extensions(
+        text: &str,
+        markdown_extensions: Arc<MarkdownExtensions>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self::new(text, markdown_extensions, cx)
+    }
+
+    fn new(
+        text: &str,
+        markdown_extensions: Arc<MarkdownExtensions>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let cached = (text.len() > MAX_SYNC_FULL_REPLACE_BYTES)
+            .then(|| cache_lookup(text, &markdown_extensions))
+            .flatten();
+        let has_cached = cached.is_some();
         let focus_handle = cx.focus_handle();
         let selection_adapter = TextViewSelectionAdapter::new(cx.entity().downgrade(), cx);
 
@@ -143,7 +216,8 @@ impl TextViewState {
             }
         });
 
-        let _parse_task = cx.background_spawn(UpdateFuture::new(rx, tx_result));
+        let initial_content = cached.clone().unwrap_or_default();
+        let _parse_task = cx.background_spawn(UpdateFuture::new(rx, tx_result, initial_content));
 
         let mut this = Self {
             focus_handle,
@@ -174,12 +248,12 @@ impl TextViewState {
             link_tooltip_target: None,
             task_toggle_handler: None,
             image_source: None,
-            markdown_extensions: Arc::default(),
+            markdown_extensions,
             is_selecting: false,
             preserve_inline_selection: false,
             auto_scroll: AutoScroll::default(),
             selection_adapter,
-            parsed_content: Default::default(),
+            parsed_content: cached.unwrap_or_default(),
             parsed_error: None,
             text: text.to_string(),
             element_text: None,
@@ -193,7 +267,14 @@ impl TextViewState {
             _parse_task,
             _receive_task,
         };
-        this.increment_update(&text, false, cx);
+        if has_cached {
+            this.revision = 1;
+            this.committed_revision = 1;
+            this.full_update_revision = 1;
+            this.selection_revision = 1;
+        } else {
+            this.increment_update(text, false, cx);
+        }
         this
     }
 
@@ -424,6 +505,7 @@ impl TextViewState {
                 self.parsed_error = None;
                 self.compatible_layout_update = parsed_update.selection_compatible;
                 if parsed_update.full_parse {
+                    cache_store(self.markdown_extensions.clone(), &self.parsed_content);
                     self.invalidate_measured_heights();
                 }
             }
@@ -899,9 +981,13 @@ struct UpdateFuture {
 }
 
 impl UpdateFuture {
-    fn new(rx: Receiver<UpdateOptions>, tx_result: Sender<ParsedUpdate>) -> Self {
+    fn new(
+        rx: Receiver<UpdateOptions>,
+        tx_result: Sender<ParsedUpdate>,
+        content: ParsedContent,
+    ) -> Self {
         Self {
-            content: Default::default(),
+            content,
             rx: Box::pin(rx),
             tx_result,
         }

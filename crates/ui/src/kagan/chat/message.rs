@@ -177,15 +177,23 @@ fn words_view(
             prose::Blocks::Column(width) => width,
         };
         let prototype_thread = thread.clone();
-        view.markdown_block_parser(move |node, parse| {
-            super::prototype::claim(node, parse, &prototype_thread, id)
-        })
-        .markdown_block_renderer(super::prototype::NAME, move |node, window, cx| {
-            div()
-                .w(px(column))
-                .child(super::prototype::draw(node, window, cx))
-        })
-        .into_any_element()
+        let parser_revision = {
+            use std::hash::{Hash as _, Hasher as _};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            thread.0.hash(&mut hasher);
+            id.hash(&mut hasher);
+            hasher.finish()
+        };
+        view.markdown_parser_revision(parser_revision)
+            .markdown_block_parser(move |node, parse| {
+                super::prototype::claim(node, parse, &prototype_thread, id)
+            })
+            .markdown_block_renderer(super::prototype::NAME, move |node, window, cx| {
+                div()
+                    .w(px(column))
+                    .child(super::prototype::draw(node, window, cx))
+            })
+            .into_any_element()
     }
     #[cfg(not(feature = "desktop"))]
     {
