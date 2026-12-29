@@ -357,6 +357,24 @@ async fn a_terminal_thread_holds_no_waiting_messages(cx: &mut TestAppContext) {
 }
 
 #[cfg(unix)]
+#[cfg(unix)]
+async fn send_and_expect_echo(id: &ThreadId, text: &str, cx: &mut TestAppContext) {
+    op(
+        Op::Thread(ThreadOp::Send {
+            id: id.clone(),
+            text: Some(text.into()),
+            file: None,
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    let frame = screen_with(id, "got:hello", cx).await;
+    assert!(frame.contains("got:hello"), "{frame}");
+    assert_eq!(sent_text(&events(id, cx).await), ["hello"]);
+}
+
+#[cfg(unix)]
 #[kg_test]
 async fn send_submits_a_line_and_records_the_user_message(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
@@ -366,19 +384,7 @@ async fn send_submits_a_line_and_records_the_user_message(cx: &mut TestAppContex
         "while IFS= read -r line; do printf 'got:%s\\n' \"$line\"; done",
     );
     let (id, _reap) = started(&fixture, &program, cx).await;
-    op(
-        Op::Thread(ThreadOp::Send {
-            id: id.clone(),
-            text: Some("hello\u{1}".into()),
-            file: None,
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
-    let frame = screen_with(&id, "got:hello", cx).await;
-    assert!(frame.contains("got:hello"), "{frame}");
-    assert_eq!(sent_text(&events(&id, cx).await), ["hello"]);
+    send_and_expect_echo(&id, "hello\u{1}", cx).await;
     let before = events(&id, cx).await.len();
     op(
         Op::Thread(ThreadOp::Paste {
@@ -537,19 +543,7 @@ async fn send_while_busy_records_one_user_message(cx: &mut TestAppContext) {
     let (id, _reap) = started(&fixture, &program, cx).await;
     let _ = screen_with(&id, "ready", cx).await;
     wait_until_busy(&fixture, &id, cx);
-    op(
-        Op::Thread(ThreadOp::Send {
-            id: id.clone(),
-            text: Some("hello".into()),
-            file: None,
-        }),
-        cx,
-    )
-    .await
-    .unwrap();
-    let frame = screen_with(&id, "got:hello", cx).await;
-    assert!(frame.contains("got:hello"), "{frame}");
-    assert_eq!(sent_text(&events(&id, cx).await), ["hello"]);
+    send_and_expect_echo(&id, "hello", cx).await;
 }
 
 #[cfg(unix)]

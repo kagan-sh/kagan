@@ -1,7 +1,7 @@
 use super::{Fixture, commit, diff_paths, expect_thread, git_in, op, program};
-use crate::tests::test_support::TestAppContext;
-use crate::tests::test_support::kg_test;
+use kg_core::test_support::TestAppContext;
 use kg_domain::*;
+use kg_test_macro::kg_test;
 
 #[kg_test]
 async fn a_diff_lists_the_uncommitted_file_and_the_branch_commit(cx: &mut TestAppContext) {

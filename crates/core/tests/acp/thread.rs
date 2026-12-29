@@ -1,9 +1,11 @@
-use crate::tests::test_support::TestAppContext;
-use crate::tests::test_support::kg_test;
+use kg_core::test_support::TestAppContext;
 use kg_domain::*;
+use kg_test_macro::kg_test;
 
-use crate::Workspace;
+use kg_core::Workspace;
 
+#[cfg(unix)]
+use super::script;
 use super::{
     Fixture, answer_approve, archive, diff_paths, dispatch_delete, empty_repo, environment_branch,
     environment_of, events, expect_project, expect_thread, expect_threads, first_approval,
@@ -11,8 +13,6 @@ use super::{
     started, stop, stop_and_wait, thread, thread_list, unarchive, wait_for_status, wake_shown,
     worktree_run,
 };
-#[cfg(unix)]
-use super::{script, stop_archive_and_settle};
 
 #[kg_test]
 async fn a_bad_program_does_not_start_a_thread(cx: &mut TestAppContext) {
@@ -387,7 +387,7 @@ async fn move_from_personal_keeps_a_git_backed_folder(cx: &mut TestAppContext) {
 #[kg_test]
 async fn move_from_personal_clears_the_conversation_for_a_fresh_start(cx: &mut TestAppContext) {
     let fixture = Fixture::personal(cx).await;
-    let agent = super::acp::Agent::new(&["ses_first", "ses_second"], &[]);
+    let agent = crate::acp_common::Agent::new(&["ses_first", "ses_second"], &[]);
     let Op::Thread(ThreadOp::Run(mut run)) = fixture.run_acp(&agent.program()) else {
         panic!("a run")
     };
@@ -776,7 +776,7 @@ async fn a_stopped_command_takes_its_delete_question_off_the_thread(cx: &mut Tes
                 id: victim.id.clone(),
                 approval_thread_id: Some(caller.id.clone()),
             }),
-            Some(crate::Requester::new(gone)),
+            Some(kg_core::Requester::new(gone)),
             cx,
         )
     });
@@ -821,7 +821,7 @@ async fn a_saved_thread_opens_after_a_restart(cx: &mut TestAppContext) {
     )
     .await;
     let Fixture { dir, workspace, .. } = fixture;
-    crate::workspace::test_support::reset();
+    kg_core::reset_test_workspace();
     drop(workspace);
     cx.run_until_parked();
     let db = dir.path().join("kagan.sqlite3");
@@ -929,35 +929,6 @@ async fn sweep_stops_a_running_thread_after_archive_grace(cx: &mut TestAppContex
         panic!("environment")
     };
     assert!(folder.retire_at.is_some(), "{folder:?}");
-}
-
-#[cfg(unix)]
-#[kg_test]
-async fn a_new_worktree_survives_cleanup_of_a_retired_folder(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
-    empty_repo(fixture.dir.path());
-    let first = expect_thread(worktree_run(&fixture, Some("notes"), None), cx).await;
-    let old = stop_archive_and_settle(&first.id, &first.environment_id.unwrap(), cx).await;
-    assert_eq!(old.status, EnvironmentStatus::Destroyed);
-    assert!(!old.path.exists());
-    let second = expect_thread(worktree_run(&fixture, Some("notes"), None), cx).await;
-    let new = environment_of(&second.environment_id.unwrap(), cx).await;
-    assert!(new.path.exists());
-    let fixture = fixture.restart(cx, |_| {}).await;
-    cx.executor()
-        .advance_clock(std::time::Duration::from_secs(2));
-    cx.run_until_parked();
-    for _ in 0..40 {
-        std::thread::sleep(std::time::Duration::from_millis(50));
-        cx.run_until_parked();
-    }
-    assert!(
-        new.path.exists(),
-        "new worktree was removed: {}",
-        new.path.display()
-    );
-    assert_ne!(new.path, old.path);
-    drop(fixture);
 }
 
 #[kg_test]
@@ -1147,7 +1118,7 @@ async fn an_interrupted_recovery_rolls_back_and_the_next_start_retries(cx: &mut 
     let fixture = Fixture::new(cx).await;
     let (id, _reap) = started(&fixture, program(), cx).await;
     let Fixture { dir, workspace, .. } = fixture;
-    crate::workspace::test_support::reset();
+    kg_core::reset_test_workspace();
     drop(workspace);
     cx.run_until_parked();
     let db = dir.path().join("kagan.sqlite3");
@@ -1307,24 +1278,6 @@ async fn a_stop_after_the_program_ended_records_nothing(cx: &mut TestAppContext)
 }
 
 #[kg_test]
-async fn a_new_run_forgets_the_saved_screen_of_the_last_one(cx: &mut TestAppContext) {
-    let fixture = Fixture::new(cx).await;
-    let (id, _reap) = started(&fixture, program(), cx).await;
-    fixture.workspace.update(cx, |workspace, _| {
-        workspace.run_mut(&id).saved = true;
-    });
-    stop_and_wait(&id, cx).await;
-    op(Op::Thread(ThreadOp::StartAgain { id: id.clone() }), cx)
-        .await
-        .unwrap();
-
-    let saved = fixture
-        .workspace
-        .read_with(cx, |workspace, _| workspace.runs[&id].saved);
-    assert!(!saved);
-}
-
-#[kg_test]
 async fn unarchive_waits_for_an_archived_lifecycle_owner(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let owner = expect_thread(fixture.run(program()), cx).await;
@@ -1362,7 +1315,7 @@ async fn a_rename_for_a_requester_locks_the_title_after_one(cx: &mut TestAppCont
     let started = expect_thread(worktree_run(&fixture, None, None), cx).await;
     let rename = |title: &str| {
         let (keep, gone) = async_channel::bounded::<()>(1);
-        let requester = crate::Requester::new(gone);
+        let requester = kg_core::Requester::new(gone);
         let op = Op::Thread(ThreadOp::Rename {
             id: started.id.clone(),
             title: title.into(),

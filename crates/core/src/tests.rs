@@ -2,15 +2,29 @@
     clippy::disallowed_types,
     reason = "temporary W0-B allowlist: std::process::Command call sites are cleaned up in W1 and W2"
 )]
+pub(crate) use crate as kg_core;
+use kg_store::SeqRange;
+#[cfg(unix)]
+use std::collections::BTreeMap;
+pub(crate) const FAKE_AGENT_TEST: &str = "tests::acp::fake_agent";
+
+#[path = "../tests/common/acp.rs"]
+mod acp_common;
+#[path = "../tests/common/acp_shared.rs"]
+mod acp_shared;
+#[path = "../tests/common/mod.rs"]
+mod common;
+#[path = "../tests/common/public.rs"]
+mod public_common;
+
+#[cfg(test)]
+pub(crate) use crate::test_support;
+
 mod acp;
 mod agent;
 mod attention;
 mod automation;
 mod cleanup;
-#[cfg(unix)]
-mod details;
-mod diagnostics;
-mod diff;
 mod disk;
 mod domain;
 mod environment;
@@ -20,7 +34,6 @@ mod guide;
 #[cfg(unix)]
 mod notify;
 mod plugin;
-mod preview;
 mod program;
 mod project;
 mod read;
@@ -29,16 +42,8 @@ mod resting;
 #[cfg(unix)]
 mod resume;
 mod saved_program;
-mod saved_prompt;
 mod screen;
-mod search;
-mod settings;
-mod skill;
-mod skill_names;
 mod terminal;
-#[cfg(test)]
-pub(crate) use crate::test_support;
-mod thread;
 mod tokio_runtime;
 mod turn;
 mod variables;
@@ -46,22 +51,25 @@ mod workspace;
 mod workspace_support;
 mod worktree;
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use crate::Workspace;
+use crate::host::database::Result;
 use crate::tests::test_support::TestAppContext;
-use crate::tests::test_support::gpui;
 use crate::tests::test_support::kg_test;
-
 use kg_domain::*;
-
 use serde_json::json;
 
-use crate::Workspace;
-use crate::workspace::test_support::TestWorkspace;
-
-use crate::host::database::Result;
-use kg_store::SeqRange;
+pub(crate) use acp_shared::*;
+pub(crate) use common::{
+    Fixture, Reap, expect_thread, git_in, op, pid_of, program, run_in, started, thread,
+    wait_for_status,
+};
+#[cfg(unix)]
+pub(crate) use common::{open_at, script};
+#[cfg(unix)]
+pub(crate) use public_common::install_plugin;
+pub(crate) use public_common::{idle_thread, wait_saved};
 
 pub(crate) fn run_self(test: &str, env: &[(&str, &str)], remove: &[&str]) {
     let mut command = std::process::Command::new(std::env::current_exe().unwrap());
@@ -85,348 +93,6 @@ pub(crate) fn run_self(test: &str, env: &[(&str, &str)], remove: &[&str]) {
     );
 }
 
-struct Fixture {
-    dir: tempfile::TempDir,
-    project: ProjectId,
-    workspace: TestWorkspace,
-}
-
-impl Fixture {
-    async fn new(cx: &mut TestAppContext) -> Self {
-        Self::seeded(cx, |_| {}).await
-    }
-
-    async fn seeded(cx: &mut TestAppContext, seed: impl FnOnce(&kg_store::Store)) -> Self {
-        Self::with_kind(cx, ProjectKind::Standard, seed).await
-    }
-
-    async fn personal(cx: &mut TestAppContext) -> Self {
-        Self::with_kind(cx, ProjectKind::Personal, |_| {}).await
-    }
-
-    async fn with_kind(
-        cx: &mut TestAppContext,
-        kind: ProjectKind,
-        seed: impl FnOnce(&kg_store::Store),
-    ) -> Self {
-        cx.executor().allow_parking();
-        let dir = tempfile::tempdir().unwrap();
-        let project = ProjectId("project".into());
-        let store = kg_store::Store::open(dir.path().join("kagan.sqlite3")).unwrap();
-        seed(&store);
-        store
-            .put_project(&Project {
-                id: project.clone(),
-                kind,
-                name: "Project".into(),
-                path: dunce::canonicalize(dir.path()).unwrap(),
-                git_remote_url: None,
-                sort: 0,
-                program: None,
-            })
-            .unwrap();
-        drop(store);
-        let workspace = open_at(&dir, cx, |_| {}).await.unwrap();
-        Self {
-            dir,
-            project,
-            workspace,
-        }
-    }
-
-    /// Closes the app, lets `plant` edit the saved data, and opens it again.
-    async fn restart(
-        self,
-        cx: &mut TestAppContext,
-        plant: impl FnOnce(&mut kg_store::Store),
-    ) -> Self {
-        let Self {
-            dir,
-            project,
-            workspace,
-        } = self;
-        crate::workspace::test_support::reset();
-        drop(workspace);
-        cx.run_until_parked();
-        let mut store = kg_store::Store::open(dir.path().join("kagan.sqlite3")).unwrap();
-        plant(&mut store);
-        drop(store);
-        let workspace = open_at(&dir, cx, |_| {}).await.unwrap();
-        Self {
-            dir,
-            project,
-            workspace,
-        }
-    }
-
-    fn run_acp(&self, program: &str) -> Op {
-        let Op::Thread(ThreadOp::Run(mut run)) = self.run(program) else {
-            panic!("a run")
-        };
-        run.link = Link::Acp;
-        Op::Thread(ThreadOp::Run(run))
-    }
-
-    fn run_thread(&self, program: &str) -> Run {
-        run_in(self.project.clone(), program)
-    }
-
-    fn run(&self, program: &str) -> Op {
-        Op::Thread(ThreadOp::Run(Box::new(self.run_thread(program))))
-    }
-}
-
-fn run_in(project: ProjectId, program: impl Into<String>) -> Run {
-    Run {
-        link: kg_domain::Link::Terminal,
-        project_id: project,
-        program: program.into(),
-        title: None,
-        environment: EnvironmentSpec::ProjectDefault,
-        visibility: None,
-        parent_thread_id: None,
-        quiet: false,
-        lifecycle_owner_thread_id: None,
-        options: Vec::new(),
-        prompt: None,
-        prompt_file: None,
-        metadata: None,
-    }
-}
-
-// Opens the app on `dir`, with every program's folder in it, before the restart's resume runs.
-fn open_at(
-    dir: &tempfile::TempDir,
-    cx: &mut TestAppContext,
-    prepare: impl FnOnce(&mut Workspace) + Send + 'static,
-) -> crate::RuntimeTask<Result<crate::workspace::test_support::TestWorkspace>> {
-    // A terminal's reader and exit threads wake the workspace from outside the test thread.
-    cx.executor().allow_parking();
-    let home = dir.path().to_path_buf();
-    let runtime = crate::test_runtime!(
-        gpui,
-        cx.background_executor.clone(),
-        cx.foreground_executor.to_send()
-    );
-    crate::workspace::test_support::open_test(
-        dir.path().into(),
-        std::env::current_exe().unwrap(),
-        Some("/tmp/kagan-test.sock".into()),
-        runtime,
-        move |workspace| {
-            insert_homes(&mut workspace.homes, &home);
-            prepare(workspace);
-        },
-    )
-}
-
-// Points every program's folder into the test's folder, so no test reads the person's own.
-fn insert_homes(homes: &mut BTreeMap<&'static str, PathBuf>, dir: &Path) {
-    homes.insert("CLAUDE_CONFIG_DIR", dir.join("claude"));
-    homes.insert("CODEX_HOME", dir.join("codex-home"));
-    homes.insert("KIMI_CODE_HOME", dir.join("kimi-home"));
-}
-
-fn program() -> &'static str {
-    if cfg!(windows) { "cmd.exe" } else { "/bin/sh" }
-}
-
-async fn op(op: Op, cx: &mut TestAppContext) -> Result<OpResult> {
-    cx.update(|cx| Workspace::dispatch(op, cx)).await
-}
-
-async fn op_value(operation: Op, cx: &mut TestAppContext) -> OpResult {
-    op(operation, cx).await.unwrap()
-}
-
-async fn wake_shown(id: &ThreadId, cx: &mut TestAppContext) -> Result<()> {
-    cx.update(|cx| Workspace::wake_shown(id, cx)).await
-}
-
-async fn events(id: &ThreadId, cx: &mut TestAppContext) -> Vec<Event> {
-    let OpResult::Events(events) = op(
-        Op::Thread(ThreadOp::Events {
-            id: id.clone(),
-            after_seq: None,
-            before_seq: None,
-            limit: None,
-            order: None,
-            kind: None,
-            all: false,
-        }),
-        cx,
-    )
-    .await
-    .unwrap() else {
-        panic!()
-    };
-    events
-}
-
-async fn thread(id: &ThreadId, cx: &mut TestAppContext) -> Thread {
-    let OpResult::Thread(thread) = op(Op::Thread(ThreadOp::Get { id: id.clone() }), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
-    thread
-}
-
-fn git_in(path: &Path, args: &[&str]) {
-    let output = std::process::Command::new("git")
-        .arg("-C")
-        .arg(path)
-        .args(args)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-}
-
-fn empty_repo(path: &Path) {
-    git_in(path, &["init"]);
-    git_in(
-        path,
-        &[
-            "-c",
-            "user.name=Test",
-            "-c",
-            "user.email=test@example.test",
-            "commit",
-            "--allow-empty",
-            "-m",
-            "Initial",
-        ],
-    );
-}
-
-async fn socket_rename(id: &ThreadId, title: &str, cx: &mut TestAppContext) -> Result<OpResult> {
-    let id = id.clone();
-    let title = title.to_owned();
-    cx.update(|cx| Workspace::rename_once(id, title, cx)).await
-}
-
-async fn environment_branch(id: &EnvironmentId, cx: &mut TestAppContext) -> Option<String> {
-    let OpResult::Environment(folder) =
-        op(Op::Environment(EnvironmentOp::Get { id: id.clone() }), cx)
-            .await
-            .unwrap()
-    else {
-        panic!("environment")
-    };
-    folder.branch
-}
-
-fn plant_old_turn(db: &Path, id: &ThreadId) {
-    let mut store = kg_store::Store::open(db).unwrap();
-    store
-        .set_thread_status(id, ThreadStatus::Active, Timestamp(1))
-        .unwrap();
-    store
-        .append_events(
-            id,
-            Timestamp(1),
-            [
-                EventKind::Message {
-                    role: Role::Agent,
-                    text: "still here".into(),
-                    message_id: None,
-                    origin: None,
-                    attachments: Vec::new(),
-                },
-                EventKind::Tool(ToolCall {
-                    id: "tool-1".into(),
-                    name: Some("read".into()),
-                    kind: None,
-                    title: None,
-                    status: Some(ToolStatus::Completed),
-                    input: None,
-                    output: None,
-                    diff: Vec::new(),
-                    locations: Vec::new(),
-                    approval: None,
-                }),
-            ],
-        )
-        .unwrap();
-    store
-        .put_pending_interaction(&PendingInteraction {
-            id: PendingInteractionId("ask".into()),
-            thread_id: id.clone(),
-            title: "Allow".into(),
-            options: vec![InteractionOption {
-                id: "allow".into(),
-                label: "Allow".into(),
-                description: None,
-                role: None,
-            }],
-            fields: None,
-            detail: None,
-            other: false,
-            created_at: Timestamp(1),
-        })
-        .unwrap();
-}
-
-fn commit(path: &Path, args: &[&str]) {
-    let mut full = vec!["-c", "user.name=Test", "-c", "user.email=test@example.test"];
-    full.extend_from_slice(args);
-    git_in(path, &full);
-}
-
-async fn diff_paths(id: &ThreadId, scope: DiffScope, cx: &mut TestAppContext) -> Vec<String> {
-    let OpResult::Diff(list) = op(
-        Op::Diff(DiffOp::List {
-            query: DiffQuery {
-                thread_id: id.clone(),
-                scope,
-                base: None,
-                rev: None,
-                worktrees: Vec::new(),
-            },
-        }),
-        cx,
-    )
-    .await
-    .unwrap() else {
-        panic!("diff")
-    };
-    list.files.into_iter().map(|file| file.path).collect()
-}
-
-fn personal_run(fixture: &Fixture, title: &str, environment: EnvironmentSpec) -> Op {
-    Op::Thread(ThreadOp::Run(Box::new(Run {
-        link: kg_domain::Link::Terminal,
-        project_id: fixture.project.clone(),
-        program: program().into(),
-        title: Some(title.into()),
-        environment,
-        visibility: None,
-        parent_thread_id: None,
-        quiet: false,
-        lifecycle_owner_thread_id: None,
-        options: Vec::new(),
-        prompt: None,
-        prompt_file: None,
-        metadata: None,
-    })))
-}
-
-async fn environment_of(id: &EnvironmentId, cx: &mut TestAppContext) -> Environment {
-    let OpResult::Environment(environment) =
-        op(Op::Environment(EnvironmentOp::Get { id: id.clone() }), cx)
-            .await
-            .unwrap()
-    else {
-        panic!("environment")
-    };
-    environment
-}
-
 async fn started_personal(fixture: &Fixture, cx: &mut TestAppContext) -> (ThreadId, EnvironmentId) {
     let OpResult::Thread(started) = op(
         personal_run(fixture, "notes", EnvironmentSpec::Personal),
@@ -448,54 +114,6 @@ async fn started_personal_note(
     let note = folder.join("valuable-note.txt");
     std::fs::write(&note, "keep me").unwrap();
     (thread, environment_id, folder, note)
-}
-
-fn pending_delete(cx: &mut TestAppContext) -> (PendingInteractionId, String) {
-    cx.read(|cx| {
-        let workspace = Workspace::global(cx);
-        let read = workspace.read(cx);
-        let approval = read.approvals().next().unwrap();
-        (approval.id.clone(), approval.title.clone())
-    })
-}
-
-fn dispatch_delete(id: &ThreadId, cx: &mut TestAppContext) -> crate::RuntimeTask<Result<OpResult>> {
-    cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::Delete {
-                id: id.clone(),
-                approval_thread_id: None,
-            }),
-            cx,
-        )
-    })
-}
-
-async fn stop(id: &ThreadId, cx: &mut TestAppContext) {
-    op(Op::Thread(ThreadOp::Stop { id: id.clone() }), cx)
-        .await
-        .unwrap();
-}
-
-async fn expect_thread(operation: Op, cx: &mut TestAppContext) -> Thread {
-    let OpResult::Thread(thread) = op_value(operation, cx).await else {
-        panic!("thread")
-    };
-    thread
-}
-
-async fn expect_threads(operation: Op, cx: &mut TestAppContext) -> Vec<Thread> {
-    let OpResult::Threads(threads) = op_value(operation, cx).await else {
-        panic!("threads")
-    };
-    threads
-}
-
-async fn expect_project(operation: Op, cx: &mut TestAppContext) -> Project {
-    let OpResult::Project(project) = op_value(operation, cx).await else {
-        panic!("project")
-    };
-    project
 }
 
 #[cfg(unix)]
@@ -539,40 +157,6 @@ fn programs_bin(fixture: &Fixture, names: &[&str], cx: &mut TestAppContext) -> s
     bin
 }
 
-async fn stop_and_wait(id: &ThreadId, cx: &mut TestAppContext) {
-    stop(id, cx).await;
-    wait_for_status(id, ThreadStatus::Idle, cx).await;
-}
-
-async fn archive(id: &ThreadId, cx: &mut TestAppContext) {
-    op(Op::Thread(ThreadOp::Archive { id: id.clone() }), cx)
-        .await
-        .unwrap();
-}
-
-async fn unarchive(id: &ThreadId, cx: &mut TestAppContext) {
-    op(Op::Thread(ThreadOp::Unarchive { id: id.clone() }), cx)
-        .await
-        .unwrap();
-}
-
-async fn thread_list(cx: &mut TestAppContext) -> Vec<Thread> {
-    let OpResult::Threads(threads) = op(
-        Op::Thread(ThreadOp::List {
-            project_id: None,
-            archived: None,
-            limit: None,
-            before: None,
-        }),
-        cx,
-    )
-    .await
-    .unwrap() else {
-        panic!("threads")
-    };
-    threads
-}
-
 #[cfg(unix)]
 async fn project_threads(fixture: &Fixture, cx: &mut TestAppContext) -> Vec<Thread> {
     let OpResult::Threads(threads) = op(
@@ -603,29 +187,6 @@ fn remove_project(
             cx,
         )
     })
-}
-
-fn first_approval(cx: &mut TestAppContext) -> PendingInteractionId {
-    cx.read(|cx| {
-        Workspace::global(cx)
-            .read(cx)
-            .approvals()
-            .next()
-            .unwrap()
-            .id
-            .clone()
-    })
-}
-
-async fn answer_approve(approval: PendingInteractionId, cx: &mut TestAppContext) {
-    cx.update(|cx| Workspace::answer_standalone(approval, "approve".into(), cx))
-        .await
-        .unwrap();
-}
-
-async fn approve_pending(cx: &mut TestAppContext) {
-    let approval = first_approval(cx);
-    answer_approve(approval, cx).await;
 }
 
 fn hold_removal(fixture: &Fixture, cx: &mut TestAppContext) -> async_channel::Sender<()> {
@@ -695,117 +256,6 @@ fn release_refresh(
     release.try_send(()).ok();
 }
 
-fn alive(pid: u32) -> bool {
-    #[cfg(unix)]
-    {
-        std::process::Command::new("kill")
-            .args(["-0", &pid.to_string()])
-            .stderr(std::process::Stdio::null())
-            .status()
-            .is_ok_and(|status| status.success())
-    }
-    #[cfg(windows)]
-    {
-        std::process::Command::new("tasklist")
-            .args(["/FI", &format!("PID eq {pid}"), "/NH"])
-            .output()
-            .is_ok_and(|output| {
-                String::from_utf8_lossy(&output.stdout)
-                    .split_whitespace()
-                    .any(|word| word == pid.to_string())
-            })
-    }
-}
-
-fn gone(pid: u32) -> bool {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while alive(pid) {
-        if std::time::Instant::now() > deadline {
-            return false;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    true
-}
-
-struct Reap(u32);
-
-impl Reap {
-    fn of(id: &ThreadId, cx: &mut TestAppContext) -> Self {
-        // An immediate exit can end before Run returns, leaving nothing to reap.
-        Self(pid_of(id, cx).unwrap_or(0))
-    }
-}
-
-impl Drop for Reap {
-    fn drop(&mut self) {
-        // `kill -9 -- -1` signals every process the user owns.
-        if self.0 <= 1 {
-            return;
-        }
-        #[cfg(unix)]
-        {
-            let _ = std::process::Command::new("kill")
-                // Without `--`, Linux `kill -9 -7551` signalled group 7, not 7551.
-                .args(["-9", "--", &format!("-{}", self.0)])
-                .stderr(std::process::Stdio::null())
-                .status();
-            let _ = std::process::Command::new("kill")
-                .args(["-9", &self.0.to_string()])
-                .stderr(std::process::Stdio::null())
-                .status();
-        }
-        #[cfg(windows)]
-        {
-            let _ = std::process::Command::new("taskkill")
-                .args(["/F", "/T", "/PID", &self.0.to_string()])
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .status();
-        }
-    }
-}
-
-async fn started(fixture: &Fixture, program: &str, cx: &mut TestAppContext) -> (ThreadId, Reap) {
-    let OpResult::Thread(started) = op(fixture.run(program), cx).await.unwrap() else {
-        panic!("thread")
-    };
-    let reap = Reap::of(&started.id, cx);
-    (started.id, reap)
-}
-
-fn pid_of(id: &ThreadId, cx: &mut TestAppContext) -> Option<u32> {
-    cx.update(|cx| Workspace::global(cx).read(cx).terminal_process_id(id))
-}
-
-async fn screen(id: &ThreadId, cx: &mut TestAppContext) -> Result<String> {
-    match op(
-        Op::Thread(ThreadOp::Screen {
-            id: id.clone(),
-            scrollback: false,
-            lines: None,
-            terminal: None,
-        }),
-        cx,
-    )
-    .await?
-    {
-        OpResult::Screen(frame) => Ok(frame),
-        other => panic!("{other:?}"),
-    }
-}
-
-async fn screen_with(id: &ThreadId, needle: &str, cx: &mut TestAppContext) -> String {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
-    loop {
-        let frame = screen(id, cx).await.unwrap();
-        if frame.contains(needle) || std::time::Instant::now() > deadline {
-            return frame;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-}
-
 fn watch_ticks(cx: &mut TestAppContext) -> usize {
     cx.update(|cx| Workspace::global(cx).read(cx).watch.ticks)
 }
@@ -822,102 +272,6 @@ async fn type_in(id: &ThreadId, text: &str, cx: &mut TestAppContext) {
     )
     .await
     .unwrap();
-}
-
-#[cfg(unix)]
-fn script(dir: &Path, name: &str, body: &str) -> String {
-    use std::os::unix::fs::PermissionsExt;
-    let path = dir.join(name);
-    std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    path.display().to_string()
-}
-
-async fn wait_for(
-    id: &ThreadId,
-    want: impl Fn(&[EventKind]) -> bool,
-    cx: &mut TestAppContext,
-) -> Vec<EventKind> {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-    loop {
-        cx.run_until_parked();
-        let kinds = kinds_of(id, cx).await;
-        if want(&kinds) {
-            return kinds;
-        }
-        assert!(std::time::Instant::now() < deadline, "events: {kinds:?}");
-        cx.executor()
-            .advance_clock(std::time::Duration::from_millis(20));
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-}
-
-// The fake agent writes a file with `fs::write`, which truncates before it writes, so a read that
-// starts on `exists()` can see an empty file. Wait until the file holds a JSON value instead.
-fn read_json(path: &Path, cx: &mut TestAppContext) -> serde_json::Value {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    loop {
-        cx.run_until_parked();
-        if let Ok(text) = std::fs::read_to_string(path)
-            && let Ok(value) = serde_json::from_str(&text)
-        {
-            return value;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "{} never held a JSON value",
-            path.display()
-        );
-        cx.executor()
-            .advance_clock(std::time::Duration::from_millis(20));
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-}
-
-fn ended(kinds: &[EventKind], outcome: TurnOutcome) -> bool {
-    kinds
-        .iter()
-        .any(|kind| matches!(kind, EventKind::TurnEnded { outcome: got, .. } if *got == outcome))
-}
-
-fn agent_said(kinds: &[EventKind]) -> String {
-    kinds
-        .iter()
-        .filter_map(|kind| match kind {
-            EventKind::Message {
-                role: Role::Agent,
-                text,
-                ..
-            } => Some(text.as_str()),
-            _ => None,
-        })
-        .collect()
-}
-
-async fn kinds_of(id: &ThreadId, cx: &mut TestAppContext) -> Vec<EventKind> {
-    events(id, cx)
-        .await
-        .into_iter()
-        .map(|event| event.kind)
-        .collect()
-}
-
-fn busy_of(fixture: &Fixture, id: &ThreadId, cx: &mut TestAppContext) -> bool {
-    cx.read(|cx| fixture.workspace.read(cx).thread(id).unwrap().read(cx).busy)
-}
-
-async fn wait_for_status(id: &ThreadId, status: ThreadStatus, cx: &mut TestAppContext) {
-    for _ in 0..400 {
-        cx.executor()
-            .advance_clock(std::time::Duration::from_millis(50));
-        cx.run_until_parked();
-        if thread(id, cx).await.status == status {
-            return;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    let got = thread(id, cx).await.status;
-    panic!("the thread never became {status:?} (it is {got:?})");
 }
 
 #[cfg(unix)]
@@ -939,52 +293,6 @@ fn turn_counts(kinds: &[EventKind]) -> (usize, usize) {
         })
         .count();
     (started, ended)
-}
-
-async fn finish_quit(cx: &mut TestAppContext, quitting: crate::RuntimeTask<Result<()>>) {
-    // stop_for_quit stops every running program and gives up at its 3s test-clock deadline.
-    // A stopped program also needs real time: the terminal's exit waits a 500ms drain on the
-    // wall clock, and Windows ConPTY keeps the output open until the pty is closed. Advance the
-    // test clock at half real speed, as tests/screen.rs does, so the deadline is real time too.
-    let started = std::time::Instant::now();
-    while !quitting.is_ready() {
-        assert!(
-            started.elapsed() < std::time::Duration::from_secs(8),
-            "the quit did not finish"
-        );
-        cx.executor()
-            .advance_clock(std::time::Duration::from_millis(10));
-        cx.run_until_parked();
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    quitting.await.unwrap();
-}
-
-fn assert_quit_leaves_the_turn(kinds: &[EventKind]) {
-    assert_eq!(
-        kinds
-            .iter()
-            .filter(|kind| matches!(kind, EventKind::TurnStarted))
-            .count(),
-        1,
-        "{kinds:?}"
-    );
-    assert_eq!(
-        kinds
-            .iter()
-            .filter(|kind| matches!(kind, EventKind::TurnEnded { .. }))
-            .count(),
-        0,
-        "{kinds:?}"
-    );
-    assert!(kinds.contains(&EventKind::Stopped), "{kinds:?}");
-    assert!(kinds.contains(&EventKind::Idle), "{kinds:?}");
-    assert!(
-        !kinds
-            .iter()
-            .any(|kind| matches!(kind, EventKind::Failed { .. })),
-        "{kinds:?}"
-    );
 }
 
 #[cfg(unix)]
@@ -1034,59 +342,6 @@ fn begin_wait(
 fn finish_wait(task: &crate::RuntimeTask<Result<OpResult>>, cx: &mut TestAppContext) {
     drive(task, cx);
     assert!(task.is_ready(), "the wait never settled");
-}
-
-// Polls the app until `task` settles, the way a test's own awaits drive it.
-fn drive<T>(task: &crate::RuntimeTask<T>, cx: &mut TestAppContext) {
-    for _ in 0..400 {
-        cx.executor()
-            .advance_clock(std::time::Duration::from_millis(50));
-        cx.run_until_parked();
-        if task.is_ready() {
-            return;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    panic!("the task never settled");
-}
-
-#[cfg(unix)]
-async fn settle(id: &ThreadId, timeout_ms: u64, cx: &mut TestAppContext) -> WaitOutcome {
-    outcome(
-        &op(
-            Op::Thread(ThreadOp::Wait {
-                id: id.clone(),
-                timeout_ms,
-            }),
-            cx,
-        )
-        .await
-        .unwrap(),
-    )
-}
-
-fn outcome(result: &OpResult) -> WaitOutcome {
-    let OpResult::Wait(outcome) = result else {
-        panic!("wait returned {result:?}");
-    };
-    *outcome
-}
-
-fn ask_options() -> Vec<InteractionOption> {
-    vec![
-        InteractionOption {
-            id: "yes".into(),
-            label: "Yes".into(),
-            description: None,
-            role: None,
-        },
-        InteractionOption {
-            id: "no".into(),
-            label: "No".into(),
-            description: None,
-            role: None,
-        },
-    ]
 }
 
 fn ask_op(id: ThreadId, title: &str, options: Vec<InteractionOption>) -> Op {
@@ -1186,17 +441,6 @@ async fn answered_event(id: &ThreadId, cx: &mut TestAppContext) -> EventKind {
     event.kind
 }
 
-async fn pending(id: &ThreadId, cx: &mut TestAppContext) -> Vec<PendingInteraction> {
-    let OpResult::Interactions(pending) =
-        op(Op::Thread(ThreadOp::Interactions { id: id.clone() }), cx)
-            .await
-            .unwrap()
-    else {
-        panic!("interactions");
-    };
-    pending
-}
-
 #[cfg(unix)]
 async fn sleeping(cx: &mut TestAppContext) -> (Fixture, ThreadId) {
     let fixture = Fixture::new(cx).await;
@@ -1209,6 +453,577 @@ async fn sleeping(cx: &mut TestAppContext) -> (Fixture, ThreadId) {
     cx.run_until_parked();
     let id = thread.id;
     (fixture, id)
+}
+
+#[cfg(unix)]
+async fn ask_refused(id: &ThreadId, fields: Vec<AskField>, cx: &mut TestAppContext) -> String {
+    op(
+        Op::Thread(ThreadOp::Ask {
+            id: id.clone(),
+            title: "Ship it?".into(),
+            options: ask_options(),
+            describe: Vec::new(),
+            other: false,
+            fields: Some(fields),
+        }),
+        cx,
+    )
+    .await
+    .unwrap_err()
+    .to_string()
+}
+
+#[cfg(unix)]
+fn text_field(id: &str, label: &str) -> AskField {
+    AskField::String {
+        id: id.into(),
+        label: label.into(),
+        placeholder: None,
+        default: None,
+    }
+}
+
+#[cfg(unix)]
+fn select_field(choices: Vec<InteractionOption>, default: Option<&str>) -> AskField {
+    AskField::Select {
+        id: "mode".into(),
+        label: "Mode".into(),
+        choices,
+        default: default.map(Into::into),
+        required: false,
+    }
+}
+
+#[cfg(unix)]
+async fn assert_answered(
+    id: &ThreadId,
+    values: &std::collections::BTreeMap<String, serde_json::Value>,
+    cx: &mut TestAppContext,
+) {
+    assert_eq!(
+        answered_event(id, cx).await,
+        EventKind::Answered {
+            title: "Ship it?".into(),
+            option: "yes".into(),
+            fields: values.clone(),
+            text: "Yes".into(),
+        }
+    );
+}
+
+#[cfg(unix)]
+async fn waiting_count(id: &ThreadId, cx: &mut TestAppContext) -> usize {
+    kinds_of(id, cx)
+        .await
+        .iter()
+        .filter(|kind| matches!(kind, EventKind::Waiting))
+        .count()
+}
+
+#[cfg(unix)]
+async fn wait_for_waiting(id: &ThreadId, count: usize, cx: &mut TestAppContext) {
+    for _ in 0..400 {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(50));
+        cx.run_until_parked();
+        if waiting_count(id, cx).await == count {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    panic!(
+        "waiting events never reached {count}: {:?}",
+        kinds_of(id, cx).await
+    );
+}
+
+#[cfg(unix)]
+fn wait_until_busy(fixture: &Fixture, id: &ThreadId, cx: &mut TestAppContext) {
+    for _ in 0..400 {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(50));
+        cx.run_until_parked();
+        if busy_of(fixture, id, cx) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    panic!("the spinner title never made the thread busy");
+}
+
+async fn screen_of(id: &ThreadId, scrollback: bool, cx: &mut TestAppContext) -> String {
+    let OpResult::Screen(screen) = op(
+        Op::Thread(ThreadOp::Screen {
+            id: id.clone(),
+            scrollback,
+            lines: None,
+            terminal: None,
+        }),
+        cx,
+    )
+    .await
+    .unwrap() else {
+        panic!("screen")
+    };
+    screen
+}
+
+#[cfg(unix)]
+fn dispatch_send(
+    id: &ThreadId,
+    text: &str,
+    cx: &mut TestAppContext,
+) -> crate::RuntimeTask<Result<OpResult>> {
+    cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::Send {
+                id: id.clone(),
+                text: Some(text.into()),
+                file: None,
+            }),
+            cx,
+        )
+    })
+}
+
+#[cfg(unix)]
+async fn screen_lines(
+    id: &ThreadId,
+    scrollback: bool,
+    lines: Option<u32>,
+    cx: &mut TestAppContext,
+) -> Result<String> {
+    match op(
+        Op::Thread(ThreadOp::Screen {
+            id: id.clone(),
+            scrollback,
+            lines,
+            terminal: None,
+        }),
+        cx,
+    )
+    .await?
+    {
+        OpResult::Screen(text) => Ok(text),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[cfg(unix)]
+fn job_pid(screen: &str) -> Option<u32> {
+    screen.match_indices("job:").find_map(|(at, _)| {
+        let digits: String = screen[at + 4..]
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .collect();
+        digits.parse().ok()
+    })
+}
+
+#[cfg(unix)]
+fn fake_agent(run: &Path, name: &str) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let bin = run.join("bin");
+    let out = run.join("out");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::create_dir_all(&out).unwrap();
+    let program = bin.join(name);
+    std::fs::write(
+        &program,
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{out}/args'\nls -1 .agents/skills > '{out}/agents-skills' 2>/dev/null\nls -1 .opencode/skills > '{out}/opencode-skills' 2>/dev/null\nenv > '{out}/env.tmp' && mv '{out}/env.tmp' '{out}/env'\nsleep 30\n",
+            out = out.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    program
+}
+
+#[cfg(unix)]
+fn ran(run: &Path) -> (Vec<String>, std::collections::BTreeMap<String, String>) {
+    let out = run.join("out");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !out.join("env").exists() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the program never ran"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let args = std::fs::read_to_string(out.join("args"))
+        .unwrap()
+        .lines()
+        .filter(|line| !line.is_empty())
+        .map(str::to_owned)
+        .collect();
+    let env = std::fs::read_to_string(out.join("env"))
+        .unwrap()
+        .lines()
+        .filter_map(|line| line.split_once('='))
+        .map(|(key, value)| (key.to_owned(), value.to_owned()))
+        .collect();
+    (args, env)
+}
+
+#[cfg(unix)]
+fn claude_line(run: &Path) -> String {
+    format!("{} --person-arg", fake_agent(run, "claude").display())
+}
+
+#[cfg(unix)]
+fn busy_and_unread(id: &ThreadId, cx: &mut TestAppContext) -> (bool, bool) {
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(50));
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let entity = Workspace::global(cx).read(cx).thread(id).cloned().unwrap();
+        let thread = entity.read(cx);
+        (thread.busy(), thread.record().unread())
+    })
+}
+
+#[cfg(unix)]
+fn fake_program(dir: &std::path::Path, name: &str, body: &str) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let path = dir.join(name);
+    std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[cfg(unix)]
+fn slow_git_status(
+    repo: &std::path::Path,
+    marker: &std::path::Path,
+    done: &std::path::Path,
+    release: &std::path::Path,
+) -> std::path::PathBuf {
+    let name = "git-slow-status.sh";
+    fake_program(
+        repo,
+        name,
+        &format!(
+            "case \" $* \" in *\" status --porcelain -uall \"*) : > '{}'; i=0; while [ ! -f '{}' ] && [ \"$i\" -lt 100 ]; do sleep 0.02; i=$((i+1)); done; : > '{}';; esac\nexec git \"$@\"",
+            marker.display(),
+            release.display(),
+            done.display()
+        ),
+    );
+    repo.join(name)
+}
+
+fn commit_file(repo: &Path, rel: &str, body: &str) {
+    let path = repo.join(rel);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).unwrap();
+    }
+    std::fs::write(&path, body).unwrap();
+    git_in(repo, &["add", "--", rel]);
+    git_in(
+        repo,
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.test",
+            "commit",
+            "-qm",
+            "script",
+        ],
+    );
+}
+
+#[cfg(unix)]
+fn tracks_upstream(path: &Path) -> bool {
+    std::process::Command::new("git")
+        .arg("-C")
+        .arg(path)
+        .args(["rev-parse", "--abbrev-ref", "@{upstream}"])
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+fn repo_dir(fixture: &Fixture) -> std::path::PathBuf {
+    dunce::canonicalize(fixture.dir.path()).unwrap()
+}
+
+#[cfg(unix)]
+struct GitTrack {
+    cwd: std::path::PathBuf,
+}
+
+#[cfg(unix)]
+impl GitTrack {
+    #[cfg(unix)]
+    fn install(cwd: &Path) -> (std::path::PathBuf, Self) {
+        let log = cwd.join("git-argv.log");
+        let program = cwd.join("git-track.sh");
+        let real = std::process::Command::new("git")
+            .arg("--exec-path")
+            .output()
+            .unwrap();
+        assert!(real.status.success(), "git --exec-path");
+        let git_exec = std::path::PathBuf::from(String::from_utf8(real.stdout).unwrap().trim());
+        let git = git_exec.join("git");
+        let git = if git.is_file() { git } else { which_git() };
+        std::fs::write(
+            &program,
+            format!(
+                "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nexec '{}' \"$@\"\n",
+                log.display(),
+                git.display()
+            ),
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mut permissions = std::fs::metadata(&program).unwrap().permissions();
+            permissions.set_mode(0o755);
+            std::fs::set_permissions(&program, permissions).unwrap();
+        }
+        crate::host::git::set_program(cwd, "git", Some(program));
+        (
+            log,
+            Self {
+                cwd: cwd.to_path_buf(),
+            },
+        )
+    }
+}
+
+#[cfg(unix)]
+fn which_git() -> std::path::PathBuf {
+    let output = std::process::Command::new("which")
+        .arg("git")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "which git");
+    std::path::PathBuf::from(String::from_utf8(output.stdout).unwrap().trim())
+}
+
+#[cfg(unix)]
+impl Drop for GitTrack {
+    fn drop(&mut self) {
+        crate::host::git::set_program(&self.cwd, "git", None);
+    }
+}
+
+#[cfg(unix)]
+fn worktree_count(data: &Path) -> usize {
+    let Ok(entries) = std::fs::read_dir(data.join("worktrees")) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| std::fs::read_dir(entry.path()).ok())
+        .flat_map(std::iter::Iterator::flatten)
+        .count()
+}
+
+#[cfg(unix)]
+async fn consent(fixture: &Fixture, run: bool, cx: &mut TestAppContext) -> String {
+    let read = EnvironmentOp::Setup {
+        project_id: fixture.project.clone(),
+        rev: "HEAD".into(),
+    };
+    let OpResult::Setup(Some(setup)) = op(Op::Environment(read), cx).await.unwrap() else {
+        panic!("the setup script")
+    };
+    let hash = setup.hash.expect("a script hash");
+    let approve = cx.update(|cx| Workspace::approve_setup(fixture.project.clone(), &hash, run, cx));
+    approve.await.unwrap();
+    hash
+}
+
+#[cfg(unix)]
+async fn approve_setup(fixture: &Fixture, cx: &mut TestAppContext) {
+    consent(fixture, true, cx).await;
+}
+
+#[cfg(unix)]
+async fn refused_worktree(fixture: &Fixture, cx: &mut TestAppContext) -> (ThreadId, EnvironmentId) {
+    let repo = repo_dir(fixture);
+    empty_repo(&repo);
+    commit_file(&repo, ".kagan/setup", "touch kept-marker\n");
+    approve_setup(fixture, cx).await;
+    let OpResult::Thread(started) = op(worktree_run(fixture, Some("notes"), None), cx)
+        .await
+        .unwrap()
+    else {
+        panic!("thread")
+    };
+    let environment_id = started.environment_id.clone().unwrap();
+    let folder = stop_archive_and_settle(&started.id, &environment_id, cx).await;
+    assert!(folder.error.is_some(), "{folder:?}");
+    (started.id, environment_id)
+}
+
+#[cfg(unix)]
+fn error_rows(fixture: &Fixture) -> Vec<Environment> {
+    kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3"))
+        .unwrap()
+        .environments(&fixture.project)
+        .unwrap()
+        .into_iter()
+        .filter(|environment| environment.status == EnvironmentStatus::Error)
+        .collect()
+}
+
+async fn folder_plugin_fixture(cx: &mut TestAppContext) -> Fixture {
+    Fixture::seeded(cx, |store| {
+        store
+            .insert_plugin(&Plugin {
+                id: PluginId("demo-plugin".into()),
+                root: Path::new("demo-plugin").to_path_buf(),
+                source: "test".into(),
+                commit: None,
+                enabled: true,
+                approved: json!({ "folders": { "notes": "Notes" } }),
+                skills: Vec::new(),
+                error: None,
+                note: None,
+            })
+            .unwrap();
+    })
+    .await
+}
+
+fn queue_folder_write(
+    cx: &mut TestAppContext,
+    fixture: &Fixture,
+    permit: std::sync::Arc<std::sync::Mutex<Option<u64>>>,
+) -> impl std::future::Future<Output = crate::host::database::Result<()>> + use<> {
+    fixture.workspace.read_with(cx, |workspace, _| {
+        workspace.commit_plugin_config(
+            PluginId("demo-plugin".into()),
+            "notes".into(),
+            json!("/notes"),
+            Some("/notes".into()),
+            crate::Permit::new(1, permit),
+        )
+    })
+}
+
+fn assert_folder_write_landed(fixture: &Fixture) {
+    let store = kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3")).unwrap();
+    let id = PluginId("demo-plugin".into());
+    assert_eq!(
+        store.plugin_value(&id, "notes").unwrap(),
+        Some(json!("/notes"))
+    );
+    let row = store.plugins().unwrap().remove(0);
+    assert_eq!(row.approved["paths"]["notes"], json!("/notes"));
+}
+
+fn assert_folder_write_absent(fixture: &Fixture) {
+    let store = kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3")).unwrap();
+    let id = PluginId("demo-plugin".into());
+    assert_eq!(store.plugin_value(&id, "notes").unwrap(), None);
+    let row = store.plugins().unwrap().remove(0);
+    assert!(row.approved["paths"]["notes"].is_null());
+}
+
+#[cfg(unix)]
+async fn stopped_worktree(
+    fixture: &Fixture,
+    title: &str,
+    cx: &mut TestAppContext,
+) -> (ThreadId, std::path::PathBuf) {
+    let OpResult::Thread(thread) = op(worktree_run(fixture, Some(title), None), cx)
+        .await
+        .unwrap()
+    else {
+        panic!("thread")
+    };
+    let folder = environment_of(thread.environment_id.as_ref().unwrap(), cx)
+        .await
+        .path;
+    stop_and_wait(&thread.id, cx).await;
+    (thread.id, folder)
+}
+
+fn wait_until_gone(path: &Path, cx: &mut TestAppContext) {
+    for _ in 0..400 {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(50));
+        cx.run_until_parked();
+        if !path.exists() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    panic!("{} was never removed", path.display());
+}
+
+const TOOL_THREAD: &str = "thr_tool";
+
+async fn tool_thread(cx: &mut TestAppContext) -> (Fixture, ThreadId) {
+    let fixture = Fixture::new(cx).await;
+    let project = fixture.project.clone();
+    let fixture = fixture
+        .restart(cx, move |store| {
+            store
+                .put_thread(&idle_thread(TOOL_THREAD, project))
+                .unwrap();
+        })
+        .await;
+    (fixture, ThreadId(TOOL_THREAD.into()))
+}
+
+fn set_tool_host(
+    fixture: &Fixture,
+    cx: &mut TestAppContext,
+    reply: impl Fn(&str) -> Result<OpResult> + Send + Sync + 'static,
+) {
+    let reply = std::sync::Arc::new(reply);
+    fixture.workspace.update(cx, |workspace, _| {
+        let reply = reply.clone();
+        workspace.set_plugin_host(std::sync::Arc::new(move |request| {
+            let result = match request {
+                crate::PluginRequest::CallTool { name, .. } => reply(&name),
+                _ => Err(OpError::Failed("unexpected plugin request".into())),
+            };
+            let ready: std::pin::Pin<
+                Box<dyn std::future::Future<Output = Result<OpResult>> + Send>,
+            > = Box::pin(std::future::ready(result));
+            ready
+        }));
+    });
+}
+
+async fn call_tool(
+    id: &ThreadId,
+    name: &str,
+    input: serde_json::Value,
+    cx: &mut TestAppContext,
+) -> Result<OpResult> {
+    op(
+        Op::Thread(ThreadOp::CallTool {
+            id: id.clone(),
+            name: name.into(),
+            input,
+        }),
+        cx,
+    )
+    .await
+}
+
+async fn tool_pair(id: &ThreadId, cx: &mut TestAppContext) -> (String, String, ToolOutcome) {
+    let kinds: Vec<EventKind> = events(id, cx)
+        .await
+        .into_iter()
+        .map(|event| event.kind)
+        .collect();
+    let [
+        EventKind::ToolStarted { id: started, name },
+        EventKind::ToolEnded { id: ended, status },
+    ] = kinds.as_slice()
+    else {
+        panic!("tool events: {kinds:?}");
+    };
+    assert_eq!(started, ended);
+    (name.clone(), started.clone(), *status)
 }
 
 #[kg_test]
@@ -1448,45 +1263,6 @@ async fn ask_rejects_duplicate_select_choice_ids(cx: &mut TestAppContext) {
         error.to_string().contains("select choice id a is repeated"),
         "{error}"
     );
-}
-
-#[cfg(unix)]
-async fn ask_refused(id: &ThreadId, fields: Vec<AskField>, cx: &mut TestAppContext) -> String {
-    op(
-        Op::Thread(ThreadOp::Ask {
-            id: id.clone(),
-            title: "Ship it?".into(),
-            options: ask_options(),
-            describe: Vec::new(),
-            other: false,
-            fields: Some(fields),
-        }),
-        cx,
-    )
-    .await
-    .unwrap_err()
-    .to_string()
-}
-
-#[cfg(unix)]
-fn text_field(id: &str, label: &str) -> AskField {
-    AskField::String {
-        id: id.into(),
-        label: label.into(),
-        placeholder: None,
-        default: None,
-    }
-}
-
-#[cfg(unix)]
-fn select_field(choices: Vec<InteractionOption>, default: Option<&str>) -> AskField {
-    AskField::Select {
-        id: "mode".into(),
-        label: "Mode".into(),
-        choices,
-        default: default.map(Into::into),
-        required: false,
-    }
 }
 
 #[kg_test]
@@ -1745,675 +1521,6 @@ async fn ask_answer_accepts_none_for_a_select(cx: &mut TestAppContext) {
     assert_answered(&id, &values, cx).await;
 }
 
-#[cfg(unix)]
-async fn assert_answered(
-    id: &ThreadId,
-    values: &std::collections::BTreeMap<String, serde_json::Value>,
-    cx: &mut TestAppContext,
-) {
-    assert_eq!(
-        answered_event(id, cx).await,
-        EventKind::Answered {
-            title: "Ship it?".into(),
-            option: "yes".into(),
-            fields: values.clone(),
-            text: "Yes".into(),
-        }
-    );
-}
-
-#[cfg(unix)]
-async fn waiting_count(id: &ThreadId, cx: &mut TestAppContext) -> usize {
-    kinds_of(id, cx)
-        .await
-        .iter()
-        .filter(|kind| matches!(kind, EventKind::Waiting))
-        .count()
-}
-
-#[cfg(unix)]
-async fn wait_for_waiting(id: &ThreadId, count: usize, cx: &mut TestAppContext) {
-    for _ in 0..400 {
-        cx.executor()
-            .advance_clock(std::time::Duration::from_millis(50));
-        cx.run_until_parked();
-        if waiting_count(id, cx).await == count {
-            return;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    panic!(
-        "waiting events never reached {count}: {:?}",
-        kinds_of(id, cx).await
-    );
-}
-
-#[cfg(unix)]
-fn wait_until_busy(fixture: &Fixture, id: &ThreadId, cx: &mut TestAppContext) {
-    for _ in 0..400 {
-        cx.executor()
-            .advance_clock(std::time::Duration::from_millis(50));
-        cx.run_until_parked();
-        if busy_of(fixture, id, cx) {
-            return;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    panic!("the spinner title never made the thread busy");
-}
-
-async fn screen_of(id: &ThreadId, scrollback: bool, cx: &mut TestAppContext) -> String {
-    let OpResult::Screen(screen) = op(
-        Op::Thread(ThreadOp::Screen {
-            id: id.clone(),
-            scrollback,
-            lines: None,
-            terminal: None,
-        }),
-        cx,
-    )
-    .await
-    .unwrap() else {
-        panic!("screen")
-    };
-    screen
-}
-
-#[cfg(unix)]
-fn sent_text(events: &[Event]) -> Vec<&str> {
-    events
-        .iter()
-        .filter_map(|event| match &event.kind {
-            EventKind::Message {
-                role: Role::User,
-                text,
-                message_id: None,
-                attachments,
-                ..
-            } if attachments.is_empty() => Some(text.as_str()),
-            EventKind::Message { .. } => panic!("unexpected message {event:?}"),
-            _ => None,
-        })
-        .collect()
-}
-
-#[cfg(unix)]
-fn dispatch_send(
-    id: &ThreadId,
-    text: &str,
-    cx: &mut TestAppContext,
-) -> crate::RuntimeTask<Result<OpResult>> {
-    cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::Send {
-                id: id.clone(),
-                text: Some(text.into()),
-                file: None,
-            }),
-            cx,
-        )
-    })
-}
-
-#[cfg(unix)]
-async fn screen_lines(
-    id: &ThreadId,
-    scrollback: bool,
-    lines: Option<u32>,
-    cx: &mut TestAppContext,
-) -> Result<String> {
-    match op(
-        Op::Thread(ThreadOp::Screen {
-            id: id.clone(),
-            scrollback,
-            lines,
-            terminal: None,
-        }),
-        cx,
-    )
-    .await?
-    {
-        OpResult::Screen(text) => Ok(text),
-        other => panic!("{other:?}"),
-    }
-}
-
-#[cfg(unix)]
-fn job_pid(screen: &str) -> Option<u32> {
-    screen.match_indices("job:").find_map(|(at, _)| {
-        let digits: String = screen[at + 4..]
-            .chars()
-            .take_while(char::is_ascii_digit)
-            .collect();
-        digits.parse().ok()
-    })
-}
-
-#[cfg(unix)]
-fn install_plugin(dir: &Path, enabled: bool) {
-    let root = dir.join("demo-plugin");
-    let skill = root.join("skills/demo");
-    std::fs::create_dir_all(&skill).unwrap();
-    std::fs::write(
-        skill.join("SKILL.md"),
-        "---\nname: demo\ndescription: A demo skill.\n---\n\nDo the demo.\n",
-    )
-    .unwrap();
-    std::fs::write(skill.join("notes.md"), "notes\n").unwrap();
-    let store = kg_store::Store::open(dir.join("kagan.sqlite3")).unwrap();
-    let id = PluginId("demo-plugin".into());
-    if store.plugins().unwrap().iter().any(|row| row.id == id) {
-        store.set_plugin_enabled(&id, enabled).unwrap();
-        return;
-    }
-    store
-        .insert_plugin(&Plugin {
-            id,
-            root: dunce::canonicalize(&root).unwrap(),
-            source: "test".into(),
-            commit: None,
-            enabled,
-            approved: json!({}),
-            skills: vec!["skills/demo".into()],
-            error: None,
-            note: None,
-        })
-        .unwrap();
-}
-
-#[cfg(unix)]
-fn fake_agent(run: &Path, name: &str) -> std::path::PathBuf {
-    use std::os::unix::fs::PermissionsExt;
-    let bin = run.join("bin");
-    let out = run.join("out");
-    std::fs::create_dir_all(&bin).unwrap();
-    std::fs::create_dir_all(&out).unwrap();
-    let program = bin.join(name);
-    std::fs::write(
-        &program,
-        format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{out}/args'\nls -1 .agents/skills > '{out}/agents-skills' 2>/dev/null\nls -1 .opencode/skills > '{out}/opencode-skills' 2>/dev/null\nenv > '{out}/env.tmp' && mv '{out}/env.tmp' '{out}/env'\nsleep 30\n",
-            out = out.display()
-        ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-    program
-}
-
-#[cfg(unix)]
-fn ran(run: &Path) -> (Vec<String>, std::collections::BTreeMap<String, String>) {
-    let out = run.join("out");
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while !out.join("env").exists() {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the program never ran"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    let args = std::fs::read_to_string(out.join("args"))
-        .unwrap()
-        .lines()
-        .filter(|line| !line.is_empty())
-        .map(str::to_owned)
-        .collect();
-    let env = std::fs::read_to_string(out.join("env"))
-        .unwrap()
-        .lines()
-        .filter_map(|line| line.split_once('='))
-        .map(|(key, value)| (key.to_owned(), value.to_owned()))
-        .collect();
-    (args, env)
-}
-
-#[cfg(unix)]
-fn claude_line(run: &Path) -> String {
-    format!("{} --person-arg", fake_agent(run, "claude").display())
-}
-
-#[cfg(unix)]
-fn busy_and_unread(id: &ThreadId, cx: &mut TestAppContext) -> (bool, bool) {
-    cx.executor()
-        .advance_clock(std::time::Duration::from_millis(50));
-    cx.run_until_parked();
-    cx.update(|cx| {
-        let entity = Workspace::global(cx).read(cx).thread(id).cloned().unwrap();
-        let thread = entity.read(cx);
-        (thread.busy(), thread.record().unread())
-    })
-}
-
-#[cfg(unix)]
-fn fake_program(dir: &std::path::Path, name: &str, body: &str) {
-    use std::os::unix::fs::PermissionsExt as _;
-    let path = dir.join(name);
-    std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-}
-
-#[cfg(unix)]
-fn slow_git_status(
-    repo: &std::path::Path,
-    marker: &std::path::Path,
-    done: &std::path::Path,
-    release: &std::path::Path,
-) -> std::path::PathBuf {
-    let name = "git-slow-status.sh";
-    fake_program(
-        repo,
-        name,
-        &format!(
-            "case \" $* \" in *\" status --porcelain -uall \"*) : > '{}'; i=0; while [ ! -f '{}' ] && [ \"$i\" -lt 100 ]; do sleep 0.02; i=$((i+1)); done; : > '{}';; esac\nexec git \"$@\"",
-            marker.display(),
-            release.display(),
-            done.display()
-        ),
-    );
-    repo.join(name)
-}
-
-fn idle_thread(id: &str, project: ProjectId) -> Thread {
-    Thread {
-        link: kg_domain::Link::Terminal,
-        id: ThreadId(id.into()),
-        project_id: project,
-        environment_id: None,
-        title: id.into(),
-        title_locked: false,
-        provider: "sh".into(),
-        status: ThreadStatus::Idle,
-        visibility: Visibility::Visible,
-        parent_thread_id: None,
-        quiet: false,
-        notify: kg_domain::ThreadNotify::Default,
-        lifecycle_owner_thread_id: None,
-        section_id: None,
-        pinned: false,
-        last_read_at: None,
-        latest_attention_at: Timestamp(1),
-        mark: kg_domain::ThreadMark::None,
-        archived_at: None,
-        created_at: Timestamp(1),
-        updated_at: Timestamp(1),
-    }
-}
-
-fn wait_saved(dir: &Path, id: &ThreadId, cx: &mut TestAppContext) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
-    loop {
-        cx.executor()
-            .advance_clock(std::time::Duration::from_millis(50));
-        cx.run_until_parked();
-        if let Ok(store) = kg_store::Store::open(dir.join("kagan.sqlite3"))
-            && store.screens().is_ok_and(|rows| {
-                rows.iter()
-                    .any(|row| &row.thread_id == id && row.screen_kept)
-            })
-            && store
-                .screen_replay(id)
-                .is_ok_and(|replay| replay.is_some_and(|replay| !replay.is_empty()))
-        {
-            return;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the settled screen was not saved"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
-}
-
-fn plant_secret_plugins(store: &mut kg_store::Store, root: &Path) {
-    store
-        .insert_plugin(&plugin(
-            "demo-plugin",
-            &root.join("pw-root-9f3a"),
-            "git:https://dev:pw-userinfo-9f3a@example.com/repo.git?token=pw-query-9f3a@main",
-            Some("a1b2c3d"),
-            "pw-approved-9f3a",
-        ))
-        .unwrap();
-    store
-        .insert_plugin(&plugin(
-            "plain-plugin",
-            &root.join("plain-root"),
-            "/tmp/pw-path-9f3a/plugin",
-            None,
-            "",
-        ))
-        .unwrap();
-    store
-        .insert_plugin(&plugin(
-            "scp-plugin",
-            &root.join("scp-root"),
-            "git:alice:pw-scp-9f3a@github.com:org/repo@v1",
-            Some("pw-commit-9f3a"),
-            "",
-        ))
-        .unwrap();
-    store
-        .insert_plugin(&plugin(
-            "ref-plugin",
-            &root.join("ref-root"),
-            "git:https://github.com/org/repo.git@main?token=pw-refq-9f3a",
-            None,
-            "",
-        ))
-        .unwrap();
-}
-
-fn plugin(id: &str, root: &Path, source: &str, commit: Option<&str>, approved: &str) -> Plugin {
-    Plugin {
-        id: PluginId(id.into()),
-        root: root.to_path_buf(),
-        source: source.into(),
-        commit: commit.map(str::to_owned),
-        enabled: true,
-        approved: if approved.is_empty() {
-            json!({})
-        } else {
-            json!({ "marker": approved })
-        },
-        skills: Vec::new(),
-        error: None,
-        note: None,
-    }
-}
-
-fn assert_diagnostics_keeps_secrets_out(text: &str) {
-    for secret in [
-        "pw-userinfo-9f3a",
-        "pw-query-9f3a",
-        "pw-title-9f3a",
-        "pw-titleq-9f3a",
-        "pw-end-9f3a",
-        "pw-endq-9f3a",
-        "pw-log-9f3a",
-        "pw-error-9f3a",
-        "pw-debug-9f3a",
-        "pw-info-9f3a",
-        "pw-raw-9f3a",
-        "pw-second-9f3a",
-        "pw-scp-9f3a",
-        "pw-refq-9f3a",
-        "pw-path-9f3a",
-        "pw-commit-9f3a",
-        "pw-root-9f3a",
-        "pw-approved-9f3a",
-        "pw-replay-9f3a",
-        "kept-prose-9f3a",
-        "github.com",
-        "example.com",
-    ] {
-        assert!(!text.contains(secret), "{secret} leaked:\n{text}");
-    }
-    assert!(text.contains("thr_secret idle"), "{text}");
-    assert!(text.contains("end: Failed."), "{text}");
-    assert!(text.contains("kind=git"), "{text}");
-    assert!(text.contains("kind=path"), "{text}");
-    assert!(text.contains("version=a1b2c3d"), "{text}");
-    assert!(text.contains("version=unknown"), "{text}");
-    assert!(text.contains("version=none"), "{text}");
-    assert!(text.contains("log: not read, no plugin host"), "{text}");
-    assert!(
-        text.contains("screen: not kept, outside the geometry or 4 MiB bound"),
-        "{text}"
-    );
-    assert!(!text.contains("larger than"), "{text}");
-    assert!(!text.contains("no credentials"), "{text}");
-    assert!(
-        text.contains("Titles, end text, plugin sources, and plugin log messages are omitted."),
-        "{text}"
-    );
-    assert!(!text.contains("removed"), "{text}");
-}
-
-fn worktree_run(fixture: &Fixture, title: Option<&str>, base: Option<&str>) -> Op {
-    Op::Thread(ThreadOp::Run(Box::new(Run {
-        title: title.map(str::to_owned),
-        environment: EnvironmentSpec::Worktree {
-            base_branch: base.map(str::to_owned),
-            branch: None,
-        },
-        ..fixture.run_thread(program())
-    })))
-}
-
-fn commit_file(repo: &Path, rel: &str, body: &str) {
-    let path = repo.join(rel);
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).unwrap();
-    }
-    std::fs::write(&path, body).unwrap();
-    git_in(repo, &["add", "--", rel]);
-    git_in(
-        repo,
-        &[
-            "-c",
-            "user.name=Test",
-            "-c",
-            "user.email=test@example.test",
-            "commit",
-            "-qm",
-            "script",
-        ],
-    );
-}
-
-#[cfg(unix)]
-fn tracks_upstream(path: &Path) -> bool {
-    std::process::Command::new("git")
-        .arg("-C")
-        .arg(path)
-        .args(["rev-parse", "--abbrev-ref", "@{upstream}"])
-        .status()
-        .is_ok_and(|status| status.success())
-}
-
-fn repo_dir(fixture: &Fixture) -> std::path::PathBuf {
-    dunce::canonicalize(fixture.dir.path()).unwrap()
-}
-
-#[cfg(unix)]
-struct GitTrack {
-    cwd: std::path::PathBuf,
-}
-
-#[cfg(unix)]
-impl GitTrack {
-    #[cfg(unix)]
-    fn install(cwd: &Path) -> (std::path::PathBuf, Self) {
-        let log = cwd.join("git-argv.log");
-        let program = cwd.join("git-track.sh");
-        let real = std::process::Command::new("git")
-            .arg("--exec-path")
-            .output()
-            .unwrap();
-        assert!(real.status.success(), "git --exec-path");
-        let git_exec = std::path::PathBuf::from(String::from_utf8(real.stdout).unwrap().trim());
-        let git = git_exec.join("git");
-        let git = if git.is_file() { git } else { which_git() };
-        std::fs::write(
-            &program,
-            format!(
-                "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nexec '{}' \"$@\"\n",
-                log.display(),
-                git.display()
-            ),
-        )
-        .unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt as _;
-            let mut permissions = std::fs::metadata(&program).unwrap().permissions();
-            permissions.set_mode(0o755);
-            std::fs::set_permissions(&program, permissions).unwrap();
-        }
-        crate::host::git::set_program(cwd, "git", Some(program));
-        (
-            log,
-            Self {
-                cwd: cwd.to_path_buf(),
-            },
-        )
-    }
-}
-
-#[cfg(unix)]
-fn which_git() -> std::path::PathBuf {
-    let output = std::process::Command::new("which")
-        .arg("git")
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "which git");
-    std::path::PathBuf::from(String::from_utf8(output.stdout).unwrap().trim())
-}
-
-#[cfg(unix)]
-impl Drop for GitTrack {
-    fn drop(&mut self) {
-        crate::host::git::set_program(&self.cwd, "git", None);
-    }
-}
-
-#[cfg(unix)]
-fn worktree_count(data: &Path) -> usize {
-    let Ok(entries) = std::fs::read_dir(data.join("worktrees")) else {
-        return 0;
-    };
-    entries
-        .flatten()
-        .filter_map(|entry| std::fs::read_dir(entry.path()).ok())
-        .flat_map(std::iter::Iterator::flatten)
-        .count()
-}
-
-#[cfg(unix)]
-async fn consent(fixture: &Fixture, run: bool, cx: &mut TestAppContext) -> String {
-    let read = EnvironmentOp::Setup {
-        project_id: fixture.project.clone(),
-        rev: "HEAD".into(),
-    };
-    let OpResult::Setup(Some(setup)) = op(Op::Environment(read), cx).await.unwrap() else {
-        panic!("the setup script")
-    };
-    let hash = setup.hash.expect("a script hash");
-    let approve = cx.update(|cx| Workspace::approve_setup(fixture.project.clone(), &hash, run, cx));
-    approve.await.unwrap();
-    hash
-}
-
-#[cfg(unix)]
-async fn approve_setup(fixture: &Fixture, cx: &mut TestAppContext) {
-    consent(fixture, true, cx).await;
-}
-
-#[cfg(unix)]
-async fn refused_worktree(fixture: &Fixture, cx: &mut TestAppContext) -> (ThreadId, EnvironmentId) {
-    let repo = repo_dir(fixture);
-    empty_repo(&repo);
-    commit_file(&repo, ".kagan/setup", "touch kept-marker\n");
-    approve_setup(fixture, cx).await;
-    let OpResult::Thread(started) = op(worktree_run(fixture, Some("notes"), None), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
-    let environment_id = started.environment_id.clone().unwrap();
-    let folder = stop_archive_and_settle(&started.id, &environment_id, cx).await;
-    assert!(folder.error.is_some(), "{folder:?}");
-    (started.id, environment_id)
-}
-
-#[cfg(unix)]
-async fn stop_archive_and_settle(
-    thread: &ThreadId,
-    environment_id: &EnvironmentId,
-    cx: &mut TestAppContext,
-) -> Environment {
-    stop_and_wait(thread, cx).await;
-    archive(thread, cx).await;
-    for _ in 0..40 {
-        cx.executor()
-            .advance_clock(std::time::Duration::from_secs(1));
-        cx.run_until_parked();
-        let folder = environment_of(environment_id, cx).await;
-        if folder.status == EnvironmentStatus::Error || !folder.path.exists() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
-    wait_until_settled(cx);
-    environment_of(environment_id, cx).await
-}
-
-#[cfg(unix)]
-fn error_rows(fixture: &Fixture) -> Vec<Environment> {
-    kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3"))
-        .unwrap()
-        .environments(&fixture.project)
-        .unwrap()
-        .into_iter()
-        .filter(|environment| environment.status == EnvironmentStatus::Error)
-        .collect()
-}
-
-async fn folder_plugin_fixture(cx: &mut TestAppContext) -> Fixture {
-    Fixture::seeded(cx, |store| {
-        store
-            .insert_plugin(&Plugin {
-                id: PluginId("demo-plugin".into()),
-                root: Path::new("demo-plugin").to_path_buf(),
-                source: "test".into(),
-                commit: None,
-                enabled: true,
-                approved: json!({ "folders": { "notes": "Notes" } }),
-                skills: Vec::new(),
-                error: None,
-                note: None,
-            })
-            .unwrap();
-    })
-    .await
-}
-
-fn queue_folder_write(
-    cx: &mut TestAppContext,
-    fixture: &Fixture,
-    permit: std::sync::Arc<std::sync::Mutex<Option<u64>>>,
-) -> impl std::future::Future<Output = crate::host::database::Result<()>> + use<> {
-    fixture.workspace.read_with(cx, |workspace, _| {
-        workspace.commit_plugin_config(
-            PluginId("demo-plugin".into()),
-            "notes".into(),
-            json!("/notes"),
-            Some("/notes".into()),
-            crate::Permit::new(1, permit),
-        )
-    })
-}
-
-fn assert_folder_write_landed(fixture: &Fixture) {
-    let store = kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3")).unwrap();
-    let id = PluginId("demo-plugin".into());
-    assert_eq!(
-        store.plugin_value(&id, "notes").unwrap(),
-        Some(json!("/notes"))
-    );
-    let row = store.plugins().unwrap().remove(0);
-    assert_eq!(row.approved["paths"]["notes"], json!("/notes"));
-}
-
-fn assert_folder_write_absent(fixture: &Fixture) {
-    let store = kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3")).unwrap();
-    let id = PluginId("demo-plugin".into());
-    assert_eq!(store.plugin_value(&id, "notes").unwrap(), None);
-    let row = store.plugins().unwrap().remove(0);
-    assert!(row.approved["paths"]["notes"].is_null());
-}
-
 #[kg_test]
 async fn a_surface_page_verb_reaches_the_window_driver(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
@@ -2450,123 +1557,6 @@ async fn a_browser_command_needs_a_window(cx: &mut TestAppContext) {
         op(status, cx).await,
         Err(OpError::Failed(message)) if message == UI_UNAVAILABLE
     ));
-}
-
-#[cfg(unix)]
-async fn stopped_worktree(
-    fixture: &Fixture,
-    title: &str,
-    cx: &mut TestAppContext,
-) -> (ThreadId, std::path::PathBuf) {
-    let OpResult::Thread(thread) = op(worktree_run(fixture, Some(title), None), cx)
-        .await
-        .unwrap()
-    else {
-        panic!("thread")
-    };
-    let folder = environment_of(thread.environment_id.as_ref().unwrap(), cx)
-        .await
-        .path;
-    stop_and_wait(&thread.id, cx).await;
-    (thread.id, folder)
-}
-
-fn wait_until_gone(path: &Path, cx: &mut TestAppContext) {
-    for _ in 0..400 {
-        cx.executor()
-            .advance_clock(std::time::Duration::from_millis(50));
-        cx.run_until_parked();
-        if !path.exists() {
-            return;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    panic!("{} was never removed", path.display());
-}
-
-fn wait_until_settled(cx: &mut TestAppContext) {
-    for _ in 0..400 {
-        cx.executor()
-            .advance_clock(std::time::Duration::from_millis(50));
-        cx.run_until_parked();
-        let settled = cx.read(|cx| {
-            Workspace::try_global(cx).is_none_or(|workspace| workspace.read(cx).removing.is_empty())
-        });
-        if settled {
-            return;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    panic!("removals were never settled");
-}
-const TOOL_THREAD: &str = "thr_tool";
-
-async fn tool_thread(cx: &mut TestAppContext) -> (Fixture, ThreadId) {
-    let fixture = Fixture::new(cx).await;
-    let project = fixture.project.clone();
-    let fixture = fixture
-        .restart(cx, move |store| {
-            store
-                .put_thread(&idle_thread(TOOL_THREAD, project))
-                .unwrap();
-        })
-        .await;
-    (fixture, ThreadId(TOOL_THREAD.into()))
-}
-
-fn set_tool_host(
-    fixture: &Fixture,
-    cx: &mut TestAppContext,
-    reply: impl Fn(&str) -> Result<OpResult> + Send + Sync + 'static,
-) {
-    let reply = std::sync::Arc::new(reply);
-    fixture.workspace.update(cx, |workspace, _| {
-        let reply = reply.clone();
-        workspace.set_plugin_host(std::sync::Arc::new(move |request| {
-            let result = match request {
-                crate::PluginRequest::CallTool { name, .. } => reply(&name),
-                _ => Err(OpError::Failed("unexpected plugin request".into())),
-            };
-            let ready: std::pin::Pin<
-                Box<dyn std::future::Future<Output = Result<OpResult>> + Send>,
-            > = Box::pin(std::future::ready(result));
-            ready
-        }));
-    });
-}
-
-async fn call_tool(
-    id: &ThreadId,
-    name: &str,
-    input: serde_json::Value,
-    cx: &mut TestAppContext,
-) -> Result<OpResult> {
-    op(
-        Op::Thread(ThreadOp::CallTool {
-            id: id.clone(),
-            name: name.into(),
-            input,
-        }),
-        cx,
-    )
-    .await
-}
-
-async fn tool_pair(id: &ThreadId, cx: &mut TestAppContext) -> (String, String, ToolOutcome) {
-    let kinds: Vec<EventKind> = events(id, cx)
-        .await
-        .into_iter()
-        .map(|event| event.kind)
-        .collect();
-    let [
-        EventKind::ToolStarted { id: started, name },
-        EventKind::ToolEnded { id: ended, status },
-    ] = kinds.as_slice()
-    else {
-        panic!("tool events: {kinds:?}");
-    };
-    assert_eq!(started, ended);
-    (name.clone(), started.clone(), *status)
 }
 
 #[kg_test]
@@ -2738,4 +1728,93 @@ async fn a_missing_thread_skill_load_with_invalid_input_is_not_found(cx: &mut Te
         .await
         .unwrap_err();
     assert!(matches!(error, OpError::NotFound(_)), "{error}");
+}
+
+#[cfg(unix)]
+pub(crate) async fn stop_archive_and_settle(
+    thread: &ThreadId,
+    environment_id: &EnvironmentId,
+    cx: &mut TestAppContext,
+) -> Environment {
+    stop_and_wait(thread, cx).await;
+    archive(thread, cx).await;
+    for _ in 0..40 {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(1));
+        cx.run_until_parked();
+        let folder = environment_of(environment_id, cx).await;
+        if folder.status == EnvironmentStatus::Error || !folder.path.exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    wait_until_settled(cx);
+    environment_of(environment_id, cx).await
+}
+
+pub(crate) fn wait_until_settled(cx: &mut TestAppContext) {
+    for _ in 0..400 {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(50));
+        cx.run_until_parked();
+        let settled = cx.read(|cx| {
+            Workspace::try_global(cx).is_none_or(|workspace| workspace.read(cx).removing.is_empty())
+        });
+        if settled {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    panic!("removals were never settled");
+}
+
+#[cfg(unix)]
+#[kg_test]
+async fn a_new_worktree_survives_cleanup_of_a_retired_folder(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    empty_repo(fixture.dir.path());
+    let first = expect_thread(worktree_run(&fixture, Some("notes"), None), cx).await;
+    let old = stop_archive_and_settle(&first.id, &first.environment_id.unwrap(), cx).await;
+    assert_eq!(old.status, EnvironmentStatus::Destroyed);
+    assert!(!old.path.exists());
+    let second = expect_thread(worktree_run(&fixture, Some("notes"), None), cx).await;
+    let new = environment_of(&second.environment_id.unwrap(), cx).await;
+    assert!(new.path.exists());
+    let fixture = fixture.restart(cx, |_| {}).await;
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(2));
+    cx.run_until_parked();
+    for _ in 0..40 {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        cx.run_until_parked();
+    }
+    assert!(
+        new.path.exists(),
+        "new worktree was removed: {}",
+        new.path.display()
+    );
+    assert_ne!(new.path, old.path);
+    drop(fixture);
+}
+
+#[cfg(unix)]
+pub(crate) async fn settle(id: &ThreadId, timeout_ms: u64, cx: &mut TestAppContext) -> WaitOutcome {
+    outcome(
+        &op(
+            Op::Thread(ThreadOp::Wait {
+                id: id.clone(),
+                timeout_ms,
+            }),
+            cx,
+        )
+        .await
+        .unwrap(),
+    )
+}
+
+pub(crate) fn outcome(result: &OpResult) -> WaitOutcome {
+    let OpResult::Wait(outcome) = result else {
+        panic!("wait returned {result:?}");
+    };
+    *outcome
 }

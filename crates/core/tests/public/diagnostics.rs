@@ -1,6 +1,6 @@
-use crate::tests::test_support::TestAppContext;
-use crate::tests::test_support::kg_test;
+use kg_core::test_support::TestAppContext;
 use kg_domain::*;
+use kg_test_macro::kg_test;
 
 #[cfg(unix)]
 use super::script;

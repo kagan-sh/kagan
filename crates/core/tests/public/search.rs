@@ -1,8 +1,8 @@
 use std::fmt::Write as _;
 
-use crate::tests::test_support::TestAppContext;
-use crate::tests::test_support::kg_test;
+use kg_core::test_support::TestAppContext;
 use kg_domain::*;
+use kg_test_macro::kg_test;
 
 use super::{Fixture, idle_thread, op};
 

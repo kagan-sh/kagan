@@ -635,10 +635,10 @@ impl Default for TestAppContext {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test"))]
 struct ClearTasks;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test"))]
 impl Drop for ClearTasks {
     fn drop(&mut self) {
         let _ = CANCEL.try_with(|cancel| std::mem::take(&mut *cancel.borrow_mut()));
@@ -649,8 +649,19 @@ impl Drop for ClearTasks {
     }
 }
 
-#[cfg(test)]
-pub(crate) fn block_on<R>(cx: &TestAppContext, future: impl Future<Output = R>) -> R {
+#[cfg(any(test, feature = "test"))]
+pub fn set_test_homes(workspace: &mut crate::Workspace, dir: &std::path::Path) {
+    workspace
+        .homes
+        .insert("CLAUDE_CONFIG_DIR", dir.join("claude"));
+    workspace.homes.insert("CODEX_HOME", dir.join("codex-home"));
+    workspace
+        .homes
+        .insert("KIMI_CODE_HOME", dir.join("kimi-home"));
+}
+
+#[cfg(any(test, feature = "test"))]
+pub fn block_on<R>(cx: &TestAppContext, future: impl Future<Output = R>) -> R {
     let _clear = ClearTasks;
     block_on_with_scheduler(&cx.scheduler, future)
 }

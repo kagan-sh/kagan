@@ -1,6 +1,6 @@
-use crate::tests::test_support::TestAppContext;
-use crate::tests::test_support::kg_test;
+use kg_core::test_support::TestAppContext;
 use kg_domain::*;
+use kg_test_macro::kg_test;
 use serde_json::json;
 
 use super::{Fixture, op};
@@ -242,13 +242,13 @@ async fn branch_prefix_must_start_a_git_branch(cx: &mut TestAppContext) {
 #[kg_test]
 async fn setting_a_preference_emits_a_typed_change_event(cx: &mut TestAppContext) {
     async fn next_preference(
-        changes: &mut crate::CoreEventSubscription,
+        changes: &mut kg_core::CoreEventSubscription,
     ) -> kg_domain::prefs::PreferenceChanged {
         loop {
-            let crate::CoreEventItem::Event(event) = changes.recv().await else {
+            let kg_core::CoreEventItem::Event(event) = changes.recv().await else {
                 panic!("preference change")
             };
-            if let crate::CoreEvent::PreferenceChanged(change) = event.as_ref() {
+            if let kg_core::CoreEvent::PreferenceChanged(change) = event.as_ref() {
                 return change.clone();
             }
         }
@@ -291,9 +291,9 @@ async fn setting_a_preference_emits_a_typed_change_event(cx: &mut TestAppContext
 async fn a_socket_cannot_read_or_write_a_device_local_preference(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     let (_present, gone) = async_channel::bounded::<()>(1);
-    let requester = crate::Requester::new(gone);
+    let requester = kg_core::Requester::new(gone);
     let set = cx.update(|cx| {
-        crate::Workspace::dispatch_for(
+        kg_core::Workspace::dispatch_for(
             Op::Preference(PreferenceOp::Set {
                 key: prefs::FONT_UI.into(),
                 value: json!("Comic Sans"),
@@ -317,9 +317,9 @@ async fn a_socket_cannot_read_or_write_a_device_local_preference(cx: &mut TestAp
     assert_eq!(value, json!(null));
 
     let (_present, gone) = async_channel::bounded::<()>(1);
-    let requester = crate::Requester::new(gone);
+    let requester = kg_core::Requester::new(gone);
     let get = cx.update(|cx| {
-        crate::Workspace::dispatch_for(
+        kg_core::Workspace::dispatch_for(
             Op::Preference(PreferenceOp::Get {
                 key: "main.left-width".into(),
             }),
@@ -331,9 +331,9 @@ async fn a_socket_cannot_read_or_write_a_device_local_preference(cx: &mut TestAp
     assert!(matches!(refused, OpError::Invalid(_)), "{refused}");
 
     let (_present, gone) = async_channel::bounded::<()>(1);
-    let requester = crate::Requester::new(gone);
+    let requester = kg_core::Requester::new(gone);
     let shared = cx.update(|cx| {
-        crate::Workspace::dispatch_for(
+        kg_core::Workspace::dispatch_for(
             Op::Preference(PreferenceOp::Set {
                 key: prefs::NOTIFY.into(),
                 value: json!("asks"),

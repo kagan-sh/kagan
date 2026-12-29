@@ -1,11 +1,11 @@
 use super::{Fixture, idle_thread, op};
-use crate::preview::preview_supports;
-use crate::tests::test_support::TestAppContext;
-use crate::tests::test_support::kg_test;
+use kg_core::preview_supports;
+use kg_core::test_support::TestAppContext;
 use kg_domain::{
     ATTACHMENT_MAX_BYTES, Environment, EnvironmentId, EnvironmentProvider, EnvironmentStatus, Op,
     OpError, OpResult, PreviewFile, PreviewImageFormat, PreviewKind, PreviewOp, ThreadId,
 };
+use kg_test_macro::kg_test;
 
 async fn preview_thread(fixture: &Fixture, cx: &mut TestAppContext) -> ThreadId {
     let id = ThreadId("thr_preview".into());
@@ -14,11 +14,9 @@ async fn preview_thread(fixture: &Fixture, cx: &mut TestAppContext) -> ThreadId 
     let path = dunce::canonicalize(fixture.dir.path()).unwrap();
     let mut record = idle_thread(&id.0, project_id.clone());
     record.environment_id = Some(environment_id.clone());
-    let db = fixture
-        .workspace
-        .read_with(cx, |workspace, _| workspace.database.clone());
-    db.call(move |store| {
-        store.put_environment(&Environment {
+    let store = kg_store::Store::open(fixture.dir.path().join("kagan.sqlite3")).unwrap();
+    store
+        .put_environment(&Environment {
             id: environment_id,
             project_id,
             path,
@@ -28,11 +26,14 @@ async fn preview_thread(fixture: &Fixture, cx: &mut TestAppContext) -> ThreadId 
             base_branch: None,
             retire_at: None,
             error: None,
-        })?;
-        store.put_thread(&record)
-    })
-    .await
-    .unwrap();
+        })
+        .unwrap();
+    store.put_thread(&record).unwrap();
+    drop(store);
+    let weak = fixture.workspace.downgrade();
+    cx.update(|cx| kg_core::Workspace::refresh(&weak, cx))
+        .await
+        .unwrap();
     id
 }
 
@@ -77,13 +78,13 @@ async fn image(
 fn capture_ui_jobs(
     fixture: &Fixture,
     cx: &mut TestAppContext,
-) -> std::sync::Arc<std::sync::Mutex<Vec<crate::UiJob>>> {
-    let jobs = std::sync::Arc::new(std::sync::Mutex::new(Vec::<crate::UiJob>::new()));
+) -> std::sync::Arc<std::sync::Mutex<Vec<kg_core::UiJob>>> {
+    let jobs = std::sync::Arc::new(std::sync::Mutex::new(Vec::<kg_core::UiJob>::new()));
     let sink = jobs.clone();
     cx.update(|cx| {
         fixture.workspace.update(cx, |workspace, _| {
             let sink = sink.clone();
-            workspace.set_ui_driver(std::sync::Arc::new(move |job: crate::UiJob| {
+            workspace.set_ui_driver(std::sync::Arc::new(move |job: kg_core::UiJob| {
                 sink.lock().unwrap().push(job);
                 let ready: std::pin::Pin<
                     Box<dyn std::future::Future<Output = Result<OpResult, OpError>> + Send>,
@@ -101,7 +102,7 @@ async fn show_preview(
     remote: bool,
 ) -> (
     ThreadId,
-    std::sync::Arc<std::sync::Mutex<Vec<crate::UiJob>>>,
+    std::sync::Arc<std::sync::Mutex<Vec<kg_core::UiJob>>>,
 ) {
     std::fs::write(fixture.dir.path().join("notes.txt"), "one\n").unwrap();
     let thread = preview_thread(fixture, cx).await;
@@ -111,13 +112,13 @@ async fn show_preview(
         thread_id: Some(thread.clone()),
         path: "notes.txt".into(),
     });
-    let requester = crate::Requester::new(gone);
+    let requester = kg_core::Requester::new(gone);
     let requester = if remote {
         requester.remote()
     } else {
         requester
     };
-    cx.update(|cx| crate::Workspace::dispatch_for(socket, Some(requester), cx))
+    cx.update(|cx| kg_core::Workspace::dispatch_for(socket, Some(requester), cx))
         .await
         .unwrap();
     (thread, jobs)
@@ -131,7 +132,7 @@ async fn a_local_preview_asks_the_host_window_for_its_tab(cx: &mut TestAppContex
     assert!(
         matches!(
             shown.as_slice(),
-            [crate::UiJob::Preview { thread: Some(id), path }]
+            [kg_core::UiJob::Preview { thread: Some(id), path }]
                 if *id == thread && path == "notes.txt"
         ),
         "{shown:?}"
@@ -691,13 +692,13 @@ fn check_refuses_an_empty_and_a_control_character_path() {
             thread_id: None,
             path: path.into(),
         });
-        assert!(crate::check(&op).is_err());
+        assert!(kg_core::check(&op).is_err());
     }
     let op = Op::Preview(PreviewOp::Show {
         thread_id: None,
         path: "notes.txt".into(),
     });
-    assert!(crate::check(&op).is_ok());
+    assert!(kg_core::check(&op).is_ok());
 }
 
 #[test]
@@ -712,15 +713,15 @@ fn the_cut_note_names_only_the_dimension_that_was_cut() {
         truncated: true,
     };
     assert_eq!(
-        crate::preview_note(&csv(vec![vec!["a"]; 100], 151, 1)).as_deref(),
+        kg_core::preview_note(&csv(vec![vec!["a"]; 100], 151, 1)).as_deref(),
         Some("Showing the first 100 of 151 rows.")
     );
     assert_eq!(
-        crate::preview_note(&csv(vec![vec!["a"; 20]; 100], 100, 30)).as_deref(),
+        kg_core::preview_note(&csv(vec![vec!["a"; 20]; 100], 100, 30)).as_deref(),
         Some("Showing the first 20 of 30 columns.")
     );
     assert_eq!(
-        crate::preview_note(&csv(vec![vec!["a"], vec!["a", "b", "c"]], 2, 3)),
+        kg_core::preview_note(&csv(vec![vec!["a"], vec!["a", "b", "c"]], 2, 3)),
         None
     );
     let cut = PreviewKind::Text {
@@ -731,19 +732,19 @@ fn the_cut_note_names_only_the_dimension_that_was_cut() {
         }),
     };
     assert_eq!(
-        crate::preview_note(&cut).as_deref(),
+        kg_core::preview_note(&cut).as_deref(),
         Some("Showing the first 2,000 of 2,001 lines.")
     );
     assert_eq!(
-        crate::preview_note(&csv(vec![vec!["a"; 20]; 100], 151, 30)).as_deref(),
+        kg_core::preview_note(&csv(vec![vec!["a"; 20]; 100], 151, 30)).as_deref(),
         Some("Showing the first 100 of 151 rows. Showing the first 20 of 30 columns.")
     );
 }
 
 #[test]
 fn grouped_puts_a_comma_between_thousands() {
-    assert_eq!(crate::grouped(0), "0");
-    assert_eq!(crate::grouped(999), "999");
-    assert_eq!(crate::grouped(16_384), "16,384");
-    assert_eq!(crate::grouped(1_234_567), "1,234,567");
+    assert_eq!(kg_core::grouped(0), "0");
+    assert_eq!(kg_core::grouped(999), "999");
+    assert_eq!(kg_core::grouped(16_384), "16,384");
+    assert_eq!(kg_core::grouped(1_234_567), "1,234,567");
 }
