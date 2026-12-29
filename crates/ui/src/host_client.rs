@@ -15,6 +15,7 @@ use kg_domain::{
     HostProjection, Keymap, Op, OpError, OpResult, PendingInteractionId, PreferenceOp, ProjectId,
     ThreadId, ThreadOp,
 };
+use kg_ui_shared::UiClient;
 use serde_json::Value;
 
 mod events;
@@ -30,8 +31,21 @@ pub struct HostClient {
 
 #[derive(Clone)]
 enum HostLink {
-    InProcess(WorkspaceHandle),
+    InProcess(Rc<InProcessHost>),
     Remote(Rc<RemoteHost>),
+}
+
+struct InProcessHost {
+    workspace: WorkspaceHandle,
+    projection: RefCell<Option<(Arc<WorkspaceSnapshot>, Arc<HostProjection>)>>,
+}
+
+impl std::ops::Deref for InProcessHost {
+    type Target = WorkspaceHandle;
+
+    fn deref(&self) -> &WorkspaceHandle {
+        &self.workspace
+    }
 }
 
 struct RemoteHost {
@@ -40,7 +54,6 @@ struct RemoteHost {
     prefs: RefCell<BTreeMap<String, Value>>,
     terminals: RefCell<HashSet<(ThreadId, Option<u32>)>>,
     threads: RefCell<HashSet<ThreadId>>,
-    workspace: RefCell<Option<(Arc<HostProjection>, Arc<WorkspaceSnapshot>)>>,
 }
 
 impl std::fmt::Debug for HostClient {
@@ -89,7 +102,10 @@ impl HostClient {
         })
         .detach();
         cx.set_global(Self {
-            link: HostLink::InProcess(workspace),
+            link: HostLink::InProcess(Rc::new(InProcessHost {
+                workspace,
+                projection: RefCell::new(None),
+            })),
             events,
         });
     }
@@ -109,7 +125,6 @@ impl HostClient {
                 prefs: RefCell::new(BTreeMap::new()),
                 terminals: RefCell::new(HashSet::new()),
                 threads: RefCell::new(HashSet::new()),
-                workspace: RefCell::new(None),
             })),
             events,
         });
@@ -172,33 +187,45 @@ impl HostClient {
         }
     }
 
+    /// Reads the current host projection.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the in-process workspace is closed.
     #[must_use]
-    pub(crate) fn snapshot(&self, _cx: &App) -> Arc<WorkspaceSnapshot> {
+    pub fn snapshot(&self, _cx: &App) -> Arc<HostProjection> {
         match &self.link {
-            HostLink::InProcess(workspace) => {
-                match workspace.read(|workspace, _| workspace.snapshot()) {
-                    Ok(snapshot) => snapshot,
-                    Err(error) => panic!("workspace closed: {error}"),
-                }
-            }
-            HostLink::Remote(remote) => {
-                let host = remote.client.snapshot();
-                if let Some((cached_host, snapshot)) = remote.workspace.borrow().as_ref()
-                    && Arc::ptr_eq(cached_host, &host)
+            HostLink::InProcess(host) => {
+                let snapshot = host
+                    .workspace
+                    .read(|workspace, _| workspace.snapshot())
+                    .unwrap_or_else(|error| panic!("workspace closed: {error}"));
+                if let Some((cached, projection)) = host.projection.borrow().as_ref()
+                    && Arc::ptr_eq(cached, &snapshot)
                 {
-                    return Arc::clone(snapshot);
+                    return Arc::clone(projection);
                 }
-                let snapshot = Arc::new(WorkspaceSnapshot {
-                    generation: host.generation,
-                    projects: host.projects.clone(),
-                    environments: host.environments.clone(),
-                    threads: host.threads.clone(),
-                    sections: host.sections.clone(),
-                    saved_programs: host.saved_programs.clone(),
-                });
-                *remote.workspace.borrow_mut() = Some((Arc::clone(&host), Arc::clone(&snapshot)));
-                snapshot
+                let projection = host
+                    .workspace
+                    .read(|workspace, _| HostProjection {
+                        generation: snapshot.generation,
+                        projects: snapshot.projects.clone(),
+                        environments: snapshot.environments.clone(),
+                        threads: snapshot.threads.clone(),
+                        sections: snapshot.sections.clone(),
+                        saved_programs: snapshot.saved_programs.clone(),
+                        thread_runtimes: workspace.thread_runtimes(),
+                        queued: workspace.queued_messages(),
+                        pending_interactions: workspace.thread_pending_interactions(),
+                        standalone_approvals: workspace.standalone_pending_approvals(),
+                        pending: Vec::new(),
+                    })
+                    .unwrap_or_else(|error| panic!("workspace closed: {error}"));
+                let projection = Arc::new(projection);
+                *host.projection.borrow_mut() = Some((snapshot, Arc::clone(&projection)));
+                projection
             }
+            HostLink::Remote(remote) => remote.client.snapshot(),
         }
     }
 
@@ -397,6 +424,15 @@ impl HostClient {
             .is_err()
         {
             remote.threads.borrow_mut().remove(thread_id);
+        }
+    }
+
+    pub(crate) fn unwatch_thread(&self, thread_id: &ThreadId) {
+        let HostLink::Remote(remote) = &self.link else {
+            return;
+        };
+        if remote.threads.borrow_mut().remove(thread_id) {
+            let _ = remote.client.unsubscribe_thread(thread_id.clone());
         }
     }
 
@@ -680,6 +716,32 @@ impl HostClient {
                 .flatten(),
             HostLink::Remote(_) => None,
         }
+    }
+}
+
+impl UiClient for HostClient {
+    fn snapshot(&self, cx: &App) -> Arc<HostProjection> {
+        HostClient::snapshot(self, cx)
+    }
+
+    fn dispatch(&self, op: Op, cx: &mut App) -> Task<Result<OpResult, OpError>> {
+        HostClient::dispatch(self, op, cx)
+    }
+
+    fn grid(&self, thread: &ThreadId, terminal: Option<u32>, cx: &App) -> Option<Arc<Grid>> {
+        HostClient::grid(self, thread, terminal, cx)
+    }
+
+    fn is_remote(&self) -> bool {
+        HostClient::is_remote(self)
+    }
+
+    fn watch_thread(&self, thread: &ThreadId) {
+        HostClient::watch_thread(self, thread);
+    }
+
+    fn unwatch_thread(&self, thread: &ThreadId) {
+        HostClient::unwatch_thread(self, thread);
     }
 }
 

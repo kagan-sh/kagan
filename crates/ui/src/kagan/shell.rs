@@ -157,7 +157,7 @@ impl Kagan {
         let left = if self.panes.left {
             spine
         } else if cfg!(target_os = "macos") {
-            design::fixed::TRAFFIC_LIGHT_INSET + reserved
+            crate::theme::TRAFFIC_LIGHT_INSET + reserved
         } else {
             inset + reserved
         };
@@ -201,7 +201,7 @@ impl Kagan {
             .top(px(if full { 0. } else { design::fixed::PAGE_INSET }))
             .h(px(design::fixed::HEADER_HEIGHT))
             .pl(px(if cfg!(target_os = "macos") {
-                design::fixed::TRAFFIC_LIGHT_INSET
+                crate::theme::TRAFFIC_LIGHT_INSET
             } else {
                 design::fixed::PAGE_INSET + space(SpaceStep::Md, cx)
             }))

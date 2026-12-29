@@ -13,5 +13,8 @@ pub mod details;
 pub mod terminal;
 pub mod theme;
 pub mod thread_list;
+pub mod ui_client;
 pub mod ui_observe;
 pub mod ui_registry;
+
+pub use ui_client::UiClient;

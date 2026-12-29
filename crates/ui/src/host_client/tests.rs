@@ -75,7 +75,44 @@ fn in_process_client_installs_as_global_and_caches_snapshots(cx: &mut TestAppCon
     let second = cx.update(|cx| HostClient::global(cx).snapshot(cx));
     let direct = cx.update(|cx| Workspace::global(cx).read(cx).snapshot(cx));
     assert!(Arc::ptr_eq(&first, &second));
-    assert!(Arc::ptr_eq(&first, &direct));
+    assert_eq!(first.generation, direct.generation);
+    assert_eq!(first.projects, direct.projects);
+    assert_eq!(first.environments, direct.environments);
+    assert_eq!(first.threads, direct.threads);
+    assert_eq!(first.sections, direct.sections);
+    assert_eq!(first.saved_programs, direct.saved_programs);
+}
+
+#[gpui::test]
+fn client_trait_uses_the_same_seam_for_snapshot_dispatch_grid_and_subscriptions(
+    cx: &mut TestAppContext,
+) {
+    let _data = crate::tests::kagan::theme_only(cx);
+    let client = cx.update(|cx| HostClient::global(cx));
+    let trait_snapshot = cx.update(|cx| kg_ui_shared::UiClient::snapshot(&client, cx));
+    let direct = cx.update(|cx| client.snapshot(cx));
+    assert!(Arc::ptr_eq(&trait_snapshot, &direct));
+    assert!(!kg_ui_shared::UiClient::is_remote(&client));
+    let missing = ThreadId("thr_missing".into());
+    client.watch_thread(&missing);
+    client.unwatch_thread(&missing);
+    assert!(
+        cx.update(|cx| kg_ui_shared::UiClient::grid(&client, &missing, None, cx))
+            .is_none()
+    );
+    let task = cx.update(|cx| {
+        kg_ui_shared::UiClient::dispatch(
+            &client,
+            Op::Preference(PreferenceOp::Get {
+                key: prefs::DENSITY.into(),
+            }),
+            cx,
+        )
+    });
+    let OpResult::Setting(value) = cx.foreground_executor().block_test(task).unwrap() else {
+        panic!("setting");
+    };
+    assert_eq!(value, json!(null));
 }
 
 #[gpui::test]

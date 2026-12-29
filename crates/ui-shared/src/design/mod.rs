@@ -71,6 +71,7 @@ pub mod geometry;
 pub mod icon_button;
 pub mod kbd;
 pub mod keycap;
+pub mod layout;
 pub mod modal;
 pub mod motion;
 pub mod note;
@@ -100,6 +101,9 @@ pub fn display_serif(cx: &gpui::App) -> gpui::Div {
 pub use icon_button::IconButton;
 pub use kbd::Kbd;
 pub use keycap::{Keycap, Ring, keycaps};
+pub use layout::{
+    COMPACT_MAX_WIDTH, KeyboardInset, LayoutClass, PointerMode, REGULAR_MIN_WIDTH, SafeArea,
+};
 pub use page::{Empty, PageClose, PageHeader};
 pub use port::scroll_port;
 pub use row::Row;

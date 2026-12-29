@@ -263,8 +263,8 @@ pub(crate) fn window_options(cx: &mut App) -> WindowOptions {
                 title: Some(TITLE.into()),
                 appears_transparent: true,
                 traffic_light_position: Some(gpui::point(
-                    px(crate::design::geometry::shell::TRAFFIC_LIGHT_X),
-                    px(crate::design::geometry::shell::TRAFFIC_LIGHT_Y),
+                    px(crate::theme::TRAFFIC_LIGHT_X),
+                    px(crate::theme::TRAFFIC_LIGHT_Y),
                 )),
             }),
             window_min_size: Some(size(
@@ -293,7 +293,7 @@ mod tests {
         let y = f32::from(pos.y);
         let strip_top = crate::design::fixed::PAGE_INSET;
         let strip_bottom = strip_top + crate::design::fixed::HEADER_HEIGHT;
-        assert!(x >= 12. && x + 54. < crate::design::fixed::TRAFFIC_LIGHT_INSET);
+        assert!(x >= 12. && x + 54. < crate::theme::TRAFFIC_LIGHT_INSET);
         assert!(y > strip_top && y + 12. < strip_bottom);
     }
 }

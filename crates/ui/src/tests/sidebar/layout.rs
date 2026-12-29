@@ -249,7 +249,7 @@ fn the_list_door_stays_at_the_windows_left_edge(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let shown = f32::from(bounds_of(cx, window, "left-sidebar-toggle").origin.x);
     if cfg!(target_os = "macos") {
-        assert!(shown >= crate::design::fixed::TRAFFIC_LIGHT_INSET);
+        assert!(shown >= crate::theme::TRAFFIC_LIGHT_INSET);
     }
     click(cx, window, "left-sidebar-toggle");
     let hidden = f32::from(bounds_of(cx, window, "left-sidebar-toggle").origin.x);
@@ -1298,7 +1298,7 @@ fn hiding_the_list_starts_the_header_clear_of_the_traffic_lights(cx: &mut TestAp
     click(cx, window, &format!("thread-{}", id.0));
     cx.simulate_keystrokes(window, &chord("ToggleSidebar"));
     cx.run_until_parked();
-    let clear = crate::design::fixed::TRAFFIC_LIGHT_INSET;
+    let clear = crate::theme::TRAFFIC_LIGHT_INSET;
     for name in ["left-sidebar-toggle", "thread-heading", "thread-title"] {
         let bounds = bounds_of(cx, window, name);
         assert!(
@@ -3248,7 +3248,7 @@ fn assert_page_below_the_strip(cx: &mut TestAppContext, window: AnyWindowHandle)
     {
         let toggle = bounds_of(cx, window, "left-sidebar-toggle");
         assert!(
-            toggle.origin.x.as_f32() >= crate::design::fixed::TRAFFIC_LIGHT_INSET,
+            toggle.origin.x.as_f32() >= crate::theme::TRAFFIC_LIGHT_INSET,
             "the door starts at {} under the window's own buttons",
             toggle.origin.x.as_f32()
         );

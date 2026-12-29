@@ -284,7 +284,7 @@ fn right_pad(kagan: &Kagan, cx: &App) -> f32 {
 
 fn leading_inset(kagan: &Kagan) -> f32 {
     if cfg!(target_os = "macos") && kagan.full_screen() {
-        fixed::TRAFFIC_LIGHT_INSET
+        crate::theme::TRAFFIC_LIGHT_INSET
     } else {
         0.
     }
