@@ -145,8 +145,8 @@ pub(crate) fn options(cx: &mut App) -> WindowOptions {
                 title: Some("About kagan".into()),
                 appears_transparent: cfg!(target_os = "macos"),
                 traffic_light_position: Some(point(
-                    px(crate::design::geometry::shell::ABOUT_TRAFFIC_LIGHT_INSET),
-                    px(crate::design::geometry::shell::ABOUT_TRAFFIC_LIGHT_INSET),
+                    px(crate::theme::ABOUT_TRAFFIC_LIGHT_INSET),
+                    px(crate::theme::ABOUT_TRAFFIC_LIGHT_INSET),
                 )),
             }),
             is_resizable: false,

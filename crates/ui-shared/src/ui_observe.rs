@@ -1,17 +1,22 @@
-use std::{
-    cell::RefCell,
-    collections::{HashMap, VecDeque},
-    rc::{Rc, Weak},
-};
+use std::cell::RefCell;
+#[cfg(any(feature = "desktop", test))]
+use std::collections::HashMap;
+use std::collections::VecDeque;
+use std::rc::Rc;
+#[cfg(any(feature = "desktop", test))]
+use std::rc::Weak;
 
 use gpui::{
     App, Bounds, Element, ElementId, FocusHandle, GlobalElementId, Hitbox, InspectorElementId,
     InteractiveElement, IntoElement, LayoutId, Pixels, Window,
 };
 
-use crate::ui_registry::{Facts, Observed, WindowKey, window_key};
+use crate::ui_registry::{Facts, Observed};
+#[cfg(any(feature = "desktop", test))]
+use crate::ui_registry::{WindowKey, window_key};
 
 type Observations = Rc<RefCell<VecDeque<LocalObservation>>>;
+#[cfg(any(feature = "desktop", test))]
 type ActiveFrame = Weak<RefCell<VecDeque<LocalObservation>>>;
 
 #[derive(Clone)]
@@ -53,6 +58,7 @@ impl FrameBounds {
         Rc::ptr_eq(&self.0, &other.0)
     }
 
+    #[cfg(any(feature = "desktop", test))]
     fn downgrade(&self) -> ActiveFrame {
         Rc::downgrade(&self.0)
     }
@@ -104,15 +110,18 @@ impl FrameBounds {
     }
 }
 
+#[cfg(any(feature = "desktop", test))]
 thread_local! {
     static ACTIVE_FRAMES: RefCell<HashMap<WindowKey, ActiveFrame>> = RefCell::new(HashMap::new());
 }
 
+#[cfg(any(feature = "desktop", test))]
 struct FrameGuard {
     window: WindowKey,
     previous: Option<FrameBounds>,
 }
 
+#[cfg(any(feature = "desktop", test))]
 impl Drop for FrameGuard {
     fn drop(&mut self) {
         ACTIVE_FRAMES.with(|slot| {
@@ -129,6 +138,7 @@ impl Drop for FrameGuard {
     }
 }
 
+#[cfg(any(feature = "desktop", test))]
 fn frame_guard(window: &Window, bounds: &FrameBounds) -> FrameGuard {
     let window = window_key(window);
     let previous = ACTIVE_FRAMES.with(|slot| {
@@ -142,12 +152,16 @@ fn frame_guard(window: &Window, bounds: &FrameBounds) -> FrameGuard {
 
 pub struct FrameScope<E> {
     inner: E,
+    #[cfg(any(feature = "desktop", test))]
     bounds: FrameBounds,
 }
 
 pub fn frame_scope<E: IntoElement>(element: E, bounds: &FrameBounds) -> FrameScope<E::Element> {
+    #[cfg(not(any(feature = "desktop", test)))]
+    let _ = bounds;
     FrameScope {
         inner: element.into_element(),
+        #[cfg(any(feature = "desktop", test))]
         bounds: bounds.clone(),
     }
 }
@@ -183,6 +197,7 @@ impl<E: Element> Element for FrameScope<E> {
         window: &mut Window,
         cx: &mut App,
     ) -> Self::PrepaintState {
+        #[cfg(any(feature = "desktop", test))]
         let _guard = frame_guard(window, &self.bounds);
         self.inner
             .prepaint(id, inspector_id, bounds, request_layout, window, cx)
@@ -210,6 +225,7 @@ impl<E: Element> Element for FrameScope<E> {
     }
 }
 
+#[cfg(any(feature = "desktop", test))]
 pub fn active_frame(window: &Window) -> Option<FrameBounds> {
     let key = window_key(window);
     ACTIVE_FRAMES.with(|slot| {

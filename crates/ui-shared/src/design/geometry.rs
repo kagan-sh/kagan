@@ -135,9 +135,6 @@ pub mod shell {
     pub const FAILED_HEIGHT: f32 = 240.;
     /// The corner of kagan-app-icon.svg: rx 229 on a 1024 side.
     pub const ABOUT_ICON_RADIUS: f32 = 229. / 1024.;
-    pub const ABOUT_TRAFFIC_LIGHT_INSET: f32 = 9.;
-    pub const TRAFFIC_LIGHT_X: f32 = 16.;
-    pub const TRAFFIC_LIGHT_Y: f32 = 20.;
     pub const ABOUT_LINKS_MT: f32 = 20.;
     pub const TERMINAL_LINE_HEIGHT: f32 = 1.3;
 }
