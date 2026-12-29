@@ -1,7 +1,14 @@
+use crate::design::choice::ChoiceExt as _;
+use crate::design::popover::PopoverTrigger;
+use crate::design::{self, SpaceStep, control_height, geometry::composer as geo, radius, space};
 use crate::kagan::actions::CHAT_MENU;
 use crate::kagan::chat::mode_switch::{PendingModeSwitch, QueuedModeSwitch, choose_mode};
 use crate::kagan::chat::thread_option::{Ends, current, describe, icon, switch, value_line};
 use crate::kagan::chat::view::{ActivePopover, ChatView, ComposerMenu, PickComposerRow};
+use crate::kagan::controls::reported;
+use crate::theme::TypeScale as _;
+use crate::ui_observe::UiObserveExt as _;
+use crate::ui_registry::Facts;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, AnyElement, App, ClickEvent, Context, ElementId, FocusHandle, InteractiveElement as _,
@@ -15,17 +22,8 @@ use kg_kit::component::scroll::ScrollableElement as _;
 use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{Icon, Sizable as _, h_flex};
 use kg_kit::icons::IconName;
-
-use crate::design::choice::ChoiceExt as _;
-use crate::design::popover::PopoverTrigger;
-use crate::design::{self, SpaceStep, control_height, geometry::composer as geo, radius, space};
-use crate::kagan::chat::chip::interactive_chip;
-use crate::kagan::chat::composer::state::Shown;
-use crate::kagan::controls::reported;
-use crate::theme::TypeScale as _;
-use crate::ui_observe::UiObserveExt as _;
-use crate::ui_registry::Facts;
-
+use kg_ui_shared::chat::chip::interactive_chip;
+use kg_ui_shared::chat::composer::Shown;
 // Mode keeps its visibility while a long model chip gives way.
 pub(super) fn controls(
     view: &ChatView,
@@ -77,7 +75,6 @@ pub(super) fn controls(
     }
     controls
 }
-
 fn mode_chip(chip: gpui::Stateful<gpui::Div>, cx: &App) -> gpui::Stateful<gpui::Div> {
     chip.h(px(control_height(cx)))
         .min_w_0()
@@ -88,7 +85,6 @@ fn mode_chip(chip: gpui::Stateful<gpui::Div>, cx: &App) -> gpui::Stateful<gpui::
         .rounded(px(radius(cx)))
         .type_caption(cx)
 }
-
 fn value_chip(
     option: &ThreadOption,
     current: &ThreadOptionValue,
@@ -173,7 +169,6 @@ fn value_chip(
     .max_w(px(geo::MODE_MAX))
     .into_any_element()
 }
-
 fn mode_opener(
     option: &ThreadOption,
     button: impl IntoElement + 'static,
@@ -232,7 +227,6 @@ fn mode_opener(
                 }),
         )
 }
-
 fn mode_row(
     option: &ThreadOption,
     value: &ThreadOptionValue,
@@ -308,7 +302,6 @@ fn mode_row(
     )
     .into_any_element()
 }
-
 fn mode_divider(option: &ThreadOption, cx: &App) -> AnyElement {
     div()
         .id(ElementId::Name(
@@ -321,7 +314,6 @@ fn mode_divider(option: &ThreadOption, cx: &App) -> AnyElement {
         .child(design::hairline(cx))
         .into_any_element()
 }
-
 fn mode_menu(
     option: &ThreadOption,
     weak: &WeakEntity<ChatView>,
@@ -407,12 +399,10 @@ fn mode_menu(
     .ui_container()
     .into_any_element()
 }
-
 enum Click<'a> {
     Send(&'a ThreadOptionValue),
     Confirm(&'a ThreadOptionValue),
 }
-
 fn clicked<'a>(option: &ThreadOption, live: bool, ends: &Ends<'a>) -> Click<'a> {
     if live {
         Click::Send(ends.off)
@@ -422,11 +412,9 @@ fn clicked<'a>(option: &ThreadOption, live: bool, ends: &Ends<'a>) -> Click<'a> 
         Click::Send(ends.on)
     }
 }
-
 fn asks_first(option: &ThreadOption, on: &ThreadOptionValue) -> bool {
     option.is_mode() && ModeRisk::of(&on.value, &on.name)
 }
-
 fn switch_text(
     option: &ThreadOption,
     current: &ThreadOptionValue,
@@ -436,7 +424,6 @@ fn switch_text(
     let hint = if live { "Turn it off." } else { "Turn it on." };
     (label, format!("{}. {hint}", describe(option, current)))
 }
-
 fn switch_chip(
     option: &ThreadOption,
     current: &ThreadOptionValue,
@@ -519,7 +506,6 @@ fn switch_chip(
     .max_w(px(geo::MODE_MAX))
     .into_any_element()
 }
-
 fn pick_mode(
     weak: &WeakEntity<ChatView>,
     option: &ThreadOption,
@@ -546,7 +532,6 @@ fn pick_mode(
         cx,
     );
 }
-
 #[cfg(test)]
 #[path = "mode_test.rs"]
 mod tests;

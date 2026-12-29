@@ -5,7 +5,6 @@ use crate::kagan::controls::{MenuKey, bound_strokes, menu_item_with_keys};
 use gpui::{App, ClipboardItem, SharedString, WeakEntity, Window};
 use kg_domain::Role;
 use kg_kit::component::menu::{PopupMenu, PopupMenuItem};
-
 #[derive(Clone)]
 pub(in crate::kagan::chat) struct Menu {
     pub(super) chat: WeakEntity<ChatView>,
@@ -14,7 +13,6 @@ pub(in crate::kagan::chat) struct Menu {
     pub(super) edit: bool,
     pub(super) cont: bool,
 }
-
 impl Menu {
     pub(in crate::kagan::chat) fn of(
         this: &ChatView,
@@ -32,7 +30,6 @@ impl Menu {
             cont: role == Role::Agent && this.can_continue_here(seq, cx),
         }
     }
-
     pub(in crate::kagan::chat) fn none(
         chat: WeakEntity<ChatView>,
         seq: u64,
@@ -46,7 +43,6 @@ impl Menu {
             cont: false,
         }
     }
-
     pub(super) fn build(self, menu: PopupMenu, _window: &mut Window, cx: &mut App) -> PopupMenu {
         let height = crate::theme::row_height(cx);
         let gap = space(SpaceStep::Lg, cx);

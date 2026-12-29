@@ -14,8 +14,8 @@ crate script 3343
 crate store 3405
 crate terminal 3800
 crate test-macro 123
-crate ui 79613
-crate ui-shared 10203
+crate ui 75865
+crate ui-shared 13645
 crate webview 7396
 max_impl Kagan 57
 max_impl ChatView 18

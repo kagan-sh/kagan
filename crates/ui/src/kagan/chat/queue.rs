@@ -1,3 +1,10 @@
+use crate::design::note::ComposerNote;
+use crate::design::{IconButton, SpaceStep, space};
+use crate::kagan::chat::view::{ChatView, Editing};
+use crate::kagan::controls::control;
+use crate::theme::{TypeScale as _, row_height};
+use crate::ui_observe::UiObserveExt as _;
+use crate::ui_registry::Facts;
 use gpui::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
@@ -7,17 +14,7 @@ use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use kg_kit::icons::IconName;
-
-use crate::design::note::ComposerNote;
-use crate::design::{IconButton, SpaceStep, space};
-use crate::kagan::chat::view::{ChatView, Editing};
-use crate::kagan::controls::control;
-use crate::theme::{TypeScale as _, row_height};
-use crate::ui_observe::UiObserveExt as _;
-use crate::ui_registry::Facts;
-
 const STEER: &str = "Steer now: cancel the reply and send this next";
-
 pub(super) fn rows(view: &ChatView, cx: &mut Context<ChatView>) -> Option<AnyElement> {
     let held: Vec<QueuedMessage> = crate::HostClient::global(cx).queued(&view.thread, cx);
     // An archived thread takes no send, so a row over its box would offer nothing that works.
@@ -46,7 +43,6 @@ pub(super) fn rows(view: &ChatView, cx: &mut Context<ChatView>) -> Option<AnyEle
     }
     Some(list.into_any_element())
 }
-
 fn line(row: &QueuedMessage, cx: &mut Context<ChatView>) -> AnyElement {
     let summary = if row.text.trim().is_empty() {
         row.attachments
@@ -55,7 +51,7 @@ fn line(row: &QueuedMessage, cx: &mut Context<ChatView>) -> AnyElement {
             .collect::<Vec<_>>()
             .join(", ")
     } else {
-        super::kind::one_line(&row.text)
+        kg_ui_shared::chat::kind::one_line(&row.text)
     };
     let text: SharedString = summary.into();
     let full: SharedString = if row.attachments.is_empty() {
@@ -122,7 +118,6 @@ fn line(row: &QueuedMessage, cx: &mut Context<ChatView>) -> AnyElement {
         ))
         .into_any_element()
 }
-
 fn action(
     id: &str,
     label: &'static str,
@@ -139,18 +134,15 @@ fn action(
     )
     .into_any_element()
 }
-
 fn named(id: &str) -> ElementId {
     ElementId::Name(id.to_owned().into())
 }
-
 impl ChatView {
     fn settled(&mut self, result: Result<kg_domain::OpResult, kg_domain::OpError>) {
         self.notice = result
             .err()
             .map(|error| ComposerNote::failed(format!("{error}")));
     }
-
     // The draft leaves the box and becomes the first waiting message: the reply is cancelled, and
     // this is what the agent gets next.
     pub(super) fn steer_draft(
@@ -185,7 +177,6 @@ impl ChatView {
             },
         );
     }
-
     fn steer_queued(&mut self, message: u64, window: &mut Window, cx: &mut Context<Self>) {
         self.run(
             Op::Thread(ThreadOp::Steer {
@@ -199,7 +190,6 @@ impl ChatView {
             |this, result, _, _| this.settled(result),
         );
     }
-
     fn delete_queued(&mut self, message: u64, window: &mut Window, cx: &mut Context<Self>) {
         self.run(
             Op::Thread(ThreadOp::Unqueue {

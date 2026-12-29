@@ -4,17 +4,14 @@ use kg_domain::{
     EVENTS_PAGE, EVENTS_PAGE_MAX, Event, EventKind, Op, OpError, OpResult, Order, Role,
     ThreadCommand, ThreadId, ThreadOp, ThreadOption,
 };
+use kg_ui_shared::chat::part::{Boundary, Fold, Transcript};
 use std::{ops::Range, time::Duration};
-
-use super::part::{Boundary, Fold, Transcript};
-
 fn turn_split(events: &[Event]) -> usize {
     events
         .iter()
         .position(|event| matches!(event.kind, EventKind::TurnStarted))
         .unwrap_or(events.len())
 }
-
 fn boundary_prefix(
     events: &[Event],
     fallback: Option<Boundary>,
@@ -35,23 +32,19 @@ fn boundary_prefix(
     };
     (prefix.to_vec(), boundary_rows, boundary_after)
 }
-
 const STREAM_FRAME: Duration = Duration::from_millis(16);
-
 fn merge_dirty(left: Option<Range<usize>>, right: Range<usize>) -> Range<usize> {
     match left {
         Some(left) => left.start.min(right.start)..left.end.max(right.end),
         None => right,
     }
 }
-
 struct Page {
     events: Vec<Event>,
     above: Above,
     options: Option<(u64, Vec<ThreadOption>)>,
     commands: Option<(u64, Vec<ThreadCommand>)>,
 }
-
 impl ChatView {
     pub(super) fn load(&mut self, cx: &mut Context<Self>) {
         let read = read_page(&self.thread, None, cx);
@@ -80,7 +73,6 @@ impl ChatView {
             });
         }));
     }
-
     fn record_history(&mut self, events: &[Event]) {
         self.oldest_seq = events.first().map(|event| event.seq);
         self.oldest_boundary = events.first().and_then(Boundary::of);
@@ -94,7 +86,6 @@ impl ChatView {
         self.boundary_rows = boundary_rows;
         self.boundary_after = boundary_after;
     }
-
     pub(super) fn older_page(&mut self, cx: &mut Context<Self>) {
         let Some(first) = self.oldest_seq else {
             return;
@@ -135,7 +126,6 @@ impl ChatView {
             });
         }));
     }
-
     fn prepend_page(
         &mut self,
         events: &[Event],
@@ -155,7 +145,6 @@ impl ChatView {
         self.splice_scroller(0..0, added, held, anchor, cx);
         self.sync(cx);
     }
-
     fn replace_boundary_page(
         &mut self,
         events: Vec<Event>,
@@ -180,7 +169,6 @@ impl ChatView {
         self.splice_scroller(0..removed, added, held, anchor, cx);
         self.sync(cx);
     }
-
     fn splice_scroller(
         &mut self,
         old: Range<usize>,
@@ -212,7 +200,6 @@ impl ChatView {
             }
         });
     }
-
     pub(super) fn older_waits(&self) -> bool {
         matches!(
             self.pages,
@@ -221,7 +208,6 @@ impl ChatView {
             }
         )
     }
-
     pub(super) fn page_problem(&self) -> Option<&'static str> {
         match self.pages {
             Pages::Unread => Some("Could not read this chat's log. Open the thread again to try."),
@@ -234,7 +220,6 @@ impl ChatView {
             } => None,
         }
     }
-
     pub(super) fn older_at_top(&mut self, cx: &mut Context<Self>) {
         if self.older_task.is_some() || !self.older_waits() {
             return;
@@ -244,7 +229,6 @@ impl ChatView {
         }
         self.older_page(cx);
     }
-
     fn is_stream(event: &Event) -> bool {
         matches!(
             &event.kind,
@@ -254,7 +238,6 @@ impl ChatView {
             } | EventKind::Thought { .. }
         )
     }
-
     fn schedule_stream(&mut self, cx: &mut Context<Self>) {
         if self.stream_task.is_some() {
             return;
@@ -264,7 +247,6 @@ impl ChatView {
             _ = this.update(cx, ChatView::flush_stream);
         }));
     }
-
     fn flush_stream(&mut self, cx: &mut Context<Self>) {
         let Some(dirty) = self.drain_stream(cx) else {
             return;
@@ -275,7 +257,6 @@ impl ChatView {
         };
         self.finish_fold(Some(dirty), cx);
     }
-
     fn drain_stream(&mut self, cx: &mut Context<Self>) -> Option<Range<usize>> {
         self.stream_task = None;
         let events = std::mem::take(&mut self.stream);
@@ -287,7 +268,6 @@ impl ChatView {
         }
         dirty
     }
-
     fn apply_event(&mut self, event: &Event, cx: &mut Context<Self>) -> Option<Range<usize>> {
         if self.oldest_seq.is_none() {
             self.oldest_seq = Some(event.seq);
@@ -308,7 +288,6 @@ impl ChatView {
         }
         dirty
     }
-
     fn finish_fold(&mut self, dirty: Option<Range<usize>>, cx: &mut Context<Self>) {
         self.sync(cx);
         let Some(range) = dirty else {
@@ -329,7 +308,6 @@ impl ChatView {
             self.frame.scroller_quiet = quiet;
         }
     }
-
     pub(super) fn absorb(&mut self, event: &Event, cx: &mut Context<Self>) {
         if event.thread_id == self.thread && matches!(event.kind, EventKind::Rewound { .. }) {
             self.pending.clear();
@@ -371,7 +349,6 @@ impl ChatView {
         self.finish_fold(dirty, cx);
     }
 }
-
 #[derive(Clone, Copy)]
 struct Log {
     after: Option<u64>,
@@ -380,7 +357,6 @@ struct Log {
     order: Order,
     kind: Option<&'static str>,
 }
-
 fn read_page(
     thread: &ThreadId,
     before: Option<u64>,
@@ -470,7 +446,6 @@ fn read_page(
         })
     })
 }
-
 fn read_offered(
     thread: &ThreadId,
     kind: &'static str,
@@ -488,21 +463,18 @@ fn read_offered(
         cx,
     )
 }
-
 fn latest_options(events: Vec<Event>) -> Option<(u64, Vec<ThreadOption>)> {
     events.into_iter().find_map(|event| match event.kind {
         EventKind::Options { options } => Some((event.seq, options)),
         _ => None,
     })
 }
-
 fn latest_commands(events: Vec<Event>) -> Option<(u64, Vec<ThreadCommand>)> {
     events.into_iter().find_map(|event| match event.kind {
         EventKind::Commands { commands } => Some((event.seq, commands)),
         _ => None,
     })
 }
-
 fn turn_start(
     thread: &ThreadId,
     before: u64,
@@ -521,7 +493,6 @@ fn turn_start(
     );
     cx.spawn(async move |_| Ok(events_of(read.await)?.first().map(|event| event.seq)))
 }
-
 fn read_log(thread: &ThreadId, log: Log, cx: &mut App) -> gpui::Task<Result<OpResult, OpError>> {
     crate::kagan::dispatch::send(
         Op::Thread(ThreadOp::Events {
@@ -536,7 +507,6 @@ fn read_log(thread: &ThreadId, log: Log, cx: &mut App) -> gpui::Task<Result<OpRe
         cx,
     )
 }
-
 fn events_of(result: Result<OpResult, OpError>) -> Result<Vec<Event>, OpError> {
     match result? {
         OpResult::Events(events) => Ok(events),

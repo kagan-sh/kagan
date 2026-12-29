@@ -1,8 +1,15 @@
+use super::{
+    AddComment, CONTEXT, CloseReview, ExtendNextLine, ExtendPrevLine, FindInDiff, NextChange,
+    NextFile, NextLine, NextMatch, PrevChange, PrevFile, PrevLine, PrevMatch, SendReview,
+    ToggleSplit, ToggleViewed, ToggleWrap, change_position,
+};
 use crate::design::{IconButton, SpaceStep, fixed, space};
 use crate::kagan::actions::NAV_CONTEXT;
+use crate::kagan::review::model::{Pane, Review};
 use crate::kagan::{Kagan, dispatch};
 use crate::theme::TypeScale as _;
-
+use crate::ui_observe::UiObserveExt as _;
+use crate::ui_registry::Facts;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ListHorizontalSizingBehavior,
@@ -12,16 +19,7 @@ use gpui::{
 use kg_domain::Op;
 use kg_kit::component::input::{Copy, Input, SelectAll};
 use kg_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
-
-use super::{
-    AddComment, CONTEXT, CloseReview, ExtendNextLine, ExtendPrevLine, FindInDiff, NextChange,
-    NextFile, NextLine, NextMatch, PrevChange, PrevFile, PrevLine, PrevMatch, SendReview,
-    ToggleSplit, ToggleViewed, ToggleWrap, change_position,
-};
-use crate::kagan::review::model::{Pane, Review};
-use crate::kagan::review::rows::ReviewRow;
-use crate::ui_observe::UiObserveExt as _;
-use crate::ui_registry::Facts;
+use kg_ui_shared::review::rows::ReviewRow;
 impl Kagan {
     pub(in crate::kagan) fn render_review(
         &self,
@@ -120,7 +118,6 @@ impl Kagan {
             .child(self.review_comments(cx))
             .into_any_element()
     }
-
     // A selected review copies the patch it shows, and the copy takes the highlight with it.
     fn copy_shown(&mut self, cx: &mut Context<Self>) {
         let Some(shown) = self
@@ -137,7 +134,6 @@ impl Kagan {
         }
         cx.notify();
     }
-
     fn review_keys(review: &Review, body: AnyElement) -> AnyElement {
         div()
             .id("review-keys")
@@ -152,7 +148,6 @@ impl Kagan {
             .child(body)
             .into_any_element()
     }
-
     fn review_file_column(
         &self,
         review: &Review,
@@ -206,7 +201,6 @@ impl Kagan {
             .child(Self::review_keys(review, body))
             .into_any_element()
     }
-
     fn review_position(position: String, cx: &mut Context<Self>) -> AnyElement {
         div()
             .id("review-position")
@@ -222,7 +216,6 @@ impl Kagan {
             .child(position)
             .into_any_element()
     }
-
     pub(super) fn review_pane_toggle(review: &Review, cx: &mut Context<Self>) -> AnyElement {
         let label = if review.pane == Pane::Files {
             "Show file"
@@ -251,7 +244,6 @@ impl Kagan {
         )
         .into_any_element()
     }
-
     fn review_body(&self, review: &Review, cx: &mut Context<Self>) -> AnyElement {
         if let Some(notice) = &review.notice {
             return div()
@@ -336,7 +328,6 @@ impl Kagan {
             )
             .into_any_element()
     }
-
     pub(super) fn review_virtual_rows(&self, cx: &App) -> bool {
         let Some(review) = self.screen.review() else {
             return false;

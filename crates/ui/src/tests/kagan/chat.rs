@@ -6097,7 +6097,7 @@ fn assert_row_truncates_title_tightly(cx: &mut TestAppContext, density: &str, lo
         "{density} density keeps the title clear of the state word ({} > {available})",
         painted.size.width.as_f32()
     );
-    let longer = crate::kagan::chat::cut(command, title.chars().count() + 1);
+    let longer = kg_ui_shared::chat::kind::cut(command, title.chars().count() + 1);
     let longer_width = mono_width(cx, window, &longer);
     assert!(
         longer_width > available,

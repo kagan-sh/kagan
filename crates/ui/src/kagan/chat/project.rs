@@ -1,4 +1,12 @@
+use crate::design::popover::PopoverTrigger;
+use crate::design::{self, SpaceStep, geometry::composer as geo, space};
+use crate::kagan::actions::AddProject;
 use crate::kagan::chat::view::{ActivePopover, ChatRequest, ChatView};
+use crate::kagan::controls::reported;
+use crate::kagan::project_picker;
+use crate::theme::TypeScale as _;
+use crate::ui_observe::UiObserveExt as _;
+use crate::ui_registry::Facts;
 use gpui::{
     Anchor, AnyElement, App, Context, Focusable as _, InteractiveElement as _, IntoElement,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,
@@ -9,17 +17,7 @@ use kg_kit::component::popover::Popover;
 use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{Icon, Sizable as _, h_flex};
 use kg_kit::icons::IconName;
-
-use crate::design::popover::PopoverTrigger;
-use crate::design::{self, SpaceStep, geometry::composer as geo, space};
-use crate::kagan::actions::AddProject;
-use crate::kagan::chat::chip::interactive_chip;
-use crate::kagan::controls::reported;
-use crate::kagan::project_picker;
-use crate::theme::TypeScale as _;
-use crate::ui_observe::UiObserveExt as _;
-use crate::ui_registry::Facts;
-
+use kg_ui_shared::chat::chip::interactive_chip;
 pub(super) fn chip(
     view: &mut ChatView,
     window: &mut Window,
@@ -55,7 +53,6 @@ pub(super) fn chip(
     }
     Some(open_chip(view, &name, &tip, icon, label, window, cx))
 }
-
 fn chip_contents(icon: IconName, name: &str, cx: &App) -> [AnyElement; 3] {
     let muted = cx.theme().muted_foreground;
     [
@@ -78,7 +75,6 @@ fn chip_contents(icon: IconName, name: &str, cx: &App) -> [AnyElement; 3] {
             .into_any_element(),
     ]
 }
-
 fn archived_chip(
     name: &str,
     tip: &str,
@@ -105,7 +101,6 @@ fn archived_chip(
     )
     .into_any_element()
 }
-
 fn open_chip(
     view: &ChatView,
     name: &str,
@@ -186,7 +181,6 @@ fn open_chip(
     )
     .into_any_element()
 }
-
 fn card(
     picker: &project_picker::ProjectPicker,
     weak: &gpui::WeakEntity<ChatView>,
@@ -228,7 +222,6 @@ fn card(
     .child(footer)
     .into_any_element()
 }
-
 fn rows(
     picker: &project_picker::ProjectPicker,
     weak: &gpui::WeakEntity<ChatView>,
@@ -268,7 +261,6 @@ fn rows(
     }
     project_picker::scrolled_list("chat-project-rows", picker, list, cx)
 }
-
 impl ChatView {
     pub(super) fn toggle_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(self.popover, Some(ActivePopover::Project(_))) {
@@ -277,7 +269,6 @@ impl ChatView {
         }
         self.open_project(window, cx);
     }
-
     fn open_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.archived(cx) {
             return;
@@ -308,28 +299,24 @@ impl ChatView {
         self.popover = Some(ActivePopover::Project(picker));
         cx.notify();
     }
-
     fn project_search(&mut self, cx: &mut Context<Self>) {
         if let Some(ActivePopover::Project(picker)) = &mut self.popover {
             picker.apply_query(cx);
         }
         cx.notify();
     }
-
     pub(super) fn project_step(&mut self, delta: isize, cx: &mut Context<Self>) {
         if let Some(ActivePopover::Project(picker)) = &mut self.popover {
             picker.step_wrap(delta);
         }
         cx.notify();
     }
-
     fn project_pick_at(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(ActivePopover::Project(picker)) = &mut self.popover {
             picker.card.search.cursor = index.min(picker.footer_index());
         }
         self.project_pick(window, cx);
     }
-
     fn project_pick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ActivePopover::Project(picker)) = &self.popover else {
             return;
@@ -351,7 +338,6 @@ impl ChatView {
         cx.emit(ChatRequest::MoveTo(project));
         window.focus(&self.prompt.read(cx).focus_handle(cx), cx);
     }
-
     fn close_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !matches!(self.popover, Some(ActivePopover::Project(_))) {
             return;
@@ -360,7 +346,6 @@ impl ChatView {
         window.focus(&self.prompt.read(cx).focus_handle(cx), cx);
         cx.notify();
     }
-
     pub(super) fn close_project_to_chip(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !matches!(self.popover, Some(ActivePopover::Project(_))) {
             return;

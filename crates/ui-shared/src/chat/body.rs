@@ -1,65 +1,59 @@
-use crate::kagan::chat::{ids, kind};
-use gpui::prelude::FluentBuilder as _;
-use gpui::{
-    AnyElement, App, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
-};
-use kg_domain::{PlanEntry, PlanStatus};
-use kg_kit::base::SelectableText;
-use kg_kit::component::ActiveTheme as _;
-use kg_kit::component::scroll::ScrollableElement as _;
-use kg_kit::component::{Icon, Sizable as _, h_flex};
-
+use super::host::{ChatHost, MarkdownKind, MarkdownView};
+use super::ids;
+use super::kind;
+use super::part::OUTPUT_LINES;
+use super::part::model::ToolRow;
 use crate::design::geometry::chat::BODY_MAX;
 use crate::design::{
     Button as DesignButton, IconButton, SpaceStep, control_height, fixed, space, terminal_ground,
 };
-use crate::kagan::chat::part::model::ToolRow;
-use crate::kagan::chat::view::{ChatRequest, ChatView};
-use crate::kagan::controls::control;
 use crate::theme::{
     Tone, TypeScale as _, added, quiet_ink, terminal_color, terminal_selection, type_mono,
 };
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
-use kg_domain::WorkKind;
-
-pub(super) use kg_ui_shared::chat::part::OUTPUT_LINES;
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+};
+use kg_domain::{PlanEntry, PlanStatus, WorkKind};
+use kg_kit::base::SelectableText;
+use kg_kit::component::ActiveTheme as _;
+use kg_kit::component::scroll::ScrollableElement as _;
+use kg_kit::component::{Icon, Sizable as _, h_flex};
+use std::path::Path;
 const ARG_LINES: usize = 3;
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CopyChip {
     Overlay,
     Header,
 }
-
-pub(super) fn work_body(
+pub(super) fn work_body<H: ChatHost>(
     row: u64,
     tool: &ToolRow,
     kind: &WorkKind,
-    folder: Option<&std::path::Path>,
-    weak: &WeakEntity<ChatView>,
+    folder: Option<&Path>,
+    host: &H,
     window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement {
-    let more = weak
-        .read_with(cx, |this, _| this.more.contains(&row))
-        .unwrap_or(false);
+    let more = host.more(row, cx);
     let think = tool.call.output.as_deref().unwrap_or_default();
     let output = match kind {
         WorkKind::Execute => terminal_out(row, tool.call.output.as_deref(), tool.running(), cx),
         WorkKind::Edit | WorkKind::Delete | WorkKind::Move => {
             diff_out(row, tool, tool.call.output.as_deref(), folder, cx)
         }
-        WorkKind::Think => thought_text(row, think, weak, cx),
+        WorkKind::Think => thought_text(row, think, host, cx),
         WorkKind::Mcp { .. } => mcp_out(row, tool, cx),
         _ => plain_out(row, tool.call.output.as_deref(), cx),
     };
     let link = match kind {
         WorkKind::Edit | WorkKind::Delete | WorkKind::Move => {
-            review_link(row, tool, weak, window, cx)
+            review_link(row, tool, host, window, cx)
         }
-        WorkKind::Skill { .. } => Some(skill_link(row, window, cx)),
+        WorkKind::Skill { .. } => Some(skill_link(row, host, window, cx)),
         _ => None,
     };
     let args = matches!(
@@ -72,7 +66,7 @@ pub(super) fn work_body(
             | WorkKind::Think
             | WorkKind::Other
     )
-    .then(|| args(tool, more, row, weak, cx))
+    .then(|| args(tool, more, row, host, cx))
     .flatten();
     let command = matches!(kind, WorkKind::Execute)
         .then(|| command_out(row, tool, cx))
@@ -92,11 +86,10 @@ pub(super) fn work_body(
         .children(link)
         .ui_container()
 }
-
-fn review_link(
+fn review_link<H: ChatHost>(
     row: u64,
     tool: &ToolRow,
-    weak: &WeakEntity<ChatView>,
+    host: &H,
     window: &mut Window,
     cx: &mut App,
 ) -> Option<AnyElement> {
@@ -104,7 +97,7 @@ fn review_link(
         return None;
     }
     let path = tool.call.diff.first()?.path.clone();
-    let chat = weak.clone();
+    let host = host.clone();
     Some(link(
         row,
         "review",
@@ -112,17 +105,16 @@ fn review_link(
         window,
         cx,
         move |_, cx| {
-            _ = chat.update(cx, |_, cx| cx.emit(ChatRequest::Review(path.clone())));
+            host.review(path.clone(), cx);
         },
     ))
 }
-
-fn skill_link(row: u64, window: &mut Window, cx: &mut App) -> AnyElement {
-    link(row, "skill", "Open skill", window, cx, |_, cx| {
-        crate::kagan::show_skills(cx).detach();
+fn skill_link<H: ChatHost>(row: u64, host: &H, window: &mut Window, cx: &mut App) -> AnyElement {
+    let host = host.clone();
+    link(row, "skill", "Open skill", window, cx, move |_, cx| {
+        host.open_skill(cx);
     })
 }
-
 fn link(
     row: u64,
     name: &'static str,
@@ -140,7 +132,7 @@ fn link(
         .self_start()
         .items_center()
         .gap(px(space(SpaceStep::Xs, cx)))
-        .h(px(crate::theme::control_height(cx)))
+        .h(px(control_height(cx)))
         .px(px(space(SpaceStep::Sm, cx)))
         .rounded(px(crate::theme::radius(cx)))
         .track_focus(&focus)
@@ -162,7 +154,6 @@ fn link(
         })
         .into_any_element()
 }
-
 fn mcp_out(row: u64, tool: &ToolRow, cx: &mut App) -> Option<AnyElement> {
     let output = tool.call.output.as_deref()?;
     let count = tool.mcp_items.map(|items| {
@@ -195,11 +186,10 @@ fn mcp_out(row: u64, tool: &ToolRow, cx: &mut App) -> Option<AnyElement> {
         ),
     }
 }
-
-pub(super) fn thought_body(
+pub(super) fn thought_body<H: ChatHost>(
     row: u64,
     text: &str,
-    chat: &WeakEntity<ChatView>,
+    host: &H,
     cx: &mut App,
 ) -> impl IntoElement {
     div()
@@ -217,28 +207,20 @@ pub(super) fn thought_body(
                 .type_body(cx)
                 .line_height(gpui::relative(crate::design::prose::LINE_HEIGHT))
                 .text_color(quiet_ink(cx))
-                .child({
-                    let view = crate::design::prose::view(
-                        format!("chat-thought-md-{row}"),
-                        text.to_owned(),
-                        ids::order(row, 0, 0),
-                        crate::design::prose::Blocks::Box,
-                        cx,
-                    );
-                    #[cfg(feature = "desktop")]
-                    {
-                        crate::kagan::browser::links::chat_links(view, chat)
-                    }
-                    #[cfg(not(feature = "desktop"))]
-                    {
-                        let _ = chat;
-                        view
-                    }
-                }),
+                .child(host.markdown_view(
+                    MarkdownView {
+                        id: format!("chat-thought-md-{row}"),
+                        text: text.to_owned().into(),
+                        row,
+                        order: ids::order(row, 0, 0),
+                        blocks: crate::design::prose::Blocks::Box,
+                        kind: MarkdownKind::Thought,
+                    },
+                    cx,
+                )),
         )
 }
-
-pub(super) fn plan_body(row: u64, entries: &[PlanEntry], cx: &mut App) -> impl IntoElement {
+pub fn plan_body(row: u64, entries: &[PlanEntry], cx: &mut App) -> impl IntoElement {
     let mut steps: Vec<AnyElement> = Vec::new();
     for (index, entry) in entries.iter().enumerate() {
         let (icon, color, word) = match entry.status {
@@ -294,12 +276,11 @@ pub(super) fn plan_body(row: u64, entries: &[PlanEntry], cx: &mut App) -> impl I
         .children(steps)
         .ui_container()
 }
-
-fn args(
+fn args<H: ChatHost>(
     tool: &ToolRow,
     more: bool,
     row: u64,
-    weak: &WeakEntity<ChatView>,
+    host: &H,
     cx: &mut App,
 ) -> Option<AnyElement> {
     let entries: Vec<(String, String)> = match tool.call.input.as_ref()? {
@@ -352,12 +333,9 @@ fn args(
             format!("Show {hidden} more")
         };
         let id = format!("chat-more-{row}");
-        let weak = weak.clone();
-        let click = move |cx: &mut App| {
-            _ = weak.update(cx, |this, cx| this.toggle_more(row, cx));
-        };
+        let host = host.clone();
         DesignButton::quiet(id, label)
-            .on_click(move |_, _, cx| click(cx))
+            .on_click(move |_, _, cx| host.toggle_more(row, cx))
             .into_any_element()
     });
     Some(
@@ -371,14 +349,12 @@ fn args(
             .into_any_element(),
     )
 }
-
 fn value_text(value: &serde_json::Value) -> String {
     match value {
         serde_json::Value::String(text) => text.clone(),
         other => other.to_string(),
     }
 }
-
 fn output_fact(text: &str, word: &'static str) -> Facts {
     Facts {
         role: gpui::Role::Label,
@@ -386,9 +362,7 @@ fn output_fact(text: &str, word: &'static str) -> Facts {
         ..Facts::button(word)
     }
 }
-
 type Line = (String, Option<Hsla>);
-
 #[derive(Clone, Copy)]
 struct Block<'a> {
     name: &'a str,
@@ -399,7 +373,6 @@ struct Block<'a> {
     terminal: bool,
     copy: CopyChip,
 }
-
 fn output_block(block: Block<'_>, lines: Vec<Line>, text: String, cx: &mut App) -> AnyElement {
     let Block {
         name,
@@ -476,7 +449,6 @@ fn output_block(block: Block<'_>, lines: Vec<Line>, text: String, cx: &mut App) 
         })
         .into_any_element()
 }
-
 fn copy_block(name: &str, text: String, word: &'static str, cx: &mut App) -> AnyElement {
     let id = format!("{name}-copy");
     let label = format!("Copy the {}", word.to_lowercase());
@@ -499,7 +471,6 @@ fn copy_block(name: &str, text: String, word: &'static str, cx: &mut App) -> Any
         )
         .into_any_element()
 }
-
 fn command_out(row: u64, tool: &ToolRow, cx: &mut App) -> Option<AnyElement> {
     let command = kind::command(&tool.call)?;
     let lines: Vec<Line> = command
@@ -521,7 +492,6 @@ fn command_out(row: u64, tool: &ToolRow, cx: &mut App) -> Option<AnyElement> {
         cx,
     ))
 }
-
 fn plain_out(row: u64, output: Option<&str>, cx: &mut App) -> Option<AnyElement> {
     let output = output?;
     let lines: Vec<Line> = kind::unfenced(output)
@@ -549,7 +519,6 @@ fn plain_out(row: u64, output: Option<&str>, cx: &mut App) -> Option<AnyElement>
         cx,
     ))
 }
-
 fn terminal_out(row: u64, output: Option<&str>, live: bool, cx: &mut App) -> Option<AnyElement> {
     let output = kind::unfenced(output?);
     let mut lines: Vec<&str> = if live {
@@ -579,21 +548,14 @@ fn terminal_out(row: u64, output: Option<&str>, live: bool, cx: &mut App) -> Opt
         cx,
     ))
 }
-
-fn thought_text(
-    row: u64,
-    text: &str,
-    weak: &WeakEntity<ChatView>,
-    cx: &mut App,
-) -> Option<AnyElement> {
-    (!text.trim().is_empty()).then(|| thought_body(row, text, weak, cx).into_any_element())
+fn thought_text<H: ChatHost>(row: u64, text: &str, host: &H, cx: &mut App) -> Option<AnyElement> {
+    (!text.trim().is_empty()).then(|| thought_body(row, text, host, cx).into_any_element())
 }
-
 fn diff_out(
     row: u64,
     tool: &ToolRow,
     output: Option<&str>,
-    folder: Option<&std::path::Path>,
+    folder: Option<&Path>,
     cx: &mut App,
 ) -> Option<AnyElement> {
     let Some(body) = tool.diff_body.as_ref() else {
@@ -655,14 +617,7 @@ fn diff_out(
             .into_any_element(),
     )
 }
-
-fn diff_header(
-    row: u64,
-    index: usize,
-    path: &str,
-    folder: Option<&std::path::Path>,
-    cx: &App,
-) -> AnyElement {
+fn diff_header(row: u64, index: usize, path: &str, folder: Option<&Path>, cx: &App) -> AnyElement {
     let shown = kind::from_folder(path, folder);
     let (dir, name) = shown
         .rsplit_once(['/', '\\'])
@@ -706,18 +661,21 @@ fn diff_header(
                 .ui_container(),
         )
         .child(
-            div().ml_auto().flex_none().child(control(
-                format!("chat-diff-copy-{row}-{index}"),
-                Facts::button("Copy path"),
-                IconButton::new(
-                    format!("chat-diff-copy-{row}-{index}-button"),
-                    kg_kit::icons::IconName::Copy,
-                    "Copy path",
-                )
-                .on_click(move |_, _, cx| {
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(full.clone()));
-                }),
-            )),
+            div().ml_auto().flex_none().child(
+                div()
+                    .id(format!("chat-diff-copy-{row}-{index}"))
+                    .ui_observe_as(Facts::button("Copy path"))
+                    .child(
+                        IconButton::new(
+                            format!("chat-diff-copy-{row}-{index}-button"),
+                            kg_kit::icons::IconName::Copy,
+                            "Copy path",
+                        )
+                        .on_click(move |_, _, cx| {
+                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(full.clone()));
+                        }),
+                    ),
+            ),
         )
         .ui_observe_as(Facts::label(shown.clone(), path.to_owned()))
         .into_any_element()

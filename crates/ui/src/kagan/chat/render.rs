@@ -1,4 +1,13 @@
+use super::{CONTEXT, composer};
+use crate::design::geometry::chat::TRANSCRIPT_ROW_INSET;
+use crate::design::{IconButton, SpaceStep, fixed, space};
+use crate::kagan::actions::{CancelTurn, ContinueInNewThread, EditMessage, SendChat};
+use crate::kagan::attention;
 use crate::kagan::chat::view::{ChatView, Place};
+use crate::kagan::controls::reported;
+use crate::theme::TypeScale as _;
+use crate::ui_observe::UiObserveExt as _;
+use crate::ui_registry::Facts;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Bounds, Context, Focusable as _, InteractiveElement as _, IntoElement,
@@ -9,23 +18,12 @@ use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
 use kg_kit::component::scroll::Scrollbar;
 use kg_kit::component::v_flex;
-
-use super::{CONTEXT, composer, work};
-use crate::design::geometry::chat::TRANSCRIPT_ROW_INSET;
-use crate::design::{IconButton, SpaceStep, fixed, space};
-use crate::kagan::actions::{CancelTurn, ContinueInNewThread, EditMessage, SendChat};
-use crate::kagan::attention;
-use crate::kagan::controls::reported;
-use crate::theme::TypeScale as _;
-use crate::ui_observe::UiObserveExt as _;
-use crate::ui_registry::Facts;
-
+use kg_ui_shared::chat::work;
 impl Render for ChatView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.render_with(None, window, cx)
     }
 }
-
 impl ChatView {
     pub(crate) fn render_with(
         &mut self,
@@ -88,7 +86,6 @@ impl ChatView {
         crate::ui_observe::frame_scope(root, &self.frame_bounds).into_any_element()
     }
 }
-
 impl ChatView {
     pub(super) fn awaiting(&self, cx: &App) -> Option<SharedString> {
         let attention = attention::global(cx);
@@ -99,7 +96,6 @@ impl ChatView {
             .find(|asked| asked.thread_id == self.thread && !asked.is_permission())?;
         Some(format!("Waiting for answer {}", asked.title).into())
     }
-
     fn transcript(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let weak = cx.weak_entity();
         let scroller = self.scroller.clone();
@@ -184,7 +180,6 @@ impl ChatView {
                 root.child(jump_to_latest(scroller.clone(), window, cx))
             })
     }
-
     pub(super) fn compact(tokens: u64) -> String {
         if tokens >= 1_000_000 {
             format!("{}M", tokens / 1_000_000)
@@ -195,7 +190,6 @@ impl ChatView {
         }
     }
 }
-
 fn nothing_yet(text: SharedString, cx: &App) -> AnyElement {
     div()
         .id("chat-empty")
@@ -205,7 +199,6 @@ fn nothing_yet(text: SharedString, cx: &App) -> AnyElement {
         .child(text)
         .into_any_element()
 }
-
 fn top_fade(cx: &App) -> AnyElement {
     let ground = cx.theme().background;
     div()
@@ -223,7 +216,6 @@ fn top_fade(cx: &App) -> AnyElement {
         ))
         .into_any_element()
 }
-
 fn jump_to_latest(
     scroller: gpui::Entity<MessageScrollerState>,
     window: &mut Window,
@@ -255,7 +247,6 @@ fn jump_to_latest(
         ))
         .into_any_element()
 }
-
 fn row_at(
     weak: &gpui::WeakEntity<ChatView>,
     index: usize,
@@ -303,14 +294,20 @@ fn row_at(
         .unwrap_or(false);
     column()
         .pb(px(gap))
-        .child(work::row_element(&row, open, live, 0., weak, window, cx))
+        .child(work::row_element(
+            &row,
+            open,
+            live,
+            0.,
+            &super::host::ChatHostRef(weak.clone()),
+            window,
+            cx,
+        ))
         .into_any_element()
 }
-
 fn column() -> gpui::Div {
     div().max_w(px(composer::COLUMN)).mx_auto().w_full()
 }
-
 fn working_row(cx: &mut App) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     div()

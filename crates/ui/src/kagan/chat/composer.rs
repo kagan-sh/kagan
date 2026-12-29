@@ -1,10 +1,14 @@
 mod field;
 pub(super) mod history;
-pub(super) mod state;
 mod words;
-
-use crate::kagan::chat::composer::state::{Shown, Turn};
+use super::card;
+use super::embed;
+pub(super) use crate::design::geometry::composer::COLUMN;
+use crate::design::{self, SpaceStep, note::ComposerNote, space};
 use crate::kagan::chat::view::{ActivePopover, BOX_ROWS, ChatView, ComposerMenu};
+use crate::kagan::controls::reported;
+use crate::ui_observe::UiObserveExt as _;
+use crate::ui_registry::Facts;
 use field::{boxed, controls_revealed};
 use gpui::{
     AnyElement, App, Bounds, Context, Focusable as _, InteractiveElement as _, IntoElement,
@@ -16,18 +20,10 @@ use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use kg_kit::icons::IconName;
+use kg_ui_shared::chat::composer::{Shown, Turn};
 use std::path::PathBuf;
 pub(super) use words::empty_text;
 use words::{context_row, end_line};
-
-use super::card;
-use super::embed;
-pub(super) use crate::design::geometry::composer::COLUMN;
-use crate::design::{self, SpaceStep, note::ComposerNote, space};
-use crate::kagan::controls::reported;
-use crate::ui_observe::UiObserveExt as _;
-use crate::ui_registry::Facts;
-
 impl ChatView {
     pub(super) fn choose(
         &mut self,
@@ -84,31 +80,7 @@ impl ChatView {
         .detach();
     }
 }
-
 const ARCHIVED: &str = "This thread is archived";
-
-impl Shown {
-    pub(super) fn chip(&self) -> bool {
-        self.turn.running() && !self.archived
-    }
-}
-
-impl Turn {
-    fn of(answering: bool, running: bool) -> Self {
-        if answering {
-            Self::Answering
-        } else if running {
-            Self::Waiting
-        } else {
-            Self::Stopped
-        }
-    }
-
-    fn running(self) -> bool {
-        !matches!(self, Self::Stopped)
-    }
-}
-
 // One box per thread on screen: the center's chat owns it, else the first embed. The first embed
 // shows the way to the center's box when the center has it; any other embed draws nothing.
 pub(super) fn bottom(
@@ -129,7 +101,6 @@ pub(super) fn bottom(
     }
     composer(view, answering, running, window, cx)
 }
-
 pub(super) fn composer(
     view: &mut ChatView,
     answering: bool,
@@ -195,7 +166,6 @@ pub(super) fn composer(
         )
         .into_any_element()
 }
-
 fn hint_of(view: &ChatView, running: bool, cx: &App) -> String {
     if view.archived(cx) {
         return ARCHIVED.to_owned();
@@ -208,7 +178,6 @@ fn hint_of(view: &ChatView, running: bool, cx: &App) -> String {
         format!("{} Start it again to send.", end_line(view, cx))
     }
 }
-
 impl ChatView {
     pub(super) fn sync_placeholder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let hint = hint_of(self, self.running(cx), cx);
@@ -218,7 +187,6 @@ impl ChatView {
         self.prompt
             .update(cx, |prompt, cx| prompt.set_placeholder(hint, window, cx));
     }
-
     // A card open over the box goes when its reason does: a question or a stopped turn takes the
     // box's place, so the popover never covers the card that replaced it.
     pub(super) fn sync_overlays(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
@@ -241,7 +209,6 @@ impl ChatView {
         }
     }
 }
-
 fn place(
     view: &mut ChatView,
     shown: &Shown,
@@ -268,7 +235,6 @@ fn place(
         }
     }
 }
-
 fn asked_card(
     view: &ChatView,
     mut asked: PendingInteraction,
@@ -289,7 +255,6 @@ fn asked_card(
         cx,
     )
 }
-
 fn action(
     view: &mut ChatView,
     shown: &Shown,
@@ -344,7 +309,6 @@ fn action(
     }
     Some(send(view, shown, window, cx))
 }
-
 fn send_tip(answering: bool, steer: &str) -> String {
     if answering {
         format!("Send (Enter) waits for the reply to end. {steer} steers it now.")
@@ -352,7 +316,6 @@ fn send_tip(answering: bool, steer: &str) -> String {
         "Send (Enter). Shift+Enter adds a line.".to_owned()
     }
 }
-
 fn send(
     view: &mut ChatView,
     shown: &Shown,
@@ -365,10 +328,7 @@ fn send(
         "Ctrl+Enter"
     };
     let tip = send_tip(
-        matches!(
-            shown.turn,
-            crate::kagan::chat::composer::state::Turn::Answering
-        ),
+        matches!(shown.turn, kg_ui_shared::chat::composer::Turn::Answering),
         steer,
     );
     let focus = crate::design::tab_stop(window, cx, "chat-send-focus");
@@ -417,7 +377,6 @@ fn send(
     .mr(px(space(SpaceStep::Sm, cx)))
     .into_any_element()
 }
-
 impl ChatView {
     pub(super) fn folder(&self, cx: &App) -> Option<PathBuf> {
         let client = crate::HostClient::global(cx);
@@ -428,24 +387,20 @@ impl ChatView {
         };
         Some(path)
     }
-
     fn place(&self, cx: &App) -> Option<(SharedString, Option<SharedString>)> {
         let thread = crate::HostClient::global(cx).thread(&self.thread, cx)?;
         let place = crate::kagan::place::of(&thread, cx)?;
         Some((place.folder(), place.branch()))
     }
-
     #[cfg(test)]
     pub(crate) fn pretend_sending(&mut self, cx: &mut Context<Self>) {
         self.sending = Some(cx.spawn(async move |_, _| std::future::pending::<()>().await));
         cx.notify();
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::send_tip;
-
     #[test]
     fn an_idle_box_never_says_send_waits_for_the_reply() {
         assert_eq!(

@@ -1,19 +1,16 @@
-use std::ops::Range;
-
+use super::lines::fold_closed_row;
+use crate::design::geometry::review;
+use crate::kagan::Kagan;
 use gpui::{
     AnyElement, App, Context, IntoElement, ParentElement as _, Pixels, Styled as _, div, px,
 };
 use kg_domain::{DiffLine, DiffSide};
 use kg_kit::component::{ActiveTheme as _, h_flex, v_flex};
-
-use super::lines::{gutter, line_fade, line_has_key, line_width, row_height};
-use super::rows::{ReviewRow, SplitRow};
-use crate::design::geometry::review;
-use crate::kagan::Kagan;
-
-const MIN_COLUMNS: usize = 40;
-
-// One half of a drawn row: the side it paints, its number on that side, and the line they come from.
+use kg_ui_shared::review::lines::{
+    line_fade, line_has_key, line_width, row_height, side_by_side_room,
+};
+use kg_ui_shared::review::rows::{ReviewRow, SplitRow};
+use std::ops::Range;
 #[derive(Clone, Copy)]
 struct SideLine<'a> {
     side: DiffSide,
@@ -21,7 +18,6 @@ struct SideLine<'a> {
     line: &'a DiffLine,
     changed: Option<&'a Range<usize>>,
 }
-
 impl Kagan {
     pub(super) fn review_narrow(&self) -> bool {
         f32::from(self.viewport)
@@ -32,7 +28,6 @@ impl Kagan {
             }
             < 640.
     }
-
     pub(super) fn review_body_width(&self) -> f32 {
         let left = if self.panes.left {
             f32::from(self.layout.left_width)
@@ -49,11 +44,9 @@ impl Kagan {
             !self.review_narrow() && self.screen.review().is_some_and(|review| review.tree_shown);
         centre - if tree { review::TREE_WIDTH } else { 0. }
     }
-
     pub(super) fn review_side_by_side(&self, cx: &App) -> bool {
         self.layout.review.split && self.review_body_width() >= side_by_side_room(cx)
     }
-
     pub(super) fn review_split_row(
         &self,
         rows: &[ReviewRow],
@@ -85,7 +78,6 @@ impl Kagan {
             }
         }
     }
-
     fn review_split_fold(
         &self,
         rows: &[ReviewRow],
@@ -96,7 +88,7 @@ impl Kagan {
             return div().into_any_element();
         };
         if let Some(key) = self.collapsed_fold(lines) {
-            Self::review_fold_closed(key, lines, false, cx)
+            fold_closed_row(key, lines, false, cx)
         } else {
             let column = px(self.review_body_width() / 2.);
             v_flex()
@@ -109,7 +101,6 @@ impl Kagan {
                 .into_any_element()
         }
     }
-
     fn split_fold_line(
         &self,
         line: &DiffLine,
@@ -145,7 +136,6 @@ impl Kagan {
             ))
             .into_any_element()
     }
-
     fn split_side(
         &self,
         line: Option<SideLine<'_>>,
@@ -184,7 +174,6 @@ impl Kagan {
             .child(self.annotations_under(line.side, line.number, cx))
             .into_any_element()
     }
-
     fn pair_marked(&self, rows: &[ReviewRow], old: Option<usize>, new: Option<usize>) -> bool {
         let Some(review) = self.screen.review() else {
             return false;
@@ -208,7 +197,6 @@ impl Kagan {
             })
         })
     }
-
     fn cursor_on(&self, line: &DiffLine) -> bool {
         self.screen.review().is_some_and(|review| {
             review
@@ -217,7 +205,6 @@ impl Kagan {
         })
     }
 }
-
 fn side_of(rows: &[ReviewRow], index: usize, side: DiffSide) -> Option<SideLine<'_>> {
     let ReviewRow::Line { line, changed } = rows.get(index)? else {
         return None;
@@ -232,15 +219,4 @@ fn side_of(rows: &[ReviewRow], index: usize, side: DiffSide) -> Option<SideLine<
         line,
         changed: changed.as_ref(),
     })
-}
-
-pub(super) fn split_row_in(split: &[SplitRow], canonical: usize) -> Option<usize> {
-    split.iter().position(|row| match row {
-        SplitRow::Fold(at) => *at == canonical,
-        SplitRow::Pair { old, new } => *old == Some(canonical) || *new == Some(canonical),
-    })
-}
-
-pub(super) fn side_by_side_room(cx: &App) -> f32 {
-    2. * (crate::theme::mono_width(MIN_COLUMNS, cx) + f32::from(gutter()) + review::SPLIT_INSET)
 }

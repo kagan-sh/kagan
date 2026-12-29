@@ -1,6 +1,11 @@
+use crate::design::{Button, SpaceStep, space};
+use crate::kagan::Kagan;
 use crate::kagan::review::model::{AgentAnnotations, FileAnnotations, ThreadAnnotations};
-use std::collections::HashMap;
-
+#[cfg(feature = "desktop")]
+use crate::kagan::right::Tab;
+use crate::theme::TypeScale as _;
+use crate::ui_observe::UiObserveExt as _;
+use crate::ui_registry::Facts;
 #[cfg(feature = "desktop")]
 use gpui::Window;
 use gpui::{
@@ -11,17 +16,9 @@ use gpui::{
 use kg_domain::{ANNOTATIONS_PER_THREAD_MAX, DiffOp, OpError, OpResult};
 use kg_domain::{AnnotationKind, DiffAnnotation, DiffLine, DiffScope, DiffSide, ThreadId};
 use kg_kit::component::{ActiveTheme as _, h_flex, v_flex};
-
-use super::lines::fold_key;
-use super::rows::ReviewRow;
-use crate::design::{Button, SpaceStep, space};
-use crate::kagan::Kagan;
-#[cfg(feature = "desktop")]
-use crate::kagan::right::Tab;
-use crate::theme::TypeScale as _;
-use crate::ui_observe::UiObserveExt as _;
-use crate::ui_registry::Facts;
-
+use kg_ui_shared::review::lines::{fold_key, gutter};
+use kg_ui_shared::review::rows::ReviewRow;
+use std::collections::HashMap;
 impl FileAnnotations {
     fn add(&mut self, annotation: &DiffAnnotation, index: usize) {
         self.count += 1;
@@ -31,7 +28,6 @@ impl FileAnnotations {
             .push(index);
     }
 }
-
 impl ThreadAnnotations {
     fn rebuild(&mut self) {
         let mut by_file: HashMap<DiffScope, HashMap<String, FileAnnotations>> = HashMap::new();
@@ -46,7 +42,6 @@ impl ThreadAnnotations {
         self.by_file = by_file;
     }
 }
-
 impl AgentAnnotations {
     #[cfg(feature = "desktop")]
     fn insert(
@@ -72,7 +67,6 @@ impl AgentAnnotations {
         list.annotations.push(annotation.clone());
         Ok(annotation)
     }
-
     #[cfg(feature = "desktop")]
     fn list(
         &self,
@@ -94,7 +88,6 @@ impl AgentAnnotations {
                     .collect()
             })
     }
-
     fn clear(&mut self, thread: &ThreadId, id: Option<&str>, path: Option<&str>, all: bool) {
         if all {
             self.by_thread.remove(thread);
@@ -117,7 +110,6 @@ impl AgentAnnotations {
             self.by_thread.remove(thread);
         }
     }
-
     fn for_line<'a>(
         &'a self,
         thread: &ThreadId,
@@ -138,7 +130,6 @@ impl AgentAnnotations {
             .flatten()
             .map(move |&index| &annotations[index])
     }
-
     pub(super) fn count(&self, thread: &ThreadId, scope: DiffScope, path: &str) -> usize {
         self.by_thread
             .get(thread)
@@ -147,7 +138,6 @@ impl AgentAnnotations {
             .map_or(0, |file| file.count)
     }
 }
-
 impl Kagan {
     #[cfg(feature = "desktop")]
     pub(crate) fn diff_op(
@@ -207,7 +197,6 @@ impl Kagan {
             ),
         }
     }
-
     #[cfg(feature = "desktop")]
     fn open_diff(
         &mut self,
@@ -281,7 +270,6 @@ impl Kagan {
         }
         Ok(OpResult::Done)
     }
-
     #[cfg(feature = "desktop")]
     fn retarget_review(&mut self, cx: &mut Context<Self>) {
         let Some((thread, scope, path, renamed)) = self.screen.review().map(|review| {
@@ -304,7 +292,6 @@ impl Kagan {
         }
         self.refresh_review(cx);
     }
-
     pub(super) fn resolve_review_scroll(&mut self, cx: &mut Context<Self>) {
         let Some((side, line)) = self
             .screen
@@ -347,7 +334,6 @@ impl Kagan {
         review.anchor = Some((side, line));
         super::state::scroll_to_review_row(review, side_by_side, row, virtual_rows, cx);
     }
-
     pub(super) fn annotation_card(
         annotation: &DiffAnnotation,
         cx: &mut Context<Self>,
@@ -427,7 +413,6 @@ impl Kagan {
             )
             .into_any_element()
     }
-
     fn annotations_at(
         &self,
         side: DiffSide,
@@ -443,7 +428,6 @@ impl Kagan {
             )
         })
     }
-
     fn annotation_list<'a>(
         annotations: impl Iterator<Item = &'a DiffAnnotation>,
         cx: &mut Context<Self>,
@@ -452,11 +436,10 @@ impl Kagan {
             .w_full()
             .min_w_0()
             .gap(px(space(SpaceStep::Xs, cx)))
-            .pl(super::lines::gutter())
+            .pl(gutter())
             .children(annotations.map(|annotation| Self::annotation_card(annotation, cx)))
             .into_any_element()
     }
-
     pub(super) fn inline_annotations(
         &self,
         side: DiffSide,
@@ -477,7 +460,6 @@ impl Kagan {
             .child(Self::annotation_list(annotations, cx))
             .into_any_element()
     }
-
     pub(super) fn annotations_under(
         &self,
         side: DiffSide,
@@ -491,7 +473,6 @@ impl Kagan {
         Self::annotation_list(annotations, cx)
     }
 }
-
 fn number_on(line: &DiffLine, side: DiffSide) -> Option<u32> {
     match side {
         DiffSide::Old => line.old,

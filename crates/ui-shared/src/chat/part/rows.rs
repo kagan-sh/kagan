@@ -1,9 +1,6 @@
-use std::rc::Rc;
-
-use kg_domain::ToolStatus;
-
 use crate::chat::part::model::{Row, RowKind};
-
+use kg_domain::ToolStatus;
+use std::rc::Rc;
 pub(super) fn settles(row: &Row, id: u64) -> bool {
     if row.id == id && matches!(&row.kind, RowKind::Work(_) | RowKind::Thought(_)) {
         return true;
@@ -14,7 +11,6 @@ pub(super) fn settles(row: &Row, id: u64) -> bool {
         _ => false,
     }
 }
-
 fn open_call(row: &Row) -> bool {
     match &row.kind {
         RowKind::Work(tool) => matches!(
@@ -26,7 +22,6 @@ fn open_call(row: &Row) -> bool {
         _ => false,
     }
 }
-
 pub(super) fn interrupt_open_calls(rows: &mut [Rc<Row>]) -> Option<std::ops::Range<usize>> {
     let mut range: Option<std::ops::Range<usize>> = None;
     for (index, row) in rows.iter_mut().enumerate() {

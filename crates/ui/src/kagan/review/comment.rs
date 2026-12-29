@@ -1,6 +1,10 @@
+use super::Kagan;
+use crate::design::{IconButton, SpaceScale as _, SpaceStep, geometry::review, space};
 use crate::kagan::review::model::{Draft, Drafts};
+use crate::kagan::screen::state::Shown;
 use crate::theme::TypeScale as _;
-
+use crate::ui_observe::UiObserveExt as _;
+use crate::ui_registry::Facts;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AppContext as _, Context, Focusable as _, InteractiveElement as _, IntoElement,
@@ -11,28 +15,19 @@ use kg_kit::component::input::{InputEvent, Textarea, TextareaState};
 use kg_kit::component::scroll::ScrollableElement as _;
 use kg_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use kg_kit::icons::IconName;
-
-use super::Kagan;
-use crate::design::{IconButton, SpaceScale as _, SpaceStep, geometry::review, space};
-use crate::kagan::screen::state::Shown;
-use crate::ui_observe::UiObserveExt as _;
-use crate::ui_registry::Facts;
-
+use kg_ui_shared::review::lines::gutter;
 fn comment_row() -> gpui::Rems {
     gpui::rems(review::COMMENT_ROW_REMS)
 }
-
 impl Drafts {
     #[cfg(test)]
     pub(in crate::kagan) fn save(&mut self, thread: &ThreadId, note: DiffNote) {
         self.0.entry(thread.clone()).or_default().add_saved(note);
     }
-
     #[cfg(test)]
     pub(in crate::kagan) fn count(&self, thread: &ThreadId) -> usize {
         self.0.get(thread).map_or(0, |notes| notes.saved.len())
     }
-
     #[cfg(test)]
     pub(in crate::kagan) fn sides(&self, thread: &ThreadId) -> Vec<(DiffSide, u32)> {
         self.0.get(thread).map_or_default(|notes| {
@@ -55,7 +50,6 @@ impl Drafts {
             .iter()
             .rposition(|draft| draft.note.scope == scope && draft.note.path == path)
     }
-
     #[cfg(test)]
     pub(in crate::kagan) fn pending(&self, thread: &ThreadId) -> Option<DiffNote> {
         self.0
@@ -65,7 +59,6 @@ impl Drafts {
             .map(|draft| draft.note.clone())
     }
 }
-
 fn line_label(note: &DiffNote) -> String {
     let lines = if note.start == note.end {
         note.start.to_string()
@@ -78,7 +71,6 @@ fn line_label(note: &DiffNote) -> String {
         lines
     }
 }
-
 impl Kagan {
     pub(super) fn begin_comment(
         &mut self,
@@ -129,7 +121,6 @@ impl Kagan {
         });
         cx.notify();
     }
-
     pub(super) fn add_comment(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(review) = self.screen.review_mut() else {
             return;
@@ -154,7 +145,6 @@ impl Kagan {
         window.focus(&review.focus, cx);
         cx.notify();
     }
-
     pub(super) fn send_review(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(review) = self.screen.review() else {
             return;
@@ -199,7 +189,6 @@ impl Kagan {
         })
         .detach();
     }
-
     pub(super) fn inline_comments(
         &self,
         side: DiffSide,
@@ -216,11 +205,10 @@ impl Kagan {
             .relative()
             .left(-review.scroll.offset().x)
             .w(review.scroll.bounds().size.width)
-            .pl(super::lines::gutter())
+            .pl(gutter())
             .child(notes)
             .into_any_element()
     }
-
     pub(super) fn comments_under(
         &self,
         side: DiffSide,
@@ -233,11 +221,10 @@ impl Kagan {
         v_flex()
             .w_full()
             .min_w_0()
-            .pl(super::lines::gutter())
+            .pl(gutter())
             .child(notes)
             .into_any_element()
     }
-
     fn notes(&self, side: DiffSide, number: u32, cx: &mut Context<Self>) -> Option<AnyElement> {
         let review = self.screen.review()?;
         let notes = self.review_drafts.0.get(&review.thread)?;
@@ -305,7 +292,6 @@ impl Kagan {
         }
         Some(panel.into_any_element())
     }
-
     fn comment_draft(draft: &Draft, cx: &mut Context<Self>) -> AnyElement {
         let input = &draft.input;
         let label = line_label(&draft.note);
@@ -357,7 +343,6 @@ impl Kagan {
             )
             .into_any_element()
     }
-
     pub(super) fn cancel_comment(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(review) = self.screen.review_mut()
             && let Some(index) = review.draft.take()
@@ -369,7 +354,6 @@ impl Kagan {
         self.focus_review(window, cx);
         cx.notify();
     }
-
     pub(super) fn draft_focused(&self, window: &Window, cx: &Context<Self>) -> bool {
         self.screen
             .review()
@@ -381,7 +365,6 @@ impl Kagan {
             })
             .is_some_and(|draft| draft.input.focus_handle(cx).is_focused(window))
     }
-
     fn undo_discard(cx: &mut Context<Self>) -> AnyElement {
         crate::design::Button::secondary("review-undo-discard", "Undo")
             .accessible_name("Undo discard")
@@ -395,7 +378,6 @@ impl Kagan {
             }))
             .into_any_element()
     }
-
     pub(super) fn review_comments(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(review) = self.screen.review() else {
             return div().into_any_element();
@@ -450,7 +432,6 @@ impl Kagan {
             )
             .into_any_element()
     }
-
     fn review_footer_actions(
         count: usize,
         can_undo: bool,
@@ -496,7 +477,6 @@ impl Kagan {
             .into_any_element()
     }
 }
-
 // The count is on the button once there is one; the footer's hint above it says why an empty one
 // is off, so the button never reads `(0)`.
 fn send_label(count: usize, link: kg_domain::Link) -> String {
@@ -510,7 +490,6 @@ fn send_label(count: usize, link: kg_domain::Link) -> String {
         format!("Send review to {to} ({count})")
     }
 }
-
 fn clean(text: &str) -> String {
     text.chars()
         .filter(|c| !c.is_control() || c.is_whitespace())

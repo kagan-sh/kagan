@@ -2,9 +2,8 @@ use super::history;
 use super::words::end_line;
 use crate::design::{self, SpaceStep, alpha, note::ComposerNote, space};
 use crate::kagan::actions::SaveDiagnostics;
-use crate::kagan::chat::composer::state::Shown;
 use crate::kagan::chat::view::{ChatRequest, ChatView};
-use crate::kagan::controls::{control, dispatch, menu_item};
+use crate::kagan::controls::{dispatch, menu_item};
 use crate::kagan::start::state::Reuse;
 use crate::theme::{SpaceScale as _, TypeScale as _};
 use crate::ui_observe::UiObserveExt as _;
@@ -14,11 +13,11 @@ use gpui::{
     ParentElement as _, Role, Styled as _, Window, div, px,
 };
 use kg_kit::component::ActiveTheme as _;
-use kg_kit::component::input::{Paste, Textarea};
+use kg_kit::component::h_flex;
 use kg_kit::component::menu::PopupMenuItem;
-use kg_kit::component::{Sizable as _, h_flex, v_flex};
 use kg_kit::icons::IconName;
-
+use kg_ui_shared::chat::composer::{ComposerShell, Shown, composer_shell};
+use std::rc::Rc;
 pub(super) fn boxed(
     view: &mut ChatView,
     shown: &Shown,
@@ -28,11 +27,6 @@ pub(super) fn boxed(
     window: &mut Window,
     cx: &mut Context<ChatView>,
 ) -> AnyElement {
-    let border = if shown.focused {
-        cx.theme().ring
-    } else {
-        cx.theme().input
-    };
     let empty = view.prompt.read(cx).value().trim().is_empty();
     let stopped = (!shown.turn.running() && !empty).then(|| {
         if shown.archived {
@@ -52,52 +46,44 @@ pub(super) fn boxed(
         });
     let refs = crate::kagan::chat::refs::row(&view.thread_refs, window, cx);
     let handoff = crate::kagan::chat::handoff::bar(view, window, cx);
-    v_flex()
-        .id("chat-box")
-        .group("chat-box")
-        .ui_container()
-        .w_full()
-        .p(px(space(SpaceStep::Md, cx)))
-        .border_1()
-        .border_color(border)
-        .rounded(cx.theme().radius)
-        .bg(cx.theme().secondary)
-        .capture_action(cx.listener(|this, _: &Paste, window, cx| this.paste_files(window, cx)))
-        .capture_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
-            if event.keystroke.key.eq_ignore_ascii_case("v")
-                && event.keystroke.modifiers.secondary(cx)
-            {
-                this.paste_files(window, cx);
-            }
-        }))
-        .on_drop(
-            cx.listener(|this, paths: &gpui::ExternalPaths, window, cx| {
-                this.take_drop(paths, window, cx);
-            }),
-        )
-        .children(handoff)
-        .children(refs)
-        .child(area(
-            view,
-            shown.archived || (!shown.turn.running() && view.handoff.is_none()),
+    let history = history_strip(view, cx);
+    let attachments = crate::kagan::chat::attach::row(view, window, cx);
+    let stopped = shown.archived || (!shown.turn.running() && view.handoff.is_none());
+    let toolbar = toolbar(view, shown, revealed, action, window, cx);
+    let prompt = view.prompt.clone();
+    let weak = cx.weak_entity();
+    let paste = weak.clone();
+    let key_paste = weak.clone();
+    let drop = weak;
+    composer_shell(
+        ComposerShell {
+            focused: shown.focused,
+            prompt: &prompt,
+            stopped,
             hint,
-            cx,
-        ))
-        .children(history_strip(view, cx))
-        .children(crate::kagan::chat::attach::row(view, window, cx))
-        .children(note.map(|note| {
-            let facts = crate::ui_registry::Facts::label(note.tone().word(), note.text());
-            control(
-                "chat-note",
-                facts,
-                crate::design::note::line("chat-note-line", &note, cx),
-            )
-            .into_any_element()
-        }))
-        .child(toolbar(view, shown, revealed, action, window, cx))
-        .into_any_element()
+            handoff,
+            refs,
+            history,
+            attachments,
+            note,
+            toolbar,
+            on_paste: Rc::new(move |window, cx| {
+                _ = paste.update(cx, |this, cx| this.paste_files(window, cx));
+            }),
+            on_key_down: Rc::new(move |event, window, cx| {
+                if event.keystroke.key.eq_ignore_ascii_case("v")
+                    && event.keystroke.modifiers.secondary(cx)
+                {
+                    _ = key_paste.update(cx, |this, cx| this.paste_files(window, cx));
+                }
+            }),
+            on_drop: Rc::new(move |paths, window, cx| {
+                _ = drop.update(cx, |this, cx| this.take_drop(paths, window, cx));
+            }),
+        },
+        cx,
+    )
 }
-
 fn history_strip(view: &ChatView, cx: &App) -> Option<AnyElement> {
     view.history.active()?;
     let entries = history::entries(&view.transcript.rows);
@@ -116,41 +102,6 @@ fn history_strip(view: &ChatView, cx: &App) -> Option<AnyElement> {
             .into_any_element(),
     )
 }
-
-fn area(
-    view: &ChatView,
-    stopped: bool,
-    hint: &str,
-    cx: &mut Context<ChatView>,
-) -> impl IntoElement {
-    let value = view.prompt.read(cx).value().to_string();
-    div()
-        .relative()
-        .overflow_hidden()
-        .pb(px(space(SpaceStep::Sm, cx)))
-        .child(
-            div()
-                .id("chat-prompt")
-                .ui_observe_as(Facts {
-                    role: Role::TextInput,
-                    name: "Prompt".into(),
-                    value: Some(value.into()),
-                    disabled: stopped,
-                    selected: None,
-                    focus: Some(view.prompt.read(cx).focus_handle(cx)),
-                    hint: Some(hint.into()),
-                })
-                .child(
-                    Textarea::new(&view.prompt)
-                        .bordered(false)
-                        .appearance(false)
-                        .readonly(stopped)
-                        .text_size(px(crate::theme::type_body(cx)))
-                        .small(),
-                ),
-        )
-}
-
 fn toolbar(
     view: &mut ChatView,
     shown: &Shown,
@@ -166,10 +117,7 @@ fn toolbar(
     };
     let indicator = !view.transcript.options.is_empty()
         || view.handoff.is_some()
-        || matches!(
-            shown.turn,
-            crate::kagan::chat::composer::state::Turn::Answering
-        );
+        || matches!(shown.turn, kg_ui_shared::chat::composer::Turn::Answering);
     let opacity = if revealed {
         alpha::SHOWN
     } else if indicator {
@@ -206,7 +154,6 @@ fn toolbar(
         .children(action)
         .into_any_element()
 }
-
 pub(super) fn controls_revealed(
     view: &ChatView,
     window: &mut Window,
@@ -218,7 +165,6 @@ pub(super) fn controls_revealed(
     view.prompt.read(cx).focus_handle(cx).is_focused(window)
         || view.controls_focus.contains_focused(window, cx)
 }
-
 fn more(view: &ChatView, window: &mut Window, cx: &mut Context<ChatView>) -> Option<AnyElement> {
     let reuse = Reuse::of(&view.thread, cx).is_some();
     let recovery = crate::HostClient::global(cx).recovery(&view.thread, cx);
