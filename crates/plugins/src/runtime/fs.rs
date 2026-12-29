@@ -273,7 +273,16 @@ impl Fs {
 
     fn check_protected(&self, relative: &Path) -> Result<(), HostError> {
         let key = path_key(relative);
-        if let Some(path) = self.protected.iter().find(|path| path_key(path) == key) {
+        if let Some(path) = self.protected.iter().find(|path| {
+            let protected_key = path_key(path);
+            protected_key == key
+                || protected_key
+                    .strip_prefix(&key)
+                    .is_some_and(|rest| rest.starts_with('/'))
+                || key
+                    .strip_prefix(&protected_key)
+                    .is_some_and(|rest| rest.starts_with('/'))
+        }) {
             return Err(HostError::new(format!(
                 "`{}` is managed by kagan or granted as a program; fs/promises cannot change it",
                 path.display()

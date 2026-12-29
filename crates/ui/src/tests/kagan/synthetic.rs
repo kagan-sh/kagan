@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use gpui::{AppContext as _, TestAppContext};
+use gpui::TestAppContext;
 use kg_domain::{
     AutomationId, AutomationOp, EnvOp, EnvironmentSpec, Link, Op, OpError, OptionChoice, PluginId,
     PluginOp, PreferenceOp, ProgramOp, ProjectId, ProjectOp, SavedPromptId, SavedPromptOp,
@@ -155,7 +155,7 @@ fn synthetic_input_refuses_person_only_ops_and_marks_the_dispatch(cx: &mut TestA
 }
 
 #[gpui::test]
-fn synthetic_ui_op_cannot_launder_a_person_action_through_spawn_or_next_frame(
+fn synthetic_ui_op_cannot_answer_an_approval_card_while_real_click_succeeds(
     cx: &mut TestAppContext,
 ) {
     let (_kagan, window, _data) = open(cx);
@@ -175,35 +175,6 @@ fn synthetic_ui_op_cannot_launder_a_person_action_through_spawn_or_next_frame(
         cx.update(|cx| Workspace::global(cx).read(cx).approvals().count()),
         1
     );
-
-    let op = Op::Thread(ThreadOp::DeleteArchived);
-    let spawned = cx.update(|cx| {
-        let _synthetic = crate::synthetic::synthetic_input();
-        crate::kagan::spawn_deferred_person_op(cx, op.clone())
-    });
-    refused(cx, spawned, "spawned deferred person op");
-    let next_frame = cx.update(|cx| {
-        let _synthetic = crate::synthetic::synthetic_input();
-        cx.update_window(window, |_, window, _| {
-            crate::kagan::next_frame_person_op(window, op.clone())
-        })
-        .unwrap()
-    });
-    cx.update_window(window, |_, window, cx| {
-        window.simulate_next_frame(cx);
-    })
-    .unwrap();
-    let result = cx.foreground_executor().block_test(next_frame.recv());
-    assert!(
-        matches!(
-            result,
-            Ok(Err(OpError::Invalid(ref message))) if message == UI_PERSON_ONLY
-        ),
-        "next frame: {result:?}"
-    );
-    cx.run_until_parked();
-    let still_waiting = cx.update(|cx| Workspace::global(cx).read(cx).approvals().count());
-    assert_eq!(still_waiting, 1);
     click(cx, window, &button);
     assert_eq!(cx.foreground_executor().block_test(asked).unwrap(), "yes");
 }

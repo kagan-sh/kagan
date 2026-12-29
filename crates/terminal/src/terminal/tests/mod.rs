@@ -117,12 +117,11 @@ fn alive(pid: u32) -> bool {
         Command::new("tasklist")
             .args(["/FI", &format!("PID eq {needle}"), "/NH"])
             .output()
-            .map(|output| {
+            .is_ok_and(|output| {
                 String::from_utf8_lossy(&output.stdout)
                     .split_whitespace()
                     .any(|word| word == needle)
             })
-            .unwrap_or(false)
     }
 }
 

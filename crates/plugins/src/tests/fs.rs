@@ -326,10 +326,13 @@ fn fs_cannot_change_data_programs_or_kagan_owned_files() {
             json!({ "op": "write", "path": "tmp.txt", "data": "tmp" }),
         )
         .unwrap();
+        std::fs::create_dir_all(directory.join("evil_dir")).unwrap();
         for (from, to) in [
             ("tmp.txt", "bin/tool"),
             ("tmp.txt", "database.sqlite3"),
             ("bin/side", "moved.txt"),
+            ("bin", "bin_old"),
+            ("evil_dir", "bin"),
         ] {
             let error = probe(cx, json!({ "op": "rename", "from": from, "to": to })).unwrap_err();
             assert!(

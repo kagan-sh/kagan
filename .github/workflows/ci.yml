@@ -369,12 +369,6 @@ jobs:
           tool: cargo-nextest@${{ steps.nextest.outputs.version }}
       - name: Archive the tests
         run: cargo nextest archive --workspace --all-targets --locked --archive-file nextest-archive.tar.zst
-      # This test runs `cargo tree`, so it needs Cargo and the crate index, which the test
-      # jobs have neither of; here the build has already fetched both.
-      - name: The dependency-tree test
-        run: >-
-          cargo nextest run --workspace --all-targets --locked --profile ci
-          -E 'test(release_ms_does_not_enable_kg_kit_test_support_on_kg_ui)'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nextest-linux
@@ -417,7 +411,6 @@ jobs:
           cargo-nextest nextest run --archive-file nextest-archive.tar.zst --extract-to . --extract-overwrite
           --workspace-remap . --partition "hash:$SHARD/4" --profile ci
           --failure-output=immediate --status-level=all
-          -E 'not test(release_ms_does_not_enable_kg_kit_test_support_on_kg_ui)'
       - name: Browser page
         if: '!cancelled() && matrix.shard == 1'
         run: |
@@ -528,12 +521,6 @@ jobs:
           tool: cargo-nextest@${{ steps.nextest.outputs.version }}
       - name: Archive the tests
         run: cargo nextest archive --workspace --all-targets --locked --archive-file nextest-archive.tar.zst
-      # This test runs `cargo tree`, so it needs Cargo and the crate index, which the test
-      # jobs have neither of; here the build has already fetched both.
-      - name: The dependency-tree test
-        run: >-
-          cargo nextest run --workspace --all-targets --locked --profile ci
-          -E 'test(release_ms_does_not_enable_kg_kit_test_support_on_kg_ui)'
       - name: Window procedure
         run: |
           log=$(mktemp)
@@ -587,7 +574,6 @@ jobs:
           cargo-nextest nextest run --archive-file nextest-archive.tar.zst --extract-to . --extract-overwrite
           --workspace-remap . --partition "hash:$SHARD/4" --profile ci
           --failure-output=immediate --status-level=all
-          -E 'not test(release_ms_does_not_enable_kg_kit_test_support_on_kg_ui)'
 
   windows-clippy:
     needs: scope

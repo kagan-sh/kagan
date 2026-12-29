@@ -228,8 +228,6 @@ impl FocusWalk {
 pub(crate) use person::PersonAction;
 #[cfg(any(test, feature = "test"))]
 pub(crate) use person::test_person_action;
-#[cfg(test)]
-pub(crate) use person::{next_frame_person_op, spawn_deferred_person_op};
 
 #[cfg(feature = "test")]
 impl Kagan {

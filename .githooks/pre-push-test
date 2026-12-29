@@ -57,9 +57,9 @@ fi
 if [ "$1" = metadata ]; then
   cat <<'JSON'
 {"packages":[
-{"id":"kg","name":"kg","dependencies":[{"name":"kg-client","kind":null},{"name":"kg-core","kind":null},{"name":"kg-domain","kind":null},{"name":"kg-plugins","kind":null},{"name":"kg-process","kind":null},{"name":"kg-protocol","kind":null},{"name":"kg-ui","kind":null},{"name":"kg-kit","kind":null},{"name":"kg-core","kind":"dev"},{"name":"kg-ui","kind":"dev"}]},
+{"id":"kg","name":"kg","dependencies":[{"name":"kg-client","kind":null},{"name":"kg-core","kind":null},{"name":"kg-domain","kind":null},{"name":"kg-plugins","kind":null},{"name":"kg-process","kind":null},{"name":"kg-protocol","kind":null},{"name":"kg-ui","kind":null},{"name":"kg-kit","kind":null},{"name":"kg-client","kind":"dev"},{"name":"kg-core","kind":"dev"},{"name":"kg-ui","kind":"dev"}]},
 {"id":"kg-client","name":"kg-client","dependencies":[{"name":"kg-domain","kind":null},{"name":"kg-protocol","kind":null}]},
-{"id":"kg-ui","name":"kg-ui","features":{"default":["desktop"],"desktop":["dep:kg-plugins","dep:kg-webview","kg-ui-shared/desktop"]},"dependencies":[{"name":"kg-client","kind":null},{"name":"kg-core","kind":null},{"name":"kg-domain","kind":null},{"name":"kg-plugins","kind":null,"optional":true},{"name":"kg-webview","kind":null,"optional":true},{"name":"kg-ui-shared","kind":null},{"name":"kg-kit","kind":null},{"name":"kg-core","kind":"dev"},{"name":"kg-plugins","kind":"dev"},{"name":"kg-store","kind":"dev"},{"name":"kg-kit","kind":"dev"}]},
+{"id":"kg-ui","name":"kg-ui","features":{"default":["desktop"],"desktop":["dep:kg-plugins","dep:kg-webview","kg-ui-shared/desktop"]},"dependencies":[{"name":"kg-client","kind":null},{"name":"kg-core","kind":null},{"name":"kg-domain","kind":null},{"name":"kg-plugins","kind":null,"optional":true},{"name":"kg-webview","kind":null,"optional":true},{"name":"kg-ui-shared","kind":null},{"name":"kg-kit","kind":null},{"name":"kg-core","kind":"dev"},{"name":"kg-plugins","kind":"dev"},{"name":"kg-store","kind":"dev"},{"name":"kg-kit","kind":"dev"},{"name":"kg-ui-shared","kind":"dev"}]},
 {"id":"kg-ui-shared","name":"kg-ui-shared","dependencies":[{"name":"kg-domain","kind":null},{"name":"kg-kit","kind":null}]},
 {"id":"kg-plugins","name":"kg-plugins","dependencies":[{"name":"kg-core","kind":null},{"name":"kg-domain","kind":null},{"name":"kg-process","kind":null},{"name":"kg-script","kind":null},{"name":"kg-core","kind":"dev"},{"name":"kg-store","kind":"dev"}]},
 {"id":"kg-script","name":"kg-script","dependencies":[]},
@@ -68,7 +68,7 @@ if [ "$1" = metadata ]; then
 {"id":"kg-domain","name":"kg-domain","dependencies":[]},
 {"id":"kg-process","name":"kg-process","dependencies":[]},
 {"id":"kg-terminal","name":"kg-terminal","dependencies":[{"name":"kg-domain","kind":null},{"name":"kg-process","kind":null}]},
-{"id":"kg-webview","name":"kg-webview","dependencies":[{"name":"kg-kit","kind":null}]},
+{"id":"kg-webview","name":"kg-webview","dependencies":[]},
 {"id":"kg-kit","name":"kg-kit","dependencies":[]},
 {"id":"kg-protocol","name":"kg-protocol","dependencies":[{"name":"kg-domain","kind":null}]},
 {"id":"kg-test-macro","name":"kg-test-macro","dependencies":[]}
@@ -199,6 +199,7 @@ EOF
   printf '%s\n' '# skills' > "$repo/crates/core/skills/note.md"
   printf '%s\n' 'allow_expect 100' 'vendor_ceiling 0' 'crate ui 100' 'crate ui-shared 2' 'crate domain 100' 'crate store 2' 'crate core 2' 'crate protocol 2' 'crate client 2' 'crate test-macro 2' > "$repo/.config/size-budget.txt"
   printf '%s\n' 'clones 0' 'duplicated_lines 0' > "$repo/.config/jscpd-baseline.txt"
+  printf '%s\n' '[profile.default]' 'slow-timeout = "10s"' > "$repo/.config/nextest.toml"
   printf '%s\n' 'lock fixture' > "$repo/Cargo.lock"
   lock_hash=$("$REAL_PYTHON3" -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$repo/Cargo.lock")
   printf 'notices\ncargo-lock %s\n' "$lock_hash" > "$repo/assets/THIRD-PARTY-NOTICES.txt"
@@ -229,7 +230,7 @@ kg-store ──► kg-domain
 kg-domain ──►
 kg-process ──►
 kg-terminal ──► kg-domain, kg-process
-kg-webview ──► kg-kit
+kg-webview ──►
 kg-kit ──►
 kg-test-macro ──►
 ```

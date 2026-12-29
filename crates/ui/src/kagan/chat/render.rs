@@ -57,7 +57,9 @@ impl ChatView {
             .min_h_0()
             .key_context(CONTEXT)
             .on_action(cx.listener(|this, _: &CancelTurn, window, cx| this.cancel_turn(window, cx)))
-            .on_action(cx.listener(|this, _: &SendChat, window, cx| this.steer_draft(window, cx)))
+            .on_action(cx.listener(|this, action: &SendChat, window, cx| {
+                this.steer_draft(crate::kagan::PersonAction::from_action(action), window, cx);
+            }))
             .on_action(
                 cx.listener(|this, _: &EditMessage, window, cx| this.edit_message(window, cx)),
             )

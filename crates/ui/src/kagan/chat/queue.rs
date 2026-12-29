@@ -153,8 +153,13 @@ impl ChatView {
 
     // The draft leaves the box and becomes the first waiting message: the reply is cancelled, and
     // this is what the agent gets next.
-    pub(super) fn steer_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((text, attachments)) = self.take_submission(window, cx) else {
+    pub(super) fn steer_draft(
+        &mut self,
+        action: Option<crate::kagan::PersonAction>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((text, attachments)) = self.take_submission(action, window, cx) else {
             return;
         };
         self.flush_queued_mode(cx);

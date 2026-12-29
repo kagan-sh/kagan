@@ -19,7 +19,15 @@ use crate::ui_registry::Facts;
 
 pub type Failed = Rc<dyn Fn(&mut App, String)>;
 
-pub type Respond = Rc<dyn Fn(Option<ThreadId>, PendingInteractionId, String, &Failed, &mut App)>;
+pub enum AnswerInput<'a> {
+    Click(&'a gpui::ClickEvent),
+    Key(&'a gpui::KeyDownEvent),
+}
+
+pub type Respond =
+    Rc<dyn Fn(Option<ThreadId>, PendingInteractionId, String, &Failed, AnswerInput<'_>, &mut App)>;
+
+type AnswerNow = Rc<dyn Fn(AnswerInput<'_>, &mut App)>;
 
 pub struct Question {
     pub thread: Option<ThreadId>,
@@ -248,7 +256,7 @@ fn answer_buttons(
     let mut buttons = Vec::with_capacity(answers.len());
     for (at, (option, fill)) in answers.iter().enumerate() {
         let focus = handles[at].clone();
-        let answer_now: Rc<dyn Fn(&mut App)> = {
+        let answer_now: AnswerNow = {
             let (thread, id, choice) = (
                 question.thread.clone(),
                 question.id.clone(),
@@ -256,8 +264,15 @@ fn answer_buttons(
             );
             let failed = Rc::clone(failed);
             let respond = Rc::clone(respond);
-            Rc::new(move |cx| {
-                respond(thread.clone(), id.clone(), choice.clone(), &failed, cx);
+            Rc::new(move |input, cx| {
+                respond(
+                    thread.clone(),
+                    id.clone(),
+                    choice.clone(),
+                    &failed,
+                    input,
+                    cx,
+                );
             })
         };
         let (on_key, on_click) = (answer_now.clone(), answer_now);
@@ -278,7 +293,7 @@ fn answer_buttons(
             })
             .on_key_down(move |event, _, cx| {
                 if matches!(event.keystroke.key.as_str(), "enter" | "space") {
-                    on_key(cx);
+                    on_key(AnswerInput::Key(event), cx);
                 }
             })
             .child({
@@ -292,7 +307,9 @@ fn answer_buttons(
                         option.label.clone(),
                     ),
                 };
-                button.skip_tab().on_click(move |_, _, cx| on_click(cx))
+                button
+                    .skip_tab()
+                    .on_click(move |event, _, cx| on_click(AnswerInput::Click(event), cx))
             });
         buttons.push(answer.into_any_element());
     }

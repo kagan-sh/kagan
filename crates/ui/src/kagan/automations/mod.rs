@@ -316,7 +316,12 @@ impl Page {
         cx.notify();
     }
 
-    pub(super) fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn save(
+        &mut self,
+        action: Option<crate::kagan::PersonAction>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(open) = self.open.as_ref() else {
             return;
         };
@@ -324,12 +329,10 @@ impl Page {
             return;
         };
         let task = if kg_core::asks_person(&op) {
-            crate::kagan::person::direct(|action| {
-                crate::kagan::dispatch::send_person_only(op, action, cx)
-            })
-            .unwrap_or_else(|| {
-                gpui::Task::ready(Err(OpError::Invalid(kg_domain::UI_PERSON_ONLY.into())))
-            })
+            action.map_or_else(
+                || gpui::Task::ready(Err(OpError::Invalid(kg_domain::UI_PERSON_ONLY.into()))),
+                |action| crate::kagan::dispatch::send_person_only(op, action, cx),
+            )
         } else {
             crate::kagan::dispatch::send(op, cx)
         };
@@ -415,19 +418,20 @@ impl Page {
                 )
                 .into_any_element()
             })
-            .on_ok(move |window, cx| {
-                let _ = crate::kagan::person::direct(|action| {
-                    _ = page.update(cx, |page, cx| {
-                        page.send_person_only(
-                            Op::Automation(AutomationOp::Delete {
-                                id: id.clone(),
-                                confirmed: true,
-                            }),
-                            action,
-                            window,
-                            cx,
-                        );
-                    });
+            .on_ok(move |confirm, window, cx| {
+                let Some(action) = crate::kagan::PersonAction::from_action(confirm) else {
+                    return false;
+                };
+                _ = page.update(cx, |page, cx| {
+                    page.send_person_only(
+                        Op::Automation(AutomationOp::Delete {
+                            id: id.clone(),
+                            confirmed: true,
+                        }),
+                        action,
+                        window,
+                        cx,
+                    );
                 });
                 true
             })

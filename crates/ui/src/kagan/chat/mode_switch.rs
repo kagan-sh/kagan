@@ -250,9 +250,6 @@ pub(super) fn ask(
     window: &mut Window,
     cx: &mut App,
 ) {
-    if crate::kagan::person::direct(|_| ()).is_none() {
-        return;
-    }
     let weak = weak.clone();
     let chip = chip.clone();
     let (name, option, value) = (name.to_owned(), option.to_owned(), value.to_owned());
@@ -274,11 +271,12 @@ pub(super) fn ask(
             )
             .into_any_element()
         })
-        .on_ok(move |_, cx| {
-            crate::kagan::person::direct(|action| {
-                send(&weak, &option, &value, action, cx);
-            })
-            .is_some()
+        .on_ok(move |confirm, _, cx| {
+            let Some(action) = crate::kagan::PersonAction::from_action(confirm) else {
+                return false;
+            };
+            send(&weak, &option, &value, action, cx);
+            true
         })
         .on_close(move |window, cx| window.focus(&chip, cx))
         .open(window, cx);

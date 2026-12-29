@@ -18,6 +18,7 @@ use crate::ui_observe::UiObserveExt as _;
 const CONTEXT: &str = "KaganModal";
 
 type Build = dyn Fn(&mut Window, &mut App) -> AnyElement;
+type ConfirmDecision = dyn Fn(&Confirm, &mut Window, &mut App) -> bool;
 type Decision = dyn Fn(&mut Window, &mut App) -> bool;
 type Hook = dyn Fn(&mut Window, &mut App);
 
@@ -66,7 +67,7 @@ pub struct Modal {
     footer: Option<Slot>,
     width: Option<f32>,
     backdrop_dismiss: bool,
-    on_ok: Option<Rc<Decision>>,
+    on_ok: Option<Rc<ConfirmDecision>>,
     on_cancel: Option<Rc<Decision>>,
     on_close: Option<Rc<Hook>>,
 }
@@ -86,7 +87,7 @@ impl Modal {
         footer(build: impl Fn(&mut Window, &mut App) -> AnyElement + 'static) => footer = Some(slot_build(build)),
         width(width: f32) => width = Some(width),
         backdrop_dismiss(dismiss: bool) => backdrop_dismiss = dismiss,
-        on_ok(handler: impl Fn(&mut Window, &mut App) -> bool + 'static) => on_ok = Some(Rc::new(handler)),
+        on_ok(handler: impl Fn(&Confirm, &mut Window, &mut App) -> bool + 'static) => on_ok = Some(Rc::new(handler)),
         on_cancel(handler: impl Fn(&mut Window, &mut App) -> bool + 'static) => on_cancel = Some(Rc::new(handler)),
         on_close(handler: impl Fn(&mut Window, &mut App) + 'static) => on_close = Some(Rc::new(handler)),
     );
@@ -178,14 +179,55 @@ impl ModalHost {
         cx.refresh_windows();
     }
 
-    fn decide(&mut self, ok: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn confirm(&mut self, confirm: &Confirm, window: &mut Window, cx: &mut Context<Self>) {
         let Some(open) = self.open.clone() else {
             return;
         };
-        let handler = if ok { &open.on_ok } else { &open.on_cancel };
-        if handler.as_ref().is_none_or(|handler| handler(window, cx)) {
+        if open
+            .on_ok
+            .as_ref()
+            .is_none_or(|handler| handler(confirm, window, cx))
+        {
             self.finish(window, cx);
         }
+    }
+
+    fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(open) = self.open.clone() else {
+            return;
+        };
+        if open
+            .on_cancel
+            .as_ref()
+            .is_none_or(|handler| handler(window, cx))
+        {
+            self.finish(window, cx);
+        }
+    }
+    fn focus_first_control(&mut self, open: &Modal, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.initial_focus {
+            return;
+        }
+        self.initial_focus = false;
+        let Some(focus) = open.focus.clone() else {
+            return;
+        };
+        window.defer(cx, move |window, cx| {
+            if !focus.is_focused(window) {
+                return;
+            }
+            let mut visited = Vec::new();
+            window.focus_next(cx);
+            while !focus.contains_focused(window, cx) {
+                let current = window.focused(cx);
+                if visited.contains(&current) {
+                    focus.focus(window, cx);
+                    break;
+                }
+                visited.push(current);
+                window.focus_next(cx);
+            }
+        });
     }
 }
 
@@ -194,27 +236,7 @@ impl Render for ModalHost {
         let Some(open) = self.open.clone() else {
             return div().into_any_element();
         };
-        if self.initial_focus {
-            self.initial_focus = false;
-            if let Some(focus) = open.focus.clone() {
-                window.defer(cx, move |window, cx| {
-                    if !focus.is_focused(window) {
-                        return;
-                    }
-                    let mut visited = Vec::new();
-                    window.focus_next(cx);
-                    while !focus.contains_focused(window, cx) {
-                        let current = window.focused(cx);
-                        if visited.contains(&current) {
-                            focus.focus(window, cx);
-                            break;
-                        }
-                        visited.push(current);
-                        window.focus_next(cx);
-                    }
-                });
-            }
-        }
+        self.focus_first_control(&open, window, cx);
         let theme = cx.theme().clone();
         let mut slot = |slot: &Option<Slot>, header| {
             slot.as_ref()
@@ -257,8 +279,10 @@ impl Render for ModalHost {
             .role(Role::Dialog)
             .a11y_synthetic_children(|builder| builder.parent_node().set_modal())
             .key_context(CONTEXT)
-            .on_action(cx.listener(|this, _: &Cancel, window, cx| this.decide(false, window, cx)))
-            .on_action(cx.listener(|this, _: &Confirm, window, cx| this.decide(true, window, cx)))
+            .on_action(cx.listener(|this, _: &Cancel, window, cx| this.cancel(window, cx)))
+            .on_action(cx.listener(|this, confirm: &Confirm, window, cx| {
+                this.confirm(confirm, window, cx);
+            }))
             .child(
                 div()
                     .id("modal-scrim")
@@ -271,7 +295,7 @@ impl Render for ModalHost {
                             MouseButton::Left,
                             cx.listener(|this, _, window, cx| {
                                 cx.stop_propagation();
-                                this.decide(false, window, cx);
+                                this.cancel(window, cx);
                             }),
                         )
                     })

@@ -39,28 +39,38 @@ fn responder() -> kg_ui_shared::approval::Respond {
          id: PendingInteractionId,
          option: String,
          failed: &Failed,
+         input: kg_ui_shared::approval::AnswerInput<'_>,
          cx: &mut App| {
             let failed = Rc::clone(failed);
-            let _ = crate::kagan::person::direct(|action| {
-                let client = crate::HostClient::global(cx);
-                let answered = match thread {
-                    Some(thread) => client.answer(
-                        &thread,
-                        id,
-                        option,
-                        std::collections::BTreeMap::new(),
-                        action,
-                        cx,
-                    ),
-                    None => client.answer_standalone(id, option, action, cx),
-                };
-                cx.spawn(async move |cx| {
-                    if let Err(error) = answered.await {
-                        cx.update(|cx| failed(cx, format!("Could not answer: {error}")));
-                    }
-                })
-                .detach();
-            });
+            let action = match input {
+                kg_ui_shared::approval::AnswerInput::Click(event) => {
+                    crate::kagan::PersonAction::from_click(event)
+                }
+                kg_ui_shared::approval::AnswerInput::Key(event) => {
+                    crate::kagan::PersonAction::from_key(event)
+                }
+            };
+            let Some(action) = action else {
+                return;
+            };
+            let client = crate::HostClient::global(cx);
+            let answered = match thread {
+                Some(thread) => client.answer(
+                    &thread,
+                    id,
+                    option,
+                    std::collections::BTreeMap::new(),
+                    action,
+                    cx,
+                ),
+                None => client.answer_standalone(id, option, action, cx),
+            };
+            cx.spawn(async move |cx| {
+                if let Err(error) = answered.await {
+                    cx.update(|cx| failed(cx, format!("Could not answer: {error}")));
+                }
+            })
+            .detach();
         },
     )
 }

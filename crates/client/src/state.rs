@@ -123,8 +123,13 @@ impl ClientState {
     ) -> Option<(ThreadId, Option<u32>, u64, bool)> {
         let thread_id = update.thread_id.clone()?;
         let terminal = update.terminal;
-        let grid = self.grids.entry((thread_id.clone(), terminal)).or_default();
         let full = update.full;
+        let key = (thread_id.clone(), terminal);
+        let grid = if full {
+            self.grids.entry(key).or_default()
+        } else {
+            self.grids.get_mut(&key)?
+        };
         if !full && update.version < grid.meta.version {
             return None;
         }

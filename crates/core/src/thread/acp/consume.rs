@@ -135,7 +135,7 @@ pub(super) async fn consume(
                 other
             }
         };
-        let active = matches!(event, AcpEvent::Log(_)).then(|| status.active());
+        let active = status.active();
         let outcome = record(handle, &id, event, again, at).await;
         drop(active);
         if let Err(error) = outcome {

@@ -161,7 +161,11 @@ impl Kagan {
                 Some(
                     cx.subscribe_in(&title, window, |this, _, event: &InputEvent, window, cx| {
                         if matches!(event, InputEvent::PressEnter { .. }) {
-                            this.start_thread(window, cx);
+                            this.start_thread(
+                                crate::kagan::PersonAction::from_input_event(event),
+                                window,
+                                cx,
+                            );
                         }
                     }),
                 );
@@ -380,12 +384,28 @@ fn listen(
         });
     [
         events,
-        cx.subscribe_in(picker, window, |this, _, _: &picker::Start, window, cx| {
-            this.start_thread(window, cx);
-        }),
-        cx.subscribe_in(picker, window, |this, _, _: &picker::Close, window, cx| {
-            this.escape_start(window, cx);
-        }),
+        cx.subscribe_in(
+            picker,
+            window,
+            |this, _, event: &picker::Start, window, cx| {
+                this.start_thread(
+                    crate::kagan::PersonAction::from_picker_start(event),
+                    window,
+                    cx,
+                );
+            },
+        ),
+        cx.subscribe_in(
+            picker,
+            window,
+            |this, _, event: &picker::Close, window, cx| {
+                this.escape_start(
+                    crate::kagan::PersonAction::from_picker_close(event),
+                    window,
+                    cx,
+                );
+            },
+        ),
         cx.observe_in(picker, window, |this, picker, window, cx| {
             // The two cards would stack over the fold, so the programs' card dismisses the
             // branch menu it was opened over.

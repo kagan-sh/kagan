@@ -51,7 +51,7 @@ pub(super) fn confirm_archive(
             )
             .into_any_element()
         })
-        .on_ok(move |_, cx| {
+        .on_ok(move |_, _, cx| {
             if prompt.read(cx).dont_ask {
                 dispatch::logged(
                     Op::Preference(PreferenceOp::Set {

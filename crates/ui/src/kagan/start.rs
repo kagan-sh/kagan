@@ -231,14 +231,19 @@ impl Kagan {
 }
 
 impl Kagan {
-    pub(super) fn start_thread(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn start_thread(
+        &mut self,
+        action: Option<crate::kagan::PersonAction>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Shown::Start(project) = self.screen.shown() else {
             return;
         };
         if let Some((project, hash)) = setup::setup_pending(self) {
-            let _ = crate::kagan::person::direct(|action| {
+            if let Some(action) = action {
                 setup::choose_setup(self, project, hash, true, action, window, cx);
-            });
+            }
             return;
         }
         if self.start.ask.is_some() {
@@ -258,7 +263,12 @@ impl Kagan {
             && self.picker.read(cx).command(cx).is_ok()
     }
 
-    pub(super) fn escape_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn escape_start(
+        &mut self,
+        action: Option<crate::kagan::PersonAction>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.close_project_picker(window, cx) {
             return;
         }
@@ -272,9 +282,9 @@ impl Kagan {
             return;
         }
         if let Some((project, hash)) = setup::setup_pending(self) {
-            let _ = crate::kagan::person::direct(|action| {
+            if let Some(action) = action {
                 setup::choose_setup(self, project, hash, false, action, window, cx);
-            });
+            }
             return;
         }
         self.leave_start(window, cx);

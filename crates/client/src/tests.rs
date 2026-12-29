@@ -796,6 +796,21 @@ mod behavior {
         let grid = state.terminal_compact(&thread, None).unwrap();
         assert_eq!(grid.rows.len(), 2);
         assert_eq!(grid.meta.version, 10);
+
+        let orphan = ThreadId("thr_orphan".into());
+        let orphan_update = kg_protocol::GridUpdate {
+            thread_id: Some(orphan.clone()),
+            terminal: None,
+            full: false,
+            rows: vec![],
+            row_count: None,
+            meta: None,
+            display_offset: 0,
+            history_size: 0,
+            version: 1,
+        };
+        assert_eq!(state.apply_grid_update(&orphan_update), None);
+        assert!(state.terminal_compact(&orphan, None).is_none());
     }
 
     #[test]

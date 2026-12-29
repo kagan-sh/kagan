@@ -50,11 +50,11 @@ impl Kagan {
             .when_some(self.start.form_focus.clone(), |form, focus| {
                 form.track_focus(&focus).tab_stop(false)
             })
-            .on_action(cx.listener(|this, _: &LeaveStart, window, cx| {
-                this.escape_start(window, cx);
+            .on_action(cx.listener(|this, action: &LeaveStart, window, cx| {
+                this.escape_start(crate::kagan::PersonAction::from_action(action), window, cx);
             }))
-            .on_action(cx.listener(|this, _: &StartThread, window, cx| {
-                this.start_thread(window, cx);
+            .on_action(cx.listener(|this, action: &StartThread, window, cx| {
+                this.start_thread(crate::kagan::PersonAction::from_action(action), window, cx);
             }))
             .on_action(cx.listener(|this, _: &StartNextField, window, cx| {
                 this.start_next_field(window, cx);
@@ -335,7 +335,9 @@ impl Kagan {
             .pad_x(SpaceStep::Lg)
             .focus(&focus)
             .content(content)
-            .on_click(cx.listener(|this, _, window, cx| this.start_thread(window, cx)));
+            .on_click(cx.listener(|this, event, window, cx| {
+                this.start_thread(crate::kagan::PersonAction::from_click(event), window, cx);
+            }));
         if self.start.starting {
             button = button.loading();
         }

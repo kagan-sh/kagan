@@ -125,10 +125,12 @@ fn session_of(state: &mut HandshakeState) -> io::Result<NoiseSession> {
         None => None,
     };
     let (initiator_egress, responder_egress) = state.dangerously_get_raw_split();
+    let initiator_egress = Zeroizing::new(initiator_egress);
+    let responder_egress = Zeroizing::new(responder_egress);
     let (incoming, outgoing) = if state.is_initiator() {
-        (responder_egress, initiator_egress)
+        (*responder_egress, *initiator_egress)
     } else {
-        (initiator_egress, responder_egress)
+        (*initiator_egress, *responder_egress)
     };
     Ok(NoiseSession {
         handshake_hash,
