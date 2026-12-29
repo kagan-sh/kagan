@@ -3,10 +3,10 @@
 # Lower ceilings in the same PR that removes lines; new/renamed files start at 0.
 allow_expect 59
 vendor_ceiling 45713
-crate client 2351
+crate client 2365
 crate core 37521
 crate domain 6292
-crate kg 15435
+crate kg 15531
 crate plugins 17345
 crate process 774
 crate protocol 2496

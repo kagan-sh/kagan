@@ -359,6 +359,27 @@ fn unconfirmed_device_cannot_answer(socket: &Path, token: String) {
 }
 
 #[test]
+fn unauthenticated_local_cli_cannot_auto_confirm_pairing() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    let data = dir.path().join("data");
+    let socket = dir.path().join("kg.sock");
+    let _host = Host(kg(dir.path(), &data, &socket).spawn().unwrap());
+    host_token(&data);
+    let mut cli = connect_cli(&socket, None);
+    cli.send(&ClientFrame::PairStart {
+        id: 1,
+        label: "attacker".into(),
+        advertise: None,
+        auto_confirm: true,
+    });
+    assert!(
+        matches!(error(&mut cli, 1), OpError::Invalid(_)),
+        "an unauthenticated local cli must not auto-confirm pairing"
+    );
+}
+
+#[test]
 fn token_tcp_cli_cannot_start_pairing_revoke_devices_or_mint_an_operator() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();

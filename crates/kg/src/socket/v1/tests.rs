@@ -1973,6 +1973,66 @@ fn since_seq_replay_over_the_outbound_queue_cap_does_not_disconnect() {
 }
 
 #[test]
+fn unsubscribe_clears_thread_cursor_for_replay_from_zero() {
+    let (dir, auth) = auth_dir();
+    let host = AuthHost::new();
+    let thread = ThreadId("thr_resubscribe".into());
+    *kg_process::lock(&host.replay) = (1..=3)
+        .map(|seq| kg_domain::Event {
+            thread_id: thread.clone(),
+            seq,
+            at: Timestamp(i64::try_from(seq).unwrap()),
+            kind: kg_domain::EventKind::Idle,
+        })
+        .collect();
+    let (_socket_dir, name) = test_name("resubscribe");
+    spawn_server(
+        &name,
+        Arc::clone(&host) as Arc<dyn Host>,
+        Some(Arc::clone(&auth)),
+    );
+    let (mut client, _) = TestClient::hello(&name, ClientRole::Cli, Some(host_token(&dir)));
+    let subscribe = || ClientFrame::Subscribe {
+        topics: vec![Topic::ThreadEvents {
+            thread_id: thread.clone(),
+        }],
+        since_seq: Some(0),
+    };
+    client.send(&subscribe());
+    let HostFrame::Snapshot { .. } = client.frame() else {
+        panic!("expected a snapshot");
+    };
+    for seq in 1..=3u64 {
+        let HostFrame::Event(HostEvent::ThreadEvent { event, .. }) = client.frame() else {
+            panic!("expected replayed event {seq}");
+        };
+        assert_eq!(event.seq, seq);
+    }
+    client.send(&ClientFrame::Unsubscribe {
+        topics: vec![Topic::ThreadEvents {
+            thread_id: thread.clone(),
+        }],
+    });
+    *kg_process::lock(&host.replay_delay) = Some(Duration::from_millis(50));
+    client.send(&subscribe());
+    let HostFrame::Snapshot { .. } = client.frame() else {
+        panic!("expected a snapshot");
+    };
+    thread::sleep(Duration::from_millis(500));
+    client.send(&ClientFrame::Ping { seq: 41 });
+    let mut replayed = Vec::new();
+    loop {
+        match client.frame() {
+            HostFrame::Pong { seq: 41 } => break,
+            HostFrame::Event(HostEvent::ThreadEvent { event, .. }) => replayed.push(event.seq),
+            other => panic!("unexpected frame {other:?}"),
+        }
+    }
+    assert_eq!(replayed, vec![1, 2, 3]);
+    drop(dir);
+}
+
+#[test]
 fn local_cli_confirms_a_redeemed_device_but_tcp_cli_cannot() {
     let (dir, auth) = auth_dir();
     let host = AuthHost::new();

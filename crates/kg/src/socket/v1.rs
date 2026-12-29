@@ -21,7 +21,10 @@ pub(crate) use auth::HostAuth;
 use events::spawn_events;
 pub(crate) use host::{EventSnapshot, Host, HostSnapshot};
 use replies::{WINDOW_ONLY, allow_person, error_reply};
-use session::{Permissions, Session, SessionOptions, SessionPeer, spawn_job};
+use session::{
+    DeferredReplay, Permissions, ReplayEmit, Session, SessionOptions, SessionPeer, ThreadReplay,
+    spawn_job,
+};
 pub(crate) use transport::Transport;
 use transport::{Incoming, NoiseInfo, Outgoing, spawn_blocking, spawn_task};
 
@@ -905,20 +908,15 @@ async fn control_frame(session: &Arc<Session>, host: &Arc<dyn Host>, frame: Clie
                 })
                 .collect();
             let base = since_seq.unwrap_or(0);
-            if !session.subscribe_topics(topics, &thread_topics, base, since_seq.is_some()) {
+            let Some(jobs) =
+                session.subscribe_topics(topics, &thread_topics, base, since_seq.is_some())
+            else {
                 session.disconnect();
                 return;
-            }
+            };
             if non_empty {
                 events::send_snapshot(session, host).await;
-                if since_seq.is_some() {
-                    let jobs: Vec<(ThreadId, u64)> = thread_topics
-                        .into_iter()
-                        .map(|thread_id| {
-                            let after = session.thread_cursor(&thread_id, base);
-                            (thread_id, after)
-                        })
-                        .collect();
+                if !jobs.is_empty() {
                     let session = Arc::clone(session);
                     let host = Arc::clone(host);
                     spawn_task(async move {
@@ -929,16 +927,26 @@ async fn control_frame(session: &Arc<Session>, host: &Arc<dyn Host>, frame: Clie
         }
         ClientFrame::Unsubscribe { topics } => {
             let mut removed_terminals = Vec::new();
+            let mut removed_threads = Vec::new();
             {
                 let mut set = kg_process::lock(&session.topics);
                 for topic in topics {
-                    if let Topic::TerminalScreen { thread_id } = &topic
-                        && set.screen(thread_id)
-                    {
-                        removed_terminals.push(thread_id.clone());
+                    match &topic {
+                        Topic::TerminalScreen { thread_id } => {
+                            if set.screen(thread_id) {
+                                removed_terminals.push(thread_id.clone());
+                            }
+                        }
+                        Topic::ThreadEvents { thread_id } => {
+                            removed_threads.push(thread_id.clone());
+                        }
+                        _ => {}
                     }
                     set.remove(topic);
                 }
+            }
+            for thread_id in removed_threads {
+                session.clear_thread_delivery(&thread_id);
             }
             for thread_id in removed_terminals {
                 session.forget_terminal(&thread_id);
@@ -948,8 +956,13 @@ async fn control_frame(session: &Arc<Session>, host: &Arc<dyn Host>, frame: Clie
     }
 }
 
-async fn replay_threads(session: Arc<Session>, host: Arc<dyn Host>, jobs: Vec<(ThreadId, u64)>) {
-    for (thread_id, after) in jobs {
+async fn replay_threads(session: Arc<Session>, host: Arc<dyn Host>, jobs: Vec<ThreadReplay>) {
+    'jobs: for ThreadReplay {
+        thread_id,
+        after,
+        generation,
+    } in jobs
+    {
         if session.is_closed() {
             return;
         }
@@ -959,26 +972,38 @@ async fn replay_threads(session: Arc<Session>, host: Arc<dyn Host>, jobs: Vec<(T
         if let Ok(events) = replayed {
             for event in events {
                 if !wait_for_replay_window(&session).await {
-                    session.abort_replay(&thread_id);
+                    session.abort_replay(&thread_id, generation);
                     return;
                 }
-                let _ = session.emit_replay_event(&event);
+                if matches!(
+                    session.emit_replay_event(&event, generation),
+                    ReplayEmit::Stale
+                ) {
+                    continue 'jobs;
+                }
             }
             loop {
-                let deferred = session.take_deferred_replay(&thread_id);
-                if deferred.is_empty() {
-                    break;
-                }
-                for event in deferred {
-                    if !wait_for_replay_window(&session).await {
-                        session.abort_replay(&thread_id);
-                        return;
+                match session.take_deferred_replay(&thread_id, generation) {
+                    DeferredReplay::Events(deferred) => {
+                        for event in deferred {
+                            if !wait_for_replay_window(&session).await {
+                                session.abort_replay(&thread_id, generation);
+                                return;
+                            }
+                            if matches!(
+                                session.emit_replay_event(&event, generation),
+                                ReplayEmit::Stale
+                            ) {
+                                continue 'jobs;
+                            }
+                        }
                     }
-                    let _ = session.emit_replay_event(&event);
+                    DeferredReplay::Done => break,
+                    DeferredReplay::Stale => continue 'jobs,
                 }
             }
         } else {
-            session.abort_replay(&thread_id);
+            session.abort_replay(&thread_id, generation);
             let _ = session.send(&HostFrame::Event(HostEvent::Lagged { skipped: 0 }));
         }
     }

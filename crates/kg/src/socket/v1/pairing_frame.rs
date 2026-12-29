@@ -22,6 +22,9 @@ pub(super) fn run(session: &Arc<Session>, auth: Option<&Arc<HostAuth>>, frame: C
             advertise,
             auto_confirm,
         } => {
+            if auto_confirm && !allow_pair_confirm(session, id) {
+                return;
+            }
             pairing_job(session, auth, id, move |auth| {
                 let advertised = advertise
                     .map(|text| {

@@ -203,15 +203,25 @@ async fn connect_stream(endpoint: &str) -> io::Result<TcpStream> {
     let mut last = None;
     for addr in addrs {
         let socket = match addr {
-            std::net::SocketAddr::V4(_) => TcpSocket::new_v4()?,
-            std::net::SocketAddr::V6(_) => TcpSocket::new_v6()?,
+            std::net::SocketAddr::V4(_) => TcpSocket::new_v4(),
+            std::net::SocketAddr::V6(_) => TcpSocket::new_v6(),
         };
-        socket.set_keepalive(true)?;
-        match socket.connect(addr).await {
-            Ok(stream) => {
-                stream.set_nodelay(true)?;
-                return Ok(stream);
+        let socket = match socket {
+            Ok(socket) => socket,
+            Err(error) => {
+                last = Some(error);
+                continue;
             }
+        };
+        if let Err(error) = socket.set_keepalive(true) {
+            last = Some(error);
+            continue;
+        }
+        match socket.connect(addr).await {
+            Ok(stream) => match stream.set_nodelay(true) {
+                Ok(()) => return Ok(stream),
+                Err(error) => last = Some(error),
+            },
             Err(error) => last = Some(error),
         }
     }

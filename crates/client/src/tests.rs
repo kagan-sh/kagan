@@ -1193,6 +1193,49 @@ mod behavior {
     }
 
     #[tokio::test]
+    async fn suspend_fails_queued_requests_when_already_disconnected() {
+        let host = spawn_host(Handshake::Okay {
+            host_id: None,
+            protocol: PROTOCOL_VERSION,
+        })
+        .await;
+        let mut config = client_config(host.addr);
+        config.reconnect_delay = Duration::from_secs(60);
+        config.request_timeout = Duration::from_secs(30);
+        let client = NoiseClient::connect_noise(config).await.unwrap();
+        let mut events = client.events();
+        host.close();
+        loop {
+            if matches!(
+                events.recv().await,
+                Some(crate::ClientEvent::Disconnected { .. })
+            ) {
+                break;
+            }
+        }
+        let mut tasks = Vec::new();
+        for _ in 0..4 {
+            let client = client.clone();
+            tasks.push(tokio::spawn(
+                async move { client.dispatch(Op::Sidebar).await },
+            ));
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        client.suspend().unwrap();
+        for task in tasks {
+            let result = tokio::time::timeout(Duration::from_secs(1), task)
+                .await
+                .expect("suspend must fail queued requests")
+                .unwrap();
+            assert!(
+                matches!(result, Err(ClientError::Disconnected)),
+                "{result:?}"
+            );
+        }
+        client.close();
+    }
+
+    #[tokio::test]
     async fn suspend_stops_reconnect_until_resume() {
         let host = spawn_host(Handshake::Okay {
             host_id: None,

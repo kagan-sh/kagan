@@ -31,8 +31,27 @@ const MAX_DEFERRED_EVENTS: usize = 512;
 #[derive(Default)]
 struct ThreadDelivery {
     cursors: HashMap<ThreadId, u64>,
-    replaying: HashSet<ThreadId>,
+    replaying: HashMap<ThreadId, u64>,
     deferred: HashMap<ThreadId, Vec<Event>>,
+    next_generation: u64,
+}
+
+pub(super) struct ThreadReplay {
+    pub(super) thread_id: ThreadId,
+    pub(super) after: u64,
+    pub(super) generation: u64,
+}
+
+pub(super) enum ReplayEmit {
+    Sent,
+    Skipped,
+    Stale,
+}
+
+pub(super) enum DeferredReplay {
+    Events(Vec<Event>),
+    Done,
+    Stale,
 }
 
 #[derive(Default)]
@@ -378,15 +397,16 @@ impl Session {
         thread_ids: &[ThreadId],
         base: u64,
         replay: bool,
-    ) -> bool {
+    ) -> Option<Vec<ThreadReplay>> {
         let mut set = kg_process::lock(&self.topics);
         for topic in topics {
             set.insert(topic);
             if set.total() > super::MAX_TOPICS {
-                return false;
+                return None;
             }
         }
         let mut threads = kg_process::lock(&self.threads);
+        let mut jobs = Vec::new();
         for id in thread_ids {
             threads
                 .cursors
@@ -394,19 +414,28 @@ impl Session {
                 .and_modify(|cursor| *cursor = (*cursor).max(base))
                 .or_insert(base);
             if replay {
-                threads.replaying.insert(id.clone());
+                threads.next_generation = threads.next_generation.wrapping_add(1);
+                let generation = threads.next_generation;
+                threads.replaying.insert(id.clone(), generation);
+                threads.deferred.remove(id);
+                jobs.push(ThreadReplay {
+                    thread_id: id.clone(),
+                    after: threads.cursors.get(id).copied().unwrap_or(base),
+                    generation,
+                });
+            } else {
+                threads.replaying.remove(id);
                 threads.deferred.remove(id);
             }
         }
-        true
+        Some(jobs)
     }
 
-    pub(super) fn thread_cursor(&self, id: &ThreadId, base: u64) -> u64 {
-        kg_process::lock(&self.threads)
-            .cursors
-            .get(id)
-            .copied()
-            .unwrap_or(base)
+    pub(super) fn clear_thread_delivery(&self, id: &ThreadId) {
+        let mut threads = kg_process::lock(&self.threads);
+        threads.cursors.remove(id);
+        threads.replaying.remove(id);
+        threads.deferred.remove(id);
     }
 
     fn send_thread_event_locked(&self, threads: &mut ThreadDelivery, event: &Event) -> bool {
@@ -435,7 +464,7 @@ impl Session {
                 return false;
             }
             let mut threads = kg_process::lock(&self.threads);
-            if threads.replaying.contains(&event.thread_id) {
+            if threads.replaying.contains_key(&event.thread_id) {
                 let deferred = threads.deferred.entry(event.thread_id.clone()).or_default();
                 if deferred.len() >= MAX_DEFERRED_EVENTS {
                     true
@@ -454,26 +483,45 @@ impl Session {
         true
     }
 
-    pub(super) fn emit_replay_event(&self, event: &Event) -> bool {
+    pub(super) fn emit_replay_event(&self, event: &Event, generation: u64) -> ReplayEmit {
+        let topics = kg_process::lock(&self.topics);
+        let topic = Topic::ThreadEvents {
+            thread_id: event.thread_id.clone(),
+        };
+        if !topics.contains(&topic) {
+            return ReplayEmit::Stale;
+        }
         let mut threads = kg_process::lock(&self.threads);
-        self.send_thread_event_locked(&mut threads, event)
+        if threads.replaying.get(&event.thread_id).copied() != Some(generation) {
+            return ReplayEmit::Stale;
+        }
+        if self.send_thread_event_locked(&mut threads, event) {
+            ReplayEmit::Sent
+        } else {
+            ReplayEmit::Skipped
+        }
     }
 
-    pub(super) fn take_deferred_replay(&self, id: &ThreadId) -> Vec<Event> {
+    pub(super) fn take_deferred_replay(&self, id: &ThreadId, generation: u64) -> DeferredReplay {
         let mut threads = kg_process::lock(&self.threads);
+        if threads.replaying.get(id).copied() != Some(generation) {
+            return DeferredReplay::Stale;
+        }
         if let Some(deferred) = threads.deferred.remove(id)
             && !deferred.is_empty()
         {
-            return deferred;
+            return DeferredReplay::Events(deferred);
         }
         threads.replaying.remove(id);
-        Vec::new()
+        DeferredReplay::Done
     }
 
-    pub(super) fn abort_replay(&self, id: &ThreadId) {
+    pub(super) fn abort_replay(&self, id: &ThreadId, generation: u64) {
         let mut threads = kg_process::lock(&self.threads);
-        threads.replaying.remove(id);
-        threads.deferred.remove(id);
+        if threads.replaying.get(id).copied() == Some(generation) {
+            threads.replaying.remove(id);
+            threads.deferred.remove(id);
+        }
     }
 
     pub(super) fn screen_subscribed(&self, thread_id: &ThreadId) -> bool {

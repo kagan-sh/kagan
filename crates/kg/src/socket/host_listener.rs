@@ -1,6 +1,6 @@
 use std::{
     fmt, io,
-    net::{Ipv4Addr, SocketAddr, TcpListener},
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener},
     str::FromStr,
     sync::{Arc, atomic::AtomicUsize},
 };
@@ -49,11 +49,11 @@ impl FromStr for Advertise {
         {
             return Err("--advertise needs <host>:<port>".into());
         }
-        let (host, port) = if let Some(rest) = text.strip_prefix('[') {
+        let (host, port, bracketed) = if let Some(rest) = text.strip_prefix('[') {
             let (host, port) = rest
                 .split_once("]:")
                 .ok_or_else(|| "--advertise needs a bracketed IPv6 address and port".to_owned())?;
-            (host, port)
+            (host, port, true)
         } else {
             let (host, port) = text
                 .rsplit_once(':')
@@ -61,20 +61,40 @@ impl FromStr for Advertise {
             if host.contains(':') {
                 return Err("--advertise needs brackets around an IPv6 address".into());
             }
-            (host, port)
+            (host, port, false)
         };
         let port: u16 = port
             .parse()
             .map_err(|_| "--advertise port must be from 1 to 65535".to_owned())?;
-        if host.is_empty()
-            || port == 0
-            || matches!(host, "0.0.0.0" | "::" | "*")
-            || host.eq_ignore_ascii_case("0:0:0:0:0:0:0:0")
-        {
+        if host.is_empty() || port == 0 {
+            return Err("--advertise needs a reachable <host>:<port>".into());
+        }
+        let reachable = if bracketed {
+            host.parse::<Ipv6Addr>()
+                .is_ok_and(|ip| !ip.is_unspecified())
+        } else if let Ok(ip) = host.parse::<IpAddr>() {
+            !ip.is_unspecified()
+        } else {
+            valid_hostname(host)
+        };
+        if !reachable {
             return Err("--advertise needs a reachable <host>:<port>".into());
         }
         Ok(Self(text.to_owned()))
     }
+}
+
+fn valid_hostname(host: &str) -> bool {
+    host.len() <= 253
+        && host.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '-')
+        })
 }
 
 impl Listen {

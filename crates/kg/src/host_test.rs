@@ -119,7 +119,13 @@ fn service_args_pass_advertise_with_listen() {
 
 #[test]
 fn advertise_requires_a_reachable_host_and_port() {
-    for good in ["192.168.1.20:4312", "host.example:4312", "[::1]:4312"] {
+    for good in [
+        "192.168.1.20:4312",
+        "host.example:4312",
+        "my-host.local:4312",
+        "[::1]:4312",
+        "[2001:db8::1]:4312",
+    ] {
         assert_eq!(good.parse::<Advertise>().unwrap().as_str(), good);
     }
     for bad in [
@@ -128,11 +134,21 @@ fn advertise_requires_a_reachable_host_and_port() {
         "host",
         "0.0.0.0:4312",
         "[::]:4312",
+        "[::0]:4312",
+        "[0:0:0:0:0:0:0:0]:4312",
         "::1:4312",
         "host:0",
         "host:70000",
         "host name:4312",
         "host:4312\n",
+        "host&x:4312",
+        "host=x:4312",
+        "host,x:4312",
+        "host?x:4312",
+        "host#x:4312",
+        "host/x:4312",
+        "user@host:4312",
+        "host%20x:4312",
     ] {
         assert!(bad.parse::<Advertise>().is_err(), "accepted {bad:?}");
     }

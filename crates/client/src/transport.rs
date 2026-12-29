@@ -550,6 +550,10 @@ impl Supervisor {
                     self.drop_connection("suspended".into(), false);
                 } else {
                     self.reconnect_at = None;
+                    self.outbox.clear();
+                    for (_, pending) in std::mem::take(&mut self.pending) {
+                        pending.fail(Failure::Disconnected);
+                    }
                 }
             }
             Command::Resume => {
