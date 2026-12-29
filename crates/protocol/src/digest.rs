@@ -3,6 +3,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use kg_domain::ApprovalDetail;
+
 use crate::crypto::{
     CryptoError, DeviceId, Domain, HostId, SigningKeypair, VerifyingPubkey, sha256,
 };
@@ -28,6 +30,41 @@ pub fn fields_digest(fields: &BTreeMap<String, Value>) -> [u8; 32] {
     let mut canonical = Vec::new();
     canonical_fields(fields, &mut canonical);
     sha256(&[b"kagan.v1.approval.fields\0", &canonical])
+}
+
+#[must_use]
+pub fn detail_digest(detail: Option<&ApprovalDetail>) -> [u8; 32] {
+    let mut out = Vec::new();
+    match detail {
+        None => out.push(b'n'),
+        Some(detail) => {
+            out.push(b'd');
+            for value in [
+                detail.source.as_deref(),
+                detail.path.as_deref(),
+                detail.command.as_deref(),
+                detail.caution.as_deref(),
+            ] {
+                push_optional(&mut out, value);
+            }
+            let powers = u64::try_from(detail.powers.len()).unwrap_or(u64::MAX);
+            out.extend_from_slice(&powers.to_be_bytes());
+            for power in &detail.powers {
+                push_text(&mut out, power);
+            }
+        }
+    }
+    sha256(&[b"kagan.v1.approval.detail\0", &out])
+}
+
+fn push_optional(out: &mut Vec<u8>, value: Option<&str>) {
+    match value {
+        None => out.push(b'n'),
+        Some(value) => {
+            out.push(b's');
+            push_text(out, value);
+        }
+    }
 }
 
 #[must_use]
@@ -96,9 +133,14 @@ pub struct ApprovalReceipt {
     pub host_id: HostId,
     pub handshake_hash: [u8; 32],
     pub interaction_id: String,
+    pub action: String,
+    #[serde(default)]
+    pub thread_id: String,
     pub prompt_digest: [u8; 32],
     pub option_id: String,
     pub fields_digest: [u8; 32],
+    #[serde(default)]
+    pub detail_digest: [u8; 32],
     pub device_id: DeviceId,
     pub signature: String,
 }
@@ -141,9 +183,12 @@ impl ApprovalReceipt {
         out.extend_from_slice(self.host_id.as_pubkey_bytes());
         out.extend_from_slice(&self.handshake_hash);
         push_text(&mut out, &self.interaction_id);
+        push_text(&mut out, &self.action);
+        push_text(&mut out, &self.thread_id);
         out.extend_from_slice(&self.prompt_digest);
         push_text(&mut out, &self.option_id);
         out.extend_from_slice(&self.fields_digest);
+        out.extend_from_slice(&self.detail_digest);
         out.extend_from_slice(self.device_id.as_pubkey_bytes());
         out
     }
@@ -163,13 +208,38 @@ impl ApprovalReceipt {
         &self,
         prompt: &str,
         fields: &BTreeMap<String, Value>,
+        detail: Option<&ApprovalDetail>,
     ) -> Result<(), CryptoError> {
+        if self.action.is_empty() {
+            return Err(CryptoError::ActionMismatch);
+        }
         let expected = approval_digests(prompt, fields);
         if self.prompt_digest != expected.prompt_digest {
             return Err(CryptoError::PromptMismatch);
         }
         if self.fields_digest != expected.fields_digest {
             return Err(CryptoError::FieldsMismatch);
+        }
+        if self.detail_digest != detail_digest(detail) {
+            return Err(CryptoError::DetailMismatch);
+        }
+        Ok(())
+    }
+
+    /// # Errors
+    /// Returns [`CryptoError::ActionMismatch`] or [`CryptoError::ThreadMismatch`] when the receipt
+    /// was signed for another action or thread.
+    pub fn check_scope(
+        &self,
+        action: &str,
+        thread_id: Option<&kg_domain::ThreadId>,
+    ) -> Result<(), CryptoError> {
+        if self.action != action {
+            return Err(CryptoError::ActionMismatch);
+        }
+        let expected = thread_id.map_or("", |id| id.0.as_str());
+        if self.thread_id != expected {
+            return Err(CryptoError::ThreadMismatch);
         }
         Ok(())
     }

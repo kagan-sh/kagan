@@ -44,7 +44,9 @@ impl super::Store {
         id: &ProjectId,
         at: Timestamp,
     ) -> Result<Vec<(Event, ProjectId)>> {
-        let tx = self.conn.transaction()?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let ids: Vec<ThreadId> = {
             let mut statement = tx.prepare("SELECT id FROM threads WHERE project_id = ?1")?;
             statement
@@ -103,7 +105,9 @@ impl super::Store {
             }
         };
         standard.insert(at, moved);
-        let tx = self.conn.transaction()?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         for (sort, project) in standard.iter_mut().enumerate() {
             project.sort = i64::try_from(sort).unwrap_or(i64::MAX);
             tx.execute(

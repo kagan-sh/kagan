@@ -85,8 +85,8 @@ impl ChatView {
                 .into_any_element()
             })
             .on_ok(move |window, cx| {
-                _ = ok.update(cx, |this, cx| {
-                    crate::kagan::person::with_person_action(|action| {
+                let _ = crate::kagan::person::direct(|action| {
+                    _ = ok.update(cx, |this, cx| {
                         this.confirm_sent(action, window, cx);
                     });
                 });
@@ -101,7 +101,7 @@ impl ChatView {
 
     fn confirm_sent(
         &mut self,
-        action: &crate::kagan::PersonAction,
+        action: crate::kagan::PersonAction,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {

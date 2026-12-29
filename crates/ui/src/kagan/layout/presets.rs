@@ -210,65 +210,73 @@ pub(crate) fn thread_row_height(cx: &App) -> f32 {
     }
 }
 
-fn write(key: impl Into<String>, value: serde_json::Value, action: &PersonAction, cx: &mut App) {
+fn write(
+    key: impl Into<String>,
+    value: serde_json::Value,
+    action: &mut Option<PersonAction>,
+    cx: &mut App,
+) {
     let op = Op::Preference(PreferenceOp::Set {
         key: key.into(),
         value,
     });
     if kg_core::asks_person(&op) {
-        crate::kagan::dispatch::logged_person_only(op, action, cx);
+        if let Some(action) = action.take() {
+            crate::kagan::dispatch::logged_person_only(op, action, cx);
+        }
     } else {
         crate::kagan::dispatch::logged(op, cx);
     }
 }
 
-pub(crate) fn apply(preset: &LayoutPreset, action: &PersonAction, cx: &mut App) {
+pub(crate) fn apply(preset: &LayoutPreset, action: PersonAction, cx: &mut App) {
+    let mut action = Some(action);
     write(
         super::key(prefs::LEFT_SIDEBAR),
         json!(preset.sidebar.default_open),
-        action,
+        &mut action,
         cx,
     );
     write(
         super::key(prefs::LEFT_WIDTH),
         json!(preset.sidebar.width),
-        action,
+        &mut action,
         cx,
     );
     write(
         super::key(prefs::RIGHT_WIDTH),
         json!(preset.drawer.width),
-        action,
+        &mut action,
         cx,
     );
     write(
         prefs::SIDEBAR_COMPACT_ROWS,
         json!(preset.sidebar.compact_rows),
-        action,
+        &mut action,
         cx,
     );
     write(
         prefs::DRAWER_DEFAULT_OPEN,
         json!(preset.drawer.default_open),
-        action,
+        &mut action,
         cx,
     );
     write(
         prefs::ACTIVITY_STRIP_VISIBLE,
         json!(preset.activity_strip.visible),
-        action,
+        &mut action,
         cx,
     );
     write(
         prefs::PLUGIN_STATUS,
         json!(preset.activity_strip.plugin_status),
-        action,
+        &mut action,
         cx,
     );
     write(
         prefs::DENSITY,
         json!(preset.density.preference()),
-        action,
+        &mut action,
         cx,
     );
 }

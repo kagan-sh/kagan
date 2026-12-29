@@ -324,7 +324,7 @@ impl Page {
             return;
         };
         let task = if kg_core::asks_person(&op) {
-            crate::kagan::person::with_person_action(|action| {
+            crate::kagan::person::direct(|action| {
                 crate::kagan::dispatch::send_person_only(op, action, cx)
             })
             .unwrap_or_else(|| {
@@ -416,8 +416,8 @@ impl Page {
                 .into_any_element()
             })
             .on_ok(move |window, cx| {
-                _ = page.update(cx, |page, cx| {
-                    crate::kagan::person::with_person_action(|action| {
+                let _ = crate::kagan::person::direct(|action| {
+                    _ = page.update(cx, |page, cx| {
                         page.send_person_only(
                             Op::Automation(AutomationOp::Delete {
                                 id: id.clone(),
@@ -443,7 +443,7 @@ impl Page {
     fn send_person_only(
         &mut self,
         op: Op,
-        action: &crate::kagan::PersonAction,
+        action: crate::kagan::PersonAction,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {

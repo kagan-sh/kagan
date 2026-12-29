@@ -1,5 +1,4 @@
 use std::ffi::OsStr;
-use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use kg_client::NoiseConfig;
@@ -92,15 +91,9 @@ pub(crate) fn app_config(
             .map_err(|error| OpError::Invalid(format!("invalid host id: {error}")))?;
         (record.endpoint, host_id)
     };
-    let addr: SocketAddr = endpoint
-        .parse()
-        .map_err(|_| OpError::Invalid(format!("invalid host endpoint {endpoint}")))?;
     let host_key = VerifyingPubkey::from_bytes(*host_id.as_pubkey_bytes());
     let device = crate::socket::identity::DeviceIdentity::load_or_create(&data_dir)
         .map_err(|error| OpError::Failed(format!("cannot load device identity: {error}")))?;
     let keypair = SigningKeypair::from_seed(*device.keypair().seed());
-    Ok((
-        NoiseConfig::new(addr.to_string(), keypair, host_key),
-        data_dir,
-    ))
+    Ok((NoiseConfig::new(endpoint, keypair, host_key), data_dir))
 }

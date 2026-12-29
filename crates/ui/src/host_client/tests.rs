@@ -107,7 +107,7 @@ fn in_process_client_answers_standalone_approvals(cx: &mut TestAppContext) {
     });
     let answered = cx.update(|cx| {
         let action = crate::kagan::test_person_action();
-        HostClient::global(cx).answer_standalone(id.clone(), "approve".into(), &action, cx)
+        HostClient::global(cx).answer_standalone(id.clone(), "approve".into(), action, cx)
     });
     assert!(matches!(
         cx.foreground_executor().block_test(answered).unwrap(),
@@ -163,7 +163,7 @@ fn in_process_client_answers_thread_questions_with_fields(cx: &mut TestAppContex
     let fields = BTreeMap::from([("name".to_owned(), json!("Ada"))]);
     let answered = cx.update(|cx| {
         let action = crate::kagan::test_person_action();
-        HostClient::global(cx).answer(&thread, interaction, "approve".into(), fields, &action, cx)
+        HostClient::global(cx).answer(&thread, interaction, "approve".into(), fields, action, cx)
     });
     assert!(matches!(
         cx.foreground_executor().block_test(answered).unwrap(),
@@ -185,7 +185,7 @@ fn in_process_client_cancels_thread_questions(cx: &mut TestAppContext) {
     let interaction = pending(cx, &thread).remove(0).id;
     let cancelled = cx.update(|cx| {
         let action = crate::kagan::test_person_action();
-        HostClient::global(cx).cancel_question(&thread, interaction, &action, cx)
+        HostClient::global(cx).cancel_question(&thread, interaction, action, cx)
     });
     assert!(matches!(
         cx.foreground_executor().block_test(cancelled).unwrap(),

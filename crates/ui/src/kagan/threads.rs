@@ -287,7 +287,7 @@ impl Kagan {
     pub(super) fn run_then_person_only(
         &self,
         op: Op,
-        action: &crate::kagan::PersonAction,
+        action: crate::kagan::PersonAction,
         cx: &mut Context<Self>,
         then: impl FnOnce(&mut Self, Result<OpResult, OpError>, &mut Window, &mut Context<Self>)
         + 'static,

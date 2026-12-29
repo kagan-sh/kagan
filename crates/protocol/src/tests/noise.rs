@@ -299,13 +299,16 @@ fn noise_ik_rejects_wrong_remote_key() {
     let server_key = SigningKeypair::from_seed([4u8; 32]);
     let wrong_key = SigningKeypair::from_seed([5u8; 32]).verifying_key();
     let (client, server, _, _) = Duplex::pair();
-    let result = std::thread::scope(|scope| {
+    let initiator = std::thread::scope(|scope| {
         let handle = scope.spawn(|| NoiseStream::accept_ik(server, &server_key));
         let initiator = NoiseStream::connect_ik(client, &client_key, &wrong_key);
-        let responder = handle.join().unwrap();
-        (initiator.is_err(), responder.is_err())
+        let _responder = handle.join().unwrap();
+        initiator
     });
-    assert!(result.0 || result.1);
+    assert!(
+        initiator.is_err(),
+        "the client accepted a responder that does not hold the pinned host key"
+    );
 }
 
 #[test]

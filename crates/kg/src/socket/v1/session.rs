@@ -62,7 +62,7 @@ impl Topics {
         }
     }
 
-    fn screen(&self, thread_id: &ThreadId) -> bool {
+    pub(super) fn screen(&self, thread_id: &ThreadId) -> bool {
         self.screens.contains(thread_id)
     }
 
@@ -95,6 +95,7 @@ pub(super) type GridKey = (ThreadId, Option<u32>);
 struct PendingSync {
     workspace: Option<WorkspaceState>,
     grids: BTreeMap<GridKey, CompactGrid>,
+    forgotten: VecDeque<ThreadId>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -106,8 +107,7 @@ pub(super) struct SessionPeer {
 
 pub(super) struct SessionOptions {
     pub(super) can_answer: bool,
-    pub(super) can_pair: bool,
-    pub(super) can_confirm_pair: bool,
+    pub(super) can_manage_pair: bool,
     pub(super) capabilities: Capabilities,
     pub(super) peer: SessionPeer,
     pub(super) active: Option<Arc<ActiveSessions>>,
@@ -118,8 +118,7 @@ impl SessionOptions {
     pub(super) fn new(can_answer: bool) -> Self {
         Self {
             can_answer,
-            can_pair: can_answer,
-            can_confirm_pair: can_answer,
+            can_manage_pair: can_answer,
             capabilities: Capabilities::default(),
             peer: SessionPeer::default(),
             active: None,
@@ -191,11 +190,11 @@ pub(super) struct Session {
     pub(super) topics: Mutex<Topics>,
     sync: Mutex<PendingSync>,
     thread_cursors: tokio::sync::Mutex<HashMap<ThreadId, u64>>,
+    used_receipts: Mutex<HashSet<String>>,
     dirty: Arc<DirtyScreens>,
     in_flight: AtomicUsize,
     can_answer: bool,
-    can_pair: bool,
-    can_confirm_pair: bool,
+    can_manage_pair: bool,
     capabilities: Capabilities,
     peer: SessionPeer,
     active: Option<Arc<ActiveSessions>>,
@@ -226,11 +225,11 @@ impl Session {
             topics: Mutex::new(Topics::default()),
             sync: Mutex::new(PendingSync::default()),
             thread_cursors: tokio::sync::Mutex::new(HashMap::new()),
+            used_receipts: Mutex::new(HashSet::new()),
             dirty: Arc::clone(&dirty),
             in_flight: AtomicUsize::new(0),
             can_answer: options.can_answer,
-            can_pair: options.can_pair,
-            can_confirm_pair: options.can_confirm_pair,
+            can_manage_pair: options.can_manage_pair,
             capabilities: options.capabilities,
             peer: options.peer,
             active: options.active,
@@ -264,11 +263,15 @@ impl Session {
     }
 
     pub(super) fn can_pair(&self) -> bool {
-        self.can_pair
+        self.can_answer
     }
 
     pub(super) fn can_confirm_pair(&self) -> bool {
-        self.can_confirm_pair
+        self.can_answer
+    }
+
+    pub(super) fn can_manage_pair(&self) -> bool {
+        self.can_manage_pair || self.can_answer
     }
 
     pub(super) fn capabilities(&self) -> &Capabilities {
@@ -285,6 +288,19 @@ impl Session {
 
     pub(super) fn has_topics(&self) -> bool {
         kg_process::lock(&self.topics).total() > 0
+    }
+
+    pub(super) fn forget_terminal(&self, thread_id: &ThreadId) {
+        {
+            let mut sync = kg_process::lock(&self.sync);
+            sync.grids.retain(|(thread, _), _| thread != thread_id);
+            sync.forgotten.push_back(thread_id.clone());
+        }
+        let _ = self.wake.try_send(());
+    }
+
+    pub(super) fn outbound_len(&self) -> usize {
+        kg_process::lock(&self.outbound).queue.len()
     }
 
     pub(super) fn screen_dirty(&self, thread_id: &ThreadId, terminal: Option<u32>) {
@@ -339,6 +355,10 @@ impl Session {
 
     pub(super) fn screen_subscribed(&self, thread_id: &ThreadId) -> bool {
         kg_process::lock(&self.topics).screen(thread_id)
+    }
+
+    pub(super) fn claim_receipt(&self, signature: &str) -> bool {
+        kg_process::lock(&self.used_receipts).insert(signature.to_owned())
     }
 
     pub(super) fn is_closed(&self) -> bool {
@@ -445,6 +465,9 @@ impl writer::WriterSession for Session {
             }
         }
         let mut sync = kg_process::lock(&self.sync);
+        if let Some(thread_id) = sync.forgotten.pop_front() {
+            return Some(writer::WriteItem::ForgetTerminal(thread_id));
+        }
         if let Some(workspace) = sync.workspace.take() {
             return Some(writer::WriteItem::Workspace(workspace));
         }

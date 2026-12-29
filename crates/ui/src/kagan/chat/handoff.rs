@@ -130,7 +130,7 @@ impl ChatView {
             prompt_file: None,
         })));
         let sent = if kg_core::asks_person(&run) {
-            crate::kagan::person::with_person_action(|action| {
+            crate::kagan::person::direct(|action| {
                 crate::kagan::dispatch::send_person_only(run, action, cx)
             })
             .unwrap_or_else(|| {

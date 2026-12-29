@@ -27,7 +27,7 @@ pub use crypto::{
     CryptoError, DeviceId, DeviceScope, Domain, HostId, PairingUri, SigningKeypair, VerifyingPubkey,
 };
 pub use digest::{
-    ApprovalDigests, ApprovalReceipt, approval_digests, fields_digest, prompt_digest,
+    ApprovalDigests, ApprovalReceipt, approval_digests, detail_digest, fields_digest, prompt_digest,
 };
 pub use framing::FrameReader;
 pub use noise::{NoiseHandshake, NoiseReader, NoiseSession, NoiseStream, NoiseWriter};

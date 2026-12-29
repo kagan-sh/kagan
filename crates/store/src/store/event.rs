@@ -141,7 +141,9 @@ impl super::Store {
         at: Timestamp,
         kinds: impl IntoIterator<Item = EventKind>,
     ) -> Result<Vec<Event>> {
-        let tx = self.conn.transaction()?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let events = append_events(&tx, thread_id, at, kinds)?;
         tx.commit()?;
         Ok(events)

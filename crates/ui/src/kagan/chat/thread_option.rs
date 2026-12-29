@@ -97,7 +97,7 @@ pub(super) fn send(
     weak: &WeakEntity<ChatView>,
     option: &str,
     value: &str,
-    action: &crate::kagan::PersonAction,
+    action: crate::kagan::PersonAction,
     cx: &mut App,
 ) {
     weak.update(cx, |this, cx| {

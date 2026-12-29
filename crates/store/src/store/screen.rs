@@ -26,7 +26,9 @@ impl super::Store {
                 "the screen snapshot is outside the geometry or the 4 MiB bound".into(),
             ));
         }
-        let transaction = self.conn.transaction()?;
+        let transaction = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let latest: Option<u64> = transaction.query_row(
             &format!("SELECT {} AS latest", super::latest_start("?1")),
             [Text(&row.thread_id)],

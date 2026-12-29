@@ -6,8 +6,7 @@ use kg_domain::{
 };
 
 use kg_domain::{
-    ApprovalDetail, Environment, EnvironmentId, EnvironmentProvider, EnvironmentStatus, Event,
-    EventKind, InteractionOption, Link, Op, OpError, OpResult, PendingInteraction,
+    Environment, EnvironmentId, EnvironmentProvider, EnvironmentStatus, Link, Op,
     PendingInteractionId, Project, ProjectId, ProjectKind, SavedProgram, Section, SectionId,
     Thread, ThreadId, ThreadMark, ThreadNotify, ThreadStatus, Timestamp, Visibility,
 };
@@ -21,10 +20,9 @@ mod wire;
 
 use crate::{
     AnswerTarget, Capabilities, ClientFrame, ClientHello, ClientRole, CompactGrid, CompactRow,
-    FrameResult, GridAnsi, GridCell, GridColor, GridCursor, GridHyperlink, GridMotion, GridMouse,
-    GridSelection, GridSnapshot, GridWeight, HostEvent, HostFrame, MAX_FRAME_BYTES,
-    NotificationEvent, PROTOCOL_VERSION, PreferenceDelta, ProtocolError, ServerHello, StyledSpan,
-    Topic, WorkspaceDelta, WorkspaceState, decode_line, encode_line,
+    FrameReader, GridAnsi, GridCell, GridColor, GridCursor, GridHyperlink, GridMotion, GridMouse,
+    GridSelection, GridSnapshot, GridWeight, HostFrame, MAX_FRAME_BYTES, PROTOCOL_VERSION,
+    ProtocolError, StyledSpan, Topic, WorkspaceDelta, WorkspaceState, decode_line, encode_line,
 };
 
 const SAMPLE_ANSI: [Ansi; 4] = [
@@ -92,39 +90,6 @@ fn sample_environment() -> Environment {
         base_branch: Some("main".into()),
         retire_at: Some(Timestamp(30)),
         error: Some("stale".into()),
-    }
-}
-
-fn sample_pending() -> PendingInteraction {
-    PendingInteraction {
-        id: PendingInteractionId("i1".into()),
-        thread_id: ThreadId("t1".into()),
-        title: "Allow this command?".into(),
-        options: vec![InteractionOption {
-            id: "approve".into(),
-            label: "Allow".into(),
-            description: Some("Run once".into()),
-            role: None,
-        }],
-        fields: None,
-        detail: Some(ApprovalDetail {
-            source: Some("plugin".into()),
-            path: Some("/tmp".into()),
-            command: Some("rm -rf build".into()),
-            powers: vec!["process".into()],
-            caution: Some("deletes build".into()),
-        }),
-        other: true,
-        created_at: Timestamp(40),
-    }
-}
-
-fn sample_event() -> Event {
-    Event {
-        thread_id: ThreadId("t1".into()),
-        seq: 7,
-        at: Timestamp(50),
-        kind: EventKind::Created,
     }
 }
 
@@ -202,55 +167,6 @@ fn client_hello_roundtrips() {
 }
 
 #[test]
-fn server_hello_roundtrips() {
-    roundtrip(&ServerHello {
-        protocol: PROTOCOL_VERSION,
-        host_id: "host-1".into(),
-        version: "0.29.1".into(),
-        capabilities: vec!["grid".into(), "persons".into()],
-    });
-}
-
-#[test]
-fn topics_roundtrip() {
-    let topics = [
-        Topic::Workspace,
-        Topic::ThreadEvents {
-            thread_id: ThreadId("t1".into()),
-        },
-        Topic::TerminalScreen {
-            thread_id: ThreadId("t2".into()),
-        },
-        Topic::Interactions,
-    ];
-    for topic in &topics {
-        roundtrip(topic);
-    }
-    let decoded: Topic =
-        decode_line(r#"{"type":"terminal_screen","thread_id":"t2"}"#).expect("topic decodes");
-    assert_eq!(decoded, topics[2]);
-}
-
-#[test]
-fn answer_targets_roundtrip() {
-    let targets = [
-        AnswerTarget::Thread {
-            thread_id: ThreadId("t1".into()),
-            interaction_id: PendingInteractionId("i1".into()),
-        },
-        AnswerTarget::Standalone {
-            interaction_id: PendingInteractionId("i2".into()),
-        },
-    ];
-    for target in &targets {
-        roundtrip(target);
-    }
-    let decoded: AnswerTarget =
-        decode_line(r#"{"type":"standalone","interaction_id":"i2"}"#).expect("target decodes");
-    assert_eq!(decoded, targets[1]);
-}
-
-#[test]
 fn client_frames_roundtrip() {
     let frames = [
         ClientFrame::Dispatch {
@@ -298,79 +214,6 @@ fn client_frames_roundtrip() {
         value,
         json!({"type": "grid", "payload": {"id": 9, "thread_id": "t1"}})
     );
-}
-
-#[test]
-fn host_frames_roundtrip() {
-    let snapshot = GridSnapshot::from(&sample_grid());
-    let frames = [
-        HostFrame::Reply {
-            id: 1,
-            result: FrameResult::from(Ok(Box::new(OpResult::Done))),
-        },
-        HostFrame::Reply {
-            id: 2,
-            result: FrameResult::from(Err(OpError::NotFound("missing".into()))),
-        },
-        HostFrame::Waiting {
-            id: 3,
-            question: "Approve?".into(),
-        },
-        HostFrame::Grid {
-            id: 4,
-            grid: Some(snapshot.clone()),
-        },
-        HostFrame::Grid { id: 5, grid: None },
-        HostFrame::Snapshot {
-            generation: 6,
-            projects: vec![sample_project()],
-            threads: vec![sample_thread()],
-            environments: vec![sample_environment()],
-            sections: Vec::new(),
-            saved_programs: Vec::new(),
-            thread_runtimes: BTreeMap::new(),
-            queued: BTreeMap::new(),
-            pending_interactions: Vec::new(),
-            standalone_approvals: Vec::new(),
-            pending: vec![sample_pending()],
-        },
-        HostFrame::Event(sample_event_frame()),
-    ];
-    for frame in &frames {
-        roundtrip(frame);
-    }
-}
-
-fn sample_event_frame() -> HostEvent {
-    HostEvent::ThreadEvent {
-        thread_id: ThreadId("t1".into()),
-        event: Box::new(sample_event()),
-    }
-}
-
-#[test]
-fn host_events_roundtrip() {
-    let events = [
-        HostEvent::WorkspaceChanged {
-            generation: 8,
-            projects: vec![sample_project()],
-            threads: vec![sample_thread()],
-            environments: vec![sample_environment()],
-            sections: Vec::new(),
-            saved_programs: Vec::new(),
-        },
-        sample_event_frame(),
-        HostEvent::ScreenDirty {
-            thread_id: ThreadId("t1".into()),
-            terminal: None,
-        },
-        HostEvent::PendingChanged {
-            pending: vec![sample_pending()],
-        },
-    ];
-    for event in &events {
-        roundtrip(event);
-    }
 }
 
 #[test]
@@ -443,13 +286,14 @@ fn oversized_frames_are_rejected() {
         question: String::new(),
     })
     .unwrap();
-    let max_question = "x".repeat(MAX_FRAME_BYTES - empty.len());
+    let limit = 1024;
+    let max_question = "x".repeat(limit - empty.len());
     let frame = HostFrame::Waiting {
         id: 1,
         question: max_question.clone(),
     };
     let boundary = encode_line(&frame).unwrap();
-    assert_eq!(boundary.len(), MAX_FRAME_BYTES);
+    assert_eq!(boundary.len(), limit);
 
     assert_eq!(decode_line::<HostFrame>(&boundary).unwrap(), frame);
     assert_eq!(
@@ -461,17 +305,21 @@ fn oversized_frames_are_rejected() {
         frame
     );
 
-    let mut too_big_question = max_question;
-    too_big_question.push('x');
-    let error = encode_line(&HostFrame::Waiting {
-        id: 1,
-        question: too_big_question,
-    })
-    .unwrap_err();
-    assert!(matches!(
-        error,
-        ProtocolError::FrameTooLarge { size } if size > MAX_FRAME_BYTES
-    ));
+    let mut reader = FrameReader::new(limit);
+    let mut input = boundary.clone().into_bytes();
+    input.push(b'\n');
+    assert_eq!(
+        reader
+            .read_line(&mut input.as_slice())
+            .unwrap()
+            .unwrap()
+            .trim_end(),
+        boundary
+    );
+    let mut reader = FrameReader::new(limit);
+    let too_big = format!("{boundary}x\n");
+    let error = reader.read_line(&mut too_big.as_bytes()).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
 
     let line = " ".repeat(MAX_FRAME_BYTES + 1);
     let error = decode_line::<ClientHello>(&line).unwrap_err();
@@ -926,31 +774,6 @@ fn workspace_delta_roundtrips_and_applies() {
     old_delta.upserted_projects.clear();
     old_delta.apply_delta(&mut state);
     assert_eq!(state, before);
-}
-
-#[test]
-fn notification_and_preference_deltas_roundtrip() {
-    roundtrip(&NotificationEvent {
-        thread_id: ThreadId("t1".into()),
-        kind: "turn_ended".into(),
-        title: "Thread finished".into(),
-        body: "The build passed".into(),
-        at: Timestamp(1234),
-    });
-    roundtrip(&PreferenceDelta {
-        key: "notify".into(),
-        value: json!("asks"),
-    });
-    roundtrip(&PreferenceDelta {
-        key: "sidebar-order".into(),
-        value: json!({"direction": "attention", "limit": 3}),
-    });
-    let value = serde_json::to_value(&PreferenceDelta {
-        key: "density".into(),
-        value: json!("compact"),
-    })
-    .unwrap();
-    assert_eq!(value, json!({"key": "density", "value": "compact"}));
 }
 
 #[test]

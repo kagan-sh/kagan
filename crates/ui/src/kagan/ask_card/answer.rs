@@ -64,7 +64,7 @@ pub(super) fn toggle(id: &PendingInteractionId, cx: &mut App) -> bool {
     })
 }
 
-pub(super) fn send(asked: &PendingInteraction, action: &crate::kagan::PersonAction, cx: &mut App) {
+pub(super) fn send(asked: &PendingInteraction, action: crate::kagan::PersonAction, cx: &mut App) {
     let draft = ask_form::global(cx).read(cx).drafts.get(&asked.id).cloned();
     let Some(draft) = draft else {
         return;
@@ -81,7 +81,7 @@ pub(super) fn send(asked: &PendingInteraction, action: &crate::kagan::PersonActi
 pub(super) fn dismiss(
     asked: &PendingInteraction,
     failed: &Failed,
-    action: &crate::kagan::PersonAction,
+    action: crate::kagan::PersonAction,
     cx: &mut App,
 ) {
     let cancelled = crate::HostClient::global(cx).cancel_question(

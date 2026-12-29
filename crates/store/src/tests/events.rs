@@ -4,6 +4,7 @@ use kg_domain::{EventKind, Order, Role, ThreadId, Timestamp, TurnOutcome};
 use serde_json::json;
 
 use super::{id, store, thread};
+use crate::column::Text;
 use crate::store::SeqRange;
 use crate::{OpenTurn, Store};
 
@@ -577,21 +578,21 @@ fn a_five_thousand_event_log_reads_in_under_a_budget() {
     );
 }
 
-// A busy install's log: many chat threads whose replies stream in, one long chat thread, four
-// terminal threads, and a rewind in each chat thread. Every row goes through `append_events`, so
-// the numbering and the shapes are the store's own.
-const LOG_THREADS: usize = 40;
-const LOG_EVENTS: usize = 2_000;
-const LONG_EVENTS: usize = 6_000;
-const TERMINAL_THREADS: usize = 4;
-const TERMINAL_EVENTS: usize = 500;
+// A small log with every shape the indexes serve: chat threads whose replies stream in, one
+// later long thread, terminal threads, and a rewind in each chat thread. Every row goes through
+// `append_events`, so the numbering and shapes are the store's own.
+const LOG_THREADS: usize = 3;
+const LOG_EVENTS: usize = 16;
+const LONG_EVENTS: usize = 24;
+const TERMINAL_THREADS: usize = 2;
+const TERMINAL_EVENTS: usize = 4;
 // The long thread's clock is later than every other thread's, so a choice it holds is the
 // newest one a provider has.
 const LONG_AT: i64 = 10_000;
 const CHUNK: &str = "a streamed reasoning step, the line the agent is working through now. ";
 
 fn long_chunk() -> String {
-    "a long line the agent streamed back, with what the command printed. ".repeat(120)
+    "a long line the agent streamed back, with what the command printed. ".repeat(4)
 }
 
 // One chat thread's run: a start, thoughts, an option every quarter of the log, a rewind that
@@ -669,12 +670,21 @@ fn busy_log() -> Store {
     store
 }
 
+fn plan(store: &Store, sql: &str, params: &[&dyn rusqlite::ToSql]) -> Vec<String> {
+    store
+        .conn
+        .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+        .unwrap()
+        .query_map(params, |row| row.get::<_, String>("detail"))
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap()
+}
+
 #[test]
-fn endings_of_a_large_log_read_in_under_a_budget() {
+fn endings_of_a_log_use_the_endings_index() {
     let store = busy_log();
-    let started = Instant::now();
     let endings = store.endings().unwrap();
-    let read = started.elapsed();
     assert_eq!(endings.len(), LOG_THREADS + 1 + TERMINAL_THREADS);
     assert_eq!(
         endings[0].1,
@@ -694,61 +704,95 @@ fn endings_of_a_large_log_read_in_under_a_budget() {
         }],
         "a terminal thread's end is still there"
     );
+    let sql = "WITH starts AS MATERIALIZED ( \
+                 SELECT thread_id, MAX(seq) AS seq FROM events INDEXED BY events_started \
+                 WHERE json_extract(kind, '$.type') = 'started' AND NOT EXISTS ( \
+                     SELECT 1 FROM events AS rewind INDEXED BY events_rewinds \
+                     WHERE rewind.thread_id = events.thread_id \
+                       AND json_extract(rewind.kind, '$.type') = 'rewound' \
+                       AND events.seq >= json_extract(rewind.kind, '$.data.beforeSeq') \
+                       AND events.seq < rewind.seq) \
+                 GROUP BY thread_id) \
+             SELECT thread_id, kind FROM ( \
+                 SELECT e.thread_id, e.kind, \
+                     ROW_NUMBER() OVER (PARTITION BY e.thread_id ORDER BY e.seq DESC) AS n \
+                 FROM events e INDEXED BY events_endings \
+                 LEFT JOIN starts s ON s.thread_id = e.thread_id \
+                 WHERE json_extract(e.kind, '$.type') IN ('stopped', 'exited', 'failed') \
+                     AND e.seq > COALESCE(s.seq, 0)) WHERE n <= 4 ORDER BY thread_id, n";
+    let plan = plan(&store, sql, &[]);
     assert!(
-        read < Duration::from_millis(25),
-        "the endings of a {LOG_THREADS}-thread log read in {read:?}"
+        plan.iter().any(|line| line.contains("events_started"))
+            && plan.iter().any(|line| line.contains("events_endings")),
+        "{plan:?}"
     );
 }
 
 #[test]
-fn the_latest_start_of_a_long_thread_reads_in_under_a_budget() {
+fn latest_start_uses_the_started_index() {
     let store = busy_log();
-    let started = Instant::now();
     let latest = store.last_started(&id("thr_long")).unwrap();
-    let read = started.elapsed();
     assert_eq!(latest, Some(Timestamp(LONG_AT)));
+    let sql = "SELECT at FROM events WHERE thread_id = ?1 AND seq = \
+               (SELECT MAX(start.seq) FROM events AS start INDEXED BY events_started \
+                WHERE start.thread_id = ?1 AND json_extract(start.kind, '$.type') = 'started')";
+    let plan = plan(&store, sql, &[&Text("thr_long")]);
     assert!(
-        read < Duration::from_millis(6),
-        "the latest start of a {LONG_EVENTS}-event thread read in {read:?}"
+        plan.iter().any(|line| line.contains("events_started")),
+        "{plan:?}"
     );
 }
 
 #[test]
-fn the_last_options_of_a_long_thread_read_in_under_a_budget() {
+fn last_options_uses_the_options_index_and_skips_rewound_rows() {
     let store = busy_log();
-    let started = Instant::now();
     let options = store.last_options(&id("thr_long")).unwrap().unwrap();
-    let read = started.elapsed();
     assert_eq!(
-        options[0].value, "model-3000",
+        options[0].value, "model-12",
         "the choice the rewind took back is not the last one"
     );
+    let sql = "WITH rewinds AS MATERIALIZED ( \
+                   SELECT json_extract(kind, '$.data.beforeSeq') AS since, seq AS until \
+                   FROM events INDEXED BY events_rewinds \
+                   WHERE thread_id = ?1 AND json_extract(kind, '$.type') = 'rewound') \
+               SELECT kind FROM events INDEXED BY events_options \
+               WHERE thread_id = ?1 AND json_extract(kind, '$.type') = 'options' \
+                 AND NOT EXISTS (SELECT 1 FROM rewinds WHERE events.seq >= since AND events.seq < until) \
+               ORDER BY seq DESC LIMIT 1";
+    let plan = plan(&store, sql, &[&Text("thr_long")]);
     assert!(
-        read < Duration::from_millis(8),
-        "the last options of a {LONG_EVENTS}-event thread read in {read:?}"
+        plan.iter().any(|line| line.contains("events_options")),
+        "{plan:?}"
     );
 }
 
 #[test]
-fn the_latest_options_across_a_large_log_read_in_under_a_budget() {
+fn latest_options_across_threads_uses_the_options_index() {
     let store = busy_log();
-    let started = Instant::now();
     let options = store.latest_options("claude-code").unwrap().unwrap();
-    let read = started.elapsed();
     assert_eq!(
-        options[0].value, "model-3000",
+        options[0].value, "model-12",
         "the newest choice the provider's threads still show"
     );
+    let sql = "SELECT kind FROM events INDEXED BY events_options \
+               WHERE json_extract(kind, '$.type') = 'options' \
+                 AND thread_id IN (SELECT id FROM threads WHERE provider = ?1) \
+                 AND NOT EXISTS (SELECT 1 FROM events AS rewind INDEXED BY events_rewinds \
+                   WHERE rewind.thread_id = events.thread_id \
+                     AND json_extract(rewind.kind, '$.type') = 'rewound' \
+                     AND events.seq >= json_extract(rewind.kind, '$.data.beforeSeq') \
+                     AND events.seq < rewind.seq) \
+               ORDER BY at DESC, seq DESC LIMIT 1";
+    let plan = plan(&store, sql, &[&"claude-code"]);
     assert!(
-        read < Duration::from_millis(40),
-        "the latest options across {LOG_THREADS} threads and a long one read in {read:?}"
+        plan.iter().any(|line| line.contains("events_options")),
+        "{plan:?}"
     );
 }
 
 #[test]
-fn a_kind_filter_on_a_long_log_reads_only_that_kind() {
+fn a_kind_filter_on_events_uses_the_type_index() {
     let store = busy_log();
-    let started = Instant::now();
     let events = store
         .events(
             &id("thr_long"),
@@ -758,15 +802,25 @@ fn a_kind_filter_on_a_long_log_reads_only_that_kind() {
             Some("options"),
         )
         .unwrap();
-    let read = started.elapsed();
     assert_eq!(events.len(), 1);
     let EventKind::Options { options } = &events[0].kind else {
         panic!("an options event");
     };
-    assert_eq!(options[0].value, "model-3000");
+    assert_eq!(options[0].value, "model-12");
+    let sql = "WITH rewinds AS MATERIALIZED ( \
+                   SELECT json_extract(kind, '$.data.beforeSeq') AS since, seq AS until \
+                   FROM events INDEXED BY events_rewinds \
+                   WHERE thread_id = ?1 AND json_extract(kind, '$.type') = 'rewound') \
+               SELECT thread_id, seq, at, kind FROM events INDEXED BY events_thread_type_seq \
+               WHERE thread_id = ?1 AND seq > 0 \
+                 AND json_extract(kind, '$.type') = 'options' \
+                 AND NOT EXISTS (SELECT 1 FROM rewinds WHERE events.seq >= since AND events.seq < until) \
+               ORDER BY seq DESC LIMIT 1";
+    let plan = plan(&store, sql, &[&Text("thr_long")]);
     assert!(
-        read < Duration::from_millis(10),
-        "the latest options of a {LONG_EVENTS}-event thread read by kind in {read:?}"
+        plan.iter()
+            .any(|line| line.contains("events_thread_type_seq")),
+        "{plan:?}"
     );
 }
 

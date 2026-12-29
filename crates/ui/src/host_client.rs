@@ -37,6 +37,7 @@ struct RemoteHost {
     client: NoiseClient,
     data_dir: PathBuf,
     terminals: RefCell<HashSet<(ThreadId, Option<u32>)>>,
+    threads: RefCell<HashSet<ThreadId>>,
 }
 
 impl std::fmt::Debug for HostClient {
@@ -103,6 +104,7 @@ impl HostClient {
                 client,
                 data_dir,
                 terminals: RefCell::new(HashSet::new()),
+                threads: RefCell::new(HashSet::new()),
             })),
             events,
         });
@@ -221,7 +223,7 @@ impl HostClient {
     pub(crate) fn dispatch_person_only(
         &self,
         op: Op,
-        _action: &PersonAction,
+        _action: PersonAction,
         cx: &mut App,
     ) -> Task<Result<OpResult, OpError>> {
         self.dispatch_raw(op, cx)
@@ -250,7 +252,7 @@ impl HostClient {
         interaction_id: PendingInteractionId,
         option_id: String,
         fields: BTreeMap<String, Value>,
-        _action: &PersonAction,
+        _action: PersonAction,
         cx: &mut App,
     ) -> Task<Result<OpResult, OpError>> {
         match &self.link {
@@ -274,7 +276,7 @@ impl HostClient {
         &self,
         interaction_id: PendingInteractionId,
         option_id: String,
-        _action: &PersonAction,
+        _action: PersonAction,
         cx: &mut App,
     ) -> Task<Result<OpResult, OpError>> {
         match &self.link {
@@ -294,7 +296,7 @@ impl HostClient {
         &self,
         thread_id: &ThreadId,
         interaction_id: PendingInteractionId,
-        _action: &PersonAction,
+        _action: PersonAction,
         cx: &mut App,
     ) -> Task<Result<OpResult, OpError>> {
         match &self.link {
@@ -327,6 +329,25 @@ impl HostClient {
                 .terminal_grid(thread_id, terminal)
                 .map(Arc::new),
         }
+    }
+
+    pub(crate) fn watch_thread(&self, thread_id: &ThreadId, cx: &mut App) {
+        let HostLink::Remote(remote) = &self.link else {
+            return;
+        };
+        if !remote.threads.borrow_mut().insert(thread_id.clone()) {
+            return;
+        }
+        let client = remote.client.clone();
+        let remote = Rc::clone(remote);
+        let thread_id = thread_id.clone();
+        let watched = thread_id.clone();
+        cx.spawn(async move |_| {
+            if client.subscribe_thread(thread_id, None).is_err() {
+                remote.threads.borrow_mut().remove(&watched);
+            }
+        })
+        .detach();
     }
 
     pub(crate) fn watch_terminal(&self, thread_id: &ThreadId, terminal: Option<u32>, cx: &mut App) {
@@ -476,7 +497,7 @@ impl HostClient {
         project_id: ProjectId,
         hash: &str,
         run: bool,
-        _action: &PersonAction,
+        _action: PersonAction,
         cx: &mut App,
     ) -> Task<Result<(), OpError>> {
         match &self.link {

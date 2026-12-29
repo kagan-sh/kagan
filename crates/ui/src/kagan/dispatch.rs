@@ -10,7 +10,7 @@ pub(crate) fn send(op: Op, cx: &mut App) -> Task<Result<OpResult, OpError>> {
 
 pub(crate) fn send_person_only(
     op: Op,
-    action: &crate::kagan::PersonAction,
+    action: crate::kagan::PersonAction,
     cx: &mut App,
 ) -> Task<Result<OpResult, OpError>> {
     crate::HostClient::global(cx).dispatch_person_only(op, action, cx)
@@ -36,7 +36,7 @@ pub(crate) fn logged(op: Op, cx: &mut App) {
     log_task(send(op, cx), cx);
 }
 
-pub(crate) fn logged_person_only(op: Op, action: &crate::kagan::PersonAction, cx: &mut App) {
+pub(crate) fn logged_person_only(op: Op, action: crate::kagan::PersonAction, cx: &mut App) {
     log_task(send_person_only(op, action, cx), cx);
 }
 

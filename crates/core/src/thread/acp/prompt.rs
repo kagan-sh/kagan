@@ -91,6 +91,14 @@ async fn fallback_history(handle: &WorkspaceHandle, id: &ThreadId) -> Result<Opt
     Ok(Some(history))
 }
 
+async fn send_order(
+    handle: &WorkspaceHandle,
+    id: &ThreadId,
+) -> Result<tokio::sync::OwnedMutexGuard<()>> {
+    let sends = handle.read_thread(id, |thread| thread.sends.clone())?;
+    Ok(sends.lock_owned().await)
+}
+
 pub(crate) async fn prompt(
     handle: &WorkspaceHandle,
     id: &ThreadId,
@@ -98,6 +106,7 @@ pub(crate) async fn prompt(
     attachments: Vec<kg_domain::Attachment>,
     origin: Option<MessageOrigin>,
 ) -> Result<OpResult> {
+    let _order = send_order(handle, id).await?;
     check_prompt(handle, id, text, &attachments)?;
     if busy(handle, id)? {
         // One prompt runs at a time: a message sent while it does waits its turn.
@@ -113,6 +122,7 @@ pub(crate) async fn queued_prompt(
     attachments: Vec<kg_domain::Attachment>,
     origin: Option<MessageOrigin>,
 ) -> Result<OpResult> {
+    let _order = send_order(handle, id).await?;
     check_prompt(handle, id, text, &attachments)?;
     send_message(handle, id, text, attachments, origin, OnBusy::Send).await
 }
@@ -299,7 +309,17 @@ async fn send_turn(
         EventKind::TurnStarted,
     ];
     let at = handle.time()?;
-    let seqs = handle.events_at(id.clone(), at, kinds).await?;
+    let seqs = match handle.events_at(id.clone(), at, kinds).await {
+        Ok(seqs) => seqs,
+        Err(error) => {
+            handle.update_thread(&thread, |thread| {
+                thread.turn.apply(Signal::Ended, now);
+                thread.busy = thread.turn.open();
+            })?;
+            let _ = handle.update(|workspace, _| workspace.watch.wake());
+            return Err(error);
+        }
+    };
     let seq = seqs
         .first()
         .copied()
@@ -1111,3 +1131,7 @@ mod mention {
     #[path = "mention_test.rs"]
     mod tests;
 }
+
+#[cfg(test)]
+#[path = "prompt_test.rs"]
+mod prompt_tests;

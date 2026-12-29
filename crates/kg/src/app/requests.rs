@@ -6,8 +6,8 @@ use futures::executor::block_on;
 use futures::future::{Either, select};
 use kg_core::{Attention, CoreEventSubscription, Runtime, WorkspaceEvent, WorkspaceHandle};
 use kg_domain::{
-    Event, NotifyReason, Op, OpError, OpResult, PendingInteractionId, ProjectId, ThreadId,
-    Timestamp, WindowOp,
+    ApprovalDetail, Event, NotifyReason, Op, OpError, OpResult, PendingInteractionId, ProjectId,
+    ThreadId, Timestamp, WindowOp,
 };
 use kg_protocol::{CompactGrid, GridSnapshot, NotificationEvent, PROTOCOL_VERSION, ServerHello};
 use serde_json::Value;
@@ -40,6 +40,11 @@ pub(super) enum Request {
         thread_id: Option<ThreadId>,
         interaction_id: PendingInteractionId,
         reply: Sender<Result<Option<String>, OpError>>,
+    },
+    InteractionDetail {
+        thread_id: Option<ThreadId>,
+        interaction_id: PendingInteractionId,
+        reply: Sender<Result<Option<ApprovalDetail>, OpError>>,
     },
     CompactGrid {
         thread_id: ThreadId,
@@ -148,6 +153,18 @@ impl v1::Host for AppHost {
         interaction_id: &PendingInteractionId,
     ) -> Result<Option<String>, OpError> {
         self.request(|reply| Request::InteractionTitle {
+            thread_id: thread_id.cloned(),
+            interaction_id: interaction_id.clone(),
+            reply,
+        })
+    }
+
+    fn interaction_detail(
+        &self,
+        thread_id: Option<&ThreadId>,
+        interaction_id: &PendingInteractionId,
+    ) -> Result<Option<ApprovalDetail>, OpError> {
+        self.request(|reply| Request::InteractionDetail {
             thread_id: thread_id.cloned(),
             interaction_id: interaction_id.clone(),
             reply,
@@ -288,6 +305,9 @@ pub(super) async fn refuse_requests(incoming: Receiver<Request>, error: OpError)
             Request::InteractionTitle { reply, .. } => {
                 let _ = reply.send(Err(error.clone())).await;
             }
+            Request::InteractionDetail { reply, .. } => {
+                let _ = reply.send(Err(error.clone())).await;
+            }
             Request::CompactGrid { reply, .. } => {
                 let _ = reply.send(None).await;
             }
@@ -380,6 +400,11 @@ fn handle_request(
             interaction_id,
             reply,
         } => interaction_title_request(workspace, thread_id.as_ref(), &interaction_id, &reply),
+        Request::InteractionDetail {
+            thread_id,
+            interaction_id,
+            reply,
+        } => interaction_detail_request(workspace, thread_id.as_ref(), &interaction_id, &reply),
         Request::CompactGrid {
             thread_id,
             terminal,
@@ -485,6 +510,18 @@ fn interaction_title_request(
 ) {
     let result = workspace
         .read(|workspace, _| workspace.interaction_title(thread_id, interaction_id))
+        .map_err(|_| workspace_closed());
+    let _ = reply.send_blocking(result);
+}
+
+fn interaction_detail_request(
+    workspace: &WorkspaceHandle,
+    thread_id: Option<&ThreadId>,
+    interaction_id: &PendingInteractionId,
+    reply: &Sender<Result<Option<ApprovalDetail>, OpError>>,
+) {
+    let result = workspace
+        .read(|workspace, _| workspace.interaction_detail(thread_id, interaction_id))
         .map_err(|_| workspace_closed());
     let _ = reply.send_blocking(result);
 }

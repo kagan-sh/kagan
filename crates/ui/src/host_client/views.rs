@@ -82,7 +82,9 @@ impl HostClient {
                     };
                 cx.background_spawn(pending)
             }
-            HostLink::Remote(remote) => Task::ready(Some(remote.client.snapshot().pending())),
+            HostLink::Remote(remote) => {
+                Task::ready(Some(remote.client.snapshot().pending_interactions))
+            }
         }
     }
 

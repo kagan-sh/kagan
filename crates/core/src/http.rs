@@ -163,7 +163,15 @@ pub fn download(
                     cap(&next).map_err(|_| HttpError::Redirect(RedirectRefused::NotAllowed))?;
                 limit = limit.min(grant);
             }
-            check_redirect(&url, &next, "GET", false, false)?;
+            check_redirect(
+                &url,
+                &next,
+                "GET",
+                headers
+                    .iter()
+                    .any(|(name, _)| name.eq_ignore_ascii_case("authorization")),
+                has_caller_headers(&headers, request),
+            )?;
             url = next;
             hops += 1;
             continue;

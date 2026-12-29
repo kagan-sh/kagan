@@ -134,7 +134,7 @@ impl Kagan {
 
     fn delete_archived(
         &mut self,
-        action: &crate::kagan::PersonAction,
+        action: crate::kagan::PersonAction,
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -158,7 +158,7 @@ impl Kagan {
     fn delete_thread(
         &mut self,
         id: ThreadId,
-        action: &crate::kagan::PersonAction,
+        action: crate::kagan::PersonAction,
         cx: &mut Context<Self>,
     ) {
         self.screen.expect_page_question();
@@ -374,10 +374,10 @@ fn delete_control(kagan: &Kagan, cx: &mut Context<Kagan>) -> AnyElement {
     };
     let mut delete = crate::design::Button::secondary("archived-delete", label)
         .focus(&focus)
-        .on_click(cx.listener(|this, _, window, cx| {
-            crate::kagan::person::with_person_action(|action| {
+        .on_click(cx.listener(|this, event, window, cx| {
+            if let Some(action) = crate::kagan::person::PersonAction::from_click(event) {
                 this.delete_archived(action, window, cx);
-            });
+            }
         }));
     if busy {
         delete = delete.disabled("Deleting archived threads").skip_tab();

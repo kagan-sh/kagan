@@ -488,14 +488,14 @@ impl Kagan {
 
     pub(in crate::kagan) fn delete_saved_program(
         &mut self,
-        _: &DeleteSavedProgram,
+        action: &DeleteSavedProgram,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        crate::kagan::person::with_person_action(|action| {
+        if let Some(action) = crate::kagan::person::PersonAction::from_action(action) {
             self.picker
                 .update(cx, |picker, cx| picker.delete_selected(action, window, cx));
-        });
+        }
     }
 
     pub(in crate::kagan) fn save_saved_program(

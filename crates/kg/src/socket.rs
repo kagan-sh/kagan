@@ -211,6 +211,7 @@ where
         host,
         auth,
         v1::Exposure::Local,
+        HANDSHAKE_TIMEOUT,
     )
     .await
 }

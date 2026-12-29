@@ -170,15 +170,14 @@ fn local_cli_cannot_pair_or_answer_for_the_person() {
         id: 6,
         label: "attacker".into(),
     });
-    let Ok(result) = reply(&mut local_cli, 6) else {
-        panic!("PairStart was refused for a token-bearing CLI session");
-    };
-    let kg_domain::OpResult::Text(text) = *result else {
-        panic!("PairStart returned an unexpected result");
-    };
-    let challenge: serde_json::Value = serde_json::from_str(&text).unwrap();
-    let code = challenge["code"].as_str().unwrap().to_owned();
-    local_cli.send(&ClientFrame::PairConfirm { id: 7, code });
+    assert!(
+        matches!(error(&mut local_cli, 6), OpError::Invalid(_)),
+        "a token-bearing CLI session must not mint a pairing ticket"
+    );
+    local_cli.send(&ClientFrame::PairConfirm {
+        id: 7,
+        code: "000000".into(),
+    });
     assert!(matches!(error(&mut local_cli, 7), OpError::Invalid(_)));
 
     let ui_stream = wait_connect(&socket);
@@ -244,12 +243,12 @@ fn local_cli_cannot_pair_or_answer_for_the_person() {
         .output()
         .unwrap();
     assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
+        !output.status.success(),
+        "kg host pair must not mint a pairing ticket from a token-bearing CLI session: {}",
+        String::from_utf8_lossy(&output.stdout)
     );
     assert!(
-        String::from_utf8_lossy(&output.stdout).starts_with("kagan://pair?"),
+        !String::from_utf8_lossy(&output.stdout).starts_with("kagan://pair?"),
         "{}",
         String::from_utf8_lossy(&output.stdout)
     );

@@ -93,10 +93,10 @@ fn install_control(suggested: &Suggested, state: &Install, cx: &mut Context<Kaga
     let plugin = suggested.plugin.clone();
     let mut button =
         design::Button::quiet(format!("suggested-install-{}", suggested.id), "Install").on_click(
-            cx.listener(move |this, _, _, cx| {
-                crate::kagan::person::with_person_action(|action| {
+            cx.listener(move |this, event, _, cx| {
+                if let Some(action) = crate::kagan::person::PersonAction::from_click(event) {
                     this.install_source(source.clone(), plugin.clone(), action, cx);
-                });
+                }
             }),
         );
     if let Install::Needs(minimum) = state {

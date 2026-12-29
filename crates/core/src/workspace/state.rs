@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use kg_domain::{
-    EnvironmentId, EnvironmentProvider, EnvironmentStatus, PendingInteraction,
+    ApprovalDetail, EnvironmentId, EnvironmentProvider, EnvironmentStatus, PendingInteraction,
     PendingInteractionId, ProjectId, QueuedMessage, SavedProgram, ThreadActivity, ThreadId,
     ThreadIndicator, Timestamp,
 };
@@ -289,6 +289,23 @@ impl Workspace {
                 Some(waiting.interaction.title.clone())
             }
             (None, super::WaitingKind::Standalone(_)) => Some(waiting.interaction.title.clone()),
+            _ => None,
+        }
+    }
+    #[must_use]
+    pub fn interaction_detail(
+        &self,
+        thread_id: Option<&ThreadId>,
+        id: &PendingInteractionId,
+    ) -> Option<ApprovalDetail> {
+        let waiting = self.pending.get(id)?;
+        match (thread_id, &waiting.kind) {
+            (Some(thread), super::WaitingKind::Thread(waiting_thread))
+                if thread == waiting_thread =>
+            {
+                waiting.interaction.detail.clone()
+            }
+            (None, super::WaitingKind::Standalone(_)) => waiting.interaction.detail.clone(),
             _ => None,
         }
     }

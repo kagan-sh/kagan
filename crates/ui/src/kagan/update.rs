@@ -317,10 +317,11 @@ fn update_buttons(kind: InstallKind, at_quit: bool, notes_url: SharedString) -> 
         if !at_quit {
             buttons.push(
                 design::Button::secondary("update-later", AT_QUIT)
-                    .on_click(|_, window, cx| {
-                        crate::kagan::person::with_person_action(|action| {
+                    .on_click(|event, window, cx| {
+                        if let Some(action) = crate::kagan::person::PersonAction::from_click(event)
+                        {
                             later(action, cx);
-                        });
+                        }
                         confirm(window, cx);
                     })
                     .into_any_element(),
@@ -328,10 +329,10 @@ fn update_buttons(kind: InstallKind, at_quit: bool, notes_url: SharedString) -> 
         }
         buttons.push(
             design::Button::primary("update-install", RESTART)
-                .on_click(|_, window, cx| {
-                    crate::kagan::person::with_person_action(|action| {
+                .on_click(|event, window, cx| {
+                    if let Some(action) = crate::kagan::person::PersonAction::from_click(event) {
                         install(action, cx);
-                    });
+                    }
                     confirm(window, cx);
                 })
                 .into_any_element(),
@@ -513,7 +514,7 @@ pub(super) fn open_whats_new(window: &mut Window, cx: &mut App) {
         .open(window, cx);
 }
 
-fn later(_action: &crate::kagan::PersonAction, cx: &mut App) {
+fn later(_action: crate::kagan::PersonAction, cx: &mut App) {
     let download =
         Updater::global(cx).update(cx, |updater, cx| updater.download(InstallWhen::AtQuit, cx));
     cx.spawn(async move |cx| {
@@ -524,7 +525,7 @@ fn later(_action: &crate::kagan::PersonAction, cx: &mut App) {
     .detach();
 }
 
-fn install(_action: &crate::kagan::PersonAction, cx: &mut App) {
+fn install(_action: crate::kagan::PersonAction, cx: &mut App) {
     let updater = Updater::global(cx);
     let download = updater.update(cx, |updater, cx| {
         if matches!(updater.state(), UpdateState::Ready { .. }) {

@@ -1,5 +1,7 @@
 use std::{io, time::Duration};
 
+use zeroize::Zeroizing;
+
 use kg_protocol::{
     Capabilities, ClientHello, ClientRole, FrameReader, HostFrame, HostId, MAX_FRAME_BYTES,
     NoiseHandshake, NoiseReader, NoiseWriter, PROTOCOL_VERSION, ServerHello, SigningKeypair,
@@ -45,7 +47,7 @@ impl NoiseConfig {
 pub(crate) struct StoredConfig {
     pub(crate) endpoint: String,
     pub(crate) host_key: VerifyingPubkey,
-    pub(crate) device_seed: [u8; 32],
+    pub(crate) device_seed: Zeroizing<[u8; 32]>,
     pub(crate) client_name: String,
     pub(crate) connect_timeout: Duration,
     pub(crate) reconnect_delay: Duration,
@@ -53,7 +55,7 @@ pub(crate) struct StoredConfig {
 
 impl From<NoiseConfig> for StoredConfig {
     fn from(config: NoiseConfig) -> Self {
-        let device_seed = *config.device.seed();
+        let device_seed = Zeroizing::new(*config.device.seed());
         Self {
             endpoint: config.endpoint,
             host_key: config.host_key,
@@ -178,7 +180,7 @@ pub(crate) async fn open_connection(config: &StoredConfig) -> Result<ConnectionP
     tokio::time::timeout(config.connect_timeout, async {
         let mut stream = TcpStream::connect(&config.endpoint).await?;
         stream.set_nodelay(true)?;
-        let device = SigningKeypair::from_seed(config.device_seed);
+        let device = SigningKeypair::from_seed(*config.device_seed);
         let mut handshake = NoiseHandshake::connect_ik(&device, &config.host_key)?;
         let first = handshake.write_message()?;
         write_wire_frame(&mut stream, &first).await?;

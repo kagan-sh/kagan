@@ -46,7 +46,9 @@ impl super::Store {
         own: impl IntoIterator<Item = EventKind>,
         notices: impl IntoIterator<Item = (ThreadId, EventKind)>,
     ) -> Result<()> {
-        let tx = self.conn.transaction()?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         put_thread(&tx, thread)?;
         tx.execute(
             "DELETE FROM pending_interactions WHERE thread_id = ?1",
@@ -68,7 +70,9 @@ impl super::Store {
         kinds: impl IntoIterator<Item = EventKind>,
         seed: Option<&Seed>,
     ) -> Result<Vec<Event>> {
-        let tx = self.conn.transaction()?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let environment = thread.environment_id.as_ref().ok_or_else(|| {
             Error::Conflict("environment must be ready and belong to this project".into())
         })?;
@@ -243,7 +247,9 @@ impl super::Store {
         expect: Option<Conversation>,
         since: Timestamp,
     ) -> Result<bool> {
-        let tx = self.conn.transaction()?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let changed = tx.execute(
             &format!(
                 "UPDATE threads SET conversation = ?1, fork_from = NULL
@@ -329,7 +335,9 @@ impl super::Store {
         conversation: &Conversation,
         points: &[(u64, Cursor)],
     ) -> Result<()> {
-        let tx = self.conn.transaction()?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         tx.execute("DELETE FROM fork_points WHERE thread_id = ?1", [Text(id)])?;
         let mut insert = tx.prepare_cached(
             "INSERT INTO fork_points (thread_id, seq, conversation, cursor)
@@ -430,7 +438,10 @@ impl super::Store {
     }
 
     pub fn set_resting_threads(&self, ids: &[ThreadId]) -> Result<()> {
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = rusqlite::Transaction::new_unchecked(
+            &self.conn,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
         tx.execute("UPDATE threads SET resting = 0 WHERE resting != 0", [])?;
         for id in ids {
             tx.execute("UPDATE threads SET resting = 1 WHERE id = ?1", [Text(id)])?;
@@ -535,7 +546,9 @@ impl super::Store {
     /// Archives the thread, its lifecycle dependents and the threads nested under it; returns an
     /// `Archived` event per thread it archived.
     pub fn archive_thread(&mut self, id: &ThreadId, at: Timestamp) -> Result<Vec<Event>> {
-        let tx = self.conn.transaction()?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let count: i64 = tx.query_row(
             &format!("{ARCHIVED_THREADS} SELECT COUNT(*) AS count FROM archived"),
             [Text(id)],
@@ -563,7 +576,9 @@ impl super::Store {
     }
 
     pub fn unarchive_thread(&mut self, id: &ThreadId, at: Timestamp) -> Result<Vec<Event>> {
-        let tx = self.conn.transaction()?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let changed = tx.execute(
             "UPDATE threads SET archived_at = NULL WHERE id = ?1 AND archived_at IS NOT NULL",
             [Text(id)],

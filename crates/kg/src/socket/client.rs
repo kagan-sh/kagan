@@ -164,10 +164,7 @@ impl Client {
             data_dir_from_env().map_err(|error| OpError::Failed(format!("{error:#}")))?;
         let record = hosts::load_alias(&data_dir, alias)
             .map_err(|error| OpError::Failed(error.to_string()))?;
-        let endpoint: SocketAddr = record
-            .endpoint
-            .parse()
-            .map_err(|_| OpError::Failed(format!("invalid host endpoint {}", record.endpoint)))?;
+        let endpoint = record.endpoint.as_str();
         let host_id = record
             .host_id
             .parse::<kg_protocol::HostId>()
@@ -197,16 +194,14 @@ impl Client {
             .endpoints
             .first()
             .ok_or_else(|| OpError::Invalid("the pairing uri has no network endpoint".into()))?;
-        let endpoint: SocketAddr = endpoint_text
-            .parse()
-            .map_err(|_| OpError::Invalid(format!("invalid pairing endpoint {endpoint_text}")))?;
         let data_dir =
             data_dir_from_env().map_err(|error| OpError::Failed(format!("{error:#}")))?;
         let device = DeviceIdentity::load_or_create(&data_dir)
             .map_err(|error| OpError::Failed(format!("cannot load device identity: {error}")))?;
         let host_key = VerifyingPubkey::from_bytes(*uri.host_id.as_pubkey_bytes());
-        let stream = TcpStream::connect(endpoint)
-            .map_err(|error| OpError::Failed(format!("cannot connect to {endpoint}: {error}")))?;
+        let stream = TcpStream::connect(endpoint_text).map_err(|error| {
+            OpError::Failed(format!("cannot connect to {endpoint_text}: {error}"))
+        })?;
         stream.set_nodelay(true)?;
         stream.set_read_timeout(Some(Duration::from_secs(5)))?;
         let mut noise = NoiseStream::connect_ik(stream, device.keypair(), &host_key)?;
@@ -251,7 +246,7 @@ impl Client {
                         alias,
                         HostAlias {
                             host_id: host_id.clone(),
-                            endpoint: endpoint.to_string(),
+                            endpoint: endpoint_text.clone(),
                             token: None,
                         },
                     )

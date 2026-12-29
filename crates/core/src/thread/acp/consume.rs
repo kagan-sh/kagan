@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use kg_domain::{EventKind, NoticeSeverity, OpError, Role, ThreadId};
@@ -24,26 +24,48 @@ mod tests;
 
 #[derive(Default)]
 pub(crate) struct ChunkStatus {
-    pending: AtomicBool,
+    in_flight: AtomicUsize,
+    buffered: AtomicBool,
     done: tokio::sync::Notify,
 }
 
 impl ChunkStatus {
-    fn mark(&self, pending: bool) {
-        let was = self.pending.swap(pending, Ordering::AcqRel);
-        if was && !pending {
-            self.done.notify_one();
+    fn active(&self) -> ChunkWrite<'_> {
+        self.in_flight.fetch_add(1, Ordering::AcqRel);
+        ChunkWrite(self)
+    }
+
+    fn set_buffered(&self, buffered: bool) {
+        self.buffered.store(buffered, Ordering::Release);
+        self.notify_if_idle();
+    }
+
+    fn notify_if_idle(&self) {
+        if self.in_flight.load(Ordering::Acquire) == 0 && !self.buffered.load(Ordering::Acquire) {
+            self.done.notify_waiters();
         }
     }
 
     pub(crate) async fn settled(&self) {
         loop {
             let notified = self.done.notified();
-            if !self.pending.load(Ordering::Acquire) {
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if self.in_flight.load(Ordering::Acquire) == 0 && !self.buffered.load(Ordering::Acquire)
+            {
                 return;
             }
             notified.await;
         }
+    }
+}
+
+struct ChunkWrite<'a>(&'a ChunkStatus);
+
+impl Drop for ChunkWrite<'_> {
+    fn drop(&mut self) {
+        self.0.in_flight.fetch_sub(1, Ordering::AcqRel);
+        self.0.notify_if_idle();
     }
 }
 
@@ -60,20 +82,24 @@ pub(super) async fn consume(
         return;
     };
     let mut pending = None;
-    let mut chunks = Chunks::new(handle, &id, at, again, status);
+    let mut chunks = Chunks::new(handle, &id, at, again, Arc::clone(&status));
     loop {
         if stop.is_closed() {
+            drain_queued_chunks(&mut chunks, &events, runtime.now()).await;
             break;
         }
         let received = if let Some(event) = pending.take() {
             Some(Ok(event))
         } else {
             let next = receive(&events, chunks.wait(runtime.now()), &runtime);
-            let stopping = stop.recv();
-            futures::pin_mut!(next, stopping);
-            match futures::future::select(next, stopping).await {
+            let stopping_signal = stop.recv();
+            futures::pin_mut!(next, stopping_signal);
+            match futures::future::select(next, stopping_signal).await {
                 futures::future::Either::Left((received, _)) => received,
-                futures::future::Either::Right(_) => break,
+                futures::future::Either::Right(_) => {
+                    drain_queued_chunks(&mut chunks, &events, runtime.now()).await;
+                    break;
+                }
             }
         };
         let event = match received {
@@ -109,7 +135,9 @@ pub(super) async fn consume(
                 other
             }
         };
+        let active = matches!(event, AcpEvent::Log(_)).then(|| status.active());
         let outcome = record(handle, &id, event, again, at).await;
+        drop(active);
         if let Err(error) = outcome {
             crate::log::error(format_args!(
                 "could not record what the agent said: {error}"
@@ -117,6 +145,34 @@ pub(super) async fn consume(
         }
     }
     chunks.end_all().await;
+}
+
+async fn drain_queued_chunks(
+    chunks: &mut Chunks<'_>,
+    events: &async_channel::Receiver<AcpEvent>,
+    now: Instant,
+) {
+    while let Ok(event) = events.try_recv() {
+        match event {
+            AcpEvent::Chunk {
+                thought: true,
+                text,
+                message_id,
+            } => {
+                chunks.end_messages().await;
+                chunks.push_thought(message_id, text, now).await;
+            }
+            AcpEvent::Chunk {
+                thought: false,
+                text,
+                message_id,
+            } => {
+                chunks.end_thoughts().await;
+                chunks.push_message(message_id, text, now).await;
+            }
+            _ => {}
+        }
+    }
 }
 
 const THOUGHT_FLUSH_AFTER: Duration = Duration::from_millis(1500);
@@ -185,10 +241,12 @@ impl<'a> Chunks<'a> {
 
     async fn write(&self, thought: bool, writes: Vec<(Option<String>, String)>) {
         if !writes.is_empty() || self.buffered() {
-            self.status.mark(true);
+            self.status.set_buffered(true);
         }
+        let active = self.status.active();
         flush_chunks(self.handle, self.id, thought, writes, self.again, self.at).await;
-        self.status.mark(self.buffered());
+        drop(active);
+        self.status.set_buffered(self.buffered());
     }
 
     async fn due(&mut self, now: Instant) {

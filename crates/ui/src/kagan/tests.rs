@@ -136,7 +136,7 @@ impl Kagan {
         cx: &mut Context<Self>,
     ) {
         let action = crate::kagan::test_person_action();
-        self.install_source(source, plugin, &action, cx);
+        self.install_source(source, plugin, action, cx);
     }
 
     /// Closes the right sidebar the way its button does: the setting goes shut, so a frame keeps it shut.

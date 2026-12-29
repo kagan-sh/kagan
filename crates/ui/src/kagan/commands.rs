@@ -314,10 +314,10 @@ fn layer_card(id: &'static str, mode: Mode, cx: &mut Context<Kagan>) -> gpui::St
             .on_action(cx.listener(|this, _: &EditSavedPrompt, window, cx| {
                 this.edit_selected(window, cx);
             }))
-            .on_action(cx.listener(|this, _: &DeleteSavedPrompt, window, cx| {
-                crate::kagan::person::with_person_action(|action| {
+            .on_action(cx.listener(|this, action: &DeleteSavedPrompt, window, cx| {
+                if let Some(action) = crate::kagan::person::PersonAction::from_action(action) {
                     this.delete_selected(action, window, cx);
-                });
+                }
             }))
             .on_action(cx.listener(|this, _: &SaveSavedPrompt, window, cx| {
                 this.save_draft(window, cx);

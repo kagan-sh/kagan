@@ -6,7 +6,9 @@ use std::{
     time::Duration,
 };
 
-use kg_client::{Client, ClientError, ClientEvent, EventStream, HostSnapshot, NoiseConfig};
+use kg_client::{
+    Client, ClientError, ClientEvent, EventStream, HostSnapshot, NoiseConfig, ReceiptScope,
+};
 use kg_core::{Runtime, Workspace, WorkspaceHandle};
 use kg_domain::{
     EnvironmentSpec, Link, Op, OpError, OpResult, PendingInteraction, Project, ProjectId,
@@ -480,7 +482,17 @@ async fn client_signed_approval_receipts_verify_on_real_host() {
         interaction_id: approval.id.clone(),
     };
     let receipt = client
-        .approval_receipt(&approval.id.0, "Deploy the build?", "approve", &fields)
+        .approval_receipt(
+            &approval.id.0,
+            "Deploy the build?",
+            "approve",
+            &fields,
+            ReceiptScope {
+                action: "answer",
+                thread_id: None,
+                detail: approval.detail.as_ref(),
+            },
+        )
         .unwrap();
     let rejected = client
         .answer_with_receipt(target.clone(), "approve", tampered_fields, receipt.clone())
@@ -491,7 +503,17 @@ async fn client_signed_approval_receipts_verify_on_real_host() {
         "tampered fields were not rejected"
     );
     let receipt = client
-        .approval_receipt(&approval.id.0, "A different prompt", "approve", &fields)
+        .approval_receipt(
+            &approval.id.0,
+            "A different prompt",
+            "approve",
+            &fields,
+            ReceiptScope {
+                action: "answer",
+                thread_id: None,
+                detail: approval.detail.as_ref(),
+            },
+        )
         .unwrap();
     let rejected = client
         .answer_with_receipt(target.clone(), "approve", fields.clone(), receipt)
@@ -652,12 +674,16 @@ async fn approve_remote_action(cx: &mut gpui::TestAppContext, host: &TestHost) {
             .next()
             .expect("approval waiting")
     });
-    let answered = cx.update(|cx| {
-        let client = kg_ui::HostClient::global(cx);
-        kg_ui::testing::answer_standalone(&client, approval.id.clone(), "approve".into(), cx)
-    });
-    let result = cx.foreground_executor().block_test(answered);
-    assert_eq!(result.expect("approved"), OpResult::Done);
+    let button = format!("answer-{}-approve", approval.id.0);
+    ui_wait(cx, "the rendered approval button", |cx| {
+        cx.update(kg_ui::testing::elements)
+            .iter()
+            .any(|element| element.id.contains(&button))
+    })
+    .await;
+    cx.update(|cx| kg_ui::testing::click(cx, &button))
+        .expect("the rendered approval button is clicked");
+    cx.run_until_parked();
     assert_eq!(asked.await.unwrap().unwrap(), "approve");
     ui_wait(cx, "the approval cleared", |cx| {
         let client = cx.update(|cx| kg_ui::HostClient::global(cx));
@@ -717,4 +743,197 @@ async fn desktop_gpui_mounts_remote_host_over_noise_ik() {
     approve_remote_action(&mut cx, &host).await;
     reconnect_and_verify(&mut cx, &control, &host, &thread).await;
     control.close();
+}
+
+fn acp_run(project_id: ProjectId, program: String) -> Run {
+    Run {
+        program,
+        link: Link::Acp,
+        ..shell_run(project_id, "Remote ACP thread")
+    }
+}
+
+async fn open_remote_acp_chat(
+    cx: &mut gpui::TestAppContext,
+    host: &TestHost,
+) -> (ProjectId, ThreadId) {
+    let folder = new_project_folder(host, "remote-acp");
+    std::fs::write(folder.join(".kagan-fake-acp"), "").unwrap();
+    let OpResult::Project(project) =
+        dispatch_ui(cx, Op::Project(ProjectOp::Add { path: folder })).expect("project added")
+    else {
+        panic!("expected a project");
+    };
+    let agent_dir = host.dir.path().join("fake-agent");
+    std::fs::create_dir_all(&agent_dir).unwrap();
+    let agent_program = agent_dir.join(if cfg!(windows) {
+        "opencode.exe"
+    } else {
+        "opencode"
+    });
+    if std::fs::hard_link(std::env::current_exe().unwrap(), &agent_program).is_err() {
+        std::fs::copy(std::env::current_exe().unwrap(), &agent_program).unwrap();
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&agent_program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let program = format!(
+        "\"{}\" -q --exact app::tests::client_e2e::acp_fake_agent --nocapture",
+        agent_program.display()
+    );
+    let OpResult::Thread(thread) = dispatch_ui(
+        cx,
+        Op::Thread(ThreadOp::Run(Box::new(acp_run(
+            project.id.clone(),
+            program,
+        )))),
+    )
+    .expect("ACP thread started") else {
+        panic!("expected a thread");
+    };
+    ui_wait(cx, "the ACP thread row", |cx| {
+        cx.update(kg_ui::testing::elements).iter().any(|element| {
+            element.id.contains(&format!("thread-{}", thread.id.0))
+                && (element.label.as_deref() == Some("Remote ACP thread")
+                    || element.value.as_deref() == Some("Remote ACP thread"))
+        })
+    })
+    .await;
+    ui_wait(cx, "the thread's chat view", |cx| {
+        cx.update(|cx| kg_ui::testing::click(cx, &format!("thread-{}", thread.id.0)))
+            .is_ok()
+            && cx
+                .update(kg_ui::testing::elements)
+                .iter()
+                .any(|element| element.id.contains("chat-prompt"))
+    })
+    .await;
+    (project.id, thread.id)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn desktop_gpui_streams_remote_acp_chat_and_approves() {
+    let host = TestHost::new();
+    let client = host.client().await;
+    let control = client.clone();
+    let ui_data = tempfile::tempdir().unwrap();
+    let mut cx = mount_remote_desktop(&client, ui_data.path());
+    let (_project, thread) = open_remote_acp_chat(&mut cx, &host).await;
+    let sent = control
+        .dispatch(Op::Thread(ThreadOp::Send {
+            id: thread.clone(),
+            text: Some("hello remote agent".into()),
+            file: None,
+        }))
+        .await
+        .unwrap();
+    assert_eq!(sent, OpResult::Done);
+    ui_wait(&mut cx, "the streamed ACP reply in the chat", |cx| {
+        cx.update(kg_ui::testing::elements).iter().any(|element| {
+            element
+                .label
+                .as_deref()
+                .is_some_and(|label| label.contains("remote ACP reply"))
+                || element
+                    .value
+                    .as_deref()
+                    .is_some_and(|value| value.contains("remote ACP reply"))
+        })
+    })
+    .await;
+    approve_remote_action(&mut cx, &host).await;
+    control.close();
+}
+
+#[test]
+fn acp_fake_agent() {
+    use std::io::{BufRead as _, Write as _};
+    let Ok(cwd) = std::env::current_dir() else {
+        return;
+    };
+    if !cwd.join(".kagan-fake-acp").is_file() {
+        return;
+    }
+    let stdin = std::io::stdin();
+    let mut out = std::io::stdout();
+    let send = |out: &mut std::io::Stdout, value: &serde_json::Value| {
+        let _ = writeln!(out, "{value}");
+        let _ = out.flush();
+    };
+    for line in stdin.lock().lines().map_while(Result::ok) {
+        let Ok(message) = serde_json::from_str::<serde_json::Value>(&line) else {
+            continue;
+        };
+        let id = message["id"].clone();
+        if id.is_null() {
+            continue;
+        }
+        match message["method"].as_str().unwrap_or_default() {
+            "initialize" => send(
+                &mut out,
+                &json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": {
+                        "protocolVersion": 1,
+                        "agentCapabilities": { "loadSession": false }
+                    }
+                }),
+            ),
+            "session/new" => send(
+                &mut out,
+                &json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": { "sessionId": "ses_remote_e2e" }
+                }),
+            ),
+            "session/prompt" => {
+                send(
+                    &mut out,
+                    &json!({
+                        "jsonrpc": "2.0",
+                        "method": "session/update",
+                        "params": {
+                            "sessionId": "ses_remote_e2e",
+                            "update": {
+                                "sessionUpdate": "agent_message_chunk",
+                                "content": { "type": "text", "text": "remote ACP reply" }
+                            }
+                        }
+                    }),
+                );
+                send(
+                    &mut out,
+                    &json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "result": { "stopReason": "end_turn" }
+                    }),
+                );
+            }
+            "session/set_config_option" => send(
+                &mut out,
+                &json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": { "configOptions": [] }
+                }),
+            ),
+            "session/set_mode" => send(
+                &mut out,
+                &json!({ "jsonrpc": "2.0", "id": id, "result": {} }),
+            ),
+            method => send(
+                &mut out,
+                &json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "error": { "code": -32601, "message": format!("no {method}") }
+                }),
+            ),
+        }
+    }
 }

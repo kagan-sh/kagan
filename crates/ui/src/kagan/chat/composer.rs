@@ -33,7 +33,7 @@ impl ChatView {
         &mut self,
         option: String,
         value: String,
-        action: Option<&crate::kagan::PersonAction>,
+        action: Option<crate::kagan::PersonAction>,
         cx: &mut Context<Self>,
     ) {
         let (name, picked) = self

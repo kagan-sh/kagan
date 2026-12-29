@@ -70,7 +70,6 @@ pub struct WorkspaceDelta {
     pub removed_saved_programs: Vec<String>,
 }
 
-#[cfg(test)]
 fn upsert<T, K: PartialEq>(items: &mut Vec<T>, incoming: Vec<T>, key: impl Fn(&T) -> K) {
     for item in incoming {
         let item_key = key(&item);
@@ -82,7 +81,6 @@ fn upsert<T, K: PartialEq>(items: &mut Vec<T>, incoming: Vec<T>, key: impl Fn(&T
 }
 
 impl WorkspaceDelta {
-    #[cfg(test)]
     pub fn apply_delta(&self, state: &mut WorkspaceState) {
         if self.generation < state.generation {
             return;

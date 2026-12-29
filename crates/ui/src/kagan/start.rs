@@ -236,7 +236,7 @@ impl Kagan {
             return;
         };
         if let Some((project, hash)) = setup::setup_pending(self) {
-            crate::kagan::person::with_person_action(|action| {
+            let _ = crate::kagan::person::direct(|action| {
                 setup::choose_setup(self, project, hash, true, action, window, cx);
             });
             return;
@@ -272,7 +272,7 @@ impl Kagan {
             return;
         }
         if let Some((project, hash)) = setup::setup_pending(self) {
-            crate::kagan::person::with_person_action(|action| {
+            let _ = crate::kagan::person::direct(|action| {
                 setup::choose_setup(self, project, hash, false, action, window, cx);
             });
             return;

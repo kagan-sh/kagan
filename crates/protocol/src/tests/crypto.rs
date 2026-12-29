@@ -178,9 +178,12 @@ fn sample_receipt(
         host_id: host.host_id(),
         handshake_hash: handshake,
         interaction_id: "interaction-1".into(),
+        action: "answer".into(),
+        thread_id: String::new(),
         prompt_digest: [9u8; 32],
         option_id: "approve".into(),
         fields_digest: [8u8; 32],
+        detail_digest: crate::detail_digest(None),
         device_id: DeviceId::from_pubkey_bytes([0u8; 32]),
         signature: String::new(),
     };
@@ -246,6 +249,9 @@ fn approval_receipts_verify_and_reject_tampering() {
         |r: &mut ApprovalReceipt| r.prompt_digest[0] ^= 1,
         |r: &mut ApprovalReceipt| r.option_id.push('x'),
         |r: &mut ApprovalReceipt| r.fields_digest[0] ^= 1,
+        |r: &mut ApprovalReceipt| r.detail_digest[0] ^= 1,
+        |r: &mut ApprovalReceipt| r.action.push('x'),
+        |r: &mut ApprovalReceipt| r.thread_id.push('x'),
     ] {
         let mut changed = receipt.clone();
         mutate(&mut changed);
@@ -316,25 +322,28 @@ fn approval_digests_bind_the_prompt_and_fields_canonically() {
         host_id: HostId::from_pubkey_bytes([2u8; 32]),
         handshake_hash: [3u8; 32],
         interaction_id: "appr_1".into(),
+        action: "answer".into(),
+        thread_id: String::new(),
         prompt_digest: with_fields.prompt_digest,
         option_id: "approve".into(),
         fields_digest: with_fields.fields_digest,
+        detail_digest: crate::detail_digest(None),
         device_id: sample_keypair(5).verifying_key().device_id(),
         signature: String::new(),
     };
     receipt.sign(&sample_keypair(5));
     assert_eq!(
-        receipt.check_digests("Approve the install?", &fields),
+        receipt.check_digests("Approve the install?", &fields, None),
         Ok(())
     );
     assert_eq!(
-        receipt.check_digests("Another prompt", &fields),
+        receipt.check_digests("Another prompt", &fields, None),
         Err(CryptoError::PromptMismatch)
     );
     let mut tampered = fields.clone();
     tampered.insert("answer".into(), serde_json::json!("no"));
     assert_eq!(
-        receipt.check_digests("Approve the install?", &tampered),
+        receipt.check_digests("Approve the install?", &tampered, None),
         Err(CryptoError::FieldsMismatch)
     );
     let nested = std::collections::BTreeMap::from([(
@@ -348,5 +357,60 @@ fn approval_digests_bind_the_prompt_and_fields_canonically() {
     assert_eq!(
         approval_digests("Nested", &nested),
         approval_digests("Nested", &reordered)
+    );
+}
+
+#[test]
+fn approval_receipts_bind_detail_action_and_thread() {
+    use kg_domain::ApprovalDetail;
+    let empty = std::collections::BTreeMap::new();
+    let detail = ApprovalDetail {
+        command: Some("rm -rf build".into()),
+        powers: vec!["writes files".into()],
+        caution: Some("destructive".into()),
+        ..ApprovalDetail::default()
+    };
+    let digests = approval_digests("Approve?", &empty);
+    let mut receipt = ApprovalReceipt {
+        host_id: HostId::from_pubkey_bytes([2u8; 32]),
+        handshake_hash: [3u8; 32],
+        interaction_id: "appr_1".into(),
+        action: "answer".into(),
+        thread_id: "thr_1".into(),
+        prompt_digest: digests.prompt_digest,
+        option_id: "approve".into(),
+        fields_digest: digests.fields_digest,
+        detail_digest: crate::detail_digest(Some(&detail)),
+        device_id: sample_keypair(5).verifying_key().device_id(),
+        signature: String::new(),
+    };
+    receipt.sign(&sample_keypair(5));
+    assert_eq!(
+        receipt.check_digests("Approve?", &empty, Some(&detail)),
+        Ok(())
+    );
+    assert_eq!(
+        receipt.check_scope("answer", Some(&kg_domain::ThreadId("thr_1".into()))),
+        Ok(())
+    );
+    assert_eq!(
+        receipt.check_scope("setup", None),
+        Err(CryptoError::ActionMismatch)
+    );
+    assert_eq!(
+        receipt.check_scope("answer", Some(&kg_domain::ThreadId("thr_2".into()))),
+        Err(CryptoError::ThreadMismatch)
+    );
+    let tampered = ApprovalDetail {
+        command: Some("rm -rf /".into()),
+        ..detail.clone()
+    };
+    assert_eq!(
+        receipt.check_digests("Approve?", &empty, Some(&tampered)),
+        Err(CryptoError::DetailMismatch)
+    );
+    assert_eq!(
+        receipt.check_digests("Approve?", &empty, None),
+        Err(CryptoError::DetailMismatch)
     );
 }

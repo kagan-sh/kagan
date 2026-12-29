@@ -98,7 +98,7 @@ impl Parts {
     }
 }
 
-type PersonClick = Rc<dyn Fn(&crate::kagan::PersonAction, &mut App)>;
+type PersonClick = Rc<dyn Fn(crate::kagan::PersonAction, &mut App)>;
 
 struct Moves {
     submit: PersonClick,
@@ -512,8 +512,10 @@ fn action(
         Kind::Primary => crate::design::Button::primary(id, label),
         Kind::Secondary | Kind::Quiet => crate::design::Button::quiet(id, label),
     };
-    button = button.focus(focus).on_click(move |_, _, cx| {
-        crate::kagan::person::with_person_action(|action| on_click(action, cx));
+    button = button.focus(focus).on_click(move |event, _, cx| {
+        if let Some(action) = crate::kagan::person::PersonAction::from_click(event) {
+            on_click(action, cx);
+        }
     });
     if let Some(reason) = reason {
         button = button.disabled(reason);
@@ -548,14 +550,19 @@ fn keyboard(
             && key == "escape"
             && let Some(cancel) = escape.as_ref()
         {
-            crate::kagan::person::with_person_action(|action| cancel(action, cx));
+            if let Some(action) = crate::kagan::person::PersonAction::from_key(event) {
+                cancel(action, cx);
+            }
             cx.stop_propagation();
             return;
         }
         if other.as_ref().is_some_and(|focus| focus.is_focused(window)) {
             // The field takes the typing; Enter is its submit, because it holds one line.
-            if plain && key == "enter" {
-                crate::kagan::person::with_person_action(|action| send(&asked, action, cx));
+            if plain
+                && key == "enter"
+                && let Some(action) = crate::kagan::person::PersonAction::from_key(event)
+            {
+                send(&asked, action, cx);
             }
             return;
         }
@@ -574,7 +581,9 @@ fn keyboard(
         match key {
             "escape" => {}
             "enter" => {
-                crate::kagan::person::with_person_action(|action| send(&asked, action, cx));
+                if let Some(action) = crate::kagan::person::PersonAction::from_key(event) {
+                    send(&asked, action, cx);
+                }
             }
             "up" | "down" => {
                 let current = picked(&asked.id, cx);

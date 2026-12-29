@@ -41,7 +41,7 @@ fn responder() -> kg_ui_shared::approval::Respond {
          failed: &Failed,
          cx: &mut App| {
             let failed = Rc::clone(failed);
-            crate::kagan::person::with_person_action(|action| {
+            let _ = crate::kagan::person::direct(|action| {
                 let client = crate::HostClient::global(cx);
                 let answered = match thread {
                     Some(thread) => client.answer(

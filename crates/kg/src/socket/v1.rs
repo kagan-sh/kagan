@@ -1,6 +1,8 @@
 use std::{collections::BTreeMap, io, sync::Arc};
 
-use kg_domain::{InteractionOption, Op, OpError, OpResult, PendingInteractionId, ThreadId};
+use kg_domain::{
+    ApprovalDetail, InteractionOption, Op, OpError, OpResult, PendingInteractionId, ThreadId,
+};
 use kg_protocol::{
     AnswerTarget, ApprovalReceipt, ClientFrame, ClientHello, ClientRole, DeviceScope, FrameReader,
     FrameResult, HostEvent, HostFrame, MAX_FRAME_BYTES, MAX_PREAUTH_FRAME_BYTES, PROTOCOL_VERSION,
@@ -34,8 +36,7 @@ pub(crate) enum Exposure {
 
 struct Access {
     can_answer: bool,
-    can_pair: bool,
-    can_confirm_pair: bool,
+    can_manage_pair: bool,
     peer: SessionPeer,
 }
 
@@ -44,9 +45,10 @@ pub(crate) async fn accept(
     host: &Arc<dyn Host>,
     auth: Option<&Arc<HostAuth>>,
     exposure: Exposure,
+    handshake_timeout: std::time::Duration,
 ) -> io::Result<()> {
     let mut frames = FrameReader::new(MAX_PREAUTH_FRAME_BYTES);
-    let deadline = tokio::time::Instant::now() + super::HANDSHAKE_TIMEOUT;
+    let deadline = tokio::time::Instant::now() + handshake_timeout;
     loop {
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
         if remaining.is_zero() {
@@ -155,8 +157,7 @@ async fn serve(
         outgoing,
         SessionOptions {
             can_answer: access.can_answer,
-            can_pair: access.can_pair,
-            can_confirm_pair: access.can_confirm_pair,
+            can_manage_pair: access.can_manage_pair,
             capabilities: hello.capabilities.clone(),
             peer: access.peer,
             active: auth.map(|auth| Arc::clone(auth.active_sessions())),
@@ -276,10 +277,9 @@ async fn authorize(
             if exposure == Exposure::Remote {
                 return Ok(Some(Access {
                     can_answer: false,
-                    can_pair: by_noise
+                    can_manage_pair: by_noise
                         .as_ref()
                         .is_some_and(|device| device.scope != DeviceScope::Viewer),
-                    can_confirm_pair: false,
                     peer: peer_from(by_noise.as_ref(), handshake_hash),
                 }));
             }
@@ -296,14 +296,13 @@ async fn authorize(
                 refuse(outgoing, "invalid host token".into()).await?;
                 return Ok(None);
             }
-            let can_pair = token_ok
+            let can_manage_pair = token_ok
                 || by_noise
                     .as_ref()
                     .is_some_and(|device| device.scope != DeviceScope::Viewer);
             Ok(Some(Access {
                 can_answer: false,
-                can_pair,
-                can_confirm_pair: false,
+                can_manage_pair,
                 peer: peer_from(by_noise.as_ref(), handshake_hash),
             }))
         }
@@ -361,8 +360,7 @@ async fn authorize_ui(
         .is_none_or(|device| device.scope != DeviceScope::Viewer);
     Ok(Some(Access {
         can_answer: allowed,
-        can_pair: allowed,
-        can_confirm_pair: allowed,
+        can_manage_pair: allowed,
         peer: peer_from(paired.as_ref(), handshake_hash),
     }))
 }
@@ -375,8 +373,7 @@ async fn authorize_without_auth(
     match hello.role {
         ClientRole::Cli if exposure != Exposure::Remote => Ok(Some(Access {
             can_answer: false,
-            can_pair: false,
-            can_confirm_pair: false,
+            can_manage_pair: false,
             peer: SessionPeer::default(),
         })),
         ClientRole::Cli => {
@@ -600,6 +597,7 @@ async fn person_answer(
         option_id: &option_id,
         prompt: None,
         fields: &fields,
+        action: "answer",
     };
     if !allow_person_action(session, auth, host, id, check).await {
         return;
@@ -636,6 +634,7 @@ async fn cancel_question(
         option_id: InteractionOption::CANCEL,
         prompt: None,
         fields: &fields,
+        action: "cancel",
     };
     if !allow_person_action(session, auth, host, id, check).await {
         return;
@@ -670,6 +669,7 @@ async fn approve_setup(
         option_id,
         prompt: Some(&prompt),
         fields: &fields,
+        action: "setup",
     };
     if !allow_person_action(session, auth, host, id, check).await {
         return;
@@ -690,8 +690,22 @@ async fn allow_person_action(
     if !allow_person(session, id) {
         return false;
     }
+    let action = check.action;
+    let signature = check.receipt.map(|receipt| receipt.signature.clone());
     match check_receipt(session, auth, host, check).await {
-        Ok(()) => true,
+        Ok(()) => {
+            if action == "setup"
+                && let Some(signature) = signature
+                && !session.claim_receipt(&signature)
+            {
+                let _ = session.send(&error_reply(
+                    id,
+                    OpError::Invalid("the approval receipt was already used".into()),
+                ));
+                return false;
+            }
+            true
+        }
         Err(error) => {
             let _ = session.send(&error_reply(id, error));
             false
@@ -706,6 +720,7 @@ struct ReceiptCheck<'a> {
     option_id: &'a str,
     prompt: Option<&'a str>,
     fields: &'a BTreeMap<String, Value>,
+    action: &'a str,
 }
 
 async fn check_receipt(
@@ -723,6 +738,7 @@ async fn check_receipt(
     let option_id = check.option_id.to_owned();
     let prompt = check.prompt.map(str::to_owned);
     let fields = check.fields.clone();
+    let action = check.action.to_owned();
     spawn_blocking(move || {
         let prompt = match prompt {
             Some(prompt) => Some(prompt),
@@ -732,11 +748,22 @@ async fn check_receipt(
             )?,
             None => None,
         };
+        let detail = if action == "setup" || receipt.is_none() {
+            None
+        } else {
+            host.interaction_detail(
+                thread_id.as_ref(),
+                &PendingInteractionId(interaction_id.clone()),
+            )?
+        };
         verify_receipt(&VerifyReceipt {
             peer: &peer,
             auth: auth.as_ref(),
             receipt: receipt.as_ref(),
             prompt: prompt.as_deref(),
+            detail: detail.as_ref(),
+            action: &action,
+            thread_id: thread_id.as_ref(),
             interaction_id: &interaction_id,
             option_id: &option_id,
             fields: &fields,
@@ -750,6 +777,9 @@ struct VerifyReceipt<'a> {
     auth: Option<&'a Arc<HostAuth>>,
     receipt: Option<&'a ApprovalReceipt>,
     prompt: Option<&'a str>,
+    detail: Option<&'a ApprovalDetail>,
+    action: &'a str,
+    thread_id: Option<&'a ThreadId>,
     interaction_id: &'a str,
     option_id: &'a str,
     fields: &'a BTreeMap<String, Value>,
@@ -761,6 +791,9 @@ fn verify_receipt(check: &VerifyReceipt<'_>) -> Result<(), OpError> {
         auth,
         receipt,
         prompt,
+        detail,
+        action,
+        thread_id,
         interaction_id,
         option_id,
         fields,
@@ -811,7 +844,10 @@ fn verify_receipt(check: &VerifyReceipt<'_>) -> Result<(), OpError> {
         OpError::Invalid("the approval receipt has no prompt for this interaction".into())
     })?;
     receipt
-        .check_digests(prompt, fields)
+        .check_scope(action, thread_id)
+        .map_err(|error| OpError::Invalid(format!("approval receipt rejected: {error}")))?;
+    receipt
+        .check_digests(prompt, fields, detail)
         .map_err(|error| OpError::Invalid(format!("approval receipt rejected: {error}")))
 }
 
@@ -869,6 +905,12 @@ async fn control_frame(session: &Arc<Session>, host: &Arc<dyn Host>, frame: Clie
                             continue;
                         };
                         for event in events {
+                            while session.outbound_len() >= 128 {
+                                if session.is_closed() {
+                                    return;
+                                }
+                                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+                            }
                             if session.is_closed() {
                                 return;
                             }
@@ -879,9 +921,20 @@ async fn control_frame(session: &Arc<Session>, host: &Arc<dyn Host>, frame: Clie
             }
         }
         ClientFrame::Unsubscribe { topics } => {
-            let mut set = kg_process::lock(&session.topics);
-            for topic in topics {
-                set.remove(topic);
+            let mut removed_terminals = Vec::new();
+            {
+                let mut set = kg_process::lock(&session.topics);
+                for topic in topics {
+                    if let Topic::TerminalScreen { thread_id } = &topic
+                        && set.screen(thread_id)
+                    {
+                        removed_terminals.push(thread_id.clone());
+                    }
+                    set.remove(topic);
+                }
+            }
+            for thread_id in removed_terminals {
+                session.forget_terminal(&thread_id);
             }
         }
         _ => {}

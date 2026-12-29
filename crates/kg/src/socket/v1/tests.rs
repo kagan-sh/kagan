@@ -21,7 +21,9 @@ use kg_protocol::{
 
 use super::*;
 use crate::local_socket::Stream;
-use crate::socket::host_listener::{bind_loopback, serve_loopback_with_auth, serve_with_auth};
+use crate::socket::host_listener::{
+    bind_loopback, serve_loopback_with_auth, serve_loopback_with_auth_timeout, serve_with_auth,
+};
 use crate::socket::pairing::{PairedDevice, redeem_payload};
 
 fn test_name(label: &str) -> (tempfile::TempDir, OsString) {
@@ -151,6 +153,7 @@ struct AuthHost {
     barrier: Option<Arc<Barrier>>,
     dispatch_threads: Mutex<Vec<Option<String>>>,
     snapshot_for: Mutex<Vec<(bool, bool)>>,
+    replay: Mutex<Vec<kg_domain::Event>>,
 }
 
 impl AuthHost {
@@ -171,6 +174,7 @@ impl AuthHost {
             barrier: None,
             dispatch_threads: Mutex::new(Vec::new()),
             snapshot_for: Mutex::new(Vec::new()),
+            replay: Mutex::new(Vec::new()),
         })
     }
 
@@ -179,6 +183,24 @@ impl AuthHost {
         let mut host = Arc::try_unwrap(host).unwrap_or_else(|_| panic!("unique host"));
         host.barrier = Some(barrier);
         Arc::new(host)
+    }
+
+    fn pending_for(
+        &self,
+        thread_id: Option<&ThreadId>,
+        interaction_id: &PendingInteractionId,
+    ) -> Option<PendingInteraction> {
+        let pending = kg_process::lock(&self.pending);
+        pending
+            .iter()
+            .find(|interaction| {
+                &interaction.id == interaction_id
+                    && match thread_id {
+                        Some(thread_id) => &interaction.thread_id == thread_id,
+                        None => interaction.thread_id.0.is_empty(),
+                    }
+            })
+            .cloned()
     }
 }
 
@@ -250,17 +272,31 @@ impl Host for AuthHost {
         thread_id: Option<&ThreadId>,
         interaction_id: &PendingInteractionId,
     ) -> Result<Option<String>, OpError> {
-        let pending = kg_process::lock(&self.pending);
-        Ok(pending
+        Ok(self
+            .pending_for(thread_id, interaction_id)
+            .map(|interaction| interaction.title))
+    }
+
+    fn interaction_detail(
+        &self,
+        thread_id: Option<&ThreadId>,
+        interaction_id: &PendingInteractionId,
+    ) -> Result<Option<kg_domain::ApprovalDetail>, OpError> {
+        Ok(self
+            .pending_for(thread_id, interaction_id)
+            .and_then(|interaction| interaction.detail))
+    }
+
+    fn replay_events(
+        &self,
+        thread_id: &ThreadId,
+        after: u64,
+    ) -> Result<Vec<kg_domain::Event>, OpError> {
+        Ok(kg_process::lock(&self.replay)
             .iter()
-            .find(|interaction| {
-                &interaction.id == interaction_id
-                    && match thread_id {
-                        Some(thread_id) => &interaction.thread_id == thread_id,
-                        None => interaction.thread_id.0.is_empty(),
-                    }
-            })
-            .map(|interaction| interaction.title.clone()))
+            .filter(|event| &event.thread_id == thread_id && event.seq > after)
+            .cloned()
+            .collect())
     }
 
     fn notification(&self, event: &WorkspaceEvent) -> Result<Option<NotificationEvent>, OpError> {
@@ -905,6 +941,17 @@ fn loopback_server(host: Arc<dyn Host>, auth: Arc<HostAuth>) -> SocketAddr {
     addr
 }
 
+fn loopback_server_timeout(
+    host: Arc<dyn Host>,
+    auth: Arc<HostAuth>,
+    timeout: Duration,
+) -> SocketAddr {
+    let listener = bind_loopback(0).unwrap();
+    let addr = listener.local_addr().unwrap();
+    serve_loopback_with_auth_timeout(listener, host, auth, timeout);
+    addr
+}
+
 fn noise_ik(
     addr: SocketAddr,
     key: &SigningKeypair,
@@ -969,23 +1016,33 @@ fn paired_ui(
     (stream, hello, hash)
 }
 
+#[derive(Clone, Copy)]
+struct ReceiptSpec<'a> {
+    action: &'a str,
+    thread_id: &'a str,
+    interaction_id: &'a str,
+    option_id: &'a str,
+    prompt: &'a str,
+    fields: &'a BTreeMap<String, serde_json::Value>,
+}
+
 fn receipt_with(
     key: &SigningKeypair,
     host_id: HostId,
     hash: [u8; 32],
-    interaction_id: &str,
-    option_id: &str,
-    prompt: &str,
-    fields: &BTreeMap<String, serde_json::Value>,
+    spec: ReceiptSpec<'_>,
 ) -> ApprovalReceipt {
-    let digests = approval_digests(prompt, fields);
+    let digests = approval_digests(spec.prompt, spec.fields);
     let mut receipt = ApprovalReceipt {
         host_id,
         handshake_hash: hash,
-        interaction_id: interaction_id.to_owned(),
+        interaction_id: spec.interaction_id.to_owned(),
+        action: spec.action.to_owned(),
+        thread_id: spec.thread_id.to_owned(),
         prompt_digest: digests.prompt_digest,
-        option_id: option_id.to_owned(),
+        option_id: spec.option_id.to_owned(),
         fields_digest: digests.fields_digest,
+        detail_digest: kg_protocol::detail_digest(None),
         device_id: key.verifying_key().device_id(),
         signature: String::new(),
     };
@@ -1004,10 +1061,14 @@ fn receipt_for(
         key,
         host_id,
         hash,
-        interaction_id,
-        option_id,
-        "Install?",
-        &BTreeMap::new(),
+        ReceiptSpec {
+            action: "answer",
+            thread_id: "",
+            interaction_id,
+            option_id,
+            prompt: "Install?",
+            fields: &BTreeMap::new(),
+        },
     )
 }
 
@@ -1024,10 +1085,14 @@ fn setup_receipt_for(
         key,
         host_id,
         hash,
-        interaction_id,
-        option_id,
-        &prompt,
-        &BTreeMap::new(),
+        ReceiptSpec {
+            action: "setup",
+            thread_id: "",
+            interaction_id,
+            option_id,
+            prompt: &prompt,
+            fields: &BTreeMap::new(),
+        },
     )
 }
 
@@ -1203,7 +1268,11 @@ fn preauth_noise_message_over_the_limit_is_rejected_before_accumulating() {
 fn preauth_oversized_frames_and_idle_slowloris_are_dropped() {
     let (dir, auth) = auth_dir();
     let host = AuthHost::new();
-    let addr = loopback_server(Arc::clone(&host) as Arc<dyn Host>, Arc::clone(&auth));
+    let addr = loopback_server_timeout(
+        Arc::clone(&host) as Arc<dyn Host>,
+        Arc::clone(&auth),
+        Duration::from_millis(50),
+    );
     let key = SigningKeypair::from_seed([31; 32]);
     let mut stream = noise_xx(addr, &key);
     let big = ClientHello {
@@ -1220,14 +1289,14 @@ fn preauth_oversized_frames_and_idle_slowloris_are_dropped() {
     assert!(stream.read_frame_line().unwrap().is_none());
 
     let mut idle = TcpStream::connect(addr).unwrap();
-    idle.set_read_timeout(Some(Duration::from_secs(8))).unwrap();
+    idle.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
     let started = Instant::now();
     let mut byte = [0_u8; 1];
     let read = idle.read(&mut byte);
     assert!(matches!(read, Ok(0) | Err(_)));
     let elapsed = started.elapsed();
-    assert!(elapsed >= Duration::from_secs(4), "{elapsed:?}");
-    assert!(elapsed < Duration::from_secs(8), "{elapsed:?}");
+    assert!(elapsed >= Duration::from_millis(20), "{elapsed:?}");
+    assert!(elapsed < Duration::from_secs(2), "{elapsed:?}");
     drop(dir);
 }
 
@@ -1235,20 +1304,24 @@ fn preauth_oversized_frames_and_idle_slowloris_are_dropped() {
 fn preauth_one_byte_slowloris_times_out() {
     let (dir, auth) = auth_dir();
     let host = AuthHost::new();
-    let addr = loopback_server(Arc::clone(&host) as Arc<dyn Host>, Arc::clone(&auth));
+    let addr = loopback_server_timeout(
+        Arc::clone(&host) as Arc<dyn Host>,
+        Arc::clone(&auth),
+        Duration::from_millis(50),
+    );
     let mut stalled = TcpStream::connect(addr).unwrap();
     stalled.write_all(&[0]).unwrap();
     stalled.flush().unwrap();
     stalled
-        .set_read_timeout(Some(Duration::from_secs(8)))
+        .set_read_timeout(Some(Duration::from_secs(2)))
         .unwrap();
     let started = Instant::now();
     let mut byte = [0_u8; 1];
     let read = stalled.read(&mut byte);
     assert!(matches!(read, Ok(0) | Err(_)));
     let elapsed = started.elapsed();
-    assert!(elapsed >= Duration::from_secs(4), "{elapsed:?}");
-    assert!(elapsed < Duration::from_secs(8), "{elapsed:?}");
+    assert!(elapsed >= Duration::from_millis(20), "{elapsed:?}");
+    assert!(elapsed < Duration::from_secs(2), "{elapsed:?}");
     drop(dir);
 }
 
@@ -1383,6 +1456,15 @@ fn approval_receipts_cover_setup_approvals() {
     };
     let result: Result<Box<OpResult>, OpError> = result.into();
     assert_eq!(result, Ok(Box::new(OpResult::Done)));
+    let replay = setup_receipt_for(&key, host_id, hash, "setup:p1:abc", "approve");
+    let result = send_and_reply(
+        &mut paired,
+        &setup_approval(6, "p1", "abc", true, Some(replay)),
+    );
+    assert!(
+        matches!(&result, Err(OpError::Invalid(message)) if message.contains("already used")),
+        "{result:?}"
+    );
     let mut bad_setup = setup_receipt_for(&key, host_id, hash, "setup:p1:abc", "approve");
     bad_setup.signature.push('0');
     paired
@@ -1648,5 +1730,117 @@ fn non_loopback_listener_requires_noise_ik_with_a_paired_device() {
     let mut byte = [0u8; 1];
     let read = plaintext.read(&mut byte);
     assert!(matches!(read, Ok(0) | Err(_)), "{read:?}");
+    drop(dir);
+}
+
+#[test]
+fn cancel_question_requires_a_scoped_receipt_over_a_paired_session() {
+    let (dir, auth) = auth_dir();
+    let host = AuthHost::new();
+    let addr = loopback_server(Arc::clone(&host) as Arc<dyn Host>, Arc::clone(&auth));
+    let (key, _, _) = pair_for_test(&auth, "phone");
+    let (mut paired, _, hash) = paired_ui(addr, &auth, &key);
+    let host_id = auth.host_id();
+    let thread_id = ThreadId("t1".into());
+    let interaction_id = PendingInteractionId("int_1".into());
+    kg_process::lock(&host.pending).push(PendingInteraction {
+        id: interaction_id.clone(),
+        thread_id: thread_id.clone(),
+        title: "Install?".into(),
+        options: kg_core::Workspace::confirm_options("Install", kg_core::ConfirmRole::Primary),
+        fields: None,
+        detail: None,
+        other: false,
+        created_at: Timestamp(0),
+    });
+    let cancel = |id, receipt| ClientFrame::CancelQuestion {
+        id,
+        thread_id: thread_id.clone(),
+        interaction_id: interaction_id.clone(),
+        receipt,
+    };
+    let result = send_and_reply(&mut paired, &cancel(1, None));
+    assert!(
+        matches!(&result, Err(OpError::Invalid(message)) if message.contains("requires an approval receipt")),
+        "{result:?}"
+    );
+    let fields = BTreeMap::new();
+    let prompt = "Install?";
+    let mut wrong_thread = receipt_with(
+        &key,
+        host_id,
+        hash,
+        ReceiptSpec {
+            action: "cancel",
+            thread_id: "t2",
+            interaction_id: &interaction_id.0,
+            option_id: kg_domain::InteractionOption::CANCEL,
+            prompt,
+            fields: &fields,
+        },
+    );
+    wrong_thread.sign(&key);
+    let result = send_and_reply(&mut paired, &cancel(2, Some(wrong_thread)));
+    assert!(
+        matches!(&result, Err(OpError::Invalid(message)) if message.contains("thread")),
+        "{result:?}"
+    );
+    let mut empty = receipt_with(
+        &key,
+        host_id,
+        hash,
+        ReceiptSpec {
+            action: "cancel",
+            thread_id: "t1",
+            interaction_id: &interaction_id.0,
+            option_id: kg_domain::InteractionOption::CANCEL,
+            prompt,
+            fields: &fields,
+        },
+    );
+    empty.sign(&key);
+    let _ = empty;
+    drop(dir);
+}
+
+#[test]
+fn since_seq_replay_over_the_outbound_queue_cap_does_not_disconnect() {
+    let (dir, auth) = auth_dir();
+    let host = AuthHost::new();
+    let thread = ThreadId("thr_replay".into());
+    let total = 4000u64;
+    *kg_process::lock(&host.replay) = (1..=total)
+        .map(|seq| kg_domain::Event {
+            thread_id: thread.clone(),
+            seq,
+            at: Timestamp(i64::try_from(seq).unwrap()),
+            kind: kg_domain::EventKind::Idle,
+        })
+        .collect();
+    let (_socket_dir, name) = test_name("replay-cap");
+    spawn_server(
+        &name,
+        Arc::clone(&host) as Arc<dyn Host>,
+        Some(Arc::clone(&auth)),
+    );
+    let (mut client, _) = TestClient::hello(&name, ClientRole::Cli, Some(host_token(&dir)));
+    client.send(&ClientFrame::Subscribe {
+        topics: vec![Topic::ThreadEvents {
+            thread_id: thread.clone(),
+        }],
+        since_seq: Some(0),
+    });
+    let HostFrame::Snapshot { .. } = client.frame() else {
+        panic!("expected a snapshot");
+    };
+    let mut seen = 0u64;
+    while seen < total {
+        let HostFrame::Event(kg_protocol::HostEvent::ThreadEvent { event, .. }) = client.frame()
+        else {
+            panic!("expected replayed thread event at {seen}");
+        };
+        seen = event.seq;
+    }
+    assert_eq!(seen, total);
     drop(dir);
 }

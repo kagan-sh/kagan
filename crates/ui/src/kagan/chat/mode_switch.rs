@@ -47,32 +47,38 @@ impl ChatView {
 
     fn take_pending_mode(
         &mut self,
+        action: Option<crate::kagan::PersonAction>,
     ) -> Option<(PendingModeSwitch, Option<crate::kagan::PersonAction>)> {
-        let action = crate::kagan::person::person_action();
-        if self
-            .pending_mode_switch
-            .as_ref()
-            .is_some_and(|switch| switch.risky)
-            && action.is_none()
-        {
+        let switch = self.pending_mode_switch.as_ref()?;
+        if switch.risky && action.is_none() {
             return None;
         }
         Some((self.pending_mode_switch.take()?, action))
     }
 
-    pub(super) fn apply_pending_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((switch, action)) = self.take_pending_mode() else {
+    pub(super) fn apply_pending_mode(
+        &mut self,
+        action: Option<crate::kagan::PersonAction>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((switch, action)) = self.take_pending_mode(action) else {
             return;
         };
         self.queued_mode_switch = None;
-        self.choose(switch.option, switch.value, action.as_ref(), cx);
+        self.choose(switch.option, switch.value, action, cx);
         let focus = self.prompt.read(cx).focus_handle(cx);
         window.focus(&focus, cx);
         cx.notify();
     }
 
-    pub(super) fn queue_pending_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((switch, action)) = self.take_pending_mode() else {
+    pub(super) fn queue_pending_mode(
+        &mut self,
+        action: Option<crate::kagan::PersonAction>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((switch, action)) = self.take_pending_mode(action) else {
             return;
         };
         self.queued_mode_switch = Some(QueuedModeSwitch {
@@ -100,7 +106,7 @@ impl ChatView {
         let Some(switch) = self.queued_mode_switch.take() else {
             return;
         };
-        self.choose(switch.option, switch.value, switch.action.as_ref(), cx);
+        self.choose(switch.option, switch.value, switch.action, cx);
         cx.notify();
     }
 }
@@ -114,18 +120,25 @@ pub(super) fn banner(view: &ChatView, cx: &mut Context<ChatView>) -> Option<AnyE
     let next_weak = cx.weak_entity();
     let cancel_weak = cx.weak_entity();
     let escape_weak = cx.weak_entity();
-    let now = if switch.risky {
+    let risky = switch.risky;
+    let now = if risky {
         design::Button::warning("chat-mode-switch-now", "Apply now")
     } else {
         design::Button::primary("chat-mode-switch-now", "Apply now")
     }
-    .on_click(move |_, window, cx| {
-        _ = now_weak.update(cx, |this, cx| this.apply_pending_mode(window, cx));
+    .on_click(move |event, window, cx| {
+        let action = risky
+            .then(|| crate::kagan::person::PersonAction::from_click(event))
+            .flatten();
+        _ = now_weak.update(cx, |this, cx| this.apply_pending_mode(action, window, cx));
     })
     .into_any_element();
     let next = design::Button::secondary("chat-mode-switch-next", "Apply on next message")
-        .on_click(move |_, window, cx| {
-            _ = next_weak.update(cx, |this, cx| this.queue_pending_mode(window, cx));
+        .on_click(move |event, window, cx| {
+            let action = risky
+                .then(|| crate::kagan::person::PersonAction::from_click(event))
+                .flatten();
+            _ = next_weak.update(cx, |this, cx| this.queue_pending_mode(action, window, cx));
         })
         .into_any_element();
     let cancel = design::Button::quiet("chat-mode-switch-cancel", "Cancel")
@@ -199,10 +212,11 @@ pub(super) fn choose_mode(
     weak: &WeakEntity<ChatView>,
     switch: PendingModeSwitch,
     chip: &FocusHandle,
+    action: Option<crate::kagan::PersonAction>,
     window: &mut Window,
     cx: &mut App,
 ) {
-    if switch.risky && crate::kagan::person::with_person_action(|_| ()).is_none() {
+    if switch.risky && action.map(|_| ()).is_none() {
         return;
     }
     let open = weak.read_with(cx, ChatView::turn_open).unwrap_or(false);
@@ -220,8 +234,8 @@ pub(super) fn choose_mode(
     if risky {
         ask(weak, &name, &option, &value, chip, window, cx);
     } else {
-        crate::kagan::person::with_person_action(|action| {
-            send(weak, &option, &value, action, cx);
+        _ = weak.update(cx, |this, cx| {
+            this.choose(option, value, None, cx);
         });
         window.focus(chip, cx);
     }
@@ -236,7 +250,7 @@ pub(super) fn ask(
     window: &mut Window,
     cx: &mut App,
 ) {
-    if crate::kagan::person::with_person_action(|_| ()).is_none() {
+    if crate::kagan::person::direct(|_| ()).is_none() {
         return;
     }
     let weak = weak.clone();
@@ -261,7 +275,7 @@ pub(super) fn ask(
             .into_any_element()
         })
         .on_ok(move |_, cx| {
-            crate::kagan::person::with_person_action(|action| {
+            crate::kagan::person::direct(|action| {
                 send(&weak, &option, &value, action, cx);
             })
             .is_some()
