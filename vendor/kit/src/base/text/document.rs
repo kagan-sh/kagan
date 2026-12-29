@@ -67,6 +67,14 @@ impl NodeRenderOptions {
 }
 
 impl ParsedDocument {
+    pub(super) fn detached_states(&self) -> Self {
+        Self {
+            source: self.source.clone(),
+            blocks: Arc::new(self.blocks.iter().map(BlockNode::detached_states).collect()),
+            footnotes: self.footnotes.clone(),
+        }
+    }
+
     pub(crate) fn parses_whole(&self) -> bool {
         self.footnotes.is_some()
     }

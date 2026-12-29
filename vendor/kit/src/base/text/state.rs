@@ -48,17 +48,20 @@ thread_local! {
 }
 
 fn cache_lookup(text: &str, extensions: &MarkdownExtensions) -> Option<ParsedContent> {
-    PARSED_CACHE.with(|cache| {
-        let mut cache = cache.borrow_mut();
-        let index = cache.iter().position(|entry| {
-            entry.content.document.source.as_ref() == text
-                && entry.extensions.has_same_parser_configuration(extensions)
-        })?;
-        let entry = cache.remove(index)?;
-        let content = entry.content.clone();
-        cache.push_back(entry);
-        Some(content)
-    })
+    PARSED_CACHE
+        .try_with(|cache| {
+            let mut cache = cache.borrow_mut();
+            let index = cache.iter().position(|entry| {
+                entry.content.document.source.as_ref() == text
+                    && entry.extensions.has_same_parser_configuration(extensions)
+            })?;
+            let entry = cache.remove(index)?;
+            let content = entry.content.detached_states();
+            cache.push_back(entry);
+            Some(content)
+        })
+        .ok()
+        .flatten()
 }
 
 fn cache_store(extensions: Arc<MarkdownExtensions>, content: &ParsedContent) {
@@ -66,17 +69,19 @@ fn cache_store(extensions: Arc<MarkdownExtensions>, content: &ParsedContent) {
     if bytes <= MAX_SYNC_FULL_REPLACE_BYTES {
         return;
     }
-    PARSED_CACHE.with(|cache| {
+    let _ = PARSED_CACHE.try_with(|cache| {
         let mut cache = cache.borrow_mut();
         if let Some(index) = cache.iter().position(|entry| {
             entry.content.document.source == content.document.source
                 && entry.extensions.has_same_parser_configuration(&extensions)
-        }) {
-            cache.remove(index);
+        }) && let Some(entry) = cache.remove(index)
+        {
+            cache.push_back(entry);
+            return;
         }
         cache.push_back(CachedParse {
             extensions,
-            content: content.clone(),
+            content: content.detached_states(),
             bytes,
         });
         let mut total: usize = cache.iter().map(|entry| entry.bytes).sum();
@@ -974,6 +979,26 @@ pub(crate) struct ParsedContent {
     pub(crate) node_cx: node::NodeContext,
 }
 
+impl ParsedContent {
+    fn detached_states(&self) -> Self {
+        Self {
+            document: self.document.detached_states(),
+            node_cx: self.node_cx.clone(),
+        }
+    }
+}
+
+impl Drop for TextViewState {
+    fn drop(&mut self) {
+        if self.parsed_error.is_none()
+            && self.committed_revision >= self.full_update_revision
+            && self.parsed_content.document.source.as_ref() == self.text
+        {
+            cache_store(self.markdown_extensions.clone(), &self.parsed_content);
+        }
+    }
+}
+
 struct UpdateFuture {
     content: ParsedContent,
     rx: Pin<Box<Receiver<UpdateOptions>>>,
@@ -1170,4 +1195,72 @@ fn parse_whole_append(
     }
     content.document = document;
     Ok(content)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::base::{input::Selection, text::inline::InlineState, text::node::BlockNode};
+
+    fn tall_markdown() -> String {
+        let mut text = String::from("```rust\nfn main() { println!(\"tall\"); }\n```\n\n");
+        for line in 0..220 {
+            use std::fmt::Write as _;
+            let _ = writeln!(text, "paragraph {line} with enough words to matter.\n");
+        }
+        text
+    }
+
+    fn parsed(markdown: &str) -> ParsedContent {
+        parse_content(
+            ParsedContent::default(),
+            &UpdateOptions {
+                revision: 1,
+                pending_text: markdown.to_string(),
+                append: false,
+                mode: ParseMode::Replace,
+                markdown_extensions: Arc::default(),
+            },
+        )
+        .expect("markdown parses")
+    }
+
+    fn paragraph_state(content: &ParsedContent) -> Arc<Mutex<InlineState>> {
+        content
+            .document
+            .blocks
+            .iter()
+            .find_map(|block| match block {
+                BlockNode::Paragraph(paragraph) => Some(paragraph.state.clone()),
+                _ => None,
+            })
+            .expect("a paragraph")
+    }
+
+    #[test]
+    fn cached_parses_detach_selection_and_hover_state_between_views() {
+        let markdown = tall_markdown();
+        assert!(markdown.len() > MAX_SYNC_FULL_REPLACE_BYTES);
+        let source = parsed(&markdown);
+        cache_store(Arc::default(), &source);
+
+        let first = cache_lookup(&markdown, &MarkdownExtensions::default()).expect("first view");
+        let second = cache_lookup(&markdown, &MarkdownExtensions::default()).expect("second view");
+        assert_eq!(first.document.text(), source.document.text());
+
+        let source_state = paragraph_state(&source);
+        let first_state = paragraph_state(&first);
+        let second_state = paragraph_state(&second);
+        assert!(!Arc::ptr_eq(&first_state, &source_state));
+        assert!(!Arc::ptr_eq(&first_state, &second_state));
+
+        {
+            let mut state = first_state.lock().expect("first state");
+            state.selection = Some(Selection::new(0, 4));
+            state.hovered_link = Some((0..4, gpui::red()));
+        }
+        let second = second_state.lock().expect("second state");
+        assert_eq!(second.selection, None);
+        assert_eq!(second.hovered_link, None);
+    }
 }
