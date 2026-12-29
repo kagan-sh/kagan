@@ -15,7 +15,6 @@ use kg_domain::{
     HostProjection, Keymap, Op, OpError, OpResult, PendingInteractionId, PreferenceOp, ProjectId,
     ThreadId, ThreadOp,
 };
-use kg_ui_shared::UiClient;
 use serde_json::Value;
 
 mod events;
@@ -195,19 +194,16 @@ impl HostClient {
     #[must_use]
     pub fn snapshot(&self, _cx: &App) -> Arc<HostProjection> {
         match &self.link {
-            HostLink::InProcess(host) => {
-                let snapshot = host
-                    .workspace
-                    .read(|workspace, _| workspace.snapshot())
-                    .unwrap_or_else(|error| panic!("workspace closed: {error}"));
-                if let Some((cached, projection)) = host.projection.borrow().as_ref()
-                    && Arc::ptr_eq(cached, &snapshot)
-                {
-                    return Arc::clone(projection);
-                }
-                let projection = host
-                    .workspace
-                    .read(|workspace, _| HostProjection {
+            HostLink::InProcess(host) => host
+                .workspace
+                .read(|workspace, _| {
+                    let snapshot = workspace.snapshot();
+                    if let Some((cached, projection)) = host.projection.borrow().as_ref()
+                        && Arc::ptr_eq(cached, &snapshot)
+                    {
+                        return Arc::clone(projection);
+                    }
+                    let projection = Arc::new(HostProjection {
                         generation: snapshot.generation,
                         projects: snapshot.projects.clone(),
                         environments: snapshot.environments.clone(),
@@ -219,12 +215,11 @@ impl HostClient {
                         pending_interactions: workspace.thread_pending_interactions(),
                         standalone_approvals: workspace.standalone_pending_approvals(),
                         pending: Vec::new(),
-                    })
-                    .unwrap_or_else(|error| panic!("workspace closed: {error}"));
-                let projection = Arc::new(projection);
-                *host.projection.borrow_mut() = Some((snapshot, Arc::clone(&projection)));
-                projection
-            }
+                    });
+                    *host.projection.borrow_mut() = Some((snapshot, Arc::clone(&projection)));
+                    projection
+                })
+                .unwrap_or_else(|error| panic!("workspace closed: {error}")),
             HostLink::Remote(remote) => remote.client.snapshot(),
         }
     }
@@ -716,32 +711,6 @@ impl HostClient {
                 .flatten(),
             HostLink::Remote(_) => None,
         }
-    }
-}
-
-impl UiClient for HostClient {
-    fn snapshot(&self, cx: &App) -> Arc<HostProjection> {
-        HostClient::snapshot(self, cx)
-    }
-
-    fn dispatch(&self, op: Op, cx: &mut App) -> Task<Result<OpResult, OpError>> {
-        HostClient::dispatch(self, op, cx)
-    }
-
-    fn grid(&self, thread: &ThreadId, terminal: Option<u32>, cx: &App) -> Option<Arc<Grid>> {
-        HostClient::grid(self, thread, terminal, cx)
-    }
-
-    fn is_remote(&self) -> bool {
-        HostClient::is_remote(self)
-    }
-
-    fn watch_thread(&self, thread: &ThreadId) {
-        HostClient::watch_thread(self, thread);
-    }
-
-    fn unwatch_thread(&self, thread: &ThreadId) {
-        HostClient::unwatch_thread(self, thread);
     }
 }
 

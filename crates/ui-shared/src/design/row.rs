@@ -5,7 +5,6 @@ use gpui::{
 };
 use kg_kit::component::ActiveTheme as _;
 
-use super::layout::{PointerMode, pointer_mode};
 use crate::theme::{FOCUS_WIDTH, SpaceStep, radius, row_height, space};
 use crate::ui_observe::UiObserveExt as _;
 
@@ -81,8 +80,8 @@ impl Row {
         } else {
             (transparent, transparent)
         };
+        #[cfg(feature = "desktop")]
         let shows_action = self.selected || self.focused;
-        let hover_reveal = pointer_mode(cx) == PointerMode::Hover;
         let id = self.id;
         let title_id = format!("{id}-title");
         let mut row = div()
@@ -129,15 +128,12 @@ impl Row {
                 .child(self.title),
         );
         if let Some(action) = self.trailing {
-            row = row.child(
-                div()
-                    .flex_shrink_0()
-                    .flex()
-                    .items_center()
-                    .when(hover_reveal && !shows_action, gpui::Styled::invisible)
-                    .group_hover("design-row", gpui::Styled::visible)
-                    .child(action),
-            );
+            let action = div().flex_shrink_0().flex().items_center().child(action);
+            #[cfg(feature = "desktop")]
+            let action = action
+                .when(!shows_action, gpui::Styled::invisible)
+                .group_hover("design-row", gpui::Styled::visible);
+            row = row.child(action);
         }
         row
     }

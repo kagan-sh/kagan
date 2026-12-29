@@ -84,25 +84,19 @@ fn in_process_client_installs_as_global_and_caches_snapshots(cx: &mut TestAppCon
 }
 
 #[gpui::test]
-fn client_trait_uses_the_same_seam_for_snapshot_dispatch_grid_and_subscriptions(
-    cx: &mut TestAppContext,
-) {
+fn client_snapshot_dispatch_grid_and_subscriptions_share_the_host_seam(cx: &mut TestAppContext) {
     let _data = crate::tests::kagan::theme_only(cx);
     let client = cx.update(|cx| HostClient::global(cx));
-    let trait_snapshot = cx.update(|cx| kg_ui_shared::UiClient::snapshot(&client, cx));
+    let first = cx.update(|cx| client.snapshot(cx));
     let direct = cx.update(|cx| client.snapshot(cx));
-    assert!(Arc::ptr_eq(&trait_snapshot, &direct));
-    assert!(!kg_ui_shared::UiClient::is_remote(&client));
+    assert!(Arc::ptr_eq(&first, &direct));
+    assert!(!client.is_remote());
     let missing = ThreadId("thr_missing".into());
     client.watch_thread(&missing);
     client.unwatch_thread(&missing);
-    assert!(
-        cx.update(|cx| kg_ui_shared::UiClient::grid(&client, &missing, None, cx))
-            .is_none()
-    );
+    assert!(cx.update(|cx| client.grid(&missing, None, cx)).is_none());
     let task = cx.update(|cx| {
-        kg_ui_shared::UiClient::dispatch(
-            &client,
+        client.dispatch(
             Op::Preference(PreferenceOp::Get {
                 key: prefs::DENSITY.into(),
             }),

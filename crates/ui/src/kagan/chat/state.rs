@@ -164,6 +164,11 @@ impl ChatView {
         });
         let events = watch_workspace(window, cx);
         crate::HostClient::global(cx).watch_thread(&thread);
+        let release = cx.on_release(|this, cx| {
+            if let Some(client) = crate::HostClient::try_global(cx) {
+                client.unwatch_thread(&this.thread);
+            }
+        });
         let folder_key = crate::kagan::ThreadKey::of(thread.clone(), cx);
         let mut this = Self {
             thread,
@@ -220,6 +225,7 @@ impl ChatView {
             _scroller: scroller_watch,
             _questions: questions,
             _keys: keys,
+            _release: release,
         };
         if place == Place::Embedded {
             let chat = cx.weak_entity();

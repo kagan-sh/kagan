@@ -99,6 +99,7 @@ pub(crate) struct ChatView {
     pub(super) _scroller: Subscription,
     pub(super) _questions: Subscription,
     pub(super) _keys: Subscription,
+    pub(super) _release: Subscription,
 }
 
 pub(crate) enum ChatRequest {
