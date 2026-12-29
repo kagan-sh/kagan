@@ -1,19 +1,15 @@
-use std::{
-    collections::BTreeMap,
-    fmt,
-    sync::{
-        Arc, Mutex, MutexGuard,
-        atomic::{AtomicBool, AtomicU64, Ordering},
-    },
-};
+use std::collections::BTreeMap;
+use std::fmt;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use kg_domain::{
     ApprovalDetail, Grid, HostProjection, InteractionOption, Op, OpError, OpResult,
     PendingInteractionId, ProjectId, ThreadId,
 };
 use kg_protocol::{
-    AnswerTarget, ApprovalReceipt, ClientFrame, CompactGrid, HostId, SigningKeypair,
-    approval_digests, detail_digest, setup_interaction_id, setup_option_id, setup_prompt,
+    AnswerTarget, ApprovalReceipt, ClientFrame, CompactGrid, SigningKeypair, approval_digests,
+    detail_digest, setup_interaction_id, setup_option_id, setup_prompt,
 };
 use serde_json::Value;
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
@@ -22,7 +18,7 @@ use crate::{
     error::ClientError,
     noise::{NoiseConfig, StoredConfig},
     state::ClientState,
-    transport::{self, ClientEvent, Command, EventStream},
+    transport::{self, ClientInner, Command, EventStream},
 };
 
 const EVENT_CAPACITY: usize = 256;
@@ -32,40 +28,6 @@ pub struct ReceiptScope<'a> {
     pub action: &'a str,
     pub thread_id: Option<&'a ThreadId>,
     pub detail: Option<&'a ApprovalDetail>,
-}
-
-#[derive(Clone, Copy)]
-pub(crate) struct SessionAuth {
-    pub(crate) host_id: HostId,
-    pub(crate) handshake_hash: [u8; 32],
-}
-
-pub(crate) struct ClientInner {
-    pub(crate) config: StoredConfig,
-    next_id: AtomicU64,
-    state: Mutex<ClientState>,
-    pub(crate) events: broadcast::Sender<ClientEvent>,
-    pub(crate) shutdown: watch::Sender<bool>,
-    pub(crate) connected: AtomicBool,
-    session: Mutex<Option<SessionAuth>>,
-}
-
-impl ClientInner {
-    pub(crate) fn next_id(&self) -> u64 {
-        self.next_id.fetch_add(1, Ordering::Relaxed)
-    }
-
-    pub(crate) fn lock_state(&self) -> MutexGuard<'_, ClientState> {
-        self.state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-
-    pub(crate) fn lock_session(&self) -> MutexGuard<'_, Option<SessionAuth>> {
-        self.session
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
 }
 
 #[derive(Clone)]

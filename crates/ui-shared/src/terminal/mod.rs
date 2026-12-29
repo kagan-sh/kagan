@@ -5,6 +5,7 @@ pub mod glyphs;
 pub mod mouse;
 
 use glyphs::background_spans;
+pub use glyphs::steps;
 
 #[must_use]
 pub fn scoped_id(terminal: Option<u32>, name: &'static str) -> ElementId {
@@ -12,11 +13,6 @@ pub fn scoped_id(terminal: Option<u32>, name: &'static str) -> ElementId {
         None => ElementId::Name(name.into()),
         Some(number) => ElementId::NamedInteger(name.into(), u64::from(number) + 1),
     }
-}
-
-#[must_use]
-pub fn steps(count: usize) -> f32 {
-    f32::from(u16::try_from(count).unwrap_or(u16::MAX))
 }
 
 #[must_use]

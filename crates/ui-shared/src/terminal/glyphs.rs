@@ -7,8 +7,12 @@ use gpui::{
 use kg_domain::TerminalColors;
 use kg_domain::{Cell, Grid, GridColor, Weight};
 
-use super::steps;
 use crate::theme::terminal_color;
+
+#[must_use]
+pub fn steps(count: usize) -> f32 {
+    f32::from(u16::try_from(count).unwrap_or(u16::MAX))
+}
 
 pub struct Glyphs {
     grid: Arc<Grid>,

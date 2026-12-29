@@ -3,8 +3,8 @@ use alacritty_terminal::index::{Column, Line};
 
 use kg_domain::{Ansi, GridColor, Motion, Mouse, Weight};
 
-use super::text::{ATTRIBUTES, write_color};
 use super::*;
+use super::{ATTRIBUTES, write_color};
 
 fn screen(text: &str) -> Screen {
     let mut screen = Screen::new(12, 4);

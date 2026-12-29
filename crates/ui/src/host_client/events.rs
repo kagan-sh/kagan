@@ -114,18 +114,29 @@ fn map_client_event(client: &NoiseClient, event: ClientEvent) -> Option<Workspac
         | ClientEvent::Disconnected { .. }
         | ClientEvent::Pending { .. }
         | ClientEvent::Preference { .. } => Some(WorkspaceEvent::Changed),
-        ClientEvent::Notification(notification) => Some(WorkspaceEvent::Notice(
+        ClientEvent::Notification(notification) => map_notification(
             notification.thread_id,
-            notify_reason(&notification.kind),
-        )),
+            &notification.kind,
+            notification.title,
+            notification.body,
+        ),
         ClientEvent::Waiting { .. } => None,
     }
 }
 
-fn notify_reason(kind: &str) -> kg_domain::NotifyReason {
+pub(super) fn map_notification(
+    thread_id: kg_domain::ThreadId,
+    kind: &str,
+    title: String,
+    body: String,
+) -> Option<WorkspaceEvent> {
+    use kg_domain::NotifyReason;
     match kind {
-        "asked" => kg_domain::NotifyReason::Asked,
-        "failed" => kg_domain::NotifyReason::Failed,
-        _ => kg_domain::NotifyReason::TurnEnded,
+        "turn_ended" => Some(WorkspaceEvent::Notice(thread_id, NotifyReason::TurnEnded)),
+        "asked" => Some(WorkspaceEvent::Notice(thread_id, NotifyReason::Asked)),
+        "failed" => Some(WorkspaceEvent::Notice(thread_id, NotifyReason::Failed)),
+        "queue" => Some(WorkspaceEvent::Queue(thread_id)),
+        "automation_paused" => Some(WorkspaceEvent::AutomationPaused(title, body)),
+        _ => None,
     }
 }

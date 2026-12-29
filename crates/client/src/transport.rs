@@ -1,12 +1,15 @@
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     fmt,
-    sync::{Arc, atomic::Ordering},
+    sync::{
+        Arc, Mutex, MutexGuard,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
 };
 
 use kg_domain::{Event, HostProjection, OpResult, PendingInteraction, ThreadId};
 use kg_protocol::{
-    ClientFrame, FrameResult, GridSnapshot, HostEvent, HostFrame, NotificationEvent, Topic,
+    ClientFrame, FrameResult, GridSnapshot, HostEvent, HostFrame, HostId, NotificationEvent, Topic,
 };
 use serde_json::Value;
 use tokio::{
@@ -15,10 +18,44 @@ use tokio::{
 };
 
 use crate::{
-    client::{ClientInner, SessionAuth},
     error::ClientError,
-    noise::{ConnEvent, ConnectionParts, open_connection, reader_task, writer_task},
+    noise::{ConnEvent, ConnectionParts, StoredConfig, open_connection, reader_task, writer_task},
+    state::ClientState,
 };
+
+#[derive(Clone, Copy)]
+pub(crate) struct SessionAuth {
+    pub(crate) host_id: HostId,
+    pub(crate) handshake_hash: [u8; 32],
+}
+
+pub(crate) struct ClientInner {
+    pub(crate) config: StoredConfig,
+    pub(crate) next_id: AtomicU64,
+    pub(crate) state: Mutex<ClientState>,
+    pub(crate) events: broadcast::Sender<ClientEvent>,
+    pub(crate) shutdown: watch::Sender<bool>,
+    pub(crate) connected: AtomicBool,
+    pub(crate) session: Mutex<Option<SessionAuth>>,
+}
+
+impl ClientInner {
+    pub(crate) fn next_id(&self) -> u64 {
+        self.next_id.fetch_add(1, Ordering::Relaxed)
+    }
+
+    pub(crate) fn lock_state(&self) -> MutexGuard<'_, ClientState> {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    pub(crate) fn lock_session(&self) -> MutexGuard<'_, Option<SessionAuth>> {
+        self.session
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ClientEvent {

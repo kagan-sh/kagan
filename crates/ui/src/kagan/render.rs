@@ -25,8 +25,8 @@ use gpui::{
     WeakEntity, Window, div, px,
 };
 use kg_domain::{AutomationOp, Op, ThemeOp};
+use kg_kit::base::TextSelection;
 use kg_kit::base::{ResizeHandleContext, ResizeHandleState};
-use kg_kit::base::{TextSelection, TextSelectionLayer};
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::h_flex;
 use kg_kit::component::resizable::{
@@ -279,7 +279,6 @@ impl Render for Kagan {
                 MouseButton::Left,
                 cx.listener(|this, _: &MouseUpEvent, window, cx| this.copy_selection(window, cx)),
             )
-            .child(TextSelectionLayer)
             .child(Self::drag_strip(cx))
             .child(window_body(self, columns, window, cx))
             .children({

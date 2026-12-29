@@ -198,15 +198,12 @@ pub(crate) fn module(
             let limit = request_limit(&parsed, &grants, options.max_bytes)?;
             Ok(async move {
                 let _slot = network.acquire().await;
-                execute(
-                    root.as_ref(),
-                    &grants,
-                    &parsed,
-                    &relative,
-                    expected,
-                    limit,
-                    network.cancel(),
-                )
+                let cancel = network.cancel();
+                kg_core::tokio_runtime()
+                    .spawn_blocking(move || {
+                        execute(&root, &grants, &parsed, &relative, expected, limit, cancel)
+                    })
+                    .await
             })
         })
 }

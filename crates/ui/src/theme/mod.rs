@@ -13,8 +13,6 @@ mod catalog;
 mod colors;
 pub(super) mod palette;
 mod state;
-#[cfg(test)]
-mod terminal;
 pub(crate) mod watch;
 
 #[cfg(feature = "desktop")]

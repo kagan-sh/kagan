@@ -120,22 +120,16 @@ impl HostClient {
         cx.try_global::<Self>().cloned()
     }
 
-    /// # Panics
-    ///
-    /// When the client is connected to a remote host.
-    #[must_use]
-    pub fn workspace(&self) -> &WorkspaceHandle {
-        match &self.link {
-            HostLink::InProcess(workspace) => workspace,
-            HostLink::Remote(_) => panic!("a remote client has no in-process workspace"),
-        }
-    }
-
     fn remote(&self) -> Option<&Rc<RemoteHost>> {
         match &self.link {
             HostLink::InProcess(_) => None,
             HostLink::Remote(remote) => Some(remote),
         }
+    }
+
+    #[must_use]
+    pub(crate) fn is_remote(&self) -> bool {
+        self.remote().is_some()
     }
 
     #[must_use]

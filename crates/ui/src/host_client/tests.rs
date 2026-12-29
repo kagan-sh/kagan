@@ -40,13 +40,37 @@ fn pending(cx: &mut TestAppContext, id: &ThreadId) -> Vec<kg_domain::PendingInte
     list
 }
 
+#[test]
+fn notification_kinds_do_not_collapse_into_turn_ended() {
+    let map = |kind: &str| {
+        super::events::map_notification(
+            ThreadId("thr_1".into()),
+            kind,
+            "Nightly".into(),
+            "paused".into(),
+        )
+    };
+    assert!(matches!(
+        map("queue"),
+        Some(kg_core::WorkspaceEvent::Queue(id)) if id == ThreadId("thr_1".into())
+    ));
+    assert!(matches!(
+        map("automation_paused"),
+        Some(kg_core::WorkspaceEvent::AutomationPaused(name, reason))
+            if name == "Nightly" && reason == "paused"
+    ));
+    assert!(matches!(
+        map("turn_ended"),
+        Some(kg_core::WorkspaceEvent::Notice(id, kg_domain::NotifyReason::TurnEnded))
+            if id == ThreadId("thr_1".into())
+    ));
+    assert!(map("unknown_future_kind").is_none());
+}
+
 #[gpui::test]
 fn in_process_client_installs_as_global_and_caches_snapshots(cx: &mut TestAppContext) {
     let _data = crate::tests::kagan::theme_only(cx);
     assert!(cx.update(|cx| cx.has_global::<HostClient>()));
-    cx.update(|cx| {
-        assert!(HostClient::global(cx).workspace().read(|_, _| true).is_ok());
-    });
     let first = cx.update(|cx| HostClient::global(cx).snapshot(cx));
     let second = cx.update(|cx| HostClient::global(cx).snapshot(cx));
     let direct = cx.update(|cx| Workspace::global(cx).read(cx).snapshot(cx));

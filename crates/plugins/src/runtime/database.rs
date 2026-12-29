@@ -9,8 +9,7 @@ use rusqlite::{Connection, params_from_iter};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use crate::area::to_host;
-use crate::area::{argument, error};
+use crate::area::{argument, error, to_host};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -57,7 +56,11 @@ pub(crate) fn module(path: &Path) -> HostModule {
         module = module.async_function(name, move |args| {
             let request = build(args)?;
             let path = path.clone();
-            Ok(async move { execute(&path, request).map(to_host) })
+            Ok(async move {
+                kg_core::tokio_runtime()
+                    .spawn_blocking(move || execute(&path, request).map(to_host))
+                    .await
+            })
         });
     }
     module

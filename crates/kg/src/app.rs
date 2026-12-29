@@ -245,19 +245,11 @@ pub(crate) fn run(
     run_with_host_port(presentation, safe_mode, None, open_window)
 }
 
-pub(crate) fn run_with_host_port(
-    presentation: kg_ui::Presentation,
-    safe_mode: bool,
-    host_port: Option<Listen>,
-    open_window: bool,
-) -> Result<()> {
+fn run_app(presentation: kg_ui::Presentation, on_start: impl FnOnce(&mut gpui::App) + 'static) {
     #[cfg(target_os = "linux")]
     if presentation == kg_ui::Presentation::Window {
         prepare_window_env();
     }
-    let (setup, _cleanup, _data_folder) = prepare(host_port)?;
-    #[cfg(unix)]
-    let quit_socket_path = PathBuf::from(&setup.location);
     let app = desktop(presentation)
         .with_assets(kg_ui::Assets)
         .with_quit_mode(QuitMode::Explicit);
@@ -271,6 +263,20 @@ pub(crate) fn run_with_host_port(
         kg_ui::set_presentation(cx, presentation);
         #[cfg(target_os = "macos")]
         crate::icon::install();
+        on_start(cx);
+    });
+}
+
+pub(crate) fn run_with_host_port(
+    presentation: kg_ui::Presentation,
+    safe_mode: bool,
+    host_port: Option<Listen>,
+    open_window: bool,
+) -> Result<()> {
+    let (setup, _cleanup, _data_folder) = prepare(host_port)?;
+    #[cfg(unix)]
+    let quit_socket_path = PathBuf::from(&setup.location);
+    run_app(presentation, move |cx| {
         #[cfg(unix)]
         cx.on_app_quit(move |_| {
             let _ = std::fs::remove_file(&quit_socket_path);
@@ -290,22 +296,7 @@ pub(crate) fn run_remote(
     config: kg_client::NoiseConfig,
     data_dir: PathBuf,
 ) {
-    #[cfg(target_os = "linux")]
-    if presentation == kg_ui::Presentation::Window {
-        prepare_window_env();
-    }
-    let app = desktop(presentation)
-        .with_assets(kg_ui::Assets)
-        .with_quit_mode(QuitMode::Explicit);
-    app.on_reopen(|cx| {
-        if cx.has_global::<Opened>() {
-            open_window_soon(cx);
-        }
-    });
-    app.run(move |cx| {
-        kg_ui::set_presentation(cx, presentation);
-        #[cfg(target_os = "macos")]
-        crate::icon::install();
+    run_app(presentation, move |cx| {
         cx.spawn(async move |cx| {
             let runtime = kg_core::tokio_runtime();
             let connected = runtime
