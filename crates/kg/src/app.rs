@@ -156,6 +156,24 @@ impl Drop for SocketCleanup {
     }
 }
 
+fn open_window_soon(cx: &mut gpui::App) {
+    let task = kg_ui::open_window(cx);
+    cx.spawn(async move |_| {
+        if let Err(error) = task.await {
+            eprintln!("kg: {error}");
+        }
+    })
+    .detach();
+}
+
+fn subscribe_open(cx: &mut gpui::App) -> gpui::Subscription {
+    kg_ui::HostClient::global(cx).subscribe_workspace_app(cx, |event, cx| {
+        if matches!(event, kg_core::WorkspaceEvent::Open) {
+            open_window_soon(cx);
+        }
+    })
+}
+
 fn prepare(host_port: Option<Listen>) -> Result<(HostSetup, SocketCleanup, std::fs::File)> {
     let data_dir = data_dir_from_env()?;
     let data_folder = lock_data_dir(&data_dir)?;
@@ -245,16 +263,9 @@ pub(crate) fn run_with_host_port(
         .with_quit_mode(QuitMode::Explicit);
     app.on_reopen(|cx| {
         // Before the workspace opens there is no window to show, only the start failure.
-        if !cx.has_global::<Opened>() {
-            return;
+        if cx.has_global::<Opened>() {
+            open_window_soon(cx);
         }
-        let task = kg_ui::open_window(cx);
-        cx.spawn(async move |_| {
-            if let Err(error) = task.await {
-                eprintln!("kg: {error}");
-            }
-        })
-        .detach();
     });
     app.run(move |cx| {
         kg_ui::set_presentation(cx, presentation);
@@ -272,6 +283,55 @@ pub(crate) fn run_with_host_port(
         .detach();
     });
     Ok(())
+}
+
+pub(crate) fn run_remote(
+    presentation: kg_ui::Presentation,
+    config: kg_client::NoiseConfig,
+    data_dir: PathBuf,
+) {
+    #[cfg(target_os = "linux")]
+    if presentation == kg_ui::Presentation::Window {
+        prepare_window_env();
+    }
+    let app = desktop(presentation)
+        .with_assets(kg_ui::Assets)
+        .with_quit_mode(QuitMode::Explicit);
+    app.on_reopen(|cx| {
+        if cx.has_global::<Opened>() {
+            open_window_soon(cx);
+        }
+    });
+    app.run(move |cx| {
+        kg_ui::set_presentation(cx, presentation);
+        #[cfg(target_os = "macos")]
+        crate::icon::install();
+        cx.spawn(async move |cx| {
+            let runtime = kg_core::tokio_runtime();
+            let connected = runtime
+                .spawn(async move { kg_client::NoiseClient::connect_noise(config).await })
+                .await;
+            match connected {
+                Ok(client) => {
+                    cx.update(|cx| {
+                        kg_kit::init(cx);
+                        kg_ui::HostClient::install_remote(cx, client, data_dir);
+                        kg_ui::init(cx);
+                        let subscription = subscribe_open(cx);
+                        cx.set_global(Opened {
+                            _subscription: subscription,
+                        });
+                        open_window_soon(cx);
+                    });
+                }
+                Err(error) => {
+                    eprintln!("kg: cannot connect to the host: {error}");
+                    cx.update(|cx| cx.quit());
+                }
+            }
+        })
+        .detach();
+    });
 }
 
 pub(crate) fn run_headless(safe_mode: bool, host_port: Option<Listen>) -> Result<()> {
@@ -367,18 +427,7 @@ async fn run_session(
         kg_ui::HostClient::install_in_process(cx, workspace.clone());
         kg_ui::init(cx);
         kg_ui::install_updates(cx, std::sync::Arc::new(ui_updater));
-        let subscription =
-            kg_ui::HostClient::global(cx).subscribe_workspace_app(cx, |event, cx| {
-                if matches!(event, kg_core::WorkspaceEvent::Open) {
-                    let task = kg_ui::open_window(cx);
-                    cx.spawn(async move |_| {
-                        if let Err(error) = task.await {
-                            eprintln!("kg: {error}");
-                        }
-                    })
-                    .detach();
-                }
-            });
+        let subscription = subscribe_open(cx);
         cx.set_global(Opened {
             _subscription: subscription,
         });
@@ -398,13 +447,7 @@ async fn run_session(
         }
         kg_ui::plugins_ready(cx);
         if open_window {
-            let task = kg_ui::open_window(cx);
-            cx.spawn(async move |_| {
-                if let Err(error) = task.await {
-                    eprintln!("kg: {error}");
-                }
-            })
-            .detach();
+            open_window_soon(cx);
         }
         plugins
     });

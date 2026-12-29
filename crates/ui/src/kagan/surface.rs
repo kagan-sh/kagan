@@ -122,7 +122,7 @@ pub(crate) fn schedule_settle(
         window.defer(cx, move |window, cx| {
             #[cfg(feature = "desktop")]
             {
-                let waiting = kagan.update(cx, |kagan, cx| kagan.awaiting_mount(window, cx));
+                let waiting = kagan.update(cx, |kagan, cx| awaiting_mount(kagan, window, cx));
                 let Some(plugin) = waiting else {
                     done(paint_then_settle(&kagan, window, cx));
                     return;
@@ -150,16 +150,14 @@ pub(crate) fn schedule_settle(
 }
 
 #[cfg(feature = "desktop")]
-impl Kagan {
-    fn awaiting_mount(&self, window: &Window, cx: &App) -> Option<PluginId> {
-        let check = self.slots.surface_check.as_ref()?;
-        if mount::painted(window, &check.expect.id) == check.expect.present {
-            return None;
-        }
-        let plugin = check.expect.plugin.clone()?;
-        PluginHost::try_global(cx)
-            .and_then(|host| host.read(cx).is_loading(&plugin).then(|| plugin.clone()))
+fn awaiting_mount(kagan: &Kagan, window: &Window, cx: &App) -> Option<PluginId> {
+    let check = kagan.slots.surface_check.as_ref()?;
+    if mount::painted(window, &check.expect.id) == check.expect.present {
+        return None;
     }
+    let plugin = check.expect.plugin.clone()?;
+    PluginHost::try_global(cx)
+        .and_then(|host| host.read(cx).is_loading(&plugin).then(|| plugin.clone()))
 }
 
 pub(crate) fn bindings() -> Vec<KeyBinding> {
@@ -291,7 +289,7 @@ fn reuse(slot: &Slot, declared: &Declared, cx: &App) -> bool {
 mod commit;
 mod focus;
 mod mount;
-mod ops;
+pub(super) mod ops;
 pub(super) mod slot;
 pub(super) mod state;
 mod sync;

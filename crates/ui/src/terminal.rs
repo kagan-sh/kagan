@@ -71,6 +71,7 @@ impl TerminalView {
         font_size: u8,
         cx: &mut Context<Self>,
     ) -> Self {
+        crate::HostClient::global(cx).watch_terminal(&thread, terminal, cx);
         let screens =
             crate::HostClient::global(cx).subscribe_workspace(cx, |this, event, cx| match event {
                 WorkspaceEvent::Screen(id, terminal)
@@ -131,7 +132,7 @@ impl TerminalView {
         self.size
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test"))]
     pub(crate) fn grid(&self) -> &Grid {
         self.grid.as_ref()
     }

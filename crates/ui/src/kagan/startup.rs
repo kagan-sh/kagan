@@ -54,8 +54,8 @@ fn subscribe(
             }
         }),
         crate::theme::watch_system(window, cx),
-        Kagan::theme_paint(cx),
-        Kagan::theme_notice(cx),
+        crate::kagan::font::theme_paint(cx),
+        crate::kagan::font::theme_notice(cx),
         activity::watch(cx),
         cx.observe_pending_input(window, move |_, window, cx| {
             let pending = window
@@ -262,9 +262,9 @@ impl Kagan {
             cx,
         );
         self.note_shown(cx);
-        self.reconcile_setup_guide(cx);
+        crate::kagan::setup_guide::reconcile_setup_guide(self, cx);
         if matches!(self.screen.shown(), Shown::Nothing) {
-            self.scan_agents(cx);
+            crate::kagan::setup_guide::scan_agents(self, cx);
         }
         // A shown thread that was deleted leaves no terminal to hold the keyboard, so the window does.
         let listed = |id: &ProjectId| self.sidebar.read(cx).project(id).is_some();
@@ -399,7 +399,7 @@ fn listen(
             cx.notify();
         }),
         cx.subscribe(columns, |this, _, _: &ResizablePanelEvent, cx| {
-            this.resized(cx);
+            crate::kagan::layout::panels::resized(this, cx);
         }),
     ]
 }

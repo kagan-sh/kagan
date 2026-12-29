@@ -89,7 +89,14 @@ pub(in crate::kagan) fn mount(
         let task = cx.spawn(async move |_, cx| {
             if let Err(error) = load.await {
                 let _ = weak.update(cx, |kagan, cx| {
-                    kagan.fill_mount(&id, &plugin, generation, Some(&mount_error(&error)), cx);
+                    fill_mount(
+                        kagan,
+                        &id,
+                        &plugin,
+                        generation,
+                        Some(&mount_error(&error)),
+                        cx,
+                    );
                 });
             } else {
                 let _ = weak.update(cx, |_, cx| cx.notify());
@@ -104,37 +111,35 @@ pub(in crate::kagan) fn mount(
 }
 
 #[cfg(feature = "desktop")]
-impl Kagan {
-    pub(in crate::kagan) fn fill_mount(
-        &mut self,
-        id: &str,
-        plugin: &PluginId,
-        generation: u64,
-        error: Option<&str>,
-        cx: &mut Context<Self>,
-    ) {
-        let generation_now = PluginHost::try_global(cx)
-            .and_then(|host| host.read(cx).generation(plugin))
-            .unwrap_or(generation);
-        let mut filled = false;
-        for slot in self
-            .slots
-            .tool
-            .iter_mut()
-            .chain(self.screen.page_mut())
-            .chain(self.right.slots.iter_mut())
-        {
-            if slot.id == id && slot.generation == generation {
-                if let Some(error) = error {
-                    slot.error = Some(error.to_owned());
-                }
-                slot.generation = generation_now;
-                filled = true;
+pub(in crate::kagan) fn fill_mount(
+    kagan: &mut Kagan,
+    id: &str,
+    plugin: &PluginId,
+    generation: u64,
+    error: Option<&str>,
+    cx: &mut Context<Kagan>,
+) {
+    let generation_now = PluginHost::try_global(cx)
+        .and_then(|host| host.read(cx).generation(plugin))
+        .unwrap_or(generation);
+    let mut filled = false;
+    for slot in kagan
+        .slots
+        .tool
+        .iter_mut()
+        .chain(kagan.screen.page_mut())
+        .chain(kagan.right.slots.iter_mut())
+    {
+        if slot.id == id && slot.generation == generation {
+            if let Some(error) = error {
+                slot.error = Some(error.to_owned());
             }
+            slot.generation = generation_now;
+            filled = true;
         }
-        if filled {
-            cx.notify();
-        }
+    }
+    if filled {
+        cx.notify();
     }
 }
 
@@ -316,7 +321,7 @@ pub(in crate::kagan) fn page(
                         .type_body(cx)
                         .focus(|close| close.border_1().border_color(cx.theme().ring))
                         .on_click(cx.listener(|this, _, window, cx| {
-                            this.close_page(&ClosePage, window, cx);
+                            crate::kagan::surface::ops::close_page(this, &ClosePage, window, cx);
                         }))
                         .child("Close")
                         .ui_observe_as(Facts {

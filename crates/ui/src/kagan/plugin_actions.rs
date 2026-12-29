@@ -217,7 +217,7 @@ impl Kagan {
                     return;
                 }
                 this.plugins.form = false;
-                this.reconcile_setup_guide(cx);
+                crate::kagan::setup_guide::reconcile_setup_guide(this, cx);
                 let id = PluginHost::try_global(cx).and_then(|host| {
                     host.read(cx)
                         .status()

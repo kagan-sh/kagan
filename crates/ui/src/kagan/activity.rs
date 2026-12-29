@@ -390,7 +390,7 @@ impl Kagan {
         let pending = window
             .pending_input_keystrokes()
             .map_or_default(<[gpui::Keystroke]>::to_vec);
-        let foot = self.strip_foot(summary.as_ref(), open, &pending, cx)?;
+        let foot = summary::strip_foot(self, summary.as_ref(), open, &pending, cx)?;
         Some(
             v_flex()
                 .id("activity-strip")

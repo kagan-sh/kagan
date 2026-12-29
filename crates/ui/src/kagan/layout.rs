@@ -117,7 +117,7 @@ pub(super) fn save(key: &str, value: impl Serialize, cx: &mut App) {
 
 mod fit;
 mod layer;
-mod panels;
+pub(super) mod panels;
 pub(super) mod preset;
 pub(super) mod presets;
 

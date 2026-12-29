@@ -18,158 +18,154 @@ use kg_kit::component::popover::Popover;
 use kg_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use kg_kit::icons::IconName;
 
-impl Kagan {
-    pub(super) fn strip_foot(
-        &mut self,
-        summary: Option<&SharedString>,
-        open: bool,
-        pending: &[gpui::Keystroke],
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let update_focus = self.activity.focus_of(Part::Update);
-        let install_focus = self.activity.focus_of(Part::Install);
-        let pending = (!pending.is_empty()).then(|| {
-            let shown = format!("{}…", keys_text(pending));
-            div()
-                .id("activity-pending")
-                .ui_observe_as(Facts {
-                    role: Role::Status,
-                    name: "Waiting for the second key".into(),
-                    value: Some(shown.clone().into()),
-                    ..Facts::button(shown.clone())
-                })
-                .flex_none()
-                .type_caption(cx)
-                .text_color(cx.theme().muted_foreground)
-                .child(shown)
-        });
-        let head = (summary.is_some() || open).then(|| self.log_door(summary, open, cx));
-        let update = update_part(&update_focus, cx);
-        let install = self.install_part(&install_focus, cx);
-        #[cfg(feature = "desktop")]
-        let extra = self.plugin_extra(cx);
-        #[cfg(not(feature = "desktop"))]
-        let extra: Option<AnyElement> = None;
-        if head.is_none()
-            && pending.is_none()
-            && update.is_none()
-            && install.is_none()
-            && extra.is_none()
-        {
-            return None;
-        }
-        Some(
-            v_flex()
-                .id("activity-foot")
-                .w_full()
-                .flex_none()
-                .gap(px(space(SpaceStep::Xs, cx)))
-                .type_caption(cx)
-                .text_color(cx.theme().muted_foreground)
-                .children(pending)
-                .children(head)
-                .children(update)
-                .children(install)
-                .children(extra)
-                .into_any_element(),
-        )
-    }
-
-    fn log_door(
-        &mut self,
-        summary: Option<&SharedString>,
-        open: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let owner = cx.entity();
-        let content = cx.entity();
-        let toggle_focus = self.activity.focus_of(Part::Log);
-        let words = summary.map_or_else(|| "Activity".into(), Clone::clone);
-        let trigger = design::Button::quiet("activity-toggle-button", words.clone())
-            .accessible_name("Activity log")
-            .content(
-                div()
-                    .type_caption(cx)
-                    .text_color(cx.theme().muted_foreground)
-                    .child(words.clone()),
-            )
-            .tooltip(tip("Activity log", &ToggleActivityLog, cx))
-            .focus(&toggle_focus);
-        let toggle = h_flex()
-            .id("activity-toggle")
-            .occlude()
-            .ui_observe_as(Facts {
-                role: Role::Button,
-                name: "Activity log".into(),
-                value: Some(if open { "shown" } else { "hidden" }.into()),
-                disabled: false,
-                selected: None,
-                focus: Some(toggle_focus),
-                hint: None,
-            })
-            .flex_none()
-            .child(
-                Popover::new("activity-popover")
-                    .anchor(Anchor::BottomLeft)
-                    .appearance(false)
-                    .open(open)
-                    .on_open_change(move |open, window, cx| {
-                        owner.update(cx, |kagan, cx| {
-                            if *open {
-                                kagan.open_log(window, cx);
-                            } else {
-                                kagan.close_log(window, cx);
-                            }
-                        });
-                    })
-                    .trigger(trigger)
-                    .content(move |_, window, cx| {
-                        let (entries, scroll) = content.read_with(cx, |kagan, _| {
-                            (kagan.activity.entries(), kagan.activity.scroll.clone())
-                        });
-                        super::log::card(
-                            &entries,
-                            super::now(),
-                            &scroll,
-                            &content.downgrade(),
-                            window,
-                            cx,
-                        )
-                    }),
-            );
-        h_flex()
-            .id("activity-summary")
+pub(super) fn strip_foot(
+    kagan: &mut Kagan,
+    summary: Option<&SharedString>,
+    open: bool,
+    pending: &[gpui::Keystroke],
+    cx: &mut Context<Kagan>,
+) -> Option<AnyElement> {
+    let update_focus = kagan.activity.focus_of(Part::Update);
+    let install_focus = kagan.activity.focus_of(Part::Install);
+    let pending = (!pending.is_empty()).then(|| {
+        let shown = format!("{}…", keys_text(pending));
+        div()
+            .id("activity-pending")
             .ui_observe_as(Facts {
                 role: Role::Status,
-                name: "Activity".into(),
-                value: Some(words),
-                disabled: false,
-                selected: None,
-                focus: None,
-                hint: None,
+                name: "Waiting for the second key".into(),
+                value: Some(shown.clone().into()),
+                ..Facts::button(shown.clone())
             })
-            .items_center()
-            .min_w_0()
-            .child(toggle)
-            .into_any_element()
+            .flex_none()
+            .type_caption(cx)
+            .text_color(cx.theme().muted_foreground)
+            .child(shown)
+    });
+    let head = (summary.is_some() || open).then(|| log_door(kagan, summary, open, cx));
+    let update = update_part(&update_focus, cx);
+    let install = install_part(kagan, &install_focus, cx);
+    #[cfg(feature = "desktop")]
+    let extra = kagan.plugin_extra(cx);
+    #[cfg(not(feature = "desktop"))]
+    let extra: Option<AnyElement> = None;
+    if head.is_none()
+        && pending.is_none()
+        && update.is_none()
+        && install.is_none()
+        && extra.is_none()
+    {
+        return None;
     }
+    Some(
+        v_flex()
+            .id("activity-foot")
+            .w_full()
+            .flex_none()
+            .gap(px(space(SpaceStep::Xs, cx)))
+            .type_caption(cx)
+            .text_color(cx.theme().muted_foreground)
+            .children(pending)
+            .children(head)
+            .children(update)
+            .children(install)
+            .children(extra)
+            .into_any_element(),
+    )
+}
 
-    fn install_part(&self, focus: &FocusHandle, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let install = self.activity.install.clone()?;
-        Some(
+fn log_door(
+    kagan: &mut Kagan,
+    summary: Option<&SharedString>,
+    open: bool,
+    cx: &mut Context<Kagan>,
+) -> AnyElement {
+    let owner = cx.entity();
+    let content = cx.entity();
+    let toggle_focus = kagan.activity.focus_of(Part::Log);
+    let words = summary.map_or_else(|| "Activity".into(), Clone::clone);
+    let trigger = design::Button::quiet("activity-toggle-button", words.clone())
+        .accessible_name("Activity log")
+        .content(
             div()
-                .max_w(px(pages::ACTIVITY_INSTALL_MAX))
-                .child(
-                    design::Button::secondary("activity-install", install.line.clone())
-                        .tooltip(install.source)
-                        .focus(focus)
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.manage_plugins(window, cx)),
-                        ),
-                )
-                .into_any_element(),
+                .type_caption(cx)
+                .text_color(cx.theme().muted_foreground)
+                .child(words.clone()),
         )
-    }
+        .tooltip(tip("Activity log", &ToggleActivityLog, cx))
+        .focus(&toggle_focus);
+    let toggle = h_flex()
+        .id("activity-toggle")
+        .occlude()
+        .ui_observe_as(Facts {
+            role: Role::Button,
+            name: "Activity log".into(),
+            value: Some(if open { "shown" } else { "hidden" }.into()),
+            disabled: false,
+            selected: None,
+            focus: Some(toggle_focus),
+            hint: None,
+        })
+        .flex_none()
+        .child(
+            Popover::new("activity-popover")
+                .anchor(Anchor::BottomLeft)
+                .appearance(false)
+                .open(open)
+                .on_open_change(move |open, window, cx| {
+                    owner.update(cx, |kagan, cx| {
+                        if *open {
+                            kagan.open_log(window, cx);
+                        } else {
+                            kagan.close_log(window, cx);
+                        }
+                    });
+                })
+                .trigger(trigger)
+                .content(move |_, window, cx| {
+                    let (entries, scroll) = content.read_with(cx, |kagan, _| {
+                        (kagan.activity.entries(), kagan.activity.scroll.clone())
+                    });
+                    super::log::card(
+                        &entries,
+                        super::now(),
+                        &scroll,
+                        &content.downgrade(),
+                        window,
+                        cx,
+                    )
+                }),
+        );
+    h_flex()
+        .id("activity-summary")
+        .ui_observe_as(Facts {
+            role: Role::Status,
+            name: "Activity".into(),
+            value: Some(words),
+            disabled: false,
+            selected: None,
+            focus: None,
+            hint: None,
+        })
+        .items_center()
+        .min_w_0()
+        .child(toggle)
+        .into_any_element()
+}
+
+fn install_part(kagan: &Kagan, focus: &FocusHandle, cx: &mut Context<Kagan>) -> Option<AnyElement> {
+    let install = kagan.activity.install.clone()?;
+    Some(
+        div()
+            .max_w(px(pages::ACTIVITY_INSTALL_MAX))
+            .child(
+                design::Button::secondary("activity-install", install.line.clone())
+                    .tooltip(install.source)
+                    .focus(focus)
+                    .on_click(cx.listener(|this, _, window, cx| this.manage_plugins(window, cx))),
+            )
+            .into_any_element(),
+    )
 }
 
 fn update_part(focus: &FocusHandle, cx: &Context<Kagan>) -> Option<AnyElement> {

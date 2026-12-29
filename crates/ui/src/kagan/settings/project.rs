@@ -315,65 +315,61 @@ impl Render for Page {
     }
 }
 
-impl Kagan {
-    pub(in crate::kagan) fn open_project_page(
-        &mut self,
-        project: ProjectId,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Entity<Page> {
-        let already_project = matches!(self.screen.current(), Center::Project { .. });
-        let covered = match self.screen.current() {
-            Center::Settings => Some(Center::Settings),
-            Center::Work(_) => None,
-            Center::Project { .. } => match self.screen.lay_aside() {
-                Some(Center::Project { page, .. }) => {
-                    page.update(cx, |page, _| page.covered.take())
-                }
-                _ => None,
-            },
-            _ => self.screen.lay_aside(),
-        };
-        if !already_project {
-            self.screen.remember_center(window, cx);
-        }
-        let page = cx.new(|cx| Page::new(project, window, cx));
-        let frame = self.frame.clone();
-        page.update(cx, |page, _| {
-            page.covered = covered;
-            page.frame = frame;
-        });
-        let leave = cx.subscribe_in(&page, window, |this, _, _: &DismissEvent, window, cx| {
-            this.leave_project_page(window, cx);
-        });
-        let focus = page.read(cx).focus.clone();
-        self.open_center(
-            Center::Project {
-                page: page.clone(),
-                _leave: leave,
-            },
-            window,
-            cx,
-        );
-        window.focus(&focus, cx);
-        cx.notify();
-        page
-    }
-
-    pub(in crate::kagan) fn leave_project_page(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let covered = match self.screen.current() {
-            Center::Project { page, .. } => page.update(cx, |page, _| page.covered.take()),
+pub(in crate::kagan) fn open_project_page(
+    kagan: &mut Kagan,
+    project: ProjectId,
+    window: &mut Window,
+    cx: &mut Context<Kagan>,
+) -> Entity<Page> {
+    let already_project = matches!(kagan.screen.current(), Center::Project { .. });
+    let covered = match kagan.screen.current() {
+        Center::Settings => Some(Center::Settings),
+        Center::Work(_) => None,
+        Center::Project { .. } => match kagan.screen.lay_aside() {
+            Some(Center::Project { page, .. }) => page.update(cx, |page, _| page.covered.take()),
             _ => None,
-        };
-        let center = covered.unwrap_or_else(|| Center::Work(self.screen.shown().clone()));
-        self.open_center(center, window, cx);
-        self.return_focus(FocusReturn::Center, window, cx);
-        cx.notify();
+        },
+        _ => kagan.screen.lay_aside(),
+    };
+    if !already_project {
+        kagan.screen.remember_center(window, cx);
     }
+    let page = cx.new(|cx| Page::new(project, window, cx));
+    let frame = kagan.frame.clone();
+    page.update(cx, |page, _| {
+        page.covered = covered;
+        page.frame = frame;
+    });
+    let leave = cx.subscribe_in(&page, window, |this, _, _: &DismissEvent, window, cx| {
+        leave_project_page(this, window, cx);
+    });
+    let focus = page.read(cx).focus.clone();
+    kagan.open_center(
+        Center::Project {
+            page: page.clone(),
+            _leave: leave,
+        },
+        window,
+        cx,
+    );
+    window.focus(&focus, cx);
+    cx.notify();
+    page
+}
+
+pub(in crate::kagan) fn leave_project_page(
+    kagan: &mut Kagan,
+    window: &mut Window,
+    cx: &mut Context<Kagan>,
+) {
+    let covered = match kagan.screen.current() {
+        Center::Project { page, .. } => page.update(cx, |page, _| page.covered.take()),
+        _ => None,
+    };
+    let center = covered.unwrap_or_else(|| Center::Work(kagan.screen.shown().clone()));
+    kagan.open_center(center, window, cx);
+    kagan.return_focus(FocusReturn::Center, window, cx);
+    cx.notify();
 }
 
 pub(in crate::kagan) mod state;

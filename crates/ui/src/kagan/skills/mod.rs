@@ -1,10 +1,3 @@
-#![cfg_attr(
-    test,
-    expect(
-        clippy::disallowed_methods,
-        reason = "temporary W0-B allowlist: UI filesystem and process call sites are cleaned up in W5"
-    )
-)]
 use crate::kagan::skills::state::{
     Back, Land, LeaveSkills, New, Open, OpenRow, Page, ROW_CONTEXT, Save, Shown, Sort,
 };
@@ -496,6 +489,11 @@ impl Kagan {
 
 #[cfg(test)]
 mod tests {
+    #![expect(
+        clippy::disallowed_methods,
+        reason = "tests create temporary fixture files"
+    )]
+
     use gpui::{App, AppContext as _, Entity, TestAppContext};
 
     use super::Page;

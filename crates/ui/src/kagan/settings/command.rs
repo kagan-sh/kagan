@@ -1,12 +1,6 @@
-#![expect(
-    clippy::disallowed_types,
-    clippy::disallowed_methods,
-    reason = "temporary W0-B allowlist: UI filesystem and process call sites are cleaned up in W5"
-)]
 use crate::kagan::settings::state::{Check, Located, PathCheck};
 use std::ffi::OsStr;
 use std::path::Path;
-use std::process::Command;
 use std::time::Duration;
 
 use gpui::{ClipboardItem, Context, IntoElement as _, ParentElement as _, Styled as _, div};
@@ -37,8 +31,13 @@ pub(super) fn platform() -> Platform {
 }
 
 // Runs a program and waits at most `limit`. `None` when it could not start or ran too long.
+#[expect(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "desktop client-local PATH check runs the login shell without a host round trip"
+)]
 fn within(program: &OsStr, args: &[&str], limit: Duration) -> Option<bool> {
-    let mut command = Command::new(program);
+    let mut command = std::process::Command::new(program);
     command.args(args);
     let output = kg_core::capture(command, limit, || false).ok()?;
     Some(output.code == 0)

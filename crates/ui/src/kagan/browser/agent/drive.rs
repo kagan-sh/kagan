@@ -261,7 +261,7 @@ impl Kagan {
     ) {
         if self.shown_thread(cx).as_ref() == Some(thread_id) {
             self.tabs.browser = true;
-            self.select_right_tab(crate::kagan::right::Tab::Browser, cx);
+            crate::kagan::right::tab::select_right_tab(self, crate::kagan::right::Tab::Browser, cx);
             self.show_right_quiet(window, cx);
         }
     }

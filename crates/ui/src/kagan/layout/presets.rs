@@ -1,7 +1,3 @@
-#![expect(
-    clippy::disallowed_methods,
-    reason = "temporary W0-B allowlist: UI filesystem and process call sites are cleaned up in W5"
-)]
 use std::path::{Path, PathBuf};
 
 use gpui::{App, AppContext as _, Entity, Global};
@@ -42,6 +38,10 @@ pub(crate) struct LayoutState {
 struct LayoutOwner(Entity<LayoutState>);
 impl Global for LayoutOwner {}
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "desktop client-local layout preset read"
+)]
 pub(super) fn read_preset(path: &Path) -> Result<LayoutPreset, LayoutPresetError> {
     let meta = std::fs::metadata(path)?;
     if !meta.is_file() {
@@ -57,6 +57,10 @@ pub(super) fn read_preset(path: &Path) -> Result<LayoutPreset, LayoutPresetError
     LayoutPreset::parse(&bytes)
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "desktop client-local layout presets folder read"
+)]
 fn read_presets(dir: Option<&Path>) -> (Vec<PresetEntry>, Vec<String>) {
     let mut presets = Vec::new();
     let mut skipped = Vec::new();

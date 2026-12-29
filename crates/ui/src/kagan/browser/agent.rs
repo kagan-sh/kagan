@@ -1,7 +1,3 @@
-#![expect(
-    clippy::disallowed_methods,
-    reason = "temporary W0-B allowlist: UI filesystem and process call sites are cleaned up in W5"
-)]
 use crate::kagan::browser::agent::session::{
     ENDED, NEEDS_WINDOW, WAIT, on_window, require_page, target_tab, touch, typed_url, wait_for_load,
 };
@@ -267,6 +263,10 @@ async fn screenshot(
     })
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "desktop client-local browser screenshot folder is created"
+)]
 fn default_path(data_dir: &Path, thread_id: &ThreadId) -> Result<PathBuf, OpError> {
     let dir = data_dir.join("screenshots");
     std::fs::create_dir_all(&dir)?;

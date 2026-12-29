@@ -358,7 +358,7 @@ impl Kagan {
         let shown = self.shown_thread(cx);
         self.end_agent(shown.as_ref(), window, cx);
         self.sync_browser(cx);
-        self.focus_right_tab(window, cx);
+        crate::kagan::right::tab::focus_right_tab(self, window, cx);
         cx.notify();
     }
 

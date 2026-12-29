@@ -66,38 +66,38 @@ impl Kagan {
                 if this.draft_focused(window, cx) {
                     this.cancel_comment(window, cx);
                 } else {
-                    this.close_review(window, cx);
+                    super::state::close_review(this, window, cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &NextChange, _, cx| {
-                this.next_change(cx);
+                super::state::next_change(this, cx);
             }))
             .on_action(cx.listener(|this, _: &PrevChange, _, cx| {
-                this.prev_change(cx);
+                super::state::prev_change(this, cx);
             }))
-            .on_action(
-                cx.listener(|this, _: &FindInDiff, window, cx| this.find_in_review(window, cx)),
-            )
+            .on_action(cx.listener(|this, _: &FindInDiff, window, cx| {
+                super::search::find_in_review(this, window, cx);
+            }))
             .on_action(cx.listener(|this, _: &NextLine, _, cx| {
-                this.move_comment_cursor(true, false, cx);
+                super::state::move_comment_cursor(this, true, false, cx);
             }))
             .on_action(cx.listener(|this, _: &PrevLine, _, cx| {
-                this.move_comment_cursor(false, false, cx);
+                super::state::move_comment_cursor(this, false, false, cx);
             }))
             .on_action(cx.listener(|this, _: &ExtendNextLine, _, cx| {
-                this.move_comment_cursor(true, true, cx);
+                super::state::move_comment_cursor(this, true, true, cx);
             }))
             .on_action(cx.listener(|this, _: &ExtendPrevLine, _, cx| {
-                this.move_comment_cursor(false, true, cx);
+                super::state::move_comment_cursor(this, false, true, cx);
             }))
             .on_action(cx.listener(|this, _: &AddComment, window, cx| {
-                this.comment_on_cursor(window, cx);
+                super::state::comment_on_cursor(this, window, cx);
             }))
             .on_action(cx.listener(|this, _: &NextMatch, _, cx| {
-                this.search_match(true, cx);
+                super::search::search_match(this, true, cx);
             }))
             .on_action(cx.listener(|this, _: &PrevMatch, _, cx| {
-                this.search_match(false, cx);
+                super::search::search_match(this, false, cx);
             }))
             .child(self.review_summary(window, cx))
             .child(match replaced {
@@ -182,7 +182,7 @@ impl Kagan {
                     })
                     .child(Self::review_position(position, cx))
                     .child(div().flex_1())
-                    .child(self.review_actions(review, cx)),
+                    .child(super::actions::review_actions(self, review, cx)),
             )
             .when(review.searching.is_some(), |column| {
                 column.child(

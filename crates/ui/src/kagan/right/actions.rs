@@ -183,8 +183,8 @@ impl Kagan {
                     .on_click(move |_, window, cx| {
                         let tab = tab.clone();
                         _ = kagan.update(cx, |this, cx| {
-                            this.select_right_tab(tab, cx);
-                            this.focus_right_tab(window, cx);
+                            crate::kagan::right::tab::select_right_tab(this, tab, cx);
+                            crate::kagan::right::tab::focus_right_tab(this, window, cx);
                         });
                     }),
                 )
@@ -209,7 +209,7 @@ impl Kagan {
             Fill::Window => Fill::Column,
         };
         if self.right.fill == Fill::Window && !self.right_holds_focus(window, cx) {
-            self.focus_right_panel(window, cx);
+            crate::kagan::right::tab::focus_right_panel(self, window, cx);
         }
         cx.notify();
     }

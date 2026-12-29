@@ -103,7 +103,7 @@ fn escape(plugin: &PluginId, panel: &str, cx: &mut App) {
             .page()
             .is_some_and(|slot| slot.plugin == *plugin && slot.contribution == panel);
         if center {
-            kagan.close_page(&ClosePage, window, cx);
+            crate::kagan::surface::ops::close_page(kagan, &ClosePage, window, cx);
         }
     });
 }

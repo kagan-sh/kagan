@@ -1,7 +1,7 @@
 #![expect(
     clippy::disallowed_types,
     clippy::disallowed_methods,
-    reason = "temporary W0-B allowlist: UI filesystem and process call sites are cleaned up in W5"
+    reason = "the build script reads repository metadata for the packaged commit"
 )]
 use std::path::{Path, PathBuf};
 use std::process::Command;

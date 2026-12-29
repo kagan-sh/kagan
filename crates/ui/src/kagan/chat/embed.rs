@@ -51,7 +51,7 @@ pub(crate) fn shown_threads(center: Option<&ThreadId>, cx: &App) -> Vec<ThreadId
 
 pub(super) fn centered(chat: &ChatView, cx: &App) -> bool {
     main_window::front(cx)
-        .and_then(|(_, kagan)| kagan.read(cx).shown_chat())
+        .and_then(|(_, kagan)| super::center::shown_chat(kagan.read(cx)))
         .is_some_and(|center| center.read(cx).thread() == &chat.thread)
 }
 

@@ -118,8 +118,7 @@ pub(super) fn welcome_hints(cx: &App) -> AnyElement {
 impl Kagan {
     fn open_commands(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
         let embeds = super::chat::shown_threads(None, cx);
-        let chats: Vec<_> = self
-            .shown_chat()
+        let chats: Vec<_> = crate::kagan::chat::center::shown_chat(self)
             .into_iter()
             .chain(
                 embeds
@@ -183,7 +182,7 @@ impl Kagan {
             self.search_saved("", window, cx);
         }
         if mode == Mode::Threads {
-            self.find_threads("", window, cx);
+            search::find_threads(self, "", window, cx);
         }
         cx.notify();
     }
@@ -194,7 +193,7 @@ impl Kagan {
         };
         let text = list.query.read(cx).value().to_string();
         match list.mode {
-            Mode::Threads => self.find_threads(&text, window, cx),
+            Mode::Threads => search::find_threads(self, &text, window, cx),
             Mode::Saved => self.search_saved(&text, window, cx),
             Mode::Commands => {
                 let keymap = crate::HostClient::global(cx).keymap(cx);

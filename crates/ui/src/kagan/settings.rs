@@ -205,7 +205,7 @@ impl Kagan {
     pub(super) fn load_settings(&mut self, cx: &mut Context<Self>) {
         Self::load_layout(cx);
         self.load_prefs(cx);
-        self.load_terminal_size(cx);
+        crate::kagan::font::load_terminal_size(self, cx);
     }
 
     // Looks for kg on the login PATH and beside kagan. Runs off the main thread, and gives up after a few seconds.
@@ -307,7 +307,7 @@ impl Kagan {
                 prefs.loaded = true;
                 cx.notify();
             });
-            _ = kagan.update(cx, Kagan::settle_setup_guide);
+            _ = kagan.update(cx, crate::kagan::setup_guide::settle_setup_guide);
             let again = this
                 .update(cx, |this, _| {
                     this.settings.prefs_loading = false;

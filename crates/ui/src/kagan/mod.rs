@@ -226,5 +226,17 @@ impl FocusWalk {
 }
 
 pub(crate) use person::PersonAction;
-#[cfg(test)]
+#[cfg(any(test, feature = "test"))]
 pub(crate) use person::test_person_action;
+
+#[cfg(feature = "test")]
+impl Kagan {
+    pub(crate) fn testing_grid(&self, cx: &gpui::App) -> Option<kg_domain::Grid> {
+        match self.screen.shown() {
+            screen::state::Shown::Thread(view) => Some(view.read(cx).grid().clone()),
+            screen::state::Shown::Chat(_)
+            | screen::state::Shown::Nothing
+            | screen::state::Shown::Start(_) => None,
+        }
+    }
+}

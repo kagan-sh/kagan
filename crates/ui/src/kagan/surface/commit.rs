@@ -21,11 +21,11 @@ impl Kagan {
     ) -> Result<Commit, OpError> {
         if matches!(op, SurfaceOp::List) {
             return Ok(Commit::Ready(Box::new(OpResult::Surfaces(
-                self.surface_list(window, cx),
+                crate::kagan::surface::ops::surface_list(self, window, cx),
             ))));
         }
         if self.slots.surface_check.is_some() && matches!(op, SurfaceOp::Threads) {
-            self.supersede_surface();
+            crate::kagan::surface::ops::supersede_surface(self);
             self.slots.tool = None;
             self.show_left(window, cx);
             cx.notify();
@@ -111,7 +111,7 @@ impl Kagan {
             match expect.focus {
                 Focus::Page => window.focus(&self.surface_close_focus, cx),
                 Focus::Tool => self.focus_tool_or_work(window, cx),
-                Focus::Right => self.focus_right_tab(window, cx),
+                Focus::Right => crate::kagan::right::tab::focus_right_tab(self, window, cx),
                 Focus::Work => {
                     self.return_focus(crate::kagan::screen::FocusReturn::Center, window, cx);
                 }
@@ -193,7 +193,7 @@ impl Kagan {
                     let surface = declared.surface_id();
                     self.right.slots.retain(|slot| !slot.is(&declared));
                     if self.right.tab.as_ref() == Some(&Tab::Plugin(surface)) {
-                        self.right.tab = self.default_right_tab(cx);
+                        self.right.tab = crate::kagan::right::tab::default_right_tab(self, cx);
                     }
                 }
                 SurfacePlacement::Left => {

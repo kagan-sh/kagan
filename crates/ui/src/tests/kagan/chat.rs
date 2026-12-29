@@ -6602,7 +6602,7 @@ fn standalone_chat(
     let chat = handle.root(cx).unwrap();
     cx.update_window(handle.into(), |_, window, cx| {
         kagan.update(cx, |_, cx| {
-            cx.subscribe_in(&chat, window, crate::kagan::Kagan::heard_chat)
+            cx.subscribe_in(&chat, window, crate::kagan::chat::center::heard_chat)
                 .detach();
         });
     })
@@ -9642,7 +9642,7 @@ fn ten_files_and_a_thread_pill_queue_together(cx: &mut TestAppContext) {
         paths.push(file);
     }
     let chat = cx
-        .update(|cx| kagan.read(cx).shown_chat())
+        .update(|cx| crate::kagan::chat::center::shown_chat(kagan.read(cx)))
         .expect("the chat on screen");
     for chunk in paths.chunks(5) {
         let chunk = chunk.to_vec();

@@ -47,7 +47,7 @@ impl Kagan {
         let page_changed = self.sync_one(false, window, cx);
         let right_changed = self.sync_right_slots(window, cx);
         if tool_changed || page_changed || right_changed {
-            self.supersede_surface();
+            crate::kagan::surface::ops::supersede_surface(self);
         }
         self.restore_surface_focus(
             tool_held && tool_changed,
@@ -57,7 +57,7 @@ impl Kagan {
             cx,
         );
         if right_held && right_changed {
-            self.focus_right_tab(window, cx);
+            crate::kagan::right::tab::focus_right_tab(self, window, cx);
         }
     }
 
@@ -125,7 +125,7 @@ impl Kagan {
                 .as_ref()
                 .is_some_and(|id| !id.available(self, cx))
         {
-            self.right.tab = self.default_right_tab(cx);
+            self.right.tab = crate::kagan::right::tab::default_right_tab(self, cx);
         }
         changed
     }

@@ -1,7 +1,3 @@
-#![expect(
-    clippy::disallowed_methods,
-    reason = "temporary W0-B allowlist: UI filesystem and process call sites are cleaned up in W5"
-)]
 use crate::ui_driver::crop::{ClientCrop, WindowRect};
 use std::path::Path;
 
@@ -19,6 +15,10 @@ pub(super) fn hwnd(window: &Window) -> Result<isize, OpError> {
     }
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "desktop client-local Windows capture writes the screenshot file"
+)]
 pub(super) fn capture(target: isize, path: &Path) -> Result<(), OpError> {
     let hwnd = HWND(target as _);
     let (window, crop) = window_bounds(hwnd)?;

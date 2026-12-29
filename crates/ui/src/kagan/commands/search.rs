@@ -26,87 +26,85 @@ pub(super) fn wait_for(query: &str) -> Duration {
     }
 }
 
-impl Kagan {
-    fn open_found(&mut self, found: Found, window: &mut Window, cx: &mut Context<Self>) {
-        if self.close_commands(window, cx).is_none() {
-            return;
-        }
-        let id = found.thread_id;
-        self.select(id.clone(), window, cx);
-        let Some(snippet) = found.snippet else {
-            return;
-        };
-        // The host keeps where a view was scrolled, so it goes to the bottom first.
-        let op = Op::Thread(ThreadOp::Scroll {
-            id: id.clone(),
-            lines: -10_000,
-            terminal: None,
-        });
-        let bottom = crate::kagan::dispatch::send(op, cx);
-        cx.spawn(async move |_, cx| {
-            if bottom.await.is_ok() {
-                let lines = i32::try_from(snippet.scroll).unwrap_or(i32::MAX);
-                let back = cx.update(|cx| {
-                    let op = Op::Thread(ThreadOp::Scroll {
-                        id,
-                        lines,
-                        terminal: None,
-                    });
-                    crate::kagan::dispatch::send(op, cx)
+fn open_found(kagan: &mut Kagan, found: Found, window: &mut Window, cx: &mut Context<Kagan>) {
+    if kagan.close_commands(window, cx).is_none() {
+        return;
+    }
+    let id = found.thread_id;
+    kagan.select(id.clone(), window, cx);
+    let Some(snippet) = found.snippet else {
+        return;
+    };
+    // The host keeps where a view was scrolled, so it goes to the bottom first.
+    let op = Op::Thread(ThreadOp::Scroll {
+        id: id.clone(),
+        lines: -10_000,
+        terminal: None,
+    });
+    let bottom = crate::kagan::dispatch::send(op, cx);
+    cx.spawn(async move |_, cx| {
+        if bottom.await.is_ok() {
+            let lines = i32::try_from(snippet.scroll).unwrap_or(i32::MAX);
+            let back = cx.update(|cx| {
+                let op = Op::Thread(ThreadOp::Scroll {
+                    id,
+                    lines,
+                    terminal: None,
                 });
-                _ = back.await;
-            }
-        })
-        .detach();
-    }
+                crate::kagan::dispatch::send(op, cx)
+            });
+            _ = back.await;
+        }
+    })
+    .detach();
+}
 
-    pub(super) fn find_threads(
-        &mut self,
-        query: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(list) = self.commands.as_mut() else {
+pub(super) fn find_threads(
+    kagan: &mut Kagan,
+    query: &str,
+    window: &mut Window,
+    cx: &mut Context<Kagan>,
+) {
+    let Some(list) = kagan.commands.as_mut() else {
+        return;
+    };
+    list.found.clear();
+    list.failed = None;
+    list.state
+        .update(cx, |state, cx| state.set_loading(true, window, cx));
+    let op = Op::Thread(ThreadOp::Search {
+        text: query.to_owned(),
+        limit: Some(SEARCH_DEFAULT),
+        archived: true,
+    });
+    let wait = wait_for(query);
+    // Replacing the task drops the search it waits on, so an older query stops there.
+    list.search = cx.spawn_in(window, async move |this, cx| {
+        if !wait.is_zero() {
+            cx.background_executor().timer(wait).await;
+        }
+        let Ok(task) = cx.update(|_, cx| crate::kagan::dispatch::send(op, cx)) else {
             return;
         };
-        list.found.clear();
-        list.failed = None;
-        list.state
-            .update(cx, |state, cx| state.set_loading(true, window, cx));
-        let op = Op::Thread(ThreadOp::Search {
-            text: query.to_owned(),
-            limit: Some(SEARCH_DEFAULT),
-            archived: true,
-        });
-        let wait = wait_for(query);
-        // Replacing the task drops the search it waits on, so an older query stops there.
-        list.search = cx.spawn_in(window, async move |this, cx| {
-            if !wait.is_zero() {
-                cx.background_executor().timer(wait).await;
+        let (found, failed) = match task.await {
+            Ok(OpResult::Found(found)) => (found, None),
+            Ok(_) => (
+                Vec::new(),
+                Some("Search gave an unexpected answer.".to_owned()),
+            ),
+            Err(error) => (Vec::new(), Some(format!("Search failed: {error}"))),
+        };
+        _ = this.update_in(cx, |this, window, cx| {
+            if let Some(list) = this.commands.as_mut() {
+                list.found = found;
+                list.failed = failed.map(SharedString::from);
+                list.state
+                    .update(cx, |state, cx| state.set_loading(false, window, cx));
+                cx.notify();
             }
-            let Ok(task) = cx.update(|_, cx| crate::kagan::dispatch::send(op, cx)) else {
-                return;
-            };
-            let (found, failed) = match task.await {
-                Ok(OpResult::Found(found)) => (found, None),
-                Ok(_) => (
-                    Vec::new(),
-                    Some("Search gave an unexpected answer.".to_owned()),
-                ),
-                Err(error) => (Vec::new(), Some(format!("Search failed: {error}"))),
-            };
-            _ = this.update_in(cx, |this, window, cx| {
-                if let Some(list) = this.commands.as_mut() {
-                    list.found = found;
-                    list.failed = failed.map(SharedString::from);
-                    list.state
-                        .update(cx, |state, cx| state.set_loading(false, window, cx));
-                    cx.notify();
-                }
-            });
         });
-        cx.notify();
-    }
+    });
+    cx.notify();
 }
 
 pub(super) fn threads(
@@ -172,7 +170,7 @@ pub(super) fn threads(
             else {
                 return;
             };
-            _ = this.update(cx, |this, cx| this.open_found(found, window, cx));
+            _ = this.update(cx, |this, cx| open_found(this, found, window, cx));
         })
         .footer(move |_, _, cx| crate::design::overlay::footer(None, fade, cx));
     for (title, group) in [("Threads", live), ("Archived", archived)] {

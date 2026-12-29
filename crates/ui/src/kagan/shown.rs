@@ -35,25 +35,23 @@ pub(in crate::kagan) fn ended_text(id: &ThreadId, cx: &gpui::App) -> String {
     line
 }
 
-impl Kagan {
-    pub(super) fn shown_open_thread(&self, cx: &App) -> Option<Thread> {
-        let id = self.shown_thread(cx)?;
-        let thread = self.record(&id, cx)?;
-        thread.archived_at.is_none().then_some(thread)
-    }
+pub(super) fn shown_open_thread(kagan: &Kagan, cx: &App) -> Option<Thread> {
+    let id = kagan.shown_thread(cx)?;
+    let thread = kagan.record(&id, cx)?;
+    thread.archived_at.is_none().then_some(thread)
+}
 
-    pub(super) fn open_move_menu(
-        &mut self,
-        _: &MoveThread,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(thread) = self.shown_open_thread(cx) else {
-            self.say("Open a thread first.", cx);
-            return;
-        };
-        self.open_move_menu_for(&thread, window, cx);
-    }
+pub(super) fn open_move_menu(
+    kagan: &mut Kagan,
+    _: &MoveThread,
+    window: &mut Window,
+    cx: &mut Context<Kagan>,
+) {
+    let Some(thread) = shown_open_thread(kagan, cx) else {
+        kagan.say("Open a thread first.", cx);
+        return;
+    };
+    kagan.open_move_menu_for(&thread, window, cx);
 }
 
 pub(super) fn heading_title(title: &str) -> String {

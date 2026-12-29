@@ -8,40 +8,40 @@ use crate::kagan::chat::view::{ChatRequest, ChatView};
 use crate::kagan::main_window;
 use crate::kagan::screen::state::{Center, Shown};
 
-impl Kagan {
-    pub(crate) fn shown_chat(&self) -> Option<Entity<ChatView>> {
-        match self.screen.current() {
-            Center::Work(Shown::Chat(view)) => Some(view.clone()),
-            _ => None,
-        }
+pub(crate) fn shown_chat(kagan: &Kagan) -> Option<Entity<ChatView>> {
+    match kagan.screen.current() {
+        Center::Work(Shown::Chat(view)) => Some(view.clone()),
+        _ => None,
     }
+}
 
-    pub(crate) fn heard_chat(
-        &mut self,
-        chat: &Entity<ChatView>,
-        request: &ChatRequest,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        match request {
-            ChatRequest::Select(id) => self.select(id.clone(), window, cx),
-            ChatRequest::Review(path) => self.open_review(path.clone().into(), window, cx),
-            #[cfg(feature = "desktop")]
-            ChatRequest::Link { url, event } => self.activate_chat_link(url, event, window, cx),
-            ChatRequest::NewThreadHere => {
-                let thread = chat.read(cx).thread().clone();
-                self.new_thread_here(&thread, window, cx);
-            }
-            ChatRequest::MoveTo(project) => {
-                let thread = chat.read(cx).thread().clone();
-                self.move_thread(&thread, project.clone(), cx);
-            }
-            ChatRequest::FocusWork => self.focus_work(window, cx),
-            ChatRequest::Copied(text) => Self::copied(text.clone(), Some(chat.downgrade()), cx),
-            ChatRequest::Note(text) => {
-                self.note = Some(text.clone().into());
-                cx.notify();
-            }
+pub(crate) fn heard_chat(
+    kagan: &mut Kagan,
+    chat: &Entity<ChatView>,
+    request: &ChatRequest,
+    window: &mut Window,
+    cx: &mut Context<Kagan>,
+) {
+    match request {
+        ChatRequest::Select(id) => kagan.select(id.clone(), window, cx),
+        ChatRequest::Review(path) => kagan.open_review(path.clone().into(), window, cx),
+        #[cfg(feature = "desktop")]
+        ChatRequest::Link { url, event } => {
+            crate::kagan::browser::links::activate_chat_link(kagan, url, event, window, cx);
+        }
+        ChatRequest::NewThreadHere => {
+            let thread = chat.read(cx).thread().clone();
+            kagan.new_thread_here(&thread, window, cx);
+        }
+        ChatRequest::MoveTo(project) => {
+            let thread = chat.read(cx).thread().clone();
+            kagan.move_thread(&thread, project.clone(), cx);
+        }
+        ChatRequest::FocusWork => kagan.focus_work(window, cx),
+        ChatRequest::Copied(text) => Kagan::copied(text.clone(), Some(chat.downgrade()), cx),
+        ChatRequest::Note(text) => {
+            kagan.note = Some(text.clone().into());
+            cx.notify();
         }
     }
 }
@@ -61,7 +61,7 @@ pub(crate) fn attach_file(
         ));
     }
     let chat = kagan
-        .update(cx, |kagan, _| kagan.shown_chat())
+        .update(cx, |kagan, _| shown_chat(kagan))
         .ok_or_else(|| kg_domain::OpError::NotFound("this screen has no chat".into()))?;
     chat.update(cx, |chat, cx| {
         chat.attach_paths(vec![path], window, cx);

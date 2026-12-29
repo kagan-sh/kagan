@@ -21,7 +21,7 @@ pub(super) fn person_action() -> Option<PersonAction> {
     Some(PersonAction::new())
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test"))]
 pub(crate) fn test_person_action() -> PersonAction {
     PersonAction::new()
 }

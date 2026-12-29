@@ -6,11 +6,11 @@ use kg_domain::ThreadId;
 pub(crate) use kg_ui_shared::chat::{kind, part};
 
 mod above;
-mod actions;
+pub(super) mod actions;
 mod attach;
 mod body;
 mod card;
-mod center;
+pub(crate) mod center;
 mod chip;
 mod composer;
 pub(crate) mod draft;

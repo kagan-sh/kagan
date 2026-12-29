@@ -93,7 +93,9 @@ fn section_focus_lands_on_the_selected_preview_header(cx: &mut TestAppContext) {
         "the preview tab registers a header focus"
     );
     cx.update_window(window, |_, window, cx| {
-        kagan.update(cx, |kagan, cx| kagan.focus_right_panel(window, cx));
+        kagan.update(cx, |kagan, cx| {
+            crate::kagan::right::tab::focus_right_panel(kagan, window, cx);
+        });
     })
     .unwrap();
     let held = cx

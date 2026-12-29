@@ -345,13 +345,7 @@ impl Kagan {
         review.pending_scroll = None;
         review.cursor = Some((side, line));
         review.anchor = Some((side, line));
-        let row = if side_by_side {
-            super::split::split_row_in(&review.split, row).unwrap_or(row)
-        } else {
-            row
-        };
-        review.scroll_to(row, virtual_rows, false);
-        cx.notify();
+        super::state::scroll_to_review_row(review, side_by_side, row, virtual_rows, cx);
     }
 
     pub(super) fn annotation_card(

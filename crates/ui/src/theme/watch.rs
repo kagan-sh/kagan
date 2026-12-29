@@ -1,7 +1,3 @@
-#![expect(
-    clippy::disallowed_methods,
-    reason = "temporary W0-B allowlist: UI filesystem and process call sites are cleaned up in W5"
-)]
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -39,6 +35,10 @@ pub(super) fn spawn(dir: PathBuf, cx: &mut Context<ThemeState>) -> Task<()> {
     })
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "desktop client-local theme watcher reads the user theme folder"
+)]
 fn snapshot(dir: &Path) -> BTreeMap<OsString, Stamp> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return BTreeMap::new();
@@ -53,6 +53,10 @@ fn snapshot(dir: &Path) -> BTreeMap<OsString, Stamp> {
         .collect()
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "desktop client-local theme watcher reads the user theme folder"
+)]
 pub(crate) fn file_stamp(path: &Path) -> Option<Stamp> {
     let meta = std::fs::metadata(path).ok()?;
     Some((meta.len(), meta.modified().ok()))
@@ -63,6 +67,10 @@ async fn reload_user(this: &WeakEntity<ThemeState>, dir: PathBuf, cx: &mut Async
     this.update(cx, |this, cx| this.set_user(user, cx)).ok()
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "desktop client-local theme watcher reads the user theme folder"
+)]
 pub(super) fn read_user(dir: &Path) -> Vec<CatalogEntry> {
     let mut user = Vec::new();
     if let Ok(entries) = std::fs::read_dir(dir) {

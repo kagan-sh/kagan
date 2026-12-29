@@ -277,11 +277,9 @@ impl ChatView {
     }
 }
 
-impl Kagan {
-    pub(in crate::kagan) fn said_copied(&mut self, cx: &mut Context<Self>) {
-        // A copy never covers an Undo waiting where the toast would sit.
-        if !self.toasts.holds_undo() {
-            self.show_toast(Toast::said("Copied".to_owned()), cx);
-        }
+pub(in crate::kagan) fn said_copied(kagan: &mut Kagan, cx: &mut Context<Kagan>) {
+    // A copy never covers an Undo waiting where the toast would sit.
+    if !kagan.toasts.holds_undo() {
+        kagan.show_toast(Toast::said("Copied".to_owned()), cx);
     }
 }

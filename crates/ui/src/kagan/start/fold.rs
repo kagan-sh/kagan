@@ -171,7 +171,9 @@ impl Kagan {
                 .border_t_1()
                 .border_color(cx.theme().border)
                 .children(self.run_as(window, cx))
-                .children(kind.and_then(|kind| self.folder_controls(kind, window, cx)))
+                .children(
+                    kind.and_then(|kind| super::folder::folder_controls(self, kind, window, cx)),
+                )
                 .into_any_element()
         })
     }

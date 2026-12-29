@@ -73,7 +73,11 @@ impl Kagan {
             return;
         }
         if self.pane_count(cx) > 0 {
-            self.select_right_tab(crate::kagan::right::Tab::Questions, cx);
+            crate::kagan::right::tab::select_right_tab(
+                self,
+                crate::kagan::right::Tab::Questions,
+                cx,
+            );
         }
         self.load_changes(cx);
         self.load_details(cx);
@@ -199,7 +203,9 @@ impl Kagan {
                         crate::design::tab_stop(window, cx, gpui::ElementId::Name(key.into()));
                     window.focus(&answer, cx);
                 }
-                crate::kagan::needs::OverlayFocus::Panel => self.focus_right_panel(window, cx),
+                crate::kagan::needs::OverlayFocus::Panel => {
+                    crate::kagan::right::tab::focus_right_panel(self, window, cx);
+                }
             }
         }
         Some(layer)

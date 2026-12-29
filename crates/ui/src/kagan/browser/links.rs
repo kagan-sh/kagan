@@ -82,98 +82,97 @@ fn reveal_label() -> &'static str {
     }
 }
 
-impl Kagan {
-    pub(in crate::kagan) fn activate_chat_link(
-        &mut self,
-        link: &str,
-        event: &ClickEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(path) = file_link_path(link) {
-            if event.is_secondary() {
-                let at = event.mouse_position().unwrap_or_default();
-                self.open_file_link_menu(path, at, window, cx);
-            } else {
-                self.open_file_link(&path, window, cx);
-            }
-            return;
-        }
-        let in_tab = self.prefs.read(cx).chat_links_in_browser;
-        self.open_link(link, in_tab, window, cx);
-    }
-
-    fn open_file_link(
-        &mut self,
-        path: &std::path::Path,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if kg_core::preview_supports(path) {
-            self.show_preview(None, path.display().to_string(), window, cx);
+pub(in crate::kagan) fn activate_chat_link(
+    kagan: &mut Kagan,
+    link: &str,
+    event: &ClickEvent,
+    window: &mut Window,
+    cx: &mut Context<Kagan>,
+) {
+    if let Some(path) = file_link_path(link) {
+        if event.is_secondary() {
+            let at = event.mouse_position().unwrap_or_default();
+            open_file_link_menu(kagan, path, at, window, cx);
         } else {
-            cx.open_with_system(path);
+            open_file_link(kagan, &path, window, cx);
         }
+        return;
     }
+    let in_tab = kagan.prefs.read(cx).chat_links_in_browser;
+    kagan.open_link(link, in_tab, window, cx);
+}
 
-    fn open_file_link_menu(
-        &mut self,
-        path: PathBuf,
-        at: Point<Pixels>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let previewable = kg_core::preview_supports(&path);
-        let kagan = cx.entity().downgrade();
-        let default = path.clone();
-        let reveal = path.clone();
-        let copied = path.display().to_string();
-        let preview = path;
-        let menu = PopupMenu::build(window, cx, move |menu, _, _| {
-            let menu = if previewable {
-                let kagan = kagan.clone();
-                let preview = preview.display().to_string();
-                menu.item(
-                    PopupMenuItem::element(|_, _| {
-                        menu_item("chat-file-open-preview", "Open in Preview")
-                    })
-                    .on_click(move |_, window, cx| {
-                        let preview = preview.clone();
-                        _ = kagan.update(cx, |this, cx| {
-                            this.show_preview(None, preview, window, cx);
-                        });
-                    }),
-                )
-            } else {
-                menu
-            };
+fn open_file_link(
+    kagan: &mut Kagan,
+    path: &std::path::Path,
+    window: &mut Window,
+    cx: &mut Context<Kagan>,
+) {
+    if kg_core::preview_supports(path) {
+        kagan.show_preview(None, path.display().to_string(), window, cx);
+    } else {
+        cx.open_with_system(path);
+    }
+}
+
+fn open_file_link_menu(
+    kagan: &mut Kagan,
+    path: PathBuf,
+    at: Point<Pixels>,
+    window: &mut Window,
+    cx: &mut Context<Kagan>,
+) {
+    let previewable = kg_core::preview_supports(&path);
+    let owner = cx.entity().downgrade();
+    let default = path.clone();
+    let reveal = path.clone();
+    let copied = path.display().to_string();
+    let preview = path;
+    let menu = PopupMenu::build(window, cx, move |menu, _, _| {
+        let menu = if previewable {
+            let owner = owner.clone();
+            let preview = preview.display().to_string();
             menu.item(
                 PopupMenuItem::element(|_, _| {
-                    menu_item("chat-file-open-default", "Open with Default App")
+                    menu_item("chat-file-open-preview", "Open in Preview")
                 })
-                .on_click(move |_, _, cx| cx.open_with_system(&default)),
+                .on_click(move |_, window, cx| {
+                    let preview = preview.clone();
+                    _ = owner.update(cx, |this, cx| {
+                        this.show_preview(None, preview, window, cx);
+                    });
+                }),
             )
-            .item(
-                PopupMenuItem::element(|_, _| menu_item("chat-file-reveal", reveal_label()))
-                    .on_click(move |_, _, cx| cx.reveal_path(&reveal)),
-            )
-            .item(
-                PopupMenuItem::element(|_, _| menu_item("chat-file-copy-path", "Copy Path"))
-                    .on_click(move |_, _, cx| {
-                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(copied.clone()));
-                    }),
-            )
-        });
-        let dismiss = cx.subscribe_in(&menu, window, |this, _, _: &DismissEvent, _, cx| {
-            this.link_menu = None;
-            cx.notify();
-        });
-        menu.read(cx).focus_handle(cx).focus(window, cx);
-        self.link_menu = Some(LinkMenu {
-            menu,
-            at,
-            _dismiss: dismiss,
-        });
+        } else {
+            menu
+        };
+        menu.item(
+            PopupMenuItem::element(|_, _| {
+                menu_item("chat-file-open-default", "Open with Default App")
+            })
+            .on_click(move |_, _, cx| cx.open_with_system(&default)),
+        )
+        .item(
+            PopupMenuItem::element(|_, _| menu_item("chat-file-reveal", reveal_label()))
+                .on_click(move |_, _, cx| cx.reveal_path(&reveal)),
+        )
+        .item(
+            PopupMenuItem::element(|_, _| menu_item("chat-file-copy-path", "Copy Path")).on_click(
+                move |_, _, cx| {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(copied.clone()));
+                },
+            ),
+        )
+    });
+    let dismiss = cx.subscribe_in(&menu, window, |this, _, _: &DismissEvent, _, cx| {
+        this.link_menu = None;
         cx.notify();
-    }
+    });
+    menu.read(cx).focus_handle(cx).focus(window, cx);
+    kagan.link_menu = Some(LinkMenu {
+        menu,
+        at,
+        _dismiss: dismiss,
+    });
+    cx.notify();
 }

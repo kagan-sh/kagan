@@ -109,7 +109,7 @@ impl Tabs {
 impl Kagan {
     pub(super) fn sync_tabs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let thread = self.screen.covered_thread(cx);
-        self.switch_panel(thread.clone(), window, cx);
+        crate::kagan::right::switch_panel(self, thread.clone(), window, cx);
         if self.tabs.thread != thread {
             self.tabs = Tabs::new(thread.clone());
             #[cfg(feature = "desktop")]
@@ -148,19 +148,19 @@ impl Kagan {
         if self.right.tab.as_ref().is_some_and(
             |shown| matches!(shown, Tab::Terminal(number) if !numbers.contains(number)),
         ) {
-            self.right.tab = self.default_right_tab(cx);
+            self.right.tab = crate::kagan::right::tab::default_right_tab(self, cx);
         }
         if held {
-            self.focus_right_tab(window, cx);
+            crate::kagan::right::tab::focus_right_tab(self, window, cx);
         }
     }
 
     pub(super) fn show_right_tab(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
-        self.select_right_tab(tab, cx);
+        crate::kagan::right::tab::select_right_tab(self, tab, cx);
         if !self.right_drawn() {
             self.show_right(window, cx);
         }
-        self.focus_right_tab(window, cx);
+        crate::kagan::right::tab::focus_right_tab(self, window, cx);
     }
 
     fn step_tab(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -189,7 +189,7 @@ impl Kagan {
     }
 
     pub(super) fn new_terminal(&mut self, _: &NewTerminal, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(thread) = self.shown_open_thread(cx) else {
+        let Some(thread) = crate::kagan::shown::shown_open_thread(self, cx) else {
             self.say("Open a thread first.", cx);
             return;
         };
@@ -273,10 +273,11 @@ impl Kagan {
             self.leave_settings(window, cx);
         }
         if self.screen.review().is_some() {
-            self.leave_review(window, cx);
+            crate::kagan::review::state::leave_review(self, window, cx);
         }
         if let Some(slot) = self.screen.page().cloned() {
-            self.run_surface(
+            crate::kagan::surface::ops::run_surface(
+                self,
                 SurfaceOp::Close {
                     plugin: slot.plugin,
                     id: slot.contribution,
@@ -307,7 +308,7 @@ impl Kagan {
             |this, result, window, cx| {
                 if result.is_ok() {
                     this.sync_tabs(window, cx);
-                    this.focus_right_tab(window, cx);
+                    crate::kagan::right::tab::focus_right_tab(this, window, cx);
                 }
             },
         );
@@ -326,7 +327,7 @@ impl Kagan {
     }
 
     pub(super) fn can_open_terminal(&self, cx: &App) -> bool {
-        self.shown_open_thread(cx).is_some()
+        crate::kagan::shown::shown_open_thread(self, cx).is_some()
     }
 
     #[cfg(feature = "desktop")]
@@ -349,9 +350,9 @@ impl Kagan {
         let shown = self.shown_thread(cx);
         self.browser.close(shown.as_ref(), window, cx);
         if self.right.tab == Some(Tab::Browser) {
-            self.right.tab = self.default_right_tab(cx);
+            self.right.tab = crate::kagan::right::tab::default_right_tab(self, cx);
         }
-        self.focus_right_tab(window, cx);
+        crate::kagan::right::tab::focus_right_tab(self, window, cx);
         cx.notify();
     }
 

@@ -94,7 +94,7 @@ impl Kagan {
     }
 
     fn show_questions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.select_right_tab(right::Tab::Questions, cx);
+        crate::kagan::right::tab::select_right_tab(self, right::Tab::Questions, cx);
         if !self.right_drawn() {
             self.open_question_overlay(Activation::Quiet, window, cx);
         }

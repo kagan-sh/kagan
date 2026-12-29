@@ -61,7 +61,7 @@ impl Kagan {
 
     pub(crate) fn focus_work(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(card) = crate::kagan::ask_form::global(cx).read(cx).card.clone()
-            && self.terminal_thread(cx).is_some()
+            && crate::kagan::ask_form::terminal_thread(self, cx).is_some()
         {
             window.focus(&card, cx);
             return;

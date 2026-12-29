@@ -1,7 +1,3 @@
-#![expect(
-    clippy::disallowed_methods,
-    reason = "temporary W0-B allowlist: UI filesystem and process call sites are cleaned up in W5"
-)]
 use crate::kagan::actions::CHAT_MENU;
 use crate::kagan::chat::part::model::Staged;
 use crate::kagan::chat::view::{ActivePopover, ChatView, ComposerMenu, PickComposerRow};
@@ -714,6 +710,10 @@ impl ChatView {
     }
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "desktop client-local attachment staging reads the chosen file's metadata"
+)]
 fn stage(path: &Path) -> Result<Attachment, String> {
     // The box reads this file now and the prompt reads it later from another folder, so the path
     // an attachment carries is absolute from the start.
@@ -864,6 +864,11 @@ fn unescape_posix_path(raw: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #![expect(
+        clippy::disallowed_methods,
+        reason = "tests create temporary fixture files"
+    )]
+
     use super::*;
 
     // The box reads a file where the app runs and the prompt reads it from the thread's folder,

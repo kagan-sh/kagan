@@ -156,9 +156,9 @@ impl Kagan {
     pub(super) fn close_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.tabs.preview = None;
         if self.right.tab.as_ref() == Some(&super::right::Tab::Preview) {
-            self.right.tab = self.default_right_tab(cx);
+            self.right.tab = crate::kagan::right::tab::default_right_tab(self, cx);
         }
-        self.focus_right_tab(window, cx);
+        crate::kagan::right::tab::focus_right_tab(self, window, cx);
         cx.notify();
     }
 

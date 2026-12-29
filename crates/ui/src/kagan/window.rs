@@ -206,7 +206,7 @@ pub(crate) fn show_automations(project: Option<ProjectId>, cx: &mut App) -> Task
     show_then(
         cx,
         Some(Box::new(move |kagan, window, cx| {
-            kagan.show_automations(project, window, cx);
+            crate::kagan::automations::show_automations(kagan, project, window, cx);
         })),
     )
 }
@@ -215,7 +215,7 @@ pub(crate) fn show_project_settings(project: ProjectId, cx: &mut App) -> Task<gp
     show_then(
         cx,
         Some(Box::new(move |kagan, window, cx| {
-            let _ = kagan.open_project_page(project, window, cx);
+            let _ = crate::kagan::settings::project::open_project_page(kagan, project, window, cx);
         })),
     )
 }

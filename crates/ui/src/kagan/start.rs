@@ -211,7 +211,7 @@ pub(crate) mod folder;
 mod menu;
 mod project;
 mod render;
-mod setup;
+pub(super) mod setup;
 
 pub(super) use menu::{BRANCH_CONTEXT, CloseBranchMenu};
 pub(in crate::kagan) use render::form_width;
@@ -235,9 +235,9 @@ impl Kagan {
         let Shown::Start(project) = self.screen.shown() else {
             return;
         };
-        if let Some((project, hash)) = self.setup_pending() {
+        if let Some((project, hash)) = setup::setup_pending(self) {
             crate::kagan::person::with_person_action(|action| {
-                self.choose_setup(project, hash, true, action, window, cx);
+                setup::choose_setup(self, project, hash, true, action, window, cx);
             });
             return;
         }
@@ -271,9 +271,9 @@ impl Kagan {
                 .update(cx, |picker, cx| picker.close_list(window, cx));
             return;
         }
-        if let Some((project, hash)) = self.setup_pending() {
+        if let Some((project, hash)) = setup::setup_pending(self) {
             crate::kagan::person::with_person_action(|action| {
-                self.choose_setup(project, hash, false, action, window, cx);
+                setup::choose_setup(self, project, hash, false, action, window, cx);
             });
             return;
         }

@@ -41,10 +41,14 @@ impl Kagan {
                     plugin: open.plugin.clone(),
                     id: open.id.clone(),
                 };
-                self.run_surface(op, window, cx);
+                crate::kagan::surface::ops::run_surface(self, op, window, cx);
             }
-            Event::ClosePage => self.close_page(&ClosePage, window, cx),
-            Event::Threads => self.run_surface(SurfaceOp::Threads, window, cx),
+            Event::ClosePage => {
+                crate::kagan::surface::ops::close_page(self, &ClosePage, window, cx);
+            }
+            Event::Threads => {
+                crate::kagan::surface::ops::run_surface(self, SurfaceOp::Threads, window, cx);
+            }
             Event::ManagePlugins => self.manage_plugins(window, cx),
             Event::Settings => self.toggle_settings(&OpenSettings, window, cx),
             Event::RowPick(id, pick) => self.thread_pick(id, pick.clone(), window, cx),
@@ -57,7 +61,9 @@ impl Kagan {
                 }
             }
             Event::Archived => self.show_archived(window, cx),
-            Event::Automations => self.show_automations(None, window, cx),
+            Event::Automations => {
+                crate::kagan::automations::show_automations(self, None, window, cx);
+            }
         }
     }
 
@@ -126,7 +132,7 @@ impl Kagan {
         cx: &mut Context<Self>,
     ) {
         if self.slots.tool.is_some() || self.in_settings() {
-            self.run_surface(SurfaceOp::Threads, window, cx);
+            crate::kagan::surface::ops::run_surface(self, SurfaceOp::Threads, window, cx);
             if self.slots.tool.is_some() {
                 return;
             }
@@ -153,7 +159,7 @@ impl Kagan {
             FocusWalk::Terminal => self.focus_work(window, cx),
             FocusWalk::Panels => {
                 if !self.focus_right(window, cx) {
-                    self.focus_right_panel(window, cx);
+                    crate::kagan::right::tab::focus_right_panel(self, window, cx);
                 }
             }
         }

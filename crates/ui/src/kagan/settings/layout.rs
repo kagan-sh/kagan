@@ -1,7 +1,3 @@
-#![expect(
-    clippy::disallowed_methods,
-    reason = "temporary W0-B allowlist: UI filesystem and process call sites are cleaned up in W5"
-)]
 use crate::kagan::layout::preset::LayoutPreset;
 use gpui::{App, IntoElement as _, ParentElement as _, Styled as _, Window};
 use kg_kit::component::h_flex;
@@ -48,6 +44,29 @@ fn preset_menu(menu: PopupMenu, presets: Vec<PresetEntry>, selected: Option<&str
     })
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "desktop client-local layouts folder is created before opening it"
+)]
+fn open_layouts_folder(cx: &mut App) {
+    let Some(data_dir) = crate::HostClient::global(cx).data_dir(cx) else {
+        kg_core::log::error(format_args!("a remote host has no local layouts folder"));
+        return;
+    };
+    let dir = data_dir.join("layouts");
+    if let Err(error) = std::fs::create_dir_all(&dir) {
+        kg_core::log::error(format_args!("could not make the layouts folder: {error}"));
+        return;
+    }
+    match url::Url::from_file_path(&dir) {
+        Ok(url) => cx.open_url(url.as_str()),
+        Err(()) => kg_core::log::error(format_args!(
+            "the layouts folder path is not absolute: {}",
+            dir.display()
+        )),
+    }
+}
+
 pub(super) fn preset_row(window: &mut Window, cx: &mut App) -> Row {
     let catalog = presets::catalog(cx);
     let shown = catalog
@@ -85,24 +104,7 @@ pub(super) fn preset_row(window: &mut Window, cx: &mut App) -> Row {
     let folder_focus = crate::design::tab_stop(window, cx, "layout-folder-focus");
     let folder = design::Button::secondary("layout-folder", "Open layouts folder")
         .focus(&folder_focus)
-        .on_click(|_, _, cx| {
-            let Some(data_dir) = crate::HostClient::global(cx).data_dir(cx) else {
-                kg_core::log::error(format_args!("a remote host has no local layouts folder"));
-                return;
-            };
-            let dir = data_dir.join("layouts");
-            if let Err(error) = std::fs::create_dir_all(&dir) {
-                kg_core::log::error(format_args!("could not make the layouts folder: {error}"));
-                return;
-            }
-            match url::Url::from_file_path(&dir) {
-                Ok(url) => cx.open_url(url.as_str()),
-                Err(()) => kg_core::log::error(format_args!(
-                    "the layouts folder path is not absolute: {}",
-                    dir.display()
-                )),
-            }
-        });
+        .on_click(|_, _, cx| open_layouts_folder(cx));
     let control = h_flex()
         .gap_sm(cx)
         .items_center()

@@ -49,84 +49,82 @@ pub(super) fn hides_itself(pref: Option<bool>, replaying: bool, done: [bool; STE
     pref == Some(true) && !replaying && done.iter().all(|done| *done)
 }
 
-impl Kagan {
-    // Shows the guide now, or hides it. Replay asks for the guide, so auto-hide waits for it.
-    pub(super) fn set_setup_guide(&mut self, show: bool, cx: &mut Context<Self>) {
-        self.setup_replay = show;
-        self.write_setup_guide(show, cx);
-        let setting = if show { Setting::Show } else { Setting::Hide };
-        if let Some(said) = guide_notice(setting, self.screen.covered_thread(cx).as_ref()) {
-            self.show_toast(Toast::said(said.into()), cx);
-        }
+// Shows the guide now, or hides it. Replay asks for the guide, so auto-hide waits for it.
+pub(super) fn set_setup_guide(kagan: &mut Kagan, show: bool, cx: &mut Context<Kagan>) {
+    kagan.setup_replay = show;
+    write_setup_guide(kagan, show, cx);
+    let setting = if show { Setting::Show } else { Setting::Hide };
+    if let Some(said) = guide_notice(setting, kagan.screen.covered_thread(cx).as_ref()) {
+        kagan.show_toast(Toast::said(said.into()), cx);
     }
+}
 
-    fn write_setup_guide(&mut self, show: bool, cx: &mut Context<Self>) {
-        self.prefs.update(cx, |prefs, cx| {
-            prefs.setup_guide = Some(show);
-            cx.notify();
-        });
-        crate::kagan::dispatch::send(
-            Op::Preference(PreferenceOp::Set {
-                key: kg_domain::prefs::SETUP_GUIDE.into(),
-                value: json!(show),
-            }),
-            cx,
-        )
-        .detach();
+fn write_setup_guide(kagan: &mut Kagan, show: bool, cx: &mut Context<Kagan>) {
+    kagan.prefs.update(cx, |prefs, cx| {
+        prefs.setup_guide = Some(show);
+        cx.notify();
+    });
+    crate::kagan::dispatch::send(
+        Op::Preference(PreferenceOp::Set {
+            key: kg_domain::prefs::SETUP_GUIDE.into(),
+            value: json!(show),
+        }),
+        cx,
+    )
+    .detach();
+}
+
+// Runs once the preferences have loaded. A window that already holds a project or thread
+// is an upgrade, so it does not get the guide; a fresh window does.
+pub(super) fn settle_setup_guide(kagan: &mut Kagan, cx: &mut Context<Kagan>) {
+    let (loaded, unset) = {
+        let prefs = kagan.prefs.read(cx);
+        (prefs.loaded, prefs.setup_guide.is_none())
+    };
+    if !loaded || !unset {
+        return;
     }
+    let listing = crate::HostClient::global(cx).sidebar(cx);
+    let used = !listing.threads.is_empty()
+        || listing
+            .projects
+            .iter()
+            .any(|project| project.kind == ProjectKind::Standard);
+    write_setup_guide(kagan, !used, cx);
+    scan_agents(kagan, cx);
+}
 
-    // Runs once the preferences have loaded. A window that already holds a project or thread
-    // is an upgrade, so it does not get the guide; a fresh window does.
-    pub(super) fn settle_setup_guide(&mut self, cx: &mut Context<Self>) {
-        let (loaded, unset) = {
-            let prefs = self.prefs.read(cx);
-            (prefs.loaded, prefs.setup_guide.is_none())
+pub(super) fn reconcile_setup_guide(kagan: &mut Kagan, cx: &mut Context<Kagan>) {
+    let (loaded, pref) = {
+        let prefs = kagan.prefs.read(cx);
+        (prefs.loaded, prefs.setup_guide)
+    };
+    if loaded && hides_itself(pref, kagan.setup_replay, done(kagan, cx)) {
+        write_setup_guide(kagan, false, cx);
+    }
+}
+
+// Looks for agents on the PATH. Only one look runs at a time.
+pub(super) fn scan_agents(kagan: &mut Kagan, cx: &mut Context<Kagan>) {
+    if kagan.agent_scan.is_some() {
+        return;
+    }
+    let listed =
+        crate::kagan::dispatch::send(Op::Program(ProgramOp::Discover { project_id: None }), cx);
+    kagan.agent_scan = Some(cx.spawn(async move |this, cx| {
+        let agent_ready = match listed.await {
+            Ok(OpResult::Programs(list)) => Some(list.agent().is_some()),
+            _ => None,
         };
-        if !loaded || !unset {
-            return;
-        }
-        let listing = crate::HostClient::global(cx).sidebar(cx);
-        let used = !listing.threads.is_empty()
-            || listing
-                .projects
-                .iter()
-                .any(|project| project.kind == ProjectKind::Standard);
-        self.write_setup_guide(!used, cx);
-        self.scan_agents(cx);
-    }
-
-    pub(super) fn reconcile_setup_guide(&mut self, cx: &mut Context<Self>) {
-        let (loaded, pref) = {
-            let prefs = self.prefs.read(cx);
-            (prefs.loaded, prefs.setup_guide)
-        };
-        if loaded && hides_itself(pref, self.setup_replay, done(self, cx)) {
-            self.write_setup_guide(false, cx);
-        }
-    }
-
-    // Looks for agents on the PATH. Only one look runs at a time.
-    pub(super) fn scan_agents(&mut self, cx: &mut Context<Self>) {
-        if self.agent_scan.is_some() {
-            return;
-        }
-        let listed =
-            crate::kagan::dispatch::send(Op::Program(ProgramOp::Discover { project_id: None }), cx);
-        self.agent_scan = Some(cx.spawn(async move |this, cx| {
-            let agent_ready = match listed.await {
-                Ok(OpResult::Programs(list)) => Some(list.agent().is_some()),
-                _ => None,
-            };
-            _ = this.update(cx, |kagan, cx| {
-                kagan.agent_scan = None;
-                kagan.prefs.update(cx, |prefs, cx| {
-                    prefs.agent_ready = agent_ready;
-                    cx.notify();
-                });
-                kagan.reconcile_setup_guide(cx);
+        _ = this.update(cx, |kagan, cx| {
+            kagan.agent_scan = None;
+            kagan.prefs.update(cx, |prefs, cx| {
+                prefs.agent_ready = agent_ready;
+                cx.notify();
             });
-        }));
-    }
+            reconcile_setup_guide(kagan, cx);
+        });
+    }));
 }
 
 // Each step is done when its thing exists. The agent step is read when the window opens.
@@ -235,7 +233,7 @@ pub(super) fn panel(kagan: &Kagan, cx: &mut Context<Kagan>) -> Option<AnyElement
                     )
                     .child(
                         crate::design::Button::quiet("setup-guide-dismiss", "Hide").on_click(
-                            cx.listener(|this, _, _, cx| this.set_setup_guide(false, cx)),
+                            cx.listener(|this, _, _, cx| set_setup_guide(this, false, cx)),
                         ),
                     ),
             )

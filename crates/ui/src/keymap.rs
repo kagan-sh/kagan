@@ -1,9 +1,3 @@
-#![expect(
-    clippy::disallowed_methods,
-    clippy::disallowed_types,
-    reason = "the desktop host reads and writes its keymap file"
-)]
-
 mod ops;
 
 use std::io::Read as _;
@@ -78,6 +72,10 @@ pub(crate) async fn load_keymap(workspace: &WorkspaceHandle) -> Result<Keymap, O
     Ok(read.unwrap_or_default())
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "desktop client-local keymap file read"
+)]
 pub(crate) fn read_keymap_file(path: &Path) -> Result<Option<Keymap>, OpError> {
     let file = match std::fs::File::open(path) {
         Ok(file) => file,
@@ -99,6 +97,10 @@ pub(crate) fn read_keymap_file(path: &Path) -> Result<Option<Keymap>, OpError> {
         .map_err(|error| OpError::Invalid(format!("{} is not a keymap: {error}", path.display())))
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "desktop client-local keymap file write"
+)]
 pub(crate) fn write_keymap(path: &Path, keymap: &Keymap) -> Result<(), OpError> {
     let mut text = serde_json::to_string_pretty(keymap)?;
     text.push('\n');

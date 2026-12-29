@@ -192,9 +192,9 @@ impl Kagan {
             )
             .child(self.picker.clone())
             .child(self.start_sentence_row(kind, window, cx))
-            .children(self.folder_note(kind, cx))
+            .children(super::folder::folder_note(self, kind, cx))
             .children(self.start_fold(kind, window, cx))
-            .children(self.setup_block(cx))
+            .children(super::setup::setup_block(self, cx))
             .children(
                 (self.start.prompt.is_some() && self.start.ask.is_none()).then(|| {
                     div()

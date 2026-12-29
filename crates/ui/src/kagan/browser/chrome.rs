@@ -28,7 +28,8 @@ enum Nav {
 
 impl Kagan {
     pub(super) fn browser_narrow(&self, cx: &App) -> bool {
-        self.right_pane_width(cx) < crate::design::geometry::shell::BROWSER_ADDRESS_WIDE
+        crate::kagan::right::right_pane_width(self, cx)
+            < crate::design::geometry::shell::BROWSER_ADDRESS_WIDE
     }
 
     pub(super) fn address_row(&self, cx: &mut Context<Self>) -> AnyElement {

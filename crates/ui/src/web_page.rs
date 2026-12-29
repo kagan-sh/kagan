@@ -1,10 +1,3 @@
-#![cfg_attr(
-    any(test, not(target_os = "macos")),
-    expect(
-        clippy::disallowed_methods,
-        reason = "temporary W0-B allowlist: UI filesystem and process call sites are cleaned up in W5"
-    )
-)]
 use std::sync::{
     Arc,
     atomic::{AtomicU64, Ordering::Relaxed},
@@ -77,6 +70,10 @@ pub(crate) fn page_dir(data: &std::path::Path) -> std::io::Result<std::path::Pat
 }
 
 #[cfg(any(test, target_os = "windows"))]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "desktop client-local webview page profile folders are created and swept"
+)]
 fn sweep_page_dirs(data: &std::path::Path) {
     let Ok(entries) = std::fs::read_dir(data) else {
         return;
@@ -90,6 +87,10 @@ fn sweep_page_dirs(data: &std::path::Path) {
 }
 
 #[cfg(target_os = "windows")]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "desktop client-local webview page profile folders are created and swept"
+)]
 fn private_page_dir(data: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
     let path = data.join("private-pages");
     if !SWEPT.swap(true, std::sync::atomic::Ordering::SeqCst) {
@@ -420,6 +421,13 @@ pub(crate) fn open_browser(
     }))
 }
 
+#[cfg_attr(
+    not(target_os = "macos"),
+    expect(
+        clippy::disallowed_methods,
+        reason = "desktop client-local webview profile folder is created on non-macOS"
+    )
+)]
 fn open_browser_surface(
     window: &mut Window,
     cx: &mut App,

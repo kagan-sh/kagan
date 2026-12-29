@@ -81,70 +81,69 @@ impl Tab {
     }
 }
 
-impl Kagan {
-    pub(in crate::kagan) fn focus_right_tab(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(tab) = selected_tab(self, cx) else {
-            return window.focus(&self.door_focus(cx), cx);
-        };
-        tab.focus(self, window, cx);
-    }
+pub(in crate::kagan) fn focus_right_tab(
+    kagan: &mut Kagan,
+    window: &mut Window,
+    cx: &mut Context<Kagan>,
+) {
+    let Some(tab) = selected_tab(kagan, cx) else {
+        return window.focus(&kagan.door_focus(cx), cx);
+    };
+    tab.focus(kagan, window, cx);
+}
 
-    // The section key and the panel overlay land on the shown tab's own header.
-    pub(in crate::kagan) fn focus_right_panel(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let handle = selected_tab(self, cx)
-            .filter(|tab| {
-                !(self.screen.drawn(crate::kagan::screen::state::Side::Right)
-                    && !self.panes.right
-                    && matches!(tab, Tab::Terminal(_)))
-            })
-            .and_then(|tab| tab.header(self))
-            .unwrap_or_else(|| self.door_focus(cx));
-        window.focus(&handle, cx);
-    }
+// The section key and the panel overlay land on the shown tab's own header.
+pub(in crate::kagan) fn focus_right_panel(
+    kagan: &mut Kagan,
+    window: &mut Window,
+    cx: &mut Context<Kagan>,
+) {
+    let handle = selected_tab(kagan, cx)
+        .filter(|tab| {
+            !(kagan.screen.drawn(crate::kagan::screen::state::Side::Right)
+                && !kagan.panes.right
+                && matches!(tab, Tab::Terminal(_)))
+        })
+        .and_then(|tab| tab.header(kagan))
+        .unwrap_or_else(|| kagan.door_focus(cx));
+    window.focus(&handle, cx);
+}
 
-    pub(in crate::kagan) fn default_right_tab(&self, cx: &App) -> Option<Tab> {
-        if self.pane_count(cx) > 0 {
-            return Some(Tab::Questions);
-        }
-        if self.thread_visible(cx) {
-            // A thread with nothing to look at opens on Details: an empty or non-git Changes tab
-            // is a dead end, and only a read with files in it earns the first tab.
-            let nothing_to_show =
-                self.changes.key == self.shown_key(cx) && self.changes.total_files() == 0;
-            return Some(if nothing_to_show {
-                Tab::Details
-            } else {
-                Tab::Changes
-            });
-        }
-        self.right
-            .slots
-            .first()
-            .map(|slot| Tab::Plugin(slot.id.clone()))
+pub(in crate::kagan) fn default_right_tab(kagan: &Kagan, cx: &App) -> Option<Tab> {
+    if kagan.pane_count(cx) > 0 {
+        return Some(Tab::Questions);
     }
+    if kagan.thread_visible(cx) {
+        // A thread with nothing to look at opens on Details: an empty or non-git Changes tab
+        // is a dead end, and only a read with files in it earns the first tab.
+        let nothing_to_show =
+            kagan.changes.key == kagan.shown_key(cx) && kagan.changes.total_files() == 0;
+        return Some(if nothing_to_show {
+            Tab::Details
+        } else {
+            Tab::Changes
+        });
+    }
+    kagan
+        .right
+        .slots
+        .first()
+        .map(|slot| Tab::Plugin(slot.id.clone()))
+}
 
-    pub(in crate::kagan) fn select_right_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
-        if self.right.tab.as_ref() == Some(&tab) {
-            return;
-        }
-        match &tab {
-            Tab::Changes => self.load_changes(cx),
-            Tab::Details => self.load_details(cx),
-            _ => {}
-        }
-        self.right.tab = Some(tab);
-        self.hide_browser(cx);
-        self.supersede_surface();
-        cx.notify();
+pub(in crate::kagan) fn select_right_tab(kagan: &mut Kagan, tab: Tab, cx: &mut Context<Kagan>) {
+    if kagan.right.tab.as_ref() == Some(&tab) {
+        return;
     }
+    match &tab {
+        Tab::Changes => kagan.load_changes(cx),
+        Tab::Details => kagan.load_details(cx),
+        _ => {}
+    }
+    kagan.right.tab = Some(tab);
+    kagan.hide_browser(cx);
+    crate::kagan::surface::ops::supersede_surface(kagan);
+    cx.notify();
 }
 
 pub(in crate::kagan) fn selected_tab(kagan: &Kagan, cx: &App) -> Option<Tab> {
@@ -152,11 +151,11 @@ pub(in crate::kagan) fn selected_tab(kagan: &Kagan, cx: &App) -> Option<Tab> {
         .right
         .tab
         .clone()
-        .or_else(|| kagan.default_right_tab(cx))?;
+        .or_else(|| default_right_tab(kagan, cx))?;
     if want.available(kagan, cx) {
         Some(want)
     } else {
-        kagan.default_right_tab(cx)
+        default_right_tab(kagan, cx)
     }
 }
 
@@ -216,9 +215,9 @@ fn close_browser_tab(this: &mut Kagan, window: &mut Window, cx: &mut Context<Kag
     let shown = this.shown_thread(cx);
     this.browser.close(shown.as_ref(), window, cx);
     if this.right.tab == Some(Tab::Browser) {
-        this.right.tab = this.default_right_tab(cx);
+        this.right.tab = default_right_tab(this, cx);
     }
-    this.focus_right_tab(window, cx);
+    focus_right_tab(this, window, cx);
     cx.notify();
 }
 
@@ -235,7 +234,7 @@ fn close_terminal_tab(this: &mut Kagan, number: u32, cx: &mut Context<Kagan>) {
         |this, result, window, cx| {
             if result.is_ok() {
                 this.sync_tabs(window, cx);
-                this.focus_right_tab(window, cx);
+                focus_right_tab(this, window, cx);
             }
         },
     );

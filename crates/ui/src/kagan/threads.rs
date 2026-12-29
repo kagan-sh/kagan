@@ -157,7 +157,11 @@ impl Kagan {
                 self.chats.push(OpenChat {
                     id: id.clone(),
                     view: view.clone(),
-                    _requests: cx.subscribe_in(&view, window, Self::heard_chat),
+                    _requests: cx.subscribe_in(
+                        &view,
+                        window,
+                        crate::kagan::chat::center::heard_chat,
+                    ),
                 });
                 while self.chats.len() > MAX_CACHED_CHATS {
                     self.chats.remove(0);
@@ -515,7 +519,9 @@ impl Kagan {
                 self.dismiss_thread_menus(cx);
                 self.set_thread_parent(id, None, cx);
             }
-            ThreadPick::NewAutomation => self.new_automation_from_thread(id, window, cx),
+            ThreadPick::NewAutomation => {
+                crate::kagan::automations::new_automation_from_thread(self, id, window, cx);
+            }
             ThreadPick::SaveDiagnostics => self.save_diagnostics(&SaveDiagnostics, window, cx),
         }
     }

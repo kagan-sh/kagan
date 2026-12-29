@@ -14,73 +14,75 @@ use kg_kit::component::menu::PopupMenuItem;
 use kg_kit::component::{ActiveTheme as _, h_flex};
 use kg_kit::icons::IconName;
 
-impl Kagan {
-    pub(super) fn review_actions(&self, review: &Review, cx: &mut Context<Self>) -> AnyElement {
-        let viewed = self.is_viewed(&review.path, cx);
-        let focus = &review.focus;
-        h_flex()
-            .flex_none()
-            .items_center()
-            .gap_sm(cx)
-            .child(control(
-                "review-viewed",
-                Facts {
-                    selected: Some(viewed),
-                    ..Facts::button("Viewed")
-                },
-                Checkbox::new("checkbox-review-viewed")
-                    .label("Viewed")
-                    .checked(viewed)
-                    .disabled(self.changes.viewed_checking.is_none())
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.toggle_viewed(cx);
-                        this.focus_review(window, cx);
-                    })),
-            ))
-            .child(preview_button(cx))
-            .child(div().w_px().h(px(fixed::RULE_HEIGHT)).bg(cx.theme().border))
-            .child(
-                h_flex()
-                    .child(tool(
-                        "review-prev-file",
-                        IconName::ChevronLeft,
-                        "Previous file",
-                        focus,
-                        PrevFile,
-                        cx,
-                    ))
-                    .child(tool(
-                        "review-next-file",
-                        IconName::ChevronRight,
-                        "Next file",
-                        focus,
-                        NextFile,
-                        cx,
-                    )),
-            )
-            .child(
-                h_flex()
-                    .child(tool(
-                        "review-previous",
-                        IconName::ChevronUp,
-                        "Previous change",
-                        focus,
-                        PrevChange,
-                        cx,
-                    ))
-                    .child(tool(
-                        "review-next",
-                        IconName::ChevronDown,
-                        "Next change",
-                        focus,
-                        NextChange,
-                        cx,
-                    )),
-            )
-            .children((!self.review_narrow()).then(|| split_control(self, focus, cx)))
-            .child(more_menu(self, review, cx))
-            .into_any_element()
-    }
+pub(super) fn review_actions(
+    kagan: &Kagan,
+    review: &Review,
+    cx: &mut Context<Kagan>,
+) -> AnyElement {
+    let viewed = kagan.is_viewed(&review.path, cx);
+    let focus = &review.focus;
+    h_flex()
+        .flex_none()
+        .items_center()
+        .gap_sm(cx)
+        .child(control(
+            "review-viewed",
+            Facts {
+                selected: Some(viewed),
+                ..Facts::button("Viewed")
+            },
+            Checkbox::new("checkbox-review-viewed")
+                .label("Viewed")
+                .checked(viewed)
+                .disabled(kagan.changes.viewed_checking.is_none())
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.toggle_viewed(cx);
+                    this.focus_review(window, cx);
+                })),
+        ))
+        .child(preview_button(cx))
+        .child(div().w_px().h(px(fixed::RULE_HEIGHT)).bg(cx.theme().border))
+        .child(
+            h_flex()
+                .child(tool(
+                    "review-prev-file",
+                    IconName::ChevronLeft,
+                    "Previous file",
+                    focus,
+                    PrevFile,
+                    cx,
+                ))
+                .child(tool(
+                    "review-next-file",
+                    IconName::ChevronRight,
+                    "Next file",
+                    focus,
+                    NextFile,
+                    cx,
+                )),
+        )
+        .child(
+            h_flex()
+                .child(tool(
+                    "review-previous",
+                    IconName::ChevronUp,
+                    "Previous change",
+                    focus,
+                    PrevChange,
+                    cx,
+                ))
+                .child(tool(
+                    "review-next",
+                    IconName::ChevronDown,
+                    "Next change",
+                    focus,
+                    NextChange,
+                    cx,
+                )),
+        )
+        .children((!kagan.review_narrow()).then(|| split_control(kagan, focus, cx)))
+        .child(more_menu(kagan, review, cx))
+        .into_any_element()
 }
 
 // The file bar's one `…`: Find, wrap lines and the file list, which a narrow window reaches as a

@@ -625,90 +625,90 @@ impl Render for Page {
     }
 }
 
-impl Kagan {
-    pub(in crate::kagan) fn open_automations(
-        &mut self,
-        seed: Option<Seed>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if !matches!(self.screen.current(), Center::Automations { .. }) {
-            self.screen.remember_center(window, cx);
-        }
-        self.cancel_build_start();
-        self.dismiss_thread_menus(cx);
-        self.close_rename();
-        let page = cx.new(|cx| Page::new(seed, window, cx));
-        let frame = self.frame.clone();
-        page.update(cx, |page, _| page.frame = frame);
-        let leave = cx.subscribe_in(
-            &page,
-            window,
-            |this, _, _: &gpui::DismissEvent, window, cx| {
-                this.leave_automations(window, cx);
-            },
-        );
-        let focus = page.read(cx).focus(cx);
-        self.open_center(
-            Center::Automations {
-                page,
-                _leave: leave,
-            },
-            window,
-            cx,
-        );
-        window.focus(&focus, cx);
-        cx.notify();
+pub(in crate::kagan) fn open_automations(
+    kagan: &mut Kagan,
+    seed: Option<Seed>,
+    window: &mut Window,
+    cx: &mut Context<Kagan>,
+) {
+    if !matches!(kagan.screen.current(), Center::Automations { .. }) {
+        kagan.screen.remember_center(window, cx);
     }
+    kagan.cancel_build_start();
+    kagan.dismiss_thread_menus(cx);
+    kagan.close_rename();
+    let page = cx.new(|cx| Page::new(seed, window, cx));
+    let frame = kagan.frame.clone();
+    page.update(cx, |page, _| page.frame = frame);
+    let leave = cx.subscribe_in(
+        &page,
+        window,
+        |this, _, _: &gpui::DismissEvent, window, cx| {
+            leave_automations(this, window, cx);
+        },
+    );
+    let focus = page.read(cx).focus(cx);
+    kagan.open_center(
+        Center::Automations {
+            page,
+            _leave: leave,
+        },
+        window,
+        cx,
+    );
+    window.focus(&focus, cx);
+    cx.notify();
+}
 
-    pub(super) fn new_automation_from_thread(
-        &mut self,
-        id: &kg_domain::ThreadId,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(thread) = self.record(id, cx) else {
-            return;
-        };
-        self.open_automations(
-            Some(Seed {
-                project: Some(thread.project_id.clone()),
-                name: thread.title.clone(),
-                program: Some(thread.provider.clone()),
-                link: thread.link,
-                environment: thread.environment_id,
-            }),
-            window,
-            cx,
-        );
-    }
+pub(super) fn new_automation_from_thread(
+    kagan: &mut Kagan,
+    id: &kg_domain::ThreadId,
+    window: &mut Window,
+    cx: &mut Context<Kagan>,
+) {
+    let Some(thread) = kagan.record(id, cx) else {
+        return;
+    };
+    open_automations(
+        kagan,
+        Some(Seed {
+            project: Some(thread.project_id.clone()),
+            name: thread.title.clone(),
+            program: Some(thread.provider.clone()),
+            link: thread.link,
+            environment: thread.environment_id,
+        }),
+        window,
+        cx,
+    );
+}
 
-    pub(super) fn show_automations(
-        &mut self,
-        project: Option<ProjectId>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.open_automations(
-            project.map(|project| Seed {
-                project: Some(project),
-                name: String::new(),
-                program: None,
-                link: Link::Acp,
-                environment: None,
-            }),
-            window,
-            cx,
-        );
-    }
+pub(super) fn show_automations(
+    kagan: &mut Kagan,
+    project: Option<ProjectId>,
+    window: &mut Window,
+    cx: &mut Context<Kagan>,
+) {
+    open_automations(
+        kagan,
+        project.map(|project| Seed {
+            project: Some(project),
+            name: String::new(),
+            program: None,
+            link: Link::Acp,
+            environment: None,
+        }),
+        window,
+        cx,
+    );
+}
 
-    pub(in crate::kagan) fn leave_automations(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.close_center(cx);
-        self.return_focus(FocusReturn::Center, window, cx);
-        cx.notify();
-    }
+pub(in crate::kagan) fn leave_automations(
+    kagan: &mut Kagan,
+    window: &mut Window,
+    cx: &mut Context<Kagan>,
+) {
+    kagan.close_center(cx);
+    kagan.return_focus(FocusReturn::Center, window, cx);
+    cx.notify();
 }

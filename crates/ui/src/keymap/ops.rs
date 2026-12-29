@@ -173,6 +173,10 @@ async fn import(handle: &WorkspaceHandle, file: Option<PathBuf>, force: bool) ->
     Ok(OpResult::Warnings(diff))
 }
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "desktop client-local keymap import reads the chosen JSON file"
+)]
 async fn read_import(path: &Path, runtime: &Runtime) -> Result<String> {
     let path = path.to_owned();
     runtime

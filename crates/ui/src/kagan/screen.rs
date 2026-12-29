@@ -302,7 +302,7 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.supersede_surface();
+        crate::kagan::surface::ops::supersede_surface(self);
         // The plugin ask belongs to the start screen and goes with it, so no other door reopens it.
         if !matches!(&center, Center::Work(Shown::Start(_))) {
             self.start.clear_ask();
@@ -310,14 +310,15 @@ impl Kagan {
         if self.in_settings() && !matches!(center, Center::Settings) {
             self.hold_resizes(cx);
             self.screen.close();
-            self.sync_to(
+            crate::kagan::layout::panels::sync_to(
+                self,
                 Panes {
                     left: self.layout.left_open,
                     right: self.right.open,
                 },
                 cx,
             );
-            self.restore_widths(self.panes, window, cx);
+            crate::kagan::layout::panels::restore_widths(self, self.panes, window, cx);
         }
         if matches!(center, Center::Review(_) | Center::Settings) {
             self.dismiss_overlay(Side::Right, window, cx);
@@ -359,7 +360,7 @@ impl Kagan {
             self.dismiss_overlay(Side::Right, window, cx);
         }
         self.hide_browser(cx);
-        self.sync_panels(cx);
+        crate::kagan::layout::panels::sync_panels(self, cx);
         self.read_shown(cx);
     }
 

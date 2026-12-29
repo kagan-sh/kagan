@@ -118,11 +118,11 @@ impl Kagan {
     /// Takes the right panel out of the layout, the step a closed sidebar takes, without a frame.
     pub(crate) fn close_right_panel_for_test(&mut self, cx: &mut Context<Self>) {
         let left = self.panes.left;
-        self.sync_to(layout::Panes { left, right: false }, cx);
+        crate::kagan::layout::panels::sync_to(self, layout::Panes { left, right: false }, cx);
     }
 
     pub(crate) fn select_changes_tab_for_test(&mut self, cx: &mut Context<Self>) {
-        self.select_right_tab(right::Tab::Changes, cx);
+        crate::kagan::right::tab::select_right_tab(self, right::Tab::Changes, cx);
     }
 
     pub(crate) fn open_settings_for_test(&mut self, window: &mut Window, cx: &mut Context<Self>) {

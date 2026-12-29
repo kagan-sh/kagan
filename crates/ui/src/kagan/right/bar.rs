@@ -250,7 +250,7 @@ fn tab_room(pane: f32, buttons: &[f32], gap: f32, sides: f32) -> f32 {
 }
 
 fn room(kagan: &Kagan, cx: &App, door: bool, overflow: bool, full: bool) -> f32 {
-    let pane = kagan.right_pane_width(cx);
+    let pane = super::right_pane_width(kagan, cx);
     let mut buttons = [0.; 3];
     let mut count = 0;
     if overflow {
@@ -344,7 +344,7 @@ fn built_in_tab(
         header,
         label,
         active,
-        move |this, _, cx| this.select_right_tab(select.clone(), cx),
+        move |this, _, cx| crate::kagan::right::tab::select_right_tab(this, select.clone(), cx),
         None,
         Some(focus),
         cx,
@@ -383,7 +383,7 @@ fn plugin_tab(
         format!("right-tab-{}", slot.id),
         slot.title.clone(),
         selected == Some(&select),
-        move |this, _, cx| this.select_right_tab(select.clone(), cx),
+        move |this, _, cx| crate::kagan::right::tab::select_right_tab(this, select.clone(), cx),
         Some(close),
         Some(focus),
         cx,

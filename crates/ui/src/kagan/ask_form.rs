@@ -55,95 +55,92 @@ pub(super) fn global(cx: &App) -> Entity<Asks> {
     cx.global::<AsksGlobal>().0.clone()
 }
 
-impl Kagan {
-    pub(super) fn sync_ask_drafts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let live: BTreeMap<PendingInteractionId, (Vec<AskField>, bool)> = self
+pub(super) fn sync_ask_drafts(kagan: &mut Kagan, window: &mut Window, cx: &mut Context<Kagan>) {
+    let live: BTreeMap<PendingInteractionId, (Vec<AskField>, bool)> = kagan
+        .questions
+        .read(cx)
+        .questions
+        .iter()
+        .filter_map(|asked| {
+            asked
+                .fields
+                .as_ref()
+                .map(|fields| (asked.id.clone(), (fields.clone(), asked.other)))
+        })
+        .collect();
+    let shown_ask = terminal_thread(kagan, cx).and_then(|id| {
+        kagan
             .questions
             .read(cx)
             .questions
             .iter()
-            .filter_map(|asked| {
-                asked
-                    .fields
-                    .as_ref()
-                    .map(|fields| (asked.id.clone(), (fields.clone(), asked.other)))
-            })
-            .collect();
-        let shown_ask = self.terminal_thread(cx).and_then(|id| {
-            self.questions
-                .read(cx)
-                .questions
-                .iter()
-                .find(|asked| asked.thread_id == id && asked.fields.is_some())
-                .map(|asked| asked.id.clone())
-        });
-        let open = self.docked_ask(cx).map(|asked| asked.id.0.clone());
-        let thread = self.terminal_thread(cx);
-        let terminal = matches!(self.screen.current(), Center::Work(Shown::Thread(_)));
-        let asks = global(cx);
-        let was = asks.read(cx).shown.clone();
-        let had_card = asks.read(cx).card.is_some();
-        asks.update(cx, |asks, cx| {
-            asks.drafts.retain(|id, _| live.contains_key(id));
-            asks.collapsed.retain(|id| live.contains_key(id));
-            for (id, (fields, other)) in live {
-                let draft = asks
-                    .drafts
-                    .entry(id)
-                    .or_insert_with(|| Draft::new(&fields, other, window, cx));
-                if other && draft.other.is_none() {
-                    draft.other = Some(other_input(window, cx));
+            .find(|asked| asked.thread_id == id && asked.fields.is_some())
+            .map(|asked| asked.id.clone())
+    });
+    let open = docked_ask(kagan, cx).map(|asked| asked.id.0.clone());
+    let thread = terminal_thread(kagan, cx);
+    let terminal = matches!(kagan.screen.current(), Center::Work(Shown::Thread(_)));
+    let asks = global(cx);
+    let was = asks.read(cx).shown.clone();
+    let had_card = asks.read(cx).card.is_some();
+    asks.update(cx, |asks, cx| {
+        asks.drafts.retain(|id, _| live.contains_key(id));
+        asks.collapsed.retain(|id| live.contains_key(id));
+        for (id, (fields, other)) in live {
+            let draft = asks
+                .drafts
+                .entry(id)
+                .or_insert_with(|| Draft::new(&fields, other, window, cx));
+            if other && draft.other.is_none() {
+                draft.other = Some(other_input(window, cx));
+            }
+        }
+        asks.shown = shown_ask;
+        match open {
+            Some(id) => {
+                if asks.card.is_none() {
+                    let focus =
+                        crate::design::tab_stop(window, cx, ElementId::Name(body_id(&id).into()));
+                    asks.card = Some(focus.clone());
+                    cx.defer_in(window, move |_, window, cx| {
+                        window.focus(&focus, cx);
+                    });
                 }
             }
-            asks.shown = shown_ask;
-            match open {
-                Some(id) => {
-                    if asks.card.is_none() {
-                        let focus = crate::design::tab_stop(
-                            window,
-                            cx,
-                            ElementId::Name(body_id(&id).into()),
-                        );
-                        asks.card = Some(focus.clone());
-                        cx.defer_in(window, move |_, window, cx| {
-                            window.focus(&focus, cx);
-                        });
-                    }
-                }
-                None => asks.card = None,
-            }
-        });
-        if thread.is_none() {
-            return;
+            None => asks.card = None,
         }
-        let closed = global(cx).read(cx).shown.is_none();
-        let card_closed = had_card && global(cx).read(cx).card.is_none();
-        if (terminal && was.is_some() && closed) || card_closed {
-            self.focus_work(window, cx);
-        }
+    });
+    if thread.is_none() {
+        return;
     }
-
-    pub(super) fn docked_ask<'a>(&'a self, cx: &'a App) -> Option<&'a PendingInteraction> {
-        if !self.center_drawn() {
-            return None;
-        }
-        let Center::Work(Shown::Chat(view)) = self.screen.current() else {
-            return None;
-        };
-        let shown = view.read(cx).thread().clone();
-        self.questions
-            .read(cx)
-            .questions
-            .iter()
-            .find(|asked| asked.thread_id == shown && asked.fields.is_some())
+    let closed = global(cx).read(cx).shown.is_none();
+    let card_closed = had_card && global(cx).read(cx).card.is_none();
+    if (terminal && was.is_some() && closed) || card_closed {
+        kagan.focus_work(window, cx);
     }
+}
 
-    pub(super) fn terminal_thread(&self, cx: &App) -> Option<kg_domain::ThreadId> {
-        match self.screen.current() {
-            Center::Work(Shown::Thread(view)) => Some(view.read(cx).thread().clone()),
-            Center::Work(Shown::Chat(view)) => Some(view.read(cx).thread().clone()),
-            _ => None,
-        }
+pub(super) fn docked_ask<'a>(kagan: &'a Kagan, cx: &'a App) -> Option<&'a PendingInteraction> {
+    if !kagan.center_drawn() {
+        return None;
+    }
+    let Center::Work(Shown::Chat(view)) = kagan.screen.current() else {
+        return None;
+    };
+    let shown = view.read(cx).thread().clone();
+    kagan
+        .questions
+        .read(cx)
+        .questions
+        .iter()
+        .find(|asked| asked.thread_id == shown && asked.fields.is_some())
+}
+
+pub(super) fn terminal_thread(kagan: &Kagan, cx: &App) -> Option<kg_domain::ThreadId> {
+    match kagan.screen.current() {
+        Center::Work(Shown::Thread(view)) => Some(view.read(cx).thread().clone()),
+        Center::Work(Shown::Chat(view)) => Some(view.read(cx).thread().clone()),
+        _ => None,
     }
 }
 

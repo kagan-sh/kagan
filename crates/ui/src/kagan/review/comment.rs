@@ -169,7 +169,7 @@ impl Kagan {
             return;
         }
         let text = clean(&format_notes(&notes));
-        self.leave_review(window, cx);
+        super::state::leave_review(self, window, cx);
         // A chat has no terminal for the comments: they land in its box, ready for the person to
         // send. A terminal takes the paste itself, once it is drawn at its new size.
         let sent = match self.screen.shown().clone() {

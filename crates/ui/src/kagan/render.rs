@@ -129,7 +129,7 @@ impl Kagan {
         if let Some(note) = note {
             _ = note.update(cx, ChatView::say_copied);
         }
-        self.said_copied(cx);
+        crate::kagan::chat::actions::said_copied(self, cx);
     }
 }
 
@@ -151,7 +151,7 @@ impl Render for Kagan {
         crate::web_page::set_covered(window.window_handle().window_id(), covered, cx);
         #[cfg(not(feature = "desktop"))]
         let _ = covered;
-        self.sync_ask_drafts(window, cx);
+        crate::kagan::ask_form::sync_ask_drafts(self, window, cx);
         self.sync_window_title(window, cx);
         let main = self.center_body(window, cx);
         self.focus_card_on_paint(window, cx);
@@ -206,15 +206,19 @@ impl Render for Kagan {
             .on_action(|_: &super::WhatsNew, window, cx| {
                 super::update::whats_new_action(window, cx);
             })
-            .on_action(cx.listener(Self::bigger))
-            .on_action(cx.listener(Self::smaller))
-            .on_action(cx.listener(Self::actual_size))
+            .on_action(cx.listener(crate::kagan::font::bigger))
+            .on_action(cx.listener(crate::kagan::font::smaller))
+            .on_action(cx.listener(crate::kagan::font::actual_size))
             .on_action(cx.listener(|_, _: &NewTheme, window, cx| {
                 let id = crate::theme::copy_id(cx);
-                Self::open_answer(Op::Theme(ThemeOp::New { id, from: None }), window, cx);
+                crate::kagan::files::open_answer(
+                    Op::Theme(ThemeOp::New { id, from: None }),
+                    window,
+                    cx,
+                );
             }))
             .on_action(cx.listener(|_, _: &OpenThemes, window, cx| {
-                Self::open_answer(Op::Theme(ThemeOp::Folder), window, cx);
+                crate::kagan::files::open_answer(Op::Theme(ThemeOp::Folder), window, cx);
             }))
             .on_action(cx.listener(|this, _: &DismissRightOverlay, window, cx| {
                 this.dismiss_overlay(Side::Right, window, cx);
@@ -249,14 +253,14 @@ impl Render for Kagan {
             .on_action(cx.listener(Self::delete_saved_program))
             .on_action(cx.listener(Self::save_saved_program))
             .on_action(cx.listener(Self::open_thread_actions))
-            .on_action(cx.listener(Self::open_move_menu))
+            .on_action(cx.listener(crate::kagan::shown::open_move_menu))
             .on_action(cx.listener(Self::begin_rename))
             .on_action(cx.listener(Self::copy_shown_thread_id))
             .on_action(cx.listener(Self::close_settings))
             .on_action(cx.listener(Self::escape_settings))
             .on_action(cx.listener(settings::next_control))
             .on_action(cx.listener(settings::previous_control))
-            .on_action(cx.listener(Self::close_page))
+            .on_action(cx.listener(crate::kagan::surface::ops::close_page))
             .on_action(commands::open_list)
             .on_action(commands::open_sheet)
             .on_action(commands::search_threads)
@@ -328,7 +332,7 @@ impl Kagan {
             self.focus_panel_on_paint = Some(());
             return;
         }
-        self.focus_right_panel(window, cx);
+        crate::kagan::right::tab::focus_right_panel(self, window, cx);
     }
 
     pub(super) fn columns(

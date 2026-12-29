@@ -436,7 +436,7 @@ impl Kagan {
                 .or_insert_with(|| cx.focus_handle().tab_stop(true));
         }
         self.changes.sections = sections;
-        self.sync_review_after_changes(cx);
+        crate::kagan::review::state::sync_review_after_changes(self, cx);
         self.refresh_review(cx);
         self.validate_viewed(cx);
         true

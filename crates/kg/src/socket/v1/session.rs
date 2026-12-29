@@ -23,8 +23,8 @@ mod writer;
 
 use dirty::DirtyScreens;
 
-const OUTBOUND: usize = 32;
-const MAX_IN_FLIGHT: usize = 32;
+const OUTBOUND: usize = 256;
+const MAX_IN_FLIGHT: usize = 128;
 
 #[derive(Default)]
 pub(super) struct Topics {

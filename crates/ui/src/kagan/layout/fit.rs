@@ -57,7 +57,7 @@ impl Kagan {
             return;
         }
         self.layout = next;
-        self.supersede_surface();
+        crate::kagan::surface::ops::supersede_surface(self);
         super::presets::set_compact_rows(next.preset.compact_rows, cx);
         self.right.default_open = next.preset.right_default_open;
         if next.preset.right_default_open != was.preset.right_default_open {
@@ -91,12 +91,12 @@ impl Kagan {
         cx: &mut Context<Self>,
     ) {
         let before = self.panes;
-        self.sync_panels(cx);
+        super::panels::sync_panels(self, cx);
         let kept = Panes {
             left: before.left && self.panes.left,
             right: before.right && self.panes.right,
         };
-        self.restore_widths(kept, window, cx);
+        super::panels::restore_widths(self, kept, window, cx);
     }
 
     // The drawer's own width: the width the person gave it, no wider than the room that leaves
@@ -195,7 +195,7 @@ impl Kagan {
             return;
         }
         self.right.open = open;
-        self.sync_panels(cx);
+        super::panels::sync_panels(self, cx);
     }
 
     // Call only after the painted frame has kept the left sidebar's open state.
@@ -220,12 +220,12 @@ impl Kagan {
         if self.desired_panes(cx) != self.panes {
             let list_held = self.sidebar.read(cx).holds_focus(window, cx);
             cx.defer_in(window, move |this, window, cx| {
-                this.sync_panels(cx);
+                super::panels::sync_panels(this, cx);
                 if list_held && !this.panes.left {
                     this.focus_after_list_hidden(window, cx);
                 }
                 cx.defer_in(window, |this, window, cx| {
-                    this.restore_widths(this.panes, window, cx);
+                    super::panels::restore_widths(this, this.panes, window, cx);
                 });
             });
             return;
@@ -233,7 +233,7 @@ impl Kagan {
         if changed {
             let panes = self.panes;
             cx.defer_in(window, move |this, window, cx| {
-                this.restore_widths(panes, window, cx);
+                super::panels::restore_widths(this, panes, window, cx);
             });
             return;
         }

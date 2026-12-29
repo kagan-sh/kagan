@@ -151,74 +151,69 @@ pub(super) fn render(
         )
 }
 
-impl Kagan {
-    pub(in crate::kagan) fn right_pane_width(&self, cx: &App) -> f32 {
-        if self.full_screen() {
-            f32::from(self.viewport) - crate::design::geometry::shell::RAIL_WIDTH
-        } else if self.screen.drawn(Side::Right) && !self.panes.right {
-            crate::design::geometry::shell::RIGHT_DEFAULT_WIDTH
-        } else {
-            self.drawer_width(cx)
-        }
+pub(in crate::kagan) fn right_pane_width(kagan: &Kagan, cx: &App) -> f32 {
+    if kagan.full_screen() {
+        f32::from(kagan.viewport) - crate::design::geometry::shell::RAIL_WIDTH
+    } else if kagan.screen.drawn(Side::Right) && !kagan.panes.right {
+        crate::design::geometry::shell::RIGHT_DEFAULT_WIDTH
+    } else {
+        kagan.drawer_width(cx)
     }
+}
 
-    // Parks the panel of the thread being left and brings back the one belonging to the thread
-    // now shown, mounting its plugin tabs again for that thread. The host names the next thread
-    // after the leaving views are gone and before the next ones mount, so a view that reads
-    // `context()` once in `init` reads its own thread.
-    pub(in crate::kagan) fn switch_panel(
-        &mut self,
-        thread: Option<ThreadId>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.right.thread == thread {
-            return;
-        }
-        let leaving = std::mem::replace(&mut self.right.thread, thread);
-        let panel = Panel {
-            open: self.right.open,
-            tab: self.right.tab.clone(),
-            tabs: self
-                .right
-                .slots
-                .iter()
-                .map(|slot| OpenPanel {
-                    plugin: slot.plugin.clone(),
-                    contribution: slot.contribution.clone(),
-                    details: slot.details,
-                })
-                .collect(),
-            worktrees: std::mem::take(&mut self.right.worktrees),
-        };
-        self.right.parked.insert(leaving, panel);
-        let next = self
-            .right
-            .parked
-            .remove(&self.right.thread)
-            .unwrap_or_else(|| Panel {
-                open: self.right.default_open,
-                ..Panel::default()
-            });
-        self.right.open = next.open;
-        self.right.tab = next.tab;
-        self.right.worktrees = next.worktrees;
-        self.right.slots = Vec::new();
-        self.tell_host(window, cx);
-        self.right.slots = next
-            .tabs
-            .into_iter()
-            .filter_map(|open| {
-                let declared = crate::kagan::surface::slot::find_declared(
-                    &open.plugin,
-                    &open.contribution,
-                    cx,
-                )?;
-                Some(surface::mount(&declared, open.details, window, cx, None))
-            })
-            .collect();
-        self.sync_panels(cx);
+// Parks the panel of the thread being left and brings back the one belonging to the thread
+// now shown, mounting its plugin tabs again for that thread. The host names the next thread
+// after the leaving views are gone and before the next ones mount, so a view that reads
+// `context()` once in `init` reads its own thread.
+pub(in crate::kagan) fn switch_panel(
+    kagan: &mut Kagan,
+    thread: Option<ThreadId>,
+    window: &mut Window,
+    cx: &mut Context<Kagan>,
+) {
+    if kagan.right.thread == thread {
+        return;
     }
+    let leaving = std::mem::replace(&mut kagan.right.thread, thread);
+    let panel = Panel {
+        open: kagan.right.open,
+        tab: kagan.right.tab.clone(),
+        tabs: kagan
+            .right
+            .slots
+            .iter()
+            .map(|slot| OpenPanel {
+                plugin: slot.plugin.clone(),
+                contribution: slot.contribution.clone(),
+                details: slot.details,
+            })
+            .collect(),
+        worktrees: std::mem::take(&mut kagan.right.worktrees),
+    };
+    kagan.right.parked.insert(leaving, panel);
+    let next = kagan
+        .right
+        .parked
+        .remove(&kagan.right.thread)
+        .unwrap_or_else(|| Panel {
+            open: kagan.right.default_open,
+            ..Panel::default()
+        });
+    kagan.right.open = next.open;
+    kagan.right.tab = next.tab;
+    kagan.right.worktrees = next.worktrees;
+    kagan.right.slots = Vec::new();
+    kagan.tell_host(window, cx);
+    kagan.right.slots = next
+        .tabs
+        .into_iter()
+        .filter_map(|open| {
+            let declared =
+                crate::kagan::surface::slot::find_declared(&open.plugin, &open.contribution, cx)?;
+            Some(surface::mount(&declared, open.details, window, cx, None))
+        })
+        .collect();
+    super::layout::panels::sync_panels(kagan, cx);
 }
 
 mod actions;

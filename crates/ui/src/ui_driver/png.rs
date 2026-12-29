@@ -1,12 +1,12 @@
-#![expect(
-    clippy::disallowed_methods,
-    reason = "temporary W0-B allowlist: UI filesystem and process call sites are cleaned up in W5"
-)]
 use kg_domain::OpError;
 use std::path::Path;
 
 // The image is staged beside the destination and renamed over it only once it is written, as the
 // window capture does, so an older file is never reported as the new capture.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "desktop client-local PNG capture writes the screenshot file"
+)]
 pub(crate) fn write_png(image: &image::RgbaImage, path: &Path) -> Result<(), OpError> {
     use std::time::{SystemTime, UNIX_EPOCH};
 

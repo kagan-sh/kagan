@@ -28,7 +28,7 @@ impl Kagan {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        self.sync_ask_drafts(window, cx);
+        crate::kagan::ask_form::sync_ask_drafts(self, window, cx);
         let weak = cx.weak_entity();
         let approvals: Vec<Approval> = crate::HostClient::global(cx).approvals(cx);
         let mut cards: Vec<AnyElement> = Vec::new();
@@ -284,7 +284,11 @@ impl Kagan {
             .retain(|id| person.contains(id) || in_place.contains(id));
         if self.screen.review().is_none() && !self.in_settings() {
             if !fresh.is_empty() {
-                self.select_right_tab(crate::kagan::right::Tab::Questions, cx);
+                crate::kagan::right::tab::select_right_tab(
+                    self,
+                    crate::kagan::right::Tab::Questions,
+                    cx,
+                );
             }
             let mut focused: BTreeSet<ThreadId> = BTreeSet::new();
             for id in &fresh {
@@ -323,7 +327,11 @@ impl Kagan {
             person.iter().any(|id| !self.announced.contains(id)) && !self.desired_panes(cx).right;
         self.announced.extend(person);
         if opening {
-            self.select_right_tab(crate::kagan::right::Tab::Questions, cx);
+            crate::kagan::right::tab::select_right_tab(
+                self,
+                crate::kagan::right::Tab::Questions,
+                cx,
+            );
             if !self.screen.drawn(Side::Right) {
                 let activation = if self.screen.take_page_question() {
                     Activation::Focus

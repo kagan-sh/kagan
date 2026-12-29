@@ -22,7 +22,9 @@ pub(super) fn setup_guide_group(cx: &mut Context<Kagan>) -> Group {
             "Setup guide",
             "Show the first steps again on the empty window.",
             design::Button::secondary("setup-guide-show", "Show setup guide")
-                .on_click(cx.listener(|this, _, _, cx| this.set_setup_guide(true, cx)))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    crate::kagan::setup_guide::set_setup_guide(this, true, cx);
+                }))
                 .into_any_element(),
         )],
     )
