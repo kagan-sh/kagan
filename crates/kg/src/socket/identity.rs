@@ -1,6 +1,8 @@
 use std::{fs, io, path::Path};
 
-use kg_protocol::{DeviceId, Domain, HostId, SigningKeypair, VerifyingPubkey};
+#[cfg(test)]
+use kg_protocol::DeviceId;
+use kg_protocol::{Domain, HostId, SigningKeypair, VerifyingPubkey};
 
 use super::host_token::{replace_private, secure_private_file};
 
@@ -51,6 +53,7 @@ impl DeviceIdentity {
         Ok(Self { keypair })
     }
 
+    #[cfg(test)]
     pub(crate) fn device_id(&self) -> DeviceId {
         self.keypair.verifying_key().device_id()
     }

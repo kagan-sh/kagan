@@ -73,12 +73,12 @@ pub(crate) fn app_config(
     let (endpoint, host_id) = if target.starts_with("kagan://pair?") {
         let uri = PairingUri::parse(target)
             .map_err(|error| OpError::Invalid(format!("invalid pairing uri: {error}")))?;
-        let _ = Client::pair_with_uri(&uri, alias, "kg-desktop")?;
-        let endpoint = uri
-            .endpoints
-            .first()
-            .ok_or_else(|| OpError::Invalid("the pairing uri has no network endpoint".into()))?;
-        (endpoint.clone(), uri.host_id)
+        let outcome = Client::pair_with_uri(&uri, alias, "kg-desktop")?;
+        let host_id = outcome
+            .host_id
+            .parse::<HostId>()
+            .map_err(|error| OpError::Invalid(format!("invalid host id: {error}")))?;
+        (outcome.endpoint, host_id)
     } else {
         let record = crate::socket::hosts::load_alias(&data_dir, target).map_err(|_| {
             OpError::Invalid(format!(

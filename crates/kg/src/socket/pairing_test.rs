@@ -175,6 +175,58 @@ fn confirm_pairs_a_device_and_revocation_survives_reload() {
 }
 
 #[test]
+fn pending_redeemed_device_confirms_by_device_id_or_auto_confirms() {
+    let dir = tempfile::tempdir().unwrap();
+    let id = Arc::new(HostIdentity::load_or_create(dir.path()).unwrap());
+    let mut store = HostTrustStore::load_or_create(dir.path(), id).unwrap();
+    let now = Instant::now();
+    let challenge = store.start_pairing("phone", now).unwrap();
+    let key = SigningKeypair::from_seed([8; 32]);
+    let device_id = key.verifying_key().device_id();
+    let payload = redeem_payload(&[3; 32], &challenge.ticket, &device_id, "phone");
+    let signature = key.sign(Domain::PairRedeem, &payload);
+    let device = store
+        .redeem_pairing(
+            &challenge.ticket,
+            "phone",
+            &[3; 32],
+            key.verifying_key(),
+            &signature,
+            now,
+        )
+        .unwrap();
+    assert_eq!(device.id, device_id);
+    assert_eq!(device.scope, DeviceScope::Viewer);
+    assert!(store.verify_pubkey(&key.verifying_key()).is_none());
+    let (confirmed, token) = store.confirm_pairing(&device_id.to_string(), now).unwrap();
+    assert_eq!(confirmed.id, device_id);
+    assert_eq!(confirmed.scope, DeviceScope::Operator);
+    assert!(token.is_empty());
+    assert_eq!(store.verify_pubkey(&key.verifying_key()), Some(&confirmed));
+
+    let auto = store.start_pairing_with("auto", true, now).unwrap();
+    let auto_key = SigningKeypair::from_seed([9; 32]);
+    let auto_id = auto_key.verifying_key().device_id();
+    let payload = redeem_payload(&[4; 32], &auto.ticket, &auto_id, "auto");
+    let signature = auto_key.sign(Domain::PairRedeem, &payload);
+    let redeemed = store
+        .redeem_pairing(
+            &auto.ticket,
+            "auto",
+            &[4; 32],
+            auto_key.verifying_key(),
+            &signature,
+            now,
+        )
+        .unwrap();
+    assert_eq!(redeemed.scope, DeviceScope::Operator);
+    assert_eq!(
+        store.verify_pubkey(&auto_key.verifying_key()),
+        Some(&redeemed)
+    );
+}
+
+#[test]
 fn public_device_id_and_pubkey_are_not_tokens() {
     let dir = tempfile::tempdir().unwrap();
     let id = Arc::new(HostIdentity::load_or_create(dir.path()).unwrap());

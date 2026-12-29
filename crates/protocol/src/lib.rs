@@ -24,7 +24,8 @@ mod v2;
 
 pub use compact::{CompactGrid, CompactRow, GridMeta, GridRowDiff, GridUpdate, StyledSpan};
 pub use crypto::{
-    CryptoError, DeviceId, DeviceScope, Domain, HostId, PairingUri, SigningKeypair, VerifyingPubkey,
+    CryptoError, DeviceId, DeviceScope, Domain, HostId, PairingUri, SigningKeypair,
+    VerifyingPubkey, redeem_payload,
 };
 pub use digest::{
     ApprovalDigests, ApprovalReceipt, approval_digests, detail_digest, fields_digest, prompt_digest,
@@ -160,6 +161,10 @@ pub enum ClientFrame {
     PairStart {
         id: u64,
         label: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        advertise: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        auto_confirm: bool,
     },
     PairConfirm {
         id: u64,

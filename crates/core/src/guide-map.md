@@ -57,7 +57,7 @@ preview: `kg preview show` prints one file with the same rules as the Preview ta
 diagnostics: `kg diagnostics export`.
 
 update: `kg update check` reads the GitHub release list now; `kg update status` prints the version, the install kind and what the last check found. Only a person installs, from the window.
-host: `kg host run`, `kg host install`, `kg host uninstall`, `kg host start`, `kg host stop`, `kg host status`, `kg host token`, `kg host pair`, `kg host devices`, `kg host revoke`.
+host: `kg host run`, `kg host install`, `kg host uninstall`, `kg host start`, `kg host stop`, `kg host status`, `kg host token`, `kg host pair`, `kg host confirm`, `kg host devices`, `kg host revoke`.
 
 Preferences and keys: `kg guide customize`.
 

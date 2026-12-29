@@ -7,7 +7,7 @@ use std::{
     },
 };
 
-use kg_domain::{Event, HostProjection, OpResult, PendingInteraction, ThreadId};
+use kg_domain::{Event, HostProjection, Op, OpResult, PendingInteraction, ThreadId, ThreadOp};
 use kg_protocol::{
     ClientFrame, FrameResult, GridSnapshot, HostEvent, HostFrame, HostId, NotificationEvent, Topic,
 };
@@ -15,6 +15,7 @@ use serde_json::Value;
 use tokio::{
     sync::{broadcast, mpsc, oneshot, watch},
     task::JoinHandle,
+    time::Instant,
 };
 
 use crate::{
@@ -22,6 +23,8 @@ use crate::{
     noise::{ConnEvent, ConnectionParts, StoredConfig, open_connection, reader_task, writer_task},
     state::ClientState,
 };
+
+pub(crate) const MAX_OUTBOX: usize = 64;
 
 #[derive(Clone, Copy)]
 pub(crate) struct SessionAuth {
@@ -158,14 +161,24 @@ pub(crate) enum Command {
         thread_id: ThreadId,
         terminal: Option<u32>,
     },
-    #[cfg(any(test, feature = "test"))]
+    UnsubscribeThread {
+        thread_id: ThreadId,
+    },
+    UnsubscribeTerminal {
+        thread_id: ThreadId,
+        terminal: Option<u32>,
+    },
     Reconnect,
+    Suspend,
+    Resume,
 }
 
 #[derive(Clone, Copy)]
 enum Failure {
     Disconnected,
     Closed,
+    Timeout,
+    QueueFull,
 }
 
 impl Failure {
@@ -173,6 +186,8 @@ impl Failure {
         match self {
             Self::Disconnected => ClientError::Disconnected,
             Self::Closed => ClientError::Closed,
+            Self::Timeout => ClientError::Timeout,
+            Self::QueueFull => ClientError::QueueFull,
         }
     }
 }
@@ -181,12 +196,15 @@ enum Outstanding {
     Op {
         reply: oneshot::Sender<Result<OpResult, ClientError>>,
         sent: bool,
+        replayable: bool,
+        deadline: Instant,
     },
     Grid {
         thread_id: ThreadId,
         terminal: Option<u32>,
         reply: Option<oneshot::Sender<Result<Option<GridSnapshot>, ClientError>>>,
         sent: bool,
+        deadline: Instant,
     },
 }
 
@@ -194,6 +212,19 @@ impl Outstanding {
     fn sent(&self) -> bool {
         match self {
             Self::Op { sent, .. } | Self::Grid { sent, .. } => *sent,
+        }
+    }
+
+    fn replayable(&self) -> bool {
+        match self {
+            Self::Op { replayable, .. } => *replayable,
+            Self::Grid { .. } => true,
+        }
+    }
+
+    fn deadline(&self) -> Instant {
+        match self {
+            Self::Op { deadline, .. } | Self::Grid { deadline, .. } => *deadline,
         }
     }
 
@@ -226,7 +257,7 @@ struct Connection {
 
 #[derive(Default)]
 struct Subscriptions {
-    threads: BTreeMap<ThreadId, u64>,
+    threads: BTreeMap<ThreadId, Option<u64>>,
     terminals: BTreeSet<(ThreadId, Option<u32>)>,
 }
 
@@ -236,14 +267,19 @@ struct Supervisor {
     subscriptions: Subscriptions,
     pending: BTreeMap<u64, Outstanding>,
     outbox: VecDeque<(u64, ClientFrame)>,
-    reconnect_at: Option<tokio::time::Instant>,
+    reconnect_at: Option<Instant>,
     reconnect_attempt: u32,
+    next_ping: Option<Instant>,
+    pending_ping: Option<(u64, Instant)>,
+    ping_seq: u64,
+    suspended: bool,
 }
 
 enum Wake {
     Shutdown,
     Command(Option<Command>),
     Connection(Option<ConnEvent>),
+    Timer,
     Reconnect,
 }
 
@@ -257,13 +293,21 @@ impl Supervisor {
             outbox: VecDeque::new(),
             reconnect_at: None,
             reconnect_attempt: 0,
+            next_ping: None,
+            pending_ping: None,
+            ping_seq: 0,
+            suspended: false,
         }
     }
 
     fn schedule_reconnect(&mut self) {
+        if self.suspended {
+            self.reconnect_at = None;
+            return;
+        }
         let delay = backoff_delay(self.inner.config.reconnect_delay, self.reconnect_attempt);
         self.reconnect_attempt = self.reconnect_attempt.saturating_add(1);
-        self.reconnect_at = Some(tokio::time::Instant::now() + delay);
+        self.reconnect_at = Some(Instant::now() + delay);
     }
 
     fn publish(&self, event: ClientEvent) {
@@ -283,29 +327,44 @@ impl Supervisor {
     }
 
     fn queue(&mut self, id: u64, frame: ClientFrame, pending: Outstanding) {
-        self.pending.insert(id, pending);
-        let sender = self
+        let replayable = pending.replayable();
+        if let Some(sender) = self
             .connection
             .as_ref()
-            .map(|connection| connection.writer.clone());
-        let mut unsent = Some(frame);
-        if let Some(sender) = sender
-            && let Some(frame) = unsent.take()
+            .map(|connection| connection.writer.clone())
         {
             match sender.send(frame) {
                 Ok(()) => {
+                    self.pending.insert(id, pending);
                     self.mark_sent(id);
                     return;
                 }
-                Err(error) => unsent = Some(error.0),
+                Err(error) => {
+                    self.drop_connection("connection closed".into(), true);
+                    if !replayable {
+                        pending.fail(Failure::Disconnected);
+                        return;
+                    }
+                    if self.outbox.len() >= MAX_OUTBOX {
+                        pending.fail(Failure::QueueFull);
+                        return;
+                    }
+                    self.outbox.push_back((id, error.0));
+                    self.pending.insert(id, pending);
+                    return;
+                }
             }
         }
-        if let Some(frame) = unsent {
-            self.outbox.push_back((id, frame));
+        if !replayable {
+            pending.fail(Failure::Disconnected);
+            return;
         }
-        if self.connection.is_some() {
-            self.drop_connection("connection closed".into());
+        if self.outbox.len() >= MAX_OUTBOX {
+            pending.fail(Failure::QueueFull);
+            return;
         }
+        self.outbox.push_back((id, frame));
+        self.pending.insert(id, pending);
     }
 
     async fn connect(&mut self, shutdown: &mut watch::Receiver<bool>) -> Result<(), ClientError> {
@@ -349,6 +408,8 @@ impl Supervisor {
         self.inner.connected.store(true, Ordering::Release);
         self.reconnect_at = None;
         self.reconnect_attempt = 0;
+        self.pending_ping = None;
+        self.next_ping = Some(Instant::now() + self.inner.config.ping_interval);
         let generation = self.inner.lock_state().host.generation;
         self.publish(ClientEvent::Connected {
             host_id: host_id.to_string(),
@@ -362,7 +423,8 @@ impl Supervisor {
         if let Some(sender) = sender {
             for frame in frames {
                 if sender.send(frame).is_err() {
-                    break;
+                    self.drop_connection("connection closed".into(), true);
+                    return;
                 }
             }
         }
@@ -388,40 +450,74 @@ impl Supervisor {
                 Ok(()) => self.mark_sent(id),
                 Err(error) => {
                     self.outbox.push_front((id, error.0));
-                    self.drop_connection("connection closed".into());
+                    self.drop_connection("connection closed".into(), true);
                     return;
                 }
             }
         }
     }
 
+    fn queue_request(
+        &mut self,
+        id: u64,
+        frame: ClientFrame,
+        reply: oneshot::Sender<Result<OpResult, ClientError>>,
+    ) {
+        let replayable = replayable_frame(&frame);
+        let deadline = Instant::now() + self.inner.config.request_timeout;
+        self.queue(
+            id,
+            frame,
+            Outstanding::Op {
+                reply,
+                sent: false,
+                replayable,
+                deadline,
+            },
+        );
+    }
+
+    fn queue_grid(
+        &mut self,
+        id: u64,
+        thread_id: ThreadId,
+        terminal: Option<u32>,
+        reply: oneshot::Sender<Result<Option<GridSnapshot>, ClientError>>,
+    ) {
+        let frame = ClientFrame::Grid {
+            id,
+            thread_id: thread_id.clone(),
+            terminal,
+        };
+        let deadline = Instant::now() + self.inner.config.request_timeout;
+        self.queue(
+            id,
+            frame,
+            Outstanding::Grid {
+                thread_id,
+                terminal,
+                reply: Some(reply),
+                sent: false,
+                deadline,
+            },
+        );
+    }
+
+    fn send_if_connected(&mut self, frame: ClientFrame) {
+        if self.connection.is_some() && !self.try_send(frame) {
+            self.drop_connection("connection closed".into(), true);
+        }
+    }
+
     fn handle_command(&mut self, command: Command) {
         match command {
-            Command::Request { id, frame, reply } => {
-                self.queue(id, *frame, Outstanding::Op { reply, sent: false });
-            }
+            Command::Request { id, frame, reply } => self.queue_request(id, *frame, reply),
             Command::GridRequest {
                 id,
                 thread_id,
                 terminal,
                 reply,
-            } => {
-                let frame = ClientFrame::Grid {
-                    id,
-                    thread_id: thread_id.clone(),
-                    terminal,
-                };
-                self.queue(
-                    id,
-                    frame,
-                    Outstanding::Grid {
-                        thread_id,
-                        terminal,
-                        reply: Some(reply),
-                        sent: false,
-                    },
-                );
-            }
+            } => self.queue_grid(id, thread_id, terminal, reply),
             Command::SubscribeThread {
                 thread_id,
                 since_seq,
@@ -430,19 +526,16 @@ impl Supervisor {
                     .subscriptions
                     .threads
                     .entry(thread_id.clone())
-                    .or_insert(0);
-                if let Some(seq) = since_seq
-                    && seq > *cursor
+                    .or_insert(since_seq);
+                if let (Some(existing), Some(seq)) = (cursor.as_mut(), since_seq)
+                    && seq > *existing
                 {
-                    *cursor = seq;
+                    *existing = seq;
                 }
-                let frame = ClientFrame::Subscribe {
+                self.send_if_connected(ClientFrame::Subscribe {
                     topics: vec![Topic::ThreadEvents { thread_id }],
                     since_seq,
-                };
-                if self.connection.is_some() && !self.try_send(frame) {
-                    self.drop_connection("connection closed".into());
-                }
+                });
             }
             Command::SubscribeTerminal {
                 thread_id,
@@ -451,43 +544,100 @@ impl Supervisor {
                 self.subscriptions
                     .terminals
                     .insert((thread_id.clone(), terminal));
-                let frame = ClientFrame::Subscribe {
+                self.send_if_connected(ClientFrame::Subscribe {
                     topics: vec![Topic::TerminalScreen { thread_id }],
                     since_seq: None,
-                };
-                if self.connection.is_some() && !self.try_send(frame) {
-                    self.drop_connection("connection closed".into());
+                });
+            }
+            Command::UnsubscribeThread { thread_id } => {
+                self.subscriptions.threads.remove(&thread_id);
+                self.send_if_connected(ClientFrame::Unsubscribe {
+                    topics: vec![Topic::ThreadEvents { thread_id }],
+                });
+            }
+            Command::UnsubscribeTerminal {
+                thread_id,
+                terminal,
+            } => {
+                self.subscriptions
+                    .terminals
+                    .remove(&(thread_id.clone(), terminal));
+                self.inner
+                    .lock_state()
+                    .grids
+                    .remove(&(thread_id.clone(), terminal));
+                let still_needed = self
+                    .subscriptions
+                    .terminals
+                    .iter()
+                    .any(|(subscribed, _)| subscribed == &thread_id);
+                if !still_needed {
+                    self.send_if_connected(ClientFrame::Unsubscribe {
+                        topics: vec![Topic::TerminalScreen { thread_id }],
+                    });
                 }
             }
-            #[cfg(any(test, feature = "test"))]
-            Command::Reconnect => self.drop_connection("reconnect requested".into()),
+            Command::Reconnect => {
+                self.suspended = false;
+                self.drop_connection("reconnect requested".into(), true);
+            }
+            Command::Suspend => {
+                self.suspended = true;
+                if self.connection.is_some() {
+                    self.drop_connection("suspended".into(), false);
+                } else {
+                    self.reconnect_at = None;
+                    self.outbox.clear();
+                    for (_, pending) in std::mem::take(&mut self.pending) {
+                        pending.fail(Failure::Disconnected);
+                    }
+                }
+            }
+            Command::Resume => {
+                self.suspended = false;
+                if self.connection.is_none() {
+                    self.reconnect_attempt = 0;
+                    self.reconnect_at = Some(Instant::now());
+                }
+            }
         }
     }
 
-    fn drop_connection(&mut self, reason: String) {
+    fn drop_connection(&mut self, reason: String, reconnect: bool) {
         if let Some(connection) = self.connection.take() {
             connection.reader.abort();
             connection.writer_task.abort();
         }
         self.inner.connected.store(false, Ordering::Release);
         *self.inner.lock_session() = None;
+        self.next_ping = None;
+        self.pending_ping = None;
         let stale: BTreeSet<u64> = self
             .outbox
             .iter()
             .filter(|(_, frame)| has_stale_receipt(frame))
             .map(|(id, _)| *id)
             .collect();
-        self.outbox.retain(|(id, _)| !stale.contains(id));
+        if reconnect {
+            self.outbox
+                .retain(|(id, frame)| !stale.contains(id) && replayable_frame(frame));
+        } else {
+            self.outbox.clear();
+        }
         let pending = std::mem::take(&mut self.pending);
         for (id, pending) in pending {
-            if pending.sent() || stale.contains(&id) {
+            if !reconnect || pending.sent() || !pending.replayable() || stale.contains(&id) {
                 pending.fail(Failure::Disconnected);
             } else {
                 self.pending.insert(id, pending);
             }
         }
         self.publish(ClientEvent::Disconnected { reason });
-        self.schedule_reconnect();
+        if reconnect {
+            self.schedule_reconnect();
+        } else {
+            self.reconnect_at = None;
+        }
     }
 
     fn shutdown(&mut self) {
@@ -497,10 +647,64 @@ impl Supervisor {
         }
         self.inner.connected.store(false, Ordering::Release);
         *self.inner.lock_session() = None;
+        self.next_ping = None;
+        self.pending_ping = None;
         for (_, pending) in std::mem::take(&mut self.pending) {
             pending.fail(Failure::Closed);
         }
         self.outbox.clear();
+    }
+
+    fn timer_deadline(&self) -> Option<Instant> {
+        let pending_expiry = self.pending.values().map(Outstanding::deadline).min();
+        let ping = if let Some((_, deadline)) = self.pending_ping {
+            Some(deadline)
+        } else if self.connection.is_some() {
+            self.next_ping
+        } else {
+            None
+        };
+        [pending_expiry, ping].into_iter().flatten().min()
+    }
+
+    fn on_timer(&mut self) {
+        let now = Instant::now();
+        if let Some((_, deadline)) = self.pending_ping
+            && now >= deadline
+        {
+            self.drop_connection("pong timeout".into(), true);
+            return;
+        }
+        if self.connection.is_some()
+            && self.pending_ping.is_none()
+            && self.next_ping.is_some_and(|deadline| now >= deadline)
+        {
+            self.ping_seq = self.ping_seq.wrapping_add(1);
+            let seq = self.ping_seq;
+            if self.try_send(ClientFrame::Ping { seq }) {
+                self.pending_ping = Some((seq, now + self.inner.config.pong_timeout));
+                self.next_ping = None;
+            } else {
+                self.drop_connection("connection closed".into(), true);
+                return;
+            }
+        }
+        self.expire_pending(now);
+    }
+
+    fn expire_pending(&mut self, now: Instant) {
+        let expired: Vec<u64> = self
+            .pending
+            .iter()
+            .filter(|(_, pending)| pending.deadline() <= now)
+            .map(|(id, _)| *id)
+            .collect();
+        for id in expired {
+            if let Some(pending) = self.pending.remove(&id) {
+                pending.fail(Failure::Timeout);
+            }
+            self.outbox.retain(|(outbox_id, _)| *outbox_id != id);
+        }
     }
 
     fn handle_frame(
@@ -526,11 +730,19 @@ impl Supervisor {
                     ..
                 }) = self.pending.remove(&id)
                 {
-                    let version = grid.as_ref().map(|snapshot| {
-                        self.inner
-                            .lock_state()
-                            .apply_grid_snapshot(&thread_id, terminal, snapshot)
-                    });
+                    let subscribed = self
+                        .subscriptions
+                        .terminals
+                        .contains(&(thread_id.clone(), terminal));
+                    let version = if subscribed {
+                        grid.as_ref().map(|snapshot| {
+                            self.inner
+                                .lock_state()
+                                .apply_grid_snapshot(&thread_id, terminal, snapshot)
+                        })
+                    } else {
+                        None
+                    };
                     if let Some(version) = version {
                         self.publish(ClientEvent::Terminal {
                             thread_id,
@@ -579,7 +791,16 @@ impl Supervisor {
             HostFrame::Waiting { id, question } => {
                 self.publish(ClientEvent::Waiting { id, question });
             }
-            HostFrame::Pong { .. } | HostFrame::PairRedeemed { .. } => {}
+            HostFrame::Pong { seq } => {
+                if self
+                    .pending_ping
+                    .is_some_and(|(pending_seq, _)| pending_seq == seq)
+                {
+                    self.pending_ping = None;
+                    self.next_ping = Some(Instant::now() + self.inner.config.ping_interval);
+                }
+            }
+            HostFrame::PairRedeemed { .. } => {}
         }
     }
 
@@ -623,9 +844,9 @@ impl Supervisor {
                     .subscriptions
                     .threads
                     .entry(thread_id.clone())
-                    .or_insert(0);
-                if event.seq > *cursor {
-                    *cursor = event.seq;
+                    .or_insert(Some(event.seq));
+                if cursor.is_none_or(|seq| event.seq > seq) {
+                    *cursor = Some(event.seq);
                 }
                 self.publish(ClientEvent::ThreadEvent { thread_id, event });
             }
@@ -663,7 +884,8 @@ impl Supervisor {
     }
 
     fn handle_grid_update(&mut self, update: &kg_protocol::GridUpdate) {
-        match self.inner.lock_state().apply_grid_update(update) {
+        let outcome = self.inner.lock_state().apply_grid_update(update);
+        match outcome {
             crate::state::GridApply::Applied {
                 thread_id,
                 terminal,
@@ -707,8 +929,11 @@ impl Supervisor {
                             terminal,
                             reply: None,
                             sent: true,
+                            deadline: Instant::now() + self.inner.config.request_timeout,
                         },
                     );
+                } else if self.connection.is_some() {
+                    self.drop_connection("connection closed".into(), true);
                 }
             }
             crate::state::GridApply::Ignored => {}
@@ -728,7 +953,7 @@ impl Supervisor {
                     topics: vec![Topic::ThreadEvents {
                         thread_id: thread_id.clone(),
                     }],
-                    since_seq: Some(*cursor),
+                    since_seq: *cursor,
                 }),
         );
         let terminals: Vec<_> = self.subscriptions.terminals.iter().cloned().collect();
@@ -752,6 +977,7 @@ impl Supervisor {
                     terminal,
                     reply: None,
                     sent: true,
+                    deadline: Instant::now() + self.inner.config.request_timeout,
                 },
             );
         }
@@ -763,7 +989,7 @@ impl Supervisor {
         let sent =
             self.connection.is_some() && frames.into_iter().all(|frame| self.try_send(frame));
         if !sent && self.connection.is_some() {
-            self.drop_connection("connection closed".into());
+            self.drop_connection("connection closed".into(), true);
         }
     }
 }
@@ -782,6 +1008,88 @@ fn has_stale_receipt(frame: &ClientFrame) -> bool {
             ..
         }
     )
+}
+
+fn replayable_frame(frame: &ClientFrame) -> bool {
+    match frame {
+        ClientFrame::Grid { .. } => true,
+        ClientFrame::Dispatch { op, .. } => read_only_op(op),
+        _ => false,
+    }
+}
+
+fn read_only_op(op: &Op) -> bool {
+    match op {
+        Op::Thread(op) => matches!(
+            op,
+            ThreadOp::Get { .. }
+                | ThreadOp::List { .. }
+                | ThreadOp::Screen { .. }
+                | ThreadOp::Details { .. }
+                | ThreadOp::Links { .. }
+                | ThreadOp::Queue { .. }
+                | ThreadOp::Events { .. }
+                | ThreadOp::Tools { .. }
+                | ThreadOp::Files { .. }
+                | ThreadOp::Interactions { .. }
+                | ThreadOp::Search { .. }
+                | ThreadOp::Terminal(kg_domain::TerminalOp::List { .. })
+        ),
+        Op::Status { .. }
+        | Op::Guide { .. }
+        | Op::Sidebar
+        | Op::Project(kg_domain::ProjectOp::List | kg_domain::ProjectOp::Get { .. })
+        | Op::Program(
+            kg_domain::ProgramOp::Discover { .. }
+            | kg_domain::ProgramOp::AcpCatalog
+            | kg_domain::ProgramOp::List { .. },
+        )
+        | Op::Environment(
+            kg_domain::EnvironmentOp::Get { .. } | kg_domain::EnvironmentOp::Branches { .. },
+        )
+        | Op::Env(kg_domain::EnvOp::List { .. })
+        | Op::Automation(kg_domain::AutomationOp::List { .. })
+        | Op::Plugin(
+            kg_domain::PluginOp::Logs { .. }
+            | kg_domain::PluginOp::Types { .. }
+            | kg_domain::PluginOp::List
+            | kg_domain::PluginOp::Outdated,
+        )
+        | Op::Theme(kg_domain::ThemeOp::Get | kg_domain::ThemeOp::Folder)
+        | Op::Preference(kg_domain::PreferenceOp::Get { .. })
+        | Op::Instructions(kg_domain::InstructionsOp::Get { .. })
+        | Op::Keymap(
+            kg_domain::KeymapOp::Get
+            | kg_domain::KeymapOp::Export { .. }
+            | kg_domain::KeymapOp::Check { .. },
+        )
+        | Op::Surface(
+            kg_domain::SurfaceOp::List
+            | kg_domain::SurfaceOp::Threads
+            | kg_domain::SurfaceOp::Snapshot { .. },
+        )
+        | Op::Skill(
+            kg_domain::SkillOp::List { .. }
+            | kg_domain::SkillOp::Show { .. }
+            | kg_domain::SkillOp::Files { .. },
+        )
+        | Op::Browser(
+            kg_domain::BrowserOp::Status { .. }
+            | kg_domain::BrowserOp::Snapshot { .. }
+            | kg_domain::BrowserOp::Console { .. }
+            | kg_domain::BrowserOp::Tabs { .. },
+        )
+        | Op::Diff(
+            kg_domain::DiffOp::List { .. }
+            | kg_domain::DiffOp::Show { .. }
+            | kg_domain::DiffOp::Commits { .. }
+            | kg_domain::DiffOp::Annotations { .. },
+        )
+        | Op::Preview(kg_domain::PreviewOp::Show { .. } | kg_domain::PreviewOp::Image { .. }) => {
+            true
+        }
+        _ => false,
+    }
 }
 
 pub(crate) fn backoff_delay(base: std::time::Duration, attempt: u32) -> std::time::Duration {
@@ -851,11 +1159,12 @@ pub(crate) async fn supervise(
             break;
         }
         let wake = {
+            let reconnect_at = supervisor.reconnect_at;
+            let timer_at = supervisor.timer_deadline();
             let conn_rx = supervisor
                 .connection
                 .as_mut()
                 .map(|connection| &mut connection.events);
-            let reconnect_at = supervisor.reconnect_at;
             tokio::select! {
                 biased;
                 changed = shutdown.changed() => {
@@ -864,15 +1173,12 @@ pub(crate) async fn supervise(
                 }
                 command = commands.recv() => Wake::Command(command),
                 event = recv_optional(conn_rx) => Wake::Connection(event),
+                () = sleep_optional(timer_at) => Wake::Timer,
                 () = sleep_optional(reconnect_at) => Wake::Reconnect,
             }
         };
         match wake {
             Wake::Shutdown | Wake::Command(None) => break,
-            #[cfg(any(test, feature = "test"))]
-            Wake::Command(Some(Command::Reconnect)) => {
-                supervisor.drop_connection("reconnect requested".into());
-            }
             Wake::Command(Some(command)) => supervisor.handle_command(command),
             Wake::Connection(Some(ConnEvent::Frame(frame))) => {
                 supervisor.handle_frame(*frame, &mut ready);
@@ -882,17 +1188,21 @@ pub(crate) async fn supervise(
                     let _ = ready.send(Err(error));
                     break;
                 }
-                supervisor.drop_connection(format!("connection closed: {error}"));
+                supervisor.drop_connection(format!("connection closed: {error}"), true);
             }
             Wake::Connection(None) => {
                 if let Some(ready) = ready.take() {
                     let _ = ready.send(Err(ClientError::Disconnected));
                     break;
                 }
-                supervisor.drop_connection("connection closed".into());
+                supervisor.drop_connection("connection closed".into(), true);
             }
+            Wake::Timer => supervisor.on_timer(),
             Wake::Reconnect => {
                 supervisor.reconnect_at = None;
+                if supervisor.suspended {
+                    continue;
+                }
                 match supervisor.connect(&mut shutdown).await {
                     Ok(()) => {}
                     Err(ClientError::Closed) => break,

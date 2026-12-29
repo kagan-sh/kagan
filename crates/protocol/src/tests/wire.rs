@@ -121,6 +121,35 @@ fn ping_pong_and_pair_redeem_roundtrip() {
         signature: "ab".repeat(64),
     };
     roundtrip(&redeem);
+    let start = ClientFrame::PairStart {
+        id: 3,
+        label: "phone".into(),
+        advertise: Some("192.168.1.20:4312".into()),
+        auto_confirm: true,
+    };
+    roundtrip(&start);
+    let old_start: ClientFrame =
+        decode_line(r#"{"type":"pair_start","payload":{"id":3,"label":"phone"}}"#).unwrap();
+    assert_eq!(
+        old_start,
+        ClientFrame::PairStart {
+            id: 3,
+            label: "phone".into(),
+            advertise: None,
+            auto_confirm: false,
+        }
+    );
+    assert!(
+        serde_json::to_value(ClientFrame::PairStart {
+            id: 3,
+            label: "phone".into(),
+            advertise: None,
+            auto_confirm: false,
+        })
+        .unwrap()["payload"]
+            .get("advertise")
+            .is_none()
+    );
     for scope in [
         DeviceScope::Viewer,
         DeviceScope::Operator,
