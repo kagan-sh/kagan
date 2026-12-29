@@ -26,6 +26,21 @@ impl HostSnapshot {
         pending.extend(self.standalone_approvals.iter().cloned());
         pending
     }
+
+    pub(crate) fn into_event(self, workspace: bool, pending: bool) -> EventSnapshot {
+        let pending = pending.then(|| self.pending());
+        let (workspace, thread_runtimes, queued) = if workspace {
+            (Some(self.workspace), self.thread_runtimes, self.queued)
+        } else {
+            (None, BTreeMap::new(), BTreeMap::new())
+        };
+        EventSnapshot {
+            workspace,
+            thread_runtimes,
+            queued,
+            pending,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -40,23 +55,7 @@ pub(crate) trait Host: Send + Sync + 'static {
     fn hello(&self) -> ServerHello;
     fn snapshot(&self) -> Result<HostSnapshot, OpError>;
     fn snapshot_for(&self, workspace: bool, pending: bool) -> Result<EventSnapshot, OpError> {
-        let snapshot = self.snapshot()?;
-        let pending_items = pending.then(|| snapshot.pending());
-        let (workspace, thread_runtimes, queued) = if workspace {
-            (
-                Some(snapshot.workspace),
-                snapshot.thread_runtimes,
-                snapshot.queued,
-            )
-        } else {
-            (None, BTreeMap::new(), BTreeMap::new())
-        };
-        Ok(EventSnapshot {
-            workspace,
-            thread_runtimes,
-            queued,
-            pending: pending_items,
-        })
+        Ok(self.snapshot()?.into_event(workspace, pending))
     }
     fn subscribe(&self) -> Result<CoreEventSubscription, OpError>;
     fn notification(&self, _event: &WorkspaceEvent) -> Result<Option<NotificationEvent>, OpError> {

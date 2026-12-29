@@ -41,7 +41,8 @@ highlight = "all"
 # docs/architecture.md (#239): GPUI's own executors and the Runtime seam.
 # Wrappers are the third-party crates that already depend on tokio directly,
 # plus the kagan crates that own the #239 Runtime seam (kg-core, kg-plugins,
-# kg). Any other kagan crate that adds tokio is not a wrapper, so the ban fails.
+# kg) and kg-protocol's optional tokio feature for shared async Noise framing.
+# Any other kagan crate that adds tokio is not a wrapper, so the ban fails.
 deny = [
     {
         crate = "tokio",
@@ -57,6 +58,7 @@ deny = [
             "kg-client",
             "kg-core",
             "kg-plugins",
+            "kg-protocol",
             "reqwest",
             "tokio-rustls",
             "tokio-socks",

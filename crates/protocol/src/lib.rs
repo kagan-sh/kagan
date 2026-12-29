@@ -31,6 +31,11 @@ pub use digest::{
     ApprovalDigests, ApprovalReceipt, approval_digests, detail_digest, fields_digest, prompt_digest,
 };
 pub use framing::FrameReader;
+#[cfg(feature = "tokio")]
+pub use noise::{
+    NoiseAsyncReader, NoiseAsyncWriter, accept_noise_async, connect_ik_async, read_handshake_frame,
+    write_handshake_frame,
+};
 pub use noise::{NoiseHandshake, NoiseReader, NoiseSession, NoiseStream, NoiseWriter};
 pub use snapshot::{
     GridAnsi, GridCell, GridColor, GridCursor, GridHyperlink, GridMotion, GridMouse, GridSelection,

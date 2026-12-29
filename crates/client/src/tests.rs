@@ -137,6 +137,18 @@ async fn write_wire_frame(
     stream.flush().await
 }
 
+async fn accept_ik_session(
+    stream: &mut TcpStream,
+    device: &SigningKeypair,
+) -> kg_protocol::NoiseSession {
+    let mut handshake = NoiseHandshake::accept_ik(device).unwrap();
+    let first = read_wire_frame(stream).await.unwrap().unwrap();
+    handshake.read_message(&first).unwrap();
+    let second = handshake.write_message().unwrap();
+    write_wire_frame(stream, &second).await.unwrap();
+    handshake.into_session().unwrap()
+}
+
 fn empty_snapshot() -> HostFrame {
     HostFrame::Snapshot {
         generation: 1,
@@ -174,12 +186,7 @@ async fn dropping_client_without_close_stops_background_tasks() {
     let server = tokio::spawn(async move {
         let (mut stream, _) = listener.accept().await.unwrap();
         stream.set_nodelay(true).unwrap();
-        let mut handshake = NoiseHandshake::accept_ik(&host_device).unwrap();
-        let first = read_wire_frame(&mut stream).await.unwrap().unwrap();
-        handshake.read_message(&first).unwrap();
-        let second = handshake.write_message().unwrap();
-        write_wire_frame(&mut stream, &second).await.unwrap();
-        let session = handshake.into_session().unwrap();
+        let session = accept_ik_session(&mut stream, &host_device).await;
         let (_reader, mut writer) = session.split();
         let hello = format!(
             "{}\n",
@@ -241,7 +248,7 @@ mod behavior {
         sync::mpsc,
     };
 
-    use super::{empty_snapshot, read_wire_frame, write_wire_frame};
+    use super::{accept_ik_session, empty_snapshot, read_wire_frame, write_wire_frame};
     use crate::{
         ClientError, NoiseClient, NoiseConfig,
         state::{CachedGrid, ClientState},
@@ -495,6 +502,62 @@ mod behavior {
             .unwrap()
     }
 
+    async fn await_event(
+        events: &mut crate::EventStream,
+        label: &str,
+        mut matches: impl FnMut(&crate::ClientEvent) -> bool,
+    ) {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let event = events.recv().await;
+                if event.as_ref().is_some_and(&mut matches) {
+                    return;
+                }
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("timed out waiting for {label}"));
+    }
+
+    async fn connect_closing(
+        host: &FakeHost,
+        configure: impl FnOnce(&mut NoiseConfig),
+    ) -> (NoiseClient, crate::EventStream) {
+        let mut config = client_config(host.addr);
+        configure(&mut config);
+        let client = NoiseClient::connect_noise(config).await.unwrap();
+        let mut events = client.events();
+        host.close();
+        await_event(&mut events, "disconnected", |event| {
+            matches!(event, crate::ClientEvent::Disconnected { .. })
+        })
+        .await;
+        (client, events)
+    }
+
+    fn notify_get() -> Op {
+        Op::Preference(PreferenceOp::Get {
+            key: "notify".to_owned(),
+        })
+    }
+
+    async fn prime_notify(host: &mut FakeHost, client: &NoiseClient) {
+        let _initial_subscribe = host.next_frame().await;
+        assert_eq!(
+            client.dispatch(notify_get()).await.unwrap(),
+            OpResult::Setting(serde_json::json!("notify"))
+        );
+        assert!(matches!(
+            host.next_frame().await,
+            ClientFrame::Dispatch { .. }
+        ));
+        assert_eq!(
+            client.dispatch(notify_get()).await.unwrap(),
+            OpResult::Setting(serde_json::json!("notify"))
+        );
+        assert!(host.frames.try_recv().is_err(), "cached read sent an RPC");
+    }
+
     #[tokio::test]
     async fn auth_refusal_is_reported_as_a_host_error() {
         let host = spawn_host(Handshake::Refuse(OpError::Invalid(
@@ -697,38 +760,15 @@ mod behavior {
         })
         .await;
         let client = connect(host.addr).await;
-        let _initial_subscribe = host.next_frame().await;
-        let key = "notify".to_owned();
-        let get = || Op::Preference(PreferenceOp::Get { key: key.clone() });
-        assert_eq!(
-            client.dispatch(get()).await.unwrap(),
-            OpResult::Setting(serde_json::json!("notify"))
-        );
-        assert!(matches!(
-            host.next_frame().await,
-            ClientFrame::Dispatch { .. }
-        ));
-        assert_eq!(
-            client.dispatch(get()).await.unwrap(),
-            OpResult::Setting(serde_json::json!("notify"))
-        );
-        assert!(host.frames.try_recv().is_err(), "cached read sent an RPC");
+        prime_notify(&mut host, &client).await;
         let mut events = client.events();
         host.send(HostFrame::Event(HostEvent::Lagged { skipped: 1 }));
-        tokio::time::timeout(Duration::from_secs(5), async {
-            loop {
-                if matches!(
-                    events.recv().await,
-                    Some(crate::ClientEvent::Lagged { skipped: 1 })
-                ) {
-                    return;
-                }
-            }
+        await_event(&mut events, "lagged event", |event| {
+            matches!(event, crate::ClientEvent::Lagged { skipped: 1 })
         })
-        .await
-        .expect("lagged event");
+        .await;
         assert_eq!(
-            client.dispatch(get()).await.unwrap(),
+            client.dispatch(notify_get()).await.unwrap(),
             OpResult::Setting(serde_json::json!("notify"))
         );
         assert!(
@@ -746,38 +786,15 @@ mod behavior {
         })
         .await;
         let client = connect(host.addr).await;
-        let _initial_subscribe = host.next_frame().await;
-        let key = "notify".to_owned();
-        let get = || Op::Preference(PreferenceOp::Get { key: key.clone() });
-        assert_eq!(
-            client.dispatch(get()).await.unwrap(),
-            OpResult::Setting(serde_json::json!("notify"))
-        );
-        assert!(matches!(
-            host.next_frame().await,
-            ClientFrame::Dispatch { .. }
-        ));
-        assert_eq!(
-            client.dispatch(get()).await.unwrap(),
-            OpResult::Setting(serde_json::json!("notify"))
-        );
-        assert!(host.frames.try_recv().is_err(), "cached read sent an RPC");
+        prime_notify(&mut host, &client).await;
         let mut events = client.events();
         client.reconnect().unwrap();
-        tokio::time::timeout(Duration::from_secs(5), async {
-            loop {
-                if matches!(
-                    events.recv().await,
-                    Some(crate::ClientEvent::Connected { .. })
-                ) {
-                    return;
-                }
-            }
+        await_event(&mut events, "reconnected event", |event| {
+            matches!(event, crate::ClientEvent::Connected { .. })
         })
-        .await
-        .expect("reconnected event");
+        .await;
         assert_eq!(
-            client.dispatch(get()).await.unwrap(),
+            client.dispatch(notify_get()).await.unwrap(),
             OpResult::Setting(serde_json::json!("notify"))
         );
         assert!(
@@ -1029,19 +1046,10 @@ mod behavior {
             protocol: PROTOCOL_VERSION,
         })
         .await;
-        let mut config = client_config(host.addr);
-        config.reconnect_delay = Duration::from_millis(200);
-        let client = NoiseClient::connect_noise(config).await.unwrap();
-        let mut events = client.events();
-        host.close();
-        loop {
-            if matches!(
-                events.recv().await,
-                Some(crate::ClientEvent::Disconnected { .. })
-            ) {
-                break;
-            }
-        }
+        let (client, mut events) = connect_closing(&host, |config| {
+            config.reconnect_delay = Duration::from_millis(200);
+        })
+        .await;
         let device = SigningKeypair::from_seed(CLIENT_SEED);
         let mut receipt = ApprovalReceipt {
             host_id: host_key().host_id(),
@@ -1321,12 +1329,7 @@ mod behavior {
         let server = tokio::spawn(async move {
             let (mut stream, _) = listener.accept().await.unwrap();
             stream.set_nodelay(true).unwrap();
-            let mut handshake = NoiseHandshake::accept_ik(&host_device).unwrap();
-            let first = read_wire_frame(&mut stream).await.unwrap().unwrap();
-            handshake.read_message(&first).unwrap();
-            let second = handshake.write_message().unwrap();
-            write_wire_frame(&mut stream, &second).await.unwrap();
-            let session = handshake.into_session().unwrap();
+            let session = accept_ik_session(&mut stream, &host_device).await;
             let hash = session.handshake_hash();
             let (mut reader, mut writer) = session.split();
             let frame = loop {
@@ -1534,20 +1537,11 @@ mod behavior {
             protocol: PROTOCOL_VERSION,
         })
         .await;
-        let mut config = client_config(host.addr);
-        config.reconnect_delay = Duration::from_secs(60);
-        config.request_timeout = Duration::from_secs(30);
-        let client = NoiseClient::connect_noise(config).await.unwrap();
-        let mut events = client.events();
-        host.close();
-        loop {
-            if matches!(
-                events.recv().await,
-                Some(crate::ClientEvent::Disconnected { .. })
-            ) {
-                break;
-            }
-        }
+        let (client, _events) = connect_closing(&host, |config| {
+            config.reconnect_delay = Duration::from_secs(60);
+            config.request_timeout = Duration::from_secs(30);
+        })
+        .await;
         let mut tasks = Vec::new();
         for _ in 0..4 {
             let client = client.clone();
@@ -1608,19 +1602,10 @@ mod behavior {
             protocol: PROTOCOL_VERSION,
         })
         .await;
-        let mut config = client_config(host.addr);
-        config.reconnect_delay = Duration::from_secs(60);
-        let client = NoiseClient::connect_noise(config).await.unwrap();
-        let mut events = client.events();
-        host.close();
-        loop {
-            if matches!(
-                events.recv().await,
-                Some(crate::ClientEvent::Disconnected { .. })
-            ) {
-                break;
-            }
-        }
+        let (client, _events) = connect_closing(&host, |config| {
+            config.reconnect_delay = Duration::from_secs(60);
+        })
+        .await;
         let send = Op::Thread(ThreadOp::Send {
             id: ThreadId("thr".into()),
             text: Some("late".into()),
@@ -1756,22 +1741,19 @@ mod behavior {
                 ClientFrame::Subscribe {
                     topics,
                     since_seq: None,
-                } if topics
-                    == vec![
-                        Topic::Workspace,
-                        Topic::Interactions,
-                        Topic::Notifications,
-                        Topic::Preferences,
-                    ] => {}
-                ClientFrame::Subscribe {
-                    topics,
-                    since_seq: None,
-                } if topics
-                    == vec![Topic::ThreadEvents {
+                } => {
+                    let has_none = topics.contains(&Topic::ThreadEvents {
                         thread_id: no_cursor.clone(),
-                    }] =>
-                {
-                    seen_none = true;
+                    });
+                    assert!(
+                        !topics.contains(&Topic::ThreadEvents {
+                            thread_id: cursor.clone(),
+                        }),
+                        "a tracked cursor arrived with since_seq None"
+                    );
+                    if has_none {
+                        seen_none = true;
+                    }
                 }
                 ClientFrame::Subscribe {
                     topics,

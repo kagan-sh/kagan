@@ -78,6 +78,26 @@ fn spawn_server(name: &OsStr, host: Arc<dyn Host>, auth: Option<Arc<HostAuth>>) 
     crate::socket::serve_host_with_auth(listener, host, auth);
 }
 
+fn workspace_client(
+    name: &OsStr,
+    host: Arc<dyn Host>,
+    auth: Option<Arc<HostAuth>>,
+    dir: &tempfile::TempDir,
+) -> TestClient {
+    spawn_server(name, host, auth);
+    let caps = Capabilities {
+        workspace_deltas: true,
+        compact_grid: false,
+    };
+    let (mut client, _) =
+        TestClient::hello_with(name, ClientRole::Cli, Some(host_token(dir)), caps);
+    client.send(&ClientFrame::Subscribe {
+        topics: vec![Topic::Workspace],
+        since_seq: None,
+    });
+    client
+}
+
 struct TestClient {
     reader: BufReader<Stream>,
     writer: Stream,
@@ -283,23 +303,7 @@ impl Host for AuthHost {
             barrier.wait();
         }
         kg_process::lock(&self.snapshot_for).push((workspace, pending));
-        let snapshot = self.snapshot()?;
-        let pending = pending.then(|| snapshot.pending());
-        let (workspace, thread_runtimes, queued) = if workspace {
-            (
-                Some(snapshot.workspace),
-                snapshot.thread_runtimes,
-                snapshot.queued,
-            )
-        } else {
-            (None, BTreeMap::new(), BTreeMap::new())
-        };
-        Ok(EventSnapshot {
-            workspace,
-            thread_runtimes,
-            queued,
-            pending,
-        })
+        Ok(self.snapshot()?.into_event(workspace, pending))
     }
 
     fn subscribe(&self) -> Result<CoreEventSubscription, OpError> {
@@ -653,21 +657,12 @@ fn workspace_updates_carry_only_changed_runtimes_and_queued_rows() {
     let (dir, auth) = auth_dir();
     let host = AuthHost::new();
     let (_socket_dir, name) = test_name("workspace-runtime");
-    spawn_server(
+    let mut client = workspace_client(
         &name,
         Arc::clone(&host) as Arc<dyn Host>,
         Some(Arc::clone(&auth)),
+        &dir,
     );
-    let caps = Capabilities {
-        workspace_deltas: true,
-        compact_grid: false,
-    };
-    let (mut client, _) =
-        TestClient::hello_with(&name, ClientRole::Cli, Some(host_token(&dir)), caps);
-    client.send(&ClientFrame::Subscribe {
-        topics: vec![Topic::Workspace],
-        since_seq: None,
-    });
     let HostFrame::Snapshot { .. } = client.frame() else {
         panic!("expected the initial snapshot");
     };
@@ -721,21 +716,12 @@ fn workspace_generation_jump_emits_resync_before_the_full_workspace() {
     let (dir, auth) = auth_dir();
     let host = AuthHost::new();
     let (_socket_dir, name) = test_name("resync");
-    spawn_server(
+    let mut client = workspace_client(
         &name,
         Arc::clone(&host) as Arc<dyn Host>,
         Some(Arc::clone(&auth)),
+        &dir,
     );
-    let caps = Capabilities {
-        workspace_deltas: true,
-        compact_grid: false,
-    };
-    let (mut client, _) =
-        TestClient::hello_with(&name, ClientRole::Cli, Some(host_token(&dir)), caps);
-    client.send(&ClientFrame::Subscribe {
-        topics: vec![Topic::Workspace],
-        since_seq: None,
-    });
     let HostFrame::Snapshot { generation: 1, .. } = client.frame() else {
         panic!("expected the initial snapshot");
     };
@@ -2138,9 +2124,6 @@ fn unsubscribe_clears_thread_cursor_for_replay_from_zero() {
         since_seq: Some(0),
     };
     client.send(&subscribe());
-    let HostFrame::Snapshot { .. } = client.frame() else {
-        panic!("expected a snapshot");
-    };
     for seq in 1..=3u64 {
         let HostFrame::Event(HostEvent::ThreadEvent { event, .. }) = client.frame() else {
             panic!("expected replayed event {seq}");
@@ -2154,9 +2137,6 @@ fn unsubscribe_clears_thread_cursor_for_replay_from_zero() {
     });
     *kg_process::lock(&host.replay_delay) = Some(Duration::from_millis(50));
     client.send(&subscribe());
-    let HostFrame::Snapshot { .. } = client.frame() else {
-        panic!("expected a snapshot");
-    };
     thread::sleep(Duration::from_millis(500));
     client.send(&ClientFrame::Ping { seq: 41 });
     let mut replayed = Vec::new();
@@ -2343,9 +2323,6 @@ fn slow_replay_does_not_stall_ping_frames() {
         }],
         since_seq: Some(0),
     });
-    let HostFrame::Snapshot { .. } = client.frame() else {
-        panic!("expected a snapshot");
-    };
     client.send(&ClientFrame::Ping { seq: 77 });
     assert_eq!(client.frame(), HostFrame::Pong { seq: 77 });
     for seq in 1..=2u64 {

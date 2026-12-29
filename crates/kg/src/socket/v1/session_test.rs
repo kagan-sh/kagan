@@ -97,10 +97,14 @@ fn coalesced_events_replace_queued_entries_in_place() {
             pending: pending.clone(),
         }),
     ));
-    let outbound = kg_process::lock(&session.outbound);
-    assert_eq!(outbound.queue.len(), 1);
-    assert!(outbound.queue[0].line.contains("\"Approve?\""));
-    drop(outbound);
+    let session_state = session.lock_state();
+    assert_eq!(session_state.outbound.queue.len(), 1);
+    assert!(
+        session_state.outbound.queue[0]
+            .line
+            .contains("\"Approve?\"")
+    );
+    drop(session_state);
     state.release();
     session.disconnect();
 }
@@ -178,7 +182,9 @@ fn older_replay_generation_cannot_emit_or_clear_newer_replay() {
         session.take_deferred_replay(&thread, second[0].generation),
         DeferredReplay::Done
     ));
-    session.clear_thread_delivery(&thread);
+    session.unsubscribe(vec![Topic::ThreadEvents {
+        thread_id: thread.clone(),
+    }]);
     let third = session
         .subscribe_topics(
             vec![Topic::ThreadEvents {

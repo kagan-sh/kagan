@@ -1,10 +1,8 @@
 use std::{io, pin::Pin};
 
-use kg_protocol::{FrameReader, NoiseReader, NoiseSession, NoiseWriter, encode_line};
+use kg_protocol::{FrameReader, NoiseAsyncReader, NoiseAsyncWriter, NoiseSession, encode_line};
 use serde::Serialize;
-use tokio::io::{
-    AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader,
-};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 
 pub(crate) fn spawn_task<F>(future: F)
 where
@@ -61,16 +59,8 @@ impl Transport {
         let (reader, writer) = session.split();
         let (read, write) = tokio::io::split(stream);
         Self {
-            incoming: Incoming::Noise(NoiseIncoming {
-                inner: box_read(read),
-                reader,
-                pending: Vec::new(),
-                offset: 0,
-            }),
-            outgoing: Outgoing::Noise {
-                inner: box_write(write),
-                writer,
-            },
+            incoming: Incoming::Noise(NoiseAsyncReader::new(box_read(read), reader)),
+            outgoing: Outgoing::Noise(NoiseAsyncWriter::new(box_write(write), writer)),
             noise: Some(info),
         }
     }
@@ -86,7 +76,7 @@ fn box_write<W: AsyncWrite + Send + 'static>(writer: W) -> BoxWrite {
 
 pub(crate) enum Incoming {
     Plain(BufReader<BoxRead>),
-    Noise(NoiseIncoming),
+    Noise(NoiseAsyncReader<BoxRead>),
 }
 
 impl Incoming {
@@ -126,112 +116,9 @@ async fn read_buffered_line<R: AsyncBufRead + Unpin>(
     }
 }
 
-pub(crate) struct NoiseIncoming {
-    inner: BoxRead,
-    reader: NoiseReader,
-    pending: Vec<u8>,
-    offset: usize,
-}
-
-impl NoiseIncoming {
-    async fn read_line(&mut self, frames: &mut FrameReader) -> io::Result<Option<String>> {
-        loop {
-            if self.offset < self.pending.len() {
-                let (take, line) = frames.take_line(&self.pending[self.offset..])?;
-                self.offset += take;
-                if self.offset >= self.pending.len() {
-                    self.pending.clear();
-                    self.offset = 0;
-                }
-                if let Some(line) = line {
-                    return Ok(Some(line));
-                }
-                continue;
-            }
-            let limit = frames.max_frame_bytes().saturating_add(2);
-            if let Some(message) = self.read_message(limit).await? {
-                if message.is_empty() {
-                    continue;
-                }
-                let missing_newline = message.last() != Some(&b'\n');
-                self.pending = message;
-                self.offset = 0;
-                if missing_newline {
-                    self.pending.push(b'\n');
-                }
-            } else {
-                let (_, line) = frames.take_line(&[])?;
-                return Ok(line);
-            }
-        }
-    }
-
-    async fn read_message(&mut self, max_bytes: usize) -> io::Result<Option<Vec<u8>>> {
-        loop {
-            let Some(frame) = read_frame_async(&mut self.inner).await? else {
-                return self.reader.eof();
-            };
-            if let Some(message) = self.reader.accept_frame(&frame, max_bytes)? {
-                return Ok(Some(message));
-            }
-        }
-    }
-}
-
-pub(crate) async fn write_frame_async<W: AsyncWrite + Unpin>(
-    writer: &mut W,
-    frame: &[u8],
-) -> io::Result<()> {
-    let len = u16::try_from(frame.len())
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "noise frame is too large"))?;
-    writer.write_all(&len.to_be_bytes()).await?;
-    writer.write_all(frame).await?;
-    writer.flush().await
-}
-
-pub(crate) async fn read_frame_async<R: AsyncRead + Unpin>(
-    reader: &mut R,
-) -> io::Result<Option<Vec<u8>>> {
-    let mut prefix = [0u8; 2];
-    if !read_exact_or_eof(reader, &mut prefix).await? {
-        return Ok(None);
-    }
-    let mut frame = vec![0u8; usize::from(u16::from_be_bytes(prefix))];
-    reader.read_exact(&mut frame).await?;
-    Ok(Some(frame))
-}
-
-async fn read_exact_or_eof<R: AsyncRead + Unpin>(
-    reader: &mut R,
-    buf: &mut [u8],
-) -> io::Result<bool> {
-    let mut rest = buf;
-    let mut started = false;
-    while !rest.is_empty() {
-        let read = match reader.read(rest).await {
-            Ok(0) if started => {
-                return Err(io::Error::new(
-                    io::ErrorKind::UnexpectedEof,
-                    "the peer closed the connection inside a frame",
-                ));
-            }
-            Ok(0) => return Ok(false),
-            Ok(read) => read,
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            Err(error) => return Err(error),
-        };
-        started = true;
-        rest = &mut rest[read..];
-    }
-    Ok(true)
-}
-
 pub(crate) enum Outgoing {
     Plain(BoxWrite),
-    Noise {
-        inner: BoxWrite,
-        writer: NoiseWriter,
-    },
+    Noise(NoiseAsyncWriter<BoxWrite>),
 }
 
 impl Outgoing {
@@ -241,18 +128,21 @@ impl Outgoing {
                 inner.write_all(line.as_bytes()).await?;
                 inner.flush().await
             }
-            Self::Noise { inner, writer } => {
-                let wire = writer.encrypt_message(line.as_bytes())?;
-                inner.write_all(&wire).await?;
-                inner.flush().await
-            }
+            Self::Noise(writer) => writer.write_line(line).await,
         }
     }
 
     pub(crate) async fn write_frame(&mut self, frame: &impl Serialize) -> io::Result<()> {
-        let mut line = encode_line(frame)
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?;
-        line.push('\n');
-        self.write_line(&line).await
+        match self {
+            Self::Plain(inner) => {
+                let mut line = encode_line(frame).map_err(|error| {
+                    io::Error::new(io::ErrorKind::InvalidData, error.to_string())
+                })?;
+                line.push('\n');
+                inner.write_all(line.as_bytes()).await?;
+                inner.flush().await
+            }
+            Self::Noise(writer) => writer.write_frame(frame).await,
+        }
     }
 }

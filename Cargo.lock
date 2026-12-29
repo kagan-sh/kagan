@@ -4233,6 +4233,7 @@ dependencies = [
  "sha2 0.11.3",
  "snow",
  "thiserror 2.0.24",
+ "tokio",
  "zeroize",
 ]
 

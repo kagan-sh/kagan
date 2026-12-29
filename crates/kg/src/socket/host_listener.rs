@@ -5,7 +5,7 @@ use std::{
     sync::{Arc, atomic::AtomicUsize},
 };
 
-use kg_protocol::{NoiseHandshake, SigningKeypair};
+use kg_protocol::{SigningKeypair, accept_noise_async};
 
 #[cfg(test)]
 use std::path::PathBuf;
@@ -14,9 +14,6 @@ use super::{
     HANDSHAKE_TIMEOUT, Place, admit, spawn_task,
     v1::{self, Exposure},
 };
-
-const IK_FIRST_MESSAGES: [u16; 2] = [80, 96];
-const XX_FIRST_MESSAGE: u16 = 32;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Listen {
@@ -280,52 +277,8 @@ async fn accept_noise(
     exposure: Exposure,
 ) -> io::Result<v1::Transport> {
     stream.set_nodelay(true)?;
-    let first = super::v1::transport::read_frame_async(&mut stream)
-        .await?
-        .ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::UnexpectedEof,
-                "the peer closed before the noise handshake",
-            )
-        })?;
-    let len = u16::try_from(first.len())
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "noise frame is too large"))?;
-    let ik = if IK_FIRST_MESSAGES.contains(&len) {
-        true
-    } else if len == XX_FIRST_MESSAGE {
-        if exposure == Exposure::Remote {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "non-loopback listeners require a noise ik handshake",
-            ));
-        }
-        false
-    } else {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "the peer did not start a noise handshake",
-        ));
-    };
-    let mut handshake = if ik {
-        NoiseHandshake::accept_ik(keypair)?
-    } else {
-        NoiseHandshake::accept_xx(keypair)?
-    };
-    handshake.read_message(&first)?;
-    let second = handshake.write_message()?;
-    super::v1::transport::write_frame_async(&mut stream, &second).await?;
-    if !ik {
-        let third = super::v1::transport::read_frame_async(&mut stream)
-            .await?
-            .ok_or_else(|| {
-                io::Error::new(
-                    io::ErrorKind::UnexpectedEof,
-                    "the peer closed during the noise handshake",
-                )
-            })?;
-        handshake.read_message(&third)?;
-    }
-    let session = handshake.into_session()?;
+    let (session, ik) =
+        accept_noise_async(&mut stream, keypair, exposure != Exposure::Remote).await?;
     Ok(v1::Transport::noise(stream, session, ik))
 }
 

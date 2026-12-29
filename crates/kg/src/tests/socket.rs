@@ -979,10 +979,12 @@ use kg_protocol::{
     encode_line,
 };
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-use kg_protocol::{FrameReader, MAX_FRAME_BYTES, NoiseHandshake};
+use kg_protocol::{
+    FrameReader, MAX_FRAME_BYTES, NoiseHandshake, read_handshake_frame, write_handshake_frame,
+};
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-use crate::socket::v1::transport::{Transport, read_frame_async, write_frame_async};
+use crate::socket::v1::transport::Transport;
 use crate::socket::v1::{Host, HostSnapshot};
 use crate::socket::{
     host_listener::{bind_loopback, serve_loopback},
@@ -1950,13 +1952,13 @@ async fn connect_noise_session(
     let device = SigningKeypair::generate();
     let mut handshake = NoiseHandshake::connect_xx(&device)?;
     let first = handshake.write_message()?;
-    write_frame_async(&mut stream, &first).await?;
-    let second = read_frame_async(&mut stream).await?.ok_or_else(|| {
+    write_handshake_frame(&mut stream, &first).await?;
+    let second = read_handshake_frame(&mut stream).await?.ok_or_else(|| {
         std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "handshake closed")
     })?;
     handshake.read_message(&second)?;
     let third = handshake.write_message()?;
-    write_frame_async(&mut stream, &third).await?;
+    write_handshake_frame(&mut stream, &third).await?;
     let session = handshake.into_session()?;
     let mut transport = Transport::noise(stream, session, false);
     transport
