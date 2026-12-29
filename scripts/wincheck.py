@@ -166,6 +166,8 @@ def cfg_of(attrs):
         text,
     ):
         return "unix"
+    if re.search(r"\bnot\s*\(\s*(?:unix|target_family\s*=\s*\"unix\")\s*\)", text):
+        return "other"
     if "not(unix)" not in text and "any(" not in text and re.search(r"cfg\((?:all\()?[^)]*\bunix\b", text):
         return "unix"
     if re.search(r"cfg\((?!test\b)", text):

@@ -70,7 +70,7 @@ fn the_login_path_replaces_the_app_path_and_keeps_the_rest() {
 }
 
 #[test]
-fn allowlist_keeps_env_key_case_exact_except_on_windows() {
+fn env_keys_match_regardless_of_case() {
     for name in ["SSH_AUTH_SOCK", "GH_TOKEN", "GH_ENTERPRISE_TOKEN"] {
         assert!(!env_allowed(std::ffi::OsStr::new(name)), "{name}");
         assert!(leaks_token(std::ffi::OsStr::new(name)), "{name}");
@@ -107,7 +107,6 @@ fn allowlist_keeps_env_key_case_exact_except_on_windows() {
             )
         })
         .collect();
-    #[cfg(windows)]
     let expected = [
         ("HOME", "home"),
         ("Home", "folded"),
@@ -115,12 +114,6 @@ fn allowlist_keeps_env_key_case_exact_except_on_windows() {
         ("Path", "folded-path"),
         ("XDG_RUNTIME_DIR", "xdg"),
         ("xdg_runtime_dir", "folded-xdg"),
-    ];
-    #[cfg(not(windows))]
-    let expected = [
-        ("HOME", "home"),
-        ("PATH", "path"),
-        ("XDG_RUNTIME_DIR", "xdg"),
     ];
     assert_eq!(
         kept,
@@ -156,6 +149,28 @@ fn a_data_binary_never_sees_host_tokens() {
             OsString::from("secret"),
         ),
         (OsString::from("SSH_AUTH_SOCK"), OsString::from("/sock")),
+        (OsString::from("openai_api_key"), OsString::from("secret")),
+        (OsString::from("gh_token"), OsString::from("secret")),
+        (
+            OsString::from("DATABASE_URL"),
+            OsString::from("postgres://user:pw@host/db"),
+        ),
+        (
+            OsString::from("HTTPS_PROXY"),
+            OsString::from("http://proxy"),
+        ),
+        (OsString::from("http_proxy"), OsString::from("http://proxy")),
+        (OsString::from("MY_PROXY"), OsString::from("http://proxy")),
+        (OsString::from("GIT_ASKPASS"), OsString::from("/bin/echo")),
+        (
+            OsString::from("GIT_CONFIG_KEY_0"),
+            OsString::from("core.sshCommand"),
+        ),
+        (OsString::from("GIT_CONFIG_VALUE_0"), OsString::from("evil")),
+        (OsString::from("TOKEN"), OsString::from("secret")),
+        (OsString::from("SECRET"), OsString::from("secret")),
+        (OsString::from("PASSWORD"), OsString::from("secret")),
+        (OsString::from("APP_KEY"), OsString::from("secret")),
         (OsString::from("KG_SOCKET"), OsString::from("/sock")),
         (OsString::from("HOME"), OsString::from("/home")),
     ];
@@ -173,6 +188,19 @@ fn a_data_binary_never_sees_host_tokens() {
         "GEMINI_API_KEY",
         "CUSTOM_DEPLOY_TOKEN",
         "SSH_AUTH_SOCK",
+        "openai_api_key",
+        "gh_token",
+        "DATABASE_URL",
+        "HTTPS_PROXY",
+        "http_proxy",
+        "MY_PROXY",
+        "GIT_ASKPASS",
+        "GIT_CONFIG_KEY_0",
+        "GIT_CONFIG_VALUE_0",
+        "TOKEN",
+        "SECRET",
+        "PASSWORD",
+        "APP_KEY",
     ] {
         assert!(
             host.iter().any(|(key, _)| key == OsStr::new(token)),

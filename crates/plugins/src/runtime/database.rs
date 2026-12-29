@@ -65,6 +65,7 @@ pub(crate) fn module(path: &Path) -> HostModule {
 
 const QUERY_TIME: Duration = Duration::from_millis(500);
 const MAX_ROWS: usize = 10_000;
+const MAX_RESULT_BYTES: usize = 4 * 1024 * 1024;
 const LIMITS: [(Limit, i32); 8] = [
     (Limit::SQLITE_LIMIT_LENGTH, 8 * 1024 * 1024),
     (Limit::SQLITE_LIMIT_SQL_LENGTH, 256 * 1024),
@@ -154,6 +155,7 @@ fn execute(path: &Path, request: Request) -> Result<Value, HostError> {
             let columns = query.column_names().map(str::to_owned).collect::<Vec<_>>();
             let mut rows = query.query(params_from_iter(params)).map_err(error)?;
             let mut result = Vec::new();
+            let mut result_bytes = 0usize;
             while let Some(row) = rows.next().map_err(error)? {
                 if result.len() >= MAX_ROWS {
                     return Err(HostError::new(format!(
@@ -162,14 +164,25 @@ fn execute(path: &Path, request: Request) -> Result<Value, HostError> {
                 }
                 let mut fields = Map::new();
                 for (ix, name) in columns.iter().enumerate() {
+                    add_result_bytes(&mut result_bytes, name.len().saturating_add(4))?;
                     let value = match row.get_ref(ix).map_err(error)? {
                         ValueRef::Null => Value::Null,
-                        ValueRef::Integer(number) => json!(number),
-                        ValueRef::Real(number) => json!(number),
+                        ValueRef::Integer(number) => {
+                            add_result_bytes(&mut result_bytes, 8)?;
+                            json!(number)
+                        }
+                        ValueRef::Real(number) => {
+                            add_result_bytes(&mut result_bytes, 8)?;
+                            json!(number)
+                        }
                         ValueRef::Text(text) => {
+                            add_result_bytes(&mut result_bytes, text.len().saturating_add(2))?;
                             Value::String(std::str::from_utf8(text).map_err(error)?.into())
                         }
-                        ValueRef::Blob(bytes) => json!(bytes),
+                        ValueRef::Blob(bytes) => {
+                            add_result_bytes(&mut result_bytes, bytes.len().saturating_mul(4))?;
+                            json!(bytes)
+                        }
                     };
                     fields.insert(name.clone(), value);
                 }
@@ -188,6 +201,16 @@ fn execute(path: &Path, request: Request) -> Result<Value, HostError> {
             Ok(Value::Null)
         }),
     }
+}
+
+fn add_result_bytes(total: &mut usize, added: usize) -> Result<(), HostError> {
+    *total = total.saturating_add(added);
+    if *total > MAX_RESULT_BYTES {
+        return Err(HostError::new(format!(
+            "query result exceeded the {MAX_RESULT_BYTES}-byte limit"
+        )));
+    }
+    Ok(())
 }
 
 // rusqlite's authorizer needs `&mut Connection`, which a `Transaction` cannot give, so the

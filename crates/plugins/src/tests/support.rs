@@ -135,6 +135,7 @@ impl TestContext {
         self.quit.borrow_mut().push(callback);
     }
 
+    #[cfg(unix)]
     pub(crate) fn quit(&mut self) {
         let callbacks = std::mem::take(&mut *self.quit.borrow_mut());
         for callback in callbacks {

@@ -91,6 +91,39 @@ fn cancelled_parked_process_does_not_leak_a_slot() {
         for _ in 0..total {
             let _ = release.try_send(());
         }
-        tokio::time::sleep(Duration::from_millis(10)).await;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        while active.load(Ordering::SeqCst) != 0 {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "cancelled process leaked a slot: {} still active",
+                active.load(Ordering::SeqCst)
+            );
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let (restarts, release_again, active_again) =
+            spawn_gated(&processes, &runtime, MAX_CONCURRENT_PROCESSES, None);
+        for slot in 0..MAX_CONCURRENT_PROCESSES {
+            tokio::time::timeout(Duration::from_secs(2), restarts.recv())
+                .await
+                .unwrap_or_else(|_| {
+                    panic!("slot {slot} stayed leaked after cancelling a parked process")
+                })
+                .unwrap();
+        }
+        assert_eq!(
+            active_again.load(Ordering::SeqCst),
+            MAX_CONCURRENT_PROCESSES
+        );
+        for _ in 0..MAX_CONCURRENT_PROCESSES {
+            release_again.try_send(()).unwrap();
+        }
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        while active_again.load(Ordering::SeqCst) != 0 {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "a restarted process stayed active"
+            );
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
     });
 }

@@ -912,7 +912,7 @@ def cmd_test_env(root, out, err):
     reads = 0
     dynamic_seen = {}
     source_cache = {}
-    ast_lines = Counter()
+    ast_offsets = set()
     for raw in p.stdout.splitlines():
         if not raw.strip():
             continue
@@ -934,7 +934,7 @@ def cmd_test_env(root, out, err):
                 source_cache[rel] = ""
         if line_is_test(rel, line, source_cache):
             reads += 1
-            ast_lines[(rel, line)] += 1
+            ast_offsets.add((rel, hit.get("range", {}).get("byteOffset", {}).get("start")))
             text = hit.get("text", "")
             arg = extract_call_argument(text)
             literals = string_literals(arg)
@@ -985,15 +985,17 @@ def cmd_test_env(root, out, err):
             if not test_ranges:
                 continue
         masked = mask_rust(text)
-        line_hits = Counter()
+        char_cursor = 0
+        byte_cursor = 0
         for match in call_pattern.finditer(masked):
+            byte_cursor += len(text[char_cursor : match.start()].encode("utf-8"))
+            char_cursor = match.start()
+            if (rel, byte_cursor) in ast_offsets:
+                continue
             line = masked.count("\n", 0, match.start()) + 1
             if test_ranges is not None and not any(
                 start <= line <= end for start, end in test_ranges
             ):
-                continue
-            line_hits[(rel, line)] += 1
-            if line_hits[(rel, line)] <= ast_lines.get((rel, line), 0):
                 continue
             open_at = match.end() - 1
             depth = 0
@@ -3561,6 +3563,18 @@ def cmd_selftest(root, out, err):
         check(
             "test-env rejects env read hidden in a macro",
             rc == 1 and "KG_UNREVIEWED" in e.getvalue(),
+            o.getvalue() + e.getvalue(),
+        )
+        probe_src.write_text(
+            '#[test]\nfn t() { assert_eq!(std::env::var("KG_FOO").ok(), None); let _ = std::env::var("HOME"); }\n',
+            encoding="utf-8",
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_test_env(probe, o, e)
+        check(
+            "test-env rejects a macro env read on the same line as an AST env read",
+            rc == 1 and "KG_FOO" in e.getvalue(),
             o.getvalue() + e.getvalue(),
         )
 
