@@ -277,7 +277,7 @@ version = "1.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "40c48f72fd53cd289104fc64099abca73db4166ad86ea0b4341abe65af83dadc"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -288,7 +288,7 @@ checksum = "291e6a250ff86cd4a820112fb8898808a366d8f9f58ce16d1f538353ad55747d"
 dependencies = [
  "anstyle",
  "once_cell_polyfill",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -992,7 +992,7 @@ dependencies = [
  "maybe-owned",
  "rustix",
  "rustix-linux-procfs",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
  "winx",
 ]
 
@@ -1997,7 +1997,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2606,7 +2606,7 @@ dependencies = [
  "gobject-sys",
  "libc",
  "system-deps 9.0.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2712,7 +2712,7 @@ dependencies = [
 [[package]]
 name = "gpui-fast"
 version = "0.1.22"
-source = "git+https://github.com/kagan-sh/gpui-fast?rev=96303081eaea1e8209f49e58fb7a35b80567ad56#96303081eaea1e8209f49e58fb7a35b80567ad56"
+source = "git+https://github.com/kagan-sh/gpui-fast?rev=fa9fa082297c5bf20f3d9a296f3e39624edae3b8#fa9fa082297c5bf20f3d9a296f3e39624edae3b8"
 dependencies = [
  "accesskit 0.24.1",
  "anyhow",
@@ -2782,12 +2782,11 @@ dependencies = [
 [[package]]
 name = "gpui-fast-apple"
 version = "0.1.22"
-source = "git+https://github.com/kagan-sh/gpui-fast?rev=96303081eaea1e8209f49e58fb7a35b80567ad56#96303081eaea1e8209f49e58fb7a35b80567ad56"
+source = "git+https://github.com/kagan-sh/gpui-fast?rev=fa9fa082297c5bf20f3d9a296f3e39624edae3b8#fa9fa082297c5bf20f3d9a296f3e39624edae3b8"
 dependencies = [
  "anyhow",
  "async-task",
  "block2 0.6.2",
- "cbindgen",
  "core-foundation 0.10.1",
  "core-foundation-sys",
  "core-graphics 0.24.0",
@@ -2838,7 +2837,7 @@ dependencies = [
 [[package]]
 name = "gpui-fast-linux"
 version = "0.1.22"
-source = "git+https://github.com/kagan-sh/gpui-fast?rev=96303081eaea1e8209f49e58fb7a35b80567ad56#96303081eaea1e8209f49e58fb7a35b80567ad56"
+source = "git+https://github.com/kagan-sh/gpui-fast?rev=fa9fa082297c5bf20f3d9a296f3e39624edae3b8#fa9fa082297c5bf20f3d9a296f3e39624edae3b8"
 dependencies = [
  "accesskit 0.24.1",
  "accesskit_unix",
@@ -2881,7 +2880,7 @@ dependencies = [
 [[package]]
 name = "gpui-fast-macos"
 version = "0.1.22"
-source = "git+https://github.com/kagan-sh/gpui-fast?rev=96303081eaea1e8209f49e58fb7a35b80567ad56#96303081eaea1e8209f49e58fb7a35b80567ad56"
+source = "git+https://github.com/kagan-sh/gpui-fast?rev=fa9fa082297c5bf20f3d9a296f3e39624edae3b8#fa9fa082297c5bf20f3d9a296f3e39624edae3b8"
 dependencies = [
  "accesskit 0.24.1",
  "accesskit_macos",
@@ -2920,7 +2919,7 @@ dependencies = [
 [[package]]
 name = "gpui-fast-macros"
 version = "0.1.22"
-source = "git+https://github.com/kagan-sh/gpui-fast?rev=96303081eaea1e8209f49e58fb7a35b80567ad56#96303081eaea1e8209f49e58fb7a35b80567ad56"
+source = "git+https://github.com/kagan-sh/gpui-fast?rev=fa9fa082297c5bf20f3d9a296f3e39624edae3b8#fa9fa082297c5bf20f3d9a296f3e39624edae3b8"
 dependencies = [
  "heck 0.5.0",
  "proc-macro2",
@@ -2931,7 +2930,7 @@ dependencies = [
 [[package]]
 name = "gpui-fast-platform"
 version = "0.1.22"
-source = "git+https://github.com/kagan-sh/gpui-fast?rev=96303081eaea1e8209f49e58fb7a35b80567ad56#96303081eaea1e8209f49e58fb7a35b80567ad56"
+source = "git+https://github.com/kagan-sh/gpui-fast?rev=fa9fa082297c5bf20f3d9a296f3e39624edae3b8#fa9fa082297c5bf20f3d9a296f3e39624edae3b8"
 dependencies = [
  "anyhow",
  "console_error_panic_hook",
@@ -2961,7 +2960,7 @@ dependencies = [
 [[package]]
 name = "gpui-fast-web"
 version = "0.1.22"
-source = "git+https://github.com/kagan-sh/gpui-fast?rev=96303081eaea1e8209f49e58fb7a35b80567ad56#96303081eaea1e8209f49e58fb7a35b80567ad56"
+source = "git+https://github.com/kagan-sh/gpui-fast?rev=fa9fa082297c5bf20f3d9a296f3e39624edae3b8#fa9fa082297c5bf20f3d9a296f3e39624edae3b8"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -2990,7 +2989,7 @@ dependencies = [
 [[package]]
 name = "gpui-fast-wgpu"
 version = "0.1.22"
-source = "git+https://github.com/kagan-sh/gpui-fast?rev=96303081eaea1e8209f49e58fb7a35b80567ad56#96303081eaea1e8209f49e58fb7a35b80567ad56"
+source = "git+https://github.com/kagan-sh/gpui-fast?rev=fa9fa082297c5bf20f3d9a296f3e39624edae3b8#fa9fa082297c5bf20f3d9a296f3e39624edae3b8"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -3019,7 +3018,7 @@ dependencies = [
 [[package]]
 name = "gpui-fast-windows"
 version = "0.1.22"
-source = "git+https://github.com/kagan-sh/gpui-fast?rev=96303081eaea1e8209f49e58fb7a35b80567ad56#96303081eaea1e8209f49e58fb7a35b80567ad56"
+source = "git+https://github.com/kagan-sh/gpui-fast?rev=fa9fa082297c5bf20f3d9a296f3e39624edae3b8#fa9fa082297c5bf20f3d9a296f3e39624edae3b8"
 dependencies = [
  "accesskit 0.24.1",
  "accesskit_windows",
@@ -4128,6 +4127,7 @@ dependencies = [
  "dunce",
  "futures",
  "jiff 1.1.1",
+ "kg-core",
  "kg-domain",
  "kg-process",
  "kg-store",
@@ -4673,7 +4673,7 @@ version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "536bfad37a309d62069485248eeaba1e8d9853aaf951caaeaed0585a95346f08"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -6437,7 +6437,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.101.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -6998,7 +6998,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -7310,7 +7310,7 @@ dependencies = [
  "getrandom 0.4.4",
  "once_cell",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -7630,7 +7630,7 @@ checksum = "f2f6fb2847f6742cd76af783a2a2c49e9375d0a111c7bef6f71cd9e738c72d6e"
 dependencies = [
  "memoffset",
  "tempfile",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -8411,7 +8411,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -8988,7 +8988,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d6f32a0ff4a9f6f01231eb2059cc85479330739333e0e58cadf03b6af2cca10"
 dependencies = [
  "cfg-if",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

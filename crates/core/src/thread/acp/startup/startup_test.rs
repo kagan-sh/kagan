@@ -6,15 +6,12 @@ use super::super::event::{AcpEvent, Timeout};
 use super::super::transport::Progress;
 use super::{IDLE_BUDGET, MAX_STARTUP, SLOW_START, Stop, Timing, max_startup_secs, watch};
 use crate::runtime::Runtime;
+use crate::test_support::TestAppContext;
 
-fn runtime() -> (tokio::runtime::Runtime, Runtime) {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_time()
-        .start_paused(true)
-        .build()
-        .unwrap();
-    let handle = Runtime::tokio(runtime.handle().clone());
-    (runtime, handle)
+fn runtime() -> (TestAppContext, Runtime) {
+    let cx = TestAppContext::new();
+    let handle = cx.runtime();
+    (cx, handle)
 }
 
 fn timing_of(slow_start: Duration, idle_budget: Duration, max_startup: Duration) -> Timing {
@@ -50,19 +47,21 @@ async fn timed_out(runtime: &Runtime, progress: Progress, timing: Timing) -> Tim
 
 #[test]
 fn steady_progress_keeps_startup_alive_past_the_idle_budget() {
-    let (tokio_runtime, runtime) = runtime();
-    tokio_runtime.block_on(async {
+    let (cx, runtime) = runtime();
+    let bg = cx.background_executor.clone();
+    cx.foreground_executor.block_test(async {
         let progress = Progress::new();
         let (events, _received) = events();
         let ticking = progress.clone();
-        let ticker = tokio::spawn(async move {
+        let timer_rt = runtime.clone();
+        let ticker = bg.spawn(async move {
             for _ in 0..8 {
-                tokio::time::sleep(Duration::from_millis(10)).await;
+                timer_rt.timer(Duration::from_millis(10)).await;
                 ticking.bump();
             }
         });
         let work = async {
-            ticker.await.unwrap();
+            ticker.await;
             Ok::<_, String>("opened")
         };
         let timing = timing_of(
@@ -77,8 +76,8 @@ fn steady_progress_keeps_startup_alive_past_the_idle_budget() {
 
 #[test]
 fn silence_past_the_idle_budget_times_out() {
-    let (tokio_runtime, runtime) = runtime();
-    tokio_runtime.block_on(async {
+    let (cx, runtime) = runtime();
+    cx.foreground_executor.block_test(async {
         let timing = timing_of(
             Duration::from_secs(10),
             Duration::from_millis(30),
@@ -93,13 +92,15 @@ fn silence_past_the_idle_budget_times_out() {
 
 #[test]
 fn continuous_progress_still_stops_at_the_hard_cap() {
-    let (tokio_runtime, runtime) = runtime();
-    tokio_runtime.block_on(async {
+    let (cx, runtime) = runtime();
+    let bg = cx.background_executor.clone();
+    cx.foreground_executor.block_test(async {
         let progress = Progress::new();
         let ticking = progress.clone();
-        let _ticker = tokio::spawn(async move {
+        let timer_rt = runtime.clone();
+        let _ticker = bg.spawn(async move {
             loop {
-                tokio::time::sleep(Duration::from_millis(5)).await;
+                timer_rt.timer(Duration::from_millis(5)).await;
                 ticking.bump();
             }
         });
@@ -117,8 +118,8 @@ fn continuous_progress_still_stops_at_the_hard_cap() {
 
 #[test]
 fn slow_start_emits_one_info_notice() {
-    let (tokio_runtime, runtime) = runtime();
-    tokio_runtime.block_on(async {
+    let (cx, runtime) = runtime();
+    cx.foreground_executor.block_test(async {
         let progress = Progress::new();
         let (events, received) = events();
         let timing = timing_of(
@@ -126,8 +127,9 @@ fn slow_start_emits_one_info_notice() {
             Duration::from_secs(2),
             Duration::from_secs(3),
         );
-        let work = async {
-            tokio::time::sleep(Duration::from_millis(50)).await;
+        let timer_rt = runtime.clone();
+        let work = async move {
+            timer_rt.timer(Duration::from_millis(50)).await;
             Ok::<_, String>(())
         };
         let result = watch(work, progress, &events, &runtime, timing).await;
