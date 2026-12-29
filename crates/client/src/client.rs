@@ -9,7 +9,7 @@ use std::{
 
 use kg_domain::{
     ApprovalDetail, Grid, HostProjection, InteractionOption, Op, OpError, OpResult,
-    PendingInteractionId, ProjectId, ThreadId,
+    PendingInteractionId, PreferenceOp, ProjectId, ThreadId,
 };
 use kg_protocol::{
     AnswerTarget, ApprovalReceipt, ClientFrame, CompactGrid, HostId, SigningKeypair,
@@ -111,13 +111,18 @@ impl NoiseClient {
     }
 
     #[must_use]
-    pub fn snapshot(&self) -> HostProjection {
-        self.inner.lock_state().host.clone()
+    pub fn snapshot(&self) -> Arc<HostProjection> {
+        Arc::clone(&self.inner.lock_state().host)
     }
 
     #[must_use]
     pub fn state(&self) -> ClientState {
         self.inner.lock_state().clone()
+    }
+
+    #[must_use]
+    pub fn preference(&self, key: &str) -> Option<Value> {
+        self.inner.lock_state().prefs.get(key).cloned()
     }
 
     #[must_use]
@@ -140,6 +145,13 @@ impl NoiseClient {
     #[must_use]
     pub fn terminal_grid(&self, thread_id: &ThreadId, terminal: Option<u32>) -> Option<Grid> {
         self.inner.lock_state().terminal_grid(thread_id, terminal)
+    }
+
+    #[must_use]
+    pub fn terminal_version(&self, thread_id: &ThreadId, terminal: Option<u32>) -> Option<u64> {
+        self.inner
+            .lock_state()
+            .terminal_version(thread_id, terminal)
     }
 
     #[must_use]
@@ -200,11 +212,27 @@ impl NoiseClient {
     /// # Errors
     /// Returns a typed host or transport error when the operation fails.
     pub async fn dispatch(&self, op: Op) -> Result<OpResult, ClientError> {
-        self.request_op(|id| ClientFrame::Dispatch {
-            id,
-            op: Box::new(op),
-        })
-        .await
+        let preference_key = match &op {
+            Op::Preference(PreferenceOp::Get { key } | PreferenceOp::Set { key, .. }) => {
+                Some(key.clone())
+            }
+            _ => None,
+        };
+        if let Op::Preference(PreferenceOp::Get { key }) = &op
+            && let Some(value) = self.preference(key)
+        {
+            return Ok(OpResult::Setting(value));
+        }
+        let result = self
+            .request_op(|id| ClientFrame::Dispatch {
+                id,
+                op: Box::new(op),
+            })
+            .await?;
+        if let (Some(key), OpResult::Setting(value)) = (preference_key, &result) {
+            self.inner.lock_state().prefs.set(key, value.clone());
+        }
+        Ok(result)
     }
 
     /// Signs an approval receipt for the current encrypted session.

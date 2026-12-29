@@ -192,7 +192,7 @@ async fn wait_event(
 async fn wait_snapshot(
     client: &Client,
     mut matches: impl FnMut(&HostSnapshot) -> bool,
-) -> HostSnapshot {
+) -> Arc<HostSnapshot> {
     tokio::time::timeout(Duration::from_secs(20), async {
         loop {
             let snapshot = client.snapshot();
@@ -739,6 +739,25 @@ async fn desktop_gpui_mounts_remote_host_over_noise_ik() {
     let ui_data = tempfile::tempdir().unwrap();
     let mut cx = mount_remote_desktop(&client, ui_data.path());
     let (_project, thread) = create_remote_thread(&mut cx, &host).await;
+    ui_wait(&mut cx, "the remote grid", |cx| {
+        cx.update(|cx| {
+            kg_ui::HostClient::global(cx)
+                .grid(&thread, None, cx)
+                .is_some()
+        })
+    })
+    .await;
+    let first_grid = cx.update(|cx| {
+        kg_ui::HostClient::global(cx)
+            .grid(&thread, None, cx)
+            .expect("remote grid")
+    });
+    let second_grid = cx.update(|cx| {
+        kg_ui::HostClient::global(cx)
+            .grid(&thread, None, cx)
+            .expect("remote grid")
+    });
+    assert!(Arc::ptr_eq(&first_grid, &second_grid));
     send_and_wait(&mut cx, &thread, "echo remote-e2e", "remote-e2e").await;
     approve_remote_action(&mut cx, &host).await;
     reconnect_and_verify(&mut cx, &control, &host, &thread).await;

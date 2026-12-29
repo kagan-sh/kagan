@@ -243,6 +243,10 @@ pub enum HostEvent {
         sections: Vec<Section>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         saved_programs: Vec<SavedProgram>,
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        thread_runtimes: BTreeMap<ThreadId, ThreadRuntime>,
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        queued: BTreeMap<ThreadId, Vec<QueuedMessage>>,
     },
     ThreadEvent {
         thread_id: ThreadId,

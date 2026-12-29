@@ -426,8 +426,9 @@ fn real_host_replays_missed_thread_events_after_since_seq() {
         }],
         since_seq: None,
     });
-    let kg_protocol::HostFrame::Snapshot { .. } = first.frame() else {
-        panic!("expected a snapshot");
+    first.send(&kg_protocol::ClientFrame::Ping { seq: 1 });
+    let kg_protocol::HostFrame::Pong { seq: 1 } = first.frame() else {
+        panic!("expected a pong");
     };
     let _ = call_workspace(
         &host.workspace.handle,
@@ -480,9 +481,6 @@ fn real_host_replays_missed_thread_events_after_since_seq() {
         }],
         since_seq: Some(last_seq),
     });
-    let kg_protocol::HostFrame::Snapshot { .. } = second.frame() else {
-        panic!("expected a snapshot");
-    };
     let mut replayed = Vec::new();
     while replayed.len() < expected.len() {
         let kg_protocol::HostFrame::Event(kg_protocol::HostEvent::ThreadEvent {

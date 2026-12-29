@@ -1,14 +1,35 @@
-use std::collections::{BTreeMap, HashMap};
+use std::{
+    collections::{BTreeMap, HashMap},
+    sync::Arc,
+};
 
 use kg_domain::{
     Grid, HostProjection, PendingInteraction, QueuedMessage, Sidebar, Thread, ThreadId,
     ThreadIndicator,
 };
 use kg_protocol::{CompactGrid, GridSnapshot, GridUpdate, WorkspaceDelta, WorkspaceState};
+use serde_json::Value;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PrefsSnapshot {
+    values: BTreeMap<String, Value>,
+}
+
+impl PrefsSnapshot {
+    #[must_use]
+    pub fn get(&self, key: &str) -> Option<&Value> {
+        self.values.get(key)
+    }
+
+    pub fn set(&mut self, key: String, value: Value) {
+        self.values.insert(key, value);
+    }
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ClientState {
-    pub host: HostProjection,
+    pub host: Arc<HostProjection>,
+    pub prefs: PrefsSnapshot,
     pub grids: BTreeMap<(ThreadId, Option<u32>), CompactGrid>,
 }
 
@@ -63,6 +84,12 @@ impl ClientState {
     }
 
     #[must_use]
+    pub fn terminal_version(&self, thread_id: &ThreadId, terminal: Option<u32>) -> Option<u64> {
+        self.terminal_compact(thread_id, terminal)
+            .map(|grid| grid.meta.version)
+    }
+
+    #[must_use]
     pub fn terminal_grid(&self, thread_id: &ThreadId, terminal: Option<u32>) -> Option<Grid> {
         self.terminal_compact(thread_id, terminal)
             .map(compact_to_grid)
@@ -72,36 +99,42 @@ impl ClientState {
         if delta.generation < self.host.generation {
             return false;
         }
+        let host = Arc::make_mut(&mut self.host);
         let mut state = WorkspaceState {
-            generation: self.host.generation,
-            projects: std::mem::take(&mut self.host.projects),
-            environments: std::mem::take(&mut self.host.environments),
-            threads: std::mem::take(&mut self.host.threads),
-            sections: std::mem::take(&mut self.host.sections),
-            saved_programs: std::mem::take(&mut self.host.saved_programs),
+            generation: host.generation,
+            projects: std::mem::take(&mut host.projects),
+            environments: std::mem::take(&mut host.environments),
+            threads: std::mem::take(&mut host.threads),
+            sections: std::mem::take(&mut host.sections),
+            saved_programs: std::mem::take(&mut host.saved_programs),
+            thread_runtimes: std::mem::take(&mut host.thread_runtimes),
+            queued: std::mem::take(&mut host.queued),
         };
         delta.apply_delta(&mut state);
-        self.host.generation = state.generation;
-        self.host.projects = state.projects;
-        self.host.environments = state.environments;
-        self.host.threads = state.threads;
-        self.host.sections = state.sections;
-        self.host.saved_programs = state.saved_programs;
+        host.generation = state.generation;
+        host.projects = state.projects;
+        host.environments = state.environments;
+        host.threads = state.threads;
+        host.sections = state.sections;
+        host.saved_programs = state.saved_programs;
+        host.thread_runtimes = state.thread_runtimes;
+        host.queued = state.queued;
         true
     }
 
     pub(crate) fn apply_pending(&mut self, pending: Vec<PendingInteraction>) {
-        self.host.pending_interactions = pending
+        let host = Arc::make_mut(&mut self.host);
+        host.pending_interactions = pending
             .iter()
             .filter(|item| !item.thread_id.0.is_empty())
             .cloned()
             .collect();
-        self.host.standalone_approvals = pending
+        host.standalone_approvals = pending
             .iter()
             .filter(|item| item.thread_id.0.is_empty())
             .cloned()
             .collect();
-        self.host.pending = pending;
+        host.pending = pending;
     }
 
     pub(crate) fn apply_grid_snapshot(

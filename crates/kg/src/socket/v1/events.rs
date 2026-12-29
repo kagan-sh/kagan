@@ -1,13 +1,13 @@
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 
 use async_channel::Receiver;
 use kg_core::{CoreEvent, CoreEventItem, CoreEventSubscription, WorkspaceSnapshot};
-use kg_domain::{PendingInteraction, PreferenceScope, ThreadId};
+use kg_domain::{PendingInteraction, PreferenceScope, QueuedMessage, ThreadId, ThreadRuntime};
 use kg_protocol::{
     HostEvent, HostFrame, NotificationEvent, PreferenceDelta, Topic, WorkspaceState,
 };
 
-use super::host::Host;
+use super::host::{EventSnapshot, Host};
 use super::session::{CoalesceKey, Session};
 use super::transport::spawn_blocking;
 
@@ -67,7 +67,7 @@ async fn on_event(
             session.deliver_thread_event(event);
         }
         CoreEvent::ScreenDirty { thread_id, extra } => {
-            screen_dirty(session, host, thread_id, *extra).await;
+            screen_dirty(session, thread_id, *extra);
         }
         CoreEvent::PreferenceChanged(changed) => {
             if changed.scope() == PreferenceScope::Shared && session.subscribed(&Topic::Preferences)
@@ -112,9 +112,15 @@ async fn workspace_changed(session: &Session, host: &Arc<dyn Host>, state: &mut 
     else {
         return;
     };
+    let EventSnapshot {
+        workspace: workspace_snapshot,
+        thread_runtimes,
+        queued,
+        pending,
+    } = snapshot;
     if interactions
-        && let Some(pending) = &snapshot.pending
-        && state.pending.as_ref() != Some(pending)
+        && let Some(pending) = pending
+        && state.pending.as_ref() != Some(&pending)
     {
         let _ = session.send_coalesced(
             CoalesceKey::Pending,
@@ -122,39 +128,22 @@ async fn workspace_changed(session: &Session, host: &Arc<dyn Host>, state: &mut 
                 pending: pending.clone(),
             }),
         );
-        state.pending = Some(pending.clone());
+        state.pending = Some(pending);
     }
-    if workspace && let Some(workspace) = &snapshot.workspace {
-        session.set_workspace(workspace_state(workspace));
+    if workspace && let Some(workspace) = &workspace_snapshot {
+        session.set_workspace(workspace_state(workspace, &thread_runtimes, &queued));
     }
 }
 
-async fn screen_dirty(
-    session: &Session,
-    host: &Arc<dyn Host>,
-    thread_id: &ThreadId,
-    extra: Option<u32>,
-) {
-    if !session.capabilities().compact_grid {
-        session.screen_dirty(thread_id, extra);
-        return;
-    }
-    let topic = Topic::TerminalScreen {
-        thread_id: thread_id.clone(),
-    };
-    if !session.subscribed(&topic) {
-        return;
-    }
-    let host = Arc::clone(host);
-    let requested = thread_id.clone();
-    let Some(mut grid) = spawn_blocking(move || host.compact_grid(&requested, extra)).await else {
-        return;
-    };
-    grid.terminal = extra;
-    session.set_grid(thread_id.clone(), extra, grid);
+fn screen_dirty(session: &Session, thread_id: &ThreadId, extra: Option<u32>) {
+    session.screen_dirty(thread_id, extra);
 }
 
-fn workspace_state(workspace: &WorkspaceSnapshot) -> WorkspaceState {
+fn workspace_state(
+    workspace: &WorkspaceSnapshot,
+    thread_runtimes: &BTreeMap<ThreadId, ThreadRuntime>,
+    queued: &BTreeMap<ThreadId, Vec<QueuedMessage>>,
+) -> WorkspaceState {
     WorkspaceState {
         generation: workspace.generation,
         projects: workspace.projects.clone(),
@@ -162,16 +151,22 @@ fn workspace_state(workspace: &WorkspaceSnapshot) -> WorkspaceState {
         threads: workspace.threads.clone(),
         sections: workspace.sections.clone(),
         saved_programs: workspace.saved_programs.clone(),
+        thread_runtimes: thread_runtimes.clone(),
+        queued: queued.clone(),
     }
 }
 
 pub(super) async fn send_snapshot(session: &Session, host: &Arc<dyn Host>) {
+    if !session.subscribed(&Topic::Workspace) {
+        return;
+    }
     let host = Arc::clone(host);
     let Ok(snapshot) = spawn_blocking(move || host.snapshot()).await else {
         return;
     };
     let workspace = snapshot.workspace.clone();
     let pending = snapshot.pending();
+    let state = workspace_state(&workspace, &snapshot.thread_runtimes, &snapshot.queued);
     let frame = HostFrame::Snapshot {
         generation: workspace.generation,
         projects: workspace.projects.clone(),
@@ -185,5 +180,5 @@ pub(super) async fn send_snapshot(session: &Session, host: &Arc<dyn Host>) {
         standalone_approvals: snapshot.standalone_approvals,
         pending,
     };
-    let _ = session.send_snapshot(&frame, workspace_state(&workspace));
+    let _ = session.send_snapshot(&frame, state);
 }

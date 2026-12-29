@@ -163,6 +163,7 @@ async fn serve(
             capabilities: hello.capabilities.clone(),
             peer: access.peer,
             active: auth.map(|auth| Arc::clone(auth.active_sessions())),
+            host: Some(Arc::clone(host)),
         },
     );
     spawn_events(
@@ -882,7 +883,7 @@ fn verify_receipt(check: &VerifyReceipt<'_>) -> Result<(), OpError> {
 async fn control_frame(session: &Arc<Session>, host: &Arc<dyn Host>, frame: ClientFrame) {
     match frame {
         ClientFrame::Subscribe { topics, since_seq } => {
-            let non_empty = !topics.is_empty();
+            let includes_workspace = topics.contains(&Topic::Workspace);
             let thread_topics: Vec<ThreadId> = topics
                 .iter()
                 .filter_map(|topic| match topic {
@@ -895,45 +896,43 @@ async fn control_frame(session: &Arc<Session>, host: &Arc<dyn Host>, frame: Clie
                 session.disconnect();
                 return;
             }
-            if non_empty {
+            if includes_workspace {
                 events::send_snapshot(session, host).await;
-                if since_seq.is_some() {
-                    for thread_id in thread_topics {
-                        if session.is_closed() {
-                            return;
+            }
+            if since_seq.is_some() {
+                for thread_id in thread_topics {
+                    if session.is_closed() {
+                        return;
+                    }
+                    let after = session.thread_cursor(&thread_id, base);
+                    let subscriber = Arc::clone(host);
+                    let requested = thread_id.clone();
+                    let replayed =
+                        spawn_blocking(move || subscriber.replay_events(&requested, after)).await;
+                    if let Ok(events) = replayed {
+                        for event in events {
+                            if !wait_for_replay_window(session).await {
+                                session.abort_replay(&thread_id);
+                                return;
+                            }
+                            let _ = session.emit_replay_event(&event);
                         }
-                        let after = session.thread_cursor(&thread_id, base);
-                        let subscriber = Arc::clone(host);
-                        let requested = thread_id.clone();
-                        let replayed =
-                            spawn_blocking(move || subscriber.replay_events(&requested, after))
-                                .await;
-                        if let Ok(events) = replayed {
-                            for event in events {
+                        loop {
+                            let deferred = session.take_deferred_replay(&thread_id);
+                            if deferred.is_empty() {
+                                break;
+                            }
+                            for event in deferred {
                                 if !wait_for_replay_window(session).await {
                                     session.abort_replay(&thread_id);
                                     return;
                                 }
                                 let _ = session.emit_replay_event(&event);
                             }
-                            loop {
-                                let deferred = session.take_deferred_replay(&thread_id);
-                                if deferred.is_empty() {
-                                    break;
-                                }
-                                for event in deferred {
-                                    if !wait_for_replay_window(session).await {
-                                        session.abort_replay(&thread_id);
-                                        return;
-                                    }
-                                    let _ = session.emit_replay_event(&event);
-                                }
-                            }
-                        } else {
-                            session.abort_replay(&thread_id);
-                            let _ =
-                                session.send(&HostFrame::Event(HostEvent::Lagged { skipped: 0 }));
                         }
+                    } else {
+                        session.abort_replay(&thread_id);
+                        let _ = session.send(&HostFrame::Event(HostEvent::Lagged { skipped: 0 }));
                     }
                 }
             }
