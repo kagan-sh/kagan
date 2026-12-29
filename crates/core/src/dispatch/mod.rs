@@ -97,7 +97,7 @@ pub(crate) async fn execute(
         }
         Op::Theme(op) => theme(handle, database, op).await,
         Op::Keymap(op) => keymap(handle, op).await,
-        Op::Preference(op) => preference(handle, database, op).await,
+        Op::Preference(op) => preference(handle, database, op, requester.is_some()).await,
         Op::Instructions(op) => crate::instructions::run(handle, op).await,
         Op::Ui(op) => crate::workspace::drive(handle, crate::UiJob::Op(op)).await,
         Op::Browser(op) => crate::workspace::drive(handle, crate::UiJob::Browser(op)).await,

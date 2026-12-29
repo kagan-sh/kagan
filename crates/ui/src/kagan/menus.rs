@@ -4,9 +4,11 @@ use crate::kagan::actions::{
     ToggleActivityLog, ToggleRightSidebar, ToggleSidebar, Zoom,
 };
 use crate::kagan::main_window;
-use gpui::{App, KeyBinding, Menu, MenuItem, OsAction, Window};
+use gpui::{App, KeyBinding, Menu, MenuItem, OsAction, Task, Window};
 use kg_core::WorkspaceEvent;
-use kg_domain::WindowOp;
+use kg_domain::{
+    AutomationOp, Op, OpError, OpResult, PluginOp, ProjectId, SettingsOp, SkillOp, WindowOp,
+};
 use kg_kit::component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 
 use super::Kagan;
@@ -65,7 +67,73 @@ pub(crate) fn refresh(cx: &mut App) {
     cx.set_menus(menus());
 }
 
-fn perform(op: WindowOp, cx: &mut App) {
+pub(crate) fn client_local(op: &Op, cx: &mut App) -> Option<Task<Result<OpResult, OpError>>> {
+    match op {
+        Op::Window(op) => {
+            let op = *op;
+            cx.defer(move |cx| perform(op, cx));
+            Some(Task::ready(Ok(OpResult::Done)))
+        }
+        Op::Skill(SkillOp::Open) => {
+            open_skills(cx);
+            Some(Task::ready(Ok(OpResult::Done)))
+        }
+        Op::Skill(SkillOp::Start) => {
+            show_later(crate::kagan::start_skill, cx);
+            Some(Task::ready(Ok(OpResult::Done)))
+        }
+        Op::Automation(AutomationOp::Open { project_id }) => {
+            open_automations(project_id.clone(), cx);
+            Some(Task::ready(Ok(OpResult::Done)))
+        }
+        Op::Settings(SettingsOp::Open) => {
+            show_later(crate::kagan::show_settings, cx);
+            Some(Task::ready(Ok(OpResult::Done)))
+        }
+        Op::Settings(SettingsOp::Plugins) => {
+            show_later(crate::kagan::show_plugin_settings, cx);
+            Some(Task::ready(Ok(OpResult::Done)))
+        }
+        Op::Settings(SettingsOp::Project { id }) => {
+            if crate::HostClient::global(cx).project(id, cx).is_none() {
+                return Some(Task::ready(Err(OpError::NotFound(format!(
+                    "project {id} not found"
+                )))));
+            }
+            let id = id.clone();
+            show_later(move |cx| crate::kagan::show_project_settings(id, cx), cx);
+            Some(Task::ready(Ok(OpResult::Done)))
+        }
+        Op::Plugin(PluginOp::Start) => {
+            show_later(crate::kagan::start_plugin, cx);
+            Some(Task::ready(Ok(OpResult::Done)))
+        }
+        _ => None,
+    }
+}
+
+pub(crate) fn open_skills(cx: &mut App) {
+    show_later(crate::kagan::show_skills, cx);
+}
+
+pub(crate) fn open_automations(project: Option<ProjectId>, cx: &mut App) {
+    show_later(move |cx| crate::kagan::show_automations(project, cx), cx);
+}
+
+fn show_later(show: impl FnOnce(&mut App) -> Task<gpui::Result<()>> + 'static, cx: &mut App) {
+    cx.defer(move |cx| show_page(show(cx), cx));
+}
+
+fn show_page(show: Task<gpui::Result<()>>, cx: &mut App) {
+    cx.spawn(async move |_| {
+        if let Err(error) = show.await {
+            kg_core::log::error(format_args!("{error}"));
+        }
+    })
+    .detach();
+}
+
+pub(crate) fn perform(op: WindowOp, cx: &mut App) {
     match op {
         WindowOp::NextThread
         | WindowOp::PreviousThread

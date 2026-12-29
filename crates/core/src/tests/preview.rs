@@ -75,9 +75,7 @@ async fn image(
 }
 
 #[kg_test]
-async fn a_socket_preview_asks_the_window_for_its_tab_and_a_plugin_preview_does_not(
-    cx: &mut TestAppContext,
-) {
+async fn a_socket_preview_never_asks_the_host_window_for_a_tab(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     std::fs::write(fixture.dir.path().join("notes.txt"), "one\n").unwrap();
     let thread = preview_thread(&fixture, cx).await;
@@ -103,16 +101,8 @@ async fn a_socket_preview_asks_the_window_for_its_tab_and_a_plugin_preview_does_
     cx.update(|cx| crate::Workspace::dispatch_for(socket, Some(crate::Requester::new(gone)), cx))
         .await
         .unwrap();
-    let shown = jobs.lock().unwrap().clone();
-    assert!(
-        matches!(
-            shown.as_slice(),
-            [crate::UiJob::Preview { thread: Some(id), path }] if *id == thread && path == "notes.txt"
-        ),
-        "{shown:?}"
-    );
     preview(Some(&thread), "notes.txt", cx).await.unwrap();
-    assert_eq!(jobs.lock().unwrap().len(), 1, "a plugin read shows no tab");
+    assert!(jobs.lock().unwrap().is_empty());
 }
 
 #[kg_test]

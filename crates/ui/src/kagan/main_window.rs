@@ -1,8 +1,8 @@
-use crate::kagan::{Kagan, dispatch};
+use crate::kagan::Kagan;
 use gpui::{
     Action, AnyWindowHandle, App, AppContext as _, Context, Entity, Global, WeakEntity, Window,
 };
-use kg_domain::{Op, ThreadId, WindowOp};
+use kg_domain::{ThreadId, WindowOp};
 
 pub(super) type Pending = Box<dyn FnOnce(&mut Kagan, &mut Window, &mut Context<Kagan>)>;
 
@@ -69,7 +69,7 @@ pub(crate) fn with_front(
 }
 
 pub(super) fn dispatch(op: WindowOp, cx: &mut App) {
-    dispatch::logged(Op::Window(op), cx);
+    cx.defer(move |cx| super::menus::perform(op, cx));
 }
 
 pub(super) fn bind<A: Action>(cx: &mut App, op: WindowOp) {

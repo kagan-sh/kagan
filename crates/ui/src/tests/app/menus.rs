@@ -205,7 +205,6 @@ fn command_w_closes_the_window_and_leaves_the_workspace(cx: &mut TestAppContext)
 
     cx.simulate_keystrokes(window, "cmd-w");
     cx.run_until_parked();
-    assert_eq!(seen.try_recv().unwrap(), WindowOp::Close);
     assert!(seen.is_empty());
     assert!(cx.update(|cx| cx.windows().is_empty()));
 }

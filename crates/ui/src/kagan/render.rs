@@ -24,7 +24,7 @@ use gpui::{
     MouseUpEvent, ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _,
     WeakEntity, Window, div, px,
 };
-use kg_domain::{AutomationOp, Op, ThemeOp};
+use kg_domain::{Op, ThemeOp};
 use kg_kit::base::{ResizeHandleContext, ResizeHandleState};
 use kg_kit::base::{TextSelection, TextSelectionLayer};
 use kg_kit::component::ActiveTheme as _;
@@ -229,15 +229,12 @@ impl Render for Kagan {
             .on_action(cx.listener(Self::toggle_settings))
             .on_action(
                 cx.listener(|_, _: &crate::kagan::actions::OpenSkills, _, cx| {
-                    super::dispatch::logged(kg_domain::Op::Skill(kg_domain::SkillOp::Open), cx);
+                    super::menus::open_skills(cx);
                 }),
             )
             .on_action(
                 cx.listener(|_, _: &crate::kagan::actions::OpenAutomations, _, cx| {
-                    super::dispatch::logged(
-                        Op::Automation(AutomationOp::Open { project_id: None }),
-                        cx,
-                    );
+                    super::menus::open_automations(None, cx);
                 }),
             )
             .on_action(cx.listener(Self::use_project_folder))

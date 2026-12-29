@@ -123,22 +123,6 @@ async fn dispatch_op(
         Op::Thread(kg_domain::ThreadOp::Rename { id, title }) if requester.is_some() => {
             crate::thread::rename_once(handle, id, title).await
         }
-        Op::Preview(kg_domain::PreviewOp::Show { thread_id, path }) if requester.is_some() => {
-            let op = Op::Preview(kg_domain::PreviewOp::Show {
-                thread_id: thread_id.clone(),
-                path: path.clone(),
-            });
-            let result = crate::dispatch::execute(handle, op, requester, None).await?;
-            let _ = crate::workspace::drive(
-                handle,
-                crate::UiJob::Preview {
-                    thread: thread_id,
-                    path,
-                },
-            )
-            .await;
-            Ok(result)
-        }
         Op::Thread(
             op @ (kg_domain::ThreadOp::WaitEvent { .. }
             | kg_domain::ThreadOp::Wait { .. }
@@ -159,6 +143,9 @@ async fn dispatch_op(
                     || crate::automation::risky_options(&op)) =>
         {
             crate::dispatch::execute(handle, Op::Automation(op), requester, None).await
+        }
+        Op::Preference(op) => {
+            crate::dispatch::execute(handle, Op::Preference(op), requester, origin).await
         }
         op if crate::dispatch::serialized(&op) => {
             crate::dispatch::execute(handle, op, None, origin).await

@@ -12,7 +12,8 @@ use kg_core::UiDispatch;
 use kg_core::{WorkspaceEvent, WorkspaceHandle, WorkspaceSnapshot};
 use kg_domain::Grid;
 use kg_domain::{
-    Keymap, Op, OpError, OpResult, PendingInteractionId, ProjectId, ThreadId, ThreadOp,
+    Keymap, Op, OpError, OpResult, PendingInteractionId, PreferenceOp, ProjectId, ThreadId,
+    ThreadOp,
 };
 use serde_json::Value;
 
@@ -35,7 +36,8 @@ enum HostLink {
 
 struct RemoteHost {
     client: NoiseClient,
-    data_dir: PathBuf,
+    local_dir: PathBuf,
+    prefs: RefCell<BTreeMap<String, Value>>,
     terminals: RefCell<HashSet<(ThreadId, Option<u32>)>>,
     threads: RefCell<HashSet<ThreadId>>,
 }
@@ -102,7 +104,8 @@ impl HostClient {
         cx.set_global(Self {
             link: HostLink::Remote(Rc::new(RemoteHost {
                 client,
-                data_dir,
+                local_dir: data_dir,
+                prefs: RefCell::new(BTreeMap::new()),
                 terminals: RefCell::new(HashSet::new()),
                 threads: RefCell::new(HashSet::new()),
             })),
@@ -135,6 +138,46 @@ impl HostClient {
         match &self.link {
             HostLink::InProcess(_) => None,
             HostLink::Remote(remote) => Some(remote),
+        }
+    }
+
+    #[must_use]
+    pub fn is_remote(&self) -> bool {
+        self.remote().is_some()
+    }
+
+    fn local_preference(&self, op: &Op, cx: &mut App) -> Option<Task<Result<OpResult, OpError>>> {
+        let remote = self.remote()?;
+        match op {
+            Op::Preference(PreferenceOp::Get { key })
+                if kg_domain::prefs::scope(key) == kg_domain::PreferenceScope::DeviceLocal =>
+            {
+                let result = kg_core::validate_preference(key, None).map(|()| {
+                    OpResult::Setting(
+                        remote
+                            .prefs
+                            .borrow()
+                            .get(key)
+                            .cloned()
+                            .unwrap_or(Value::Null),
+                    )
+                });
+                Some(Task::ready(result))
+            }
+            Op::Preference(PreferenceOp::Set { key, value })
+                if kg_domain::prefs::scope(key) == kg_domain::PreferenceScope::DeviceLocal =>
+            {
+                let result = kg_core::validate_preference(key, Some(value)).map(|()| {
+                    remote.prefs.borrow_mut().insert(key.clone(), value.clone());
+                    OpResult::Setting(value.clone())
+                });
+                if result.is_ok() {
+                    self.events
+                        .update(cx, |_, cx| cx.emit(WorkspaceEvent::Changed));
+                }
+                Some(Task::ready(result))
+            }
+            _ => None,
         }
     }
 
@@ -216,6 +259,12 @@ impl HostClient {
                 crate::synthetic::mark_person_blocked();
             }
             return Task::ready(Err(OpError::Invalid(kg_domain::UI_PERSON_ONLY.into())));
+        }
+        if let Some(task) = crate::kagan::menus::client_local(&op, cx) {
+            return task;
+        }
+        if let Some(task) = self.local_preference(&op, cx) {
+            return task;
         }
         self.dispatch_raw(op, cx)
     }
@@ -426,15 +475,18 @@ impl HostClient {
             HostLink::InProcess(workspace) => workspace
                 .read(|workspace, _| workspace.data_dir().to_path_buf())
                 .ok(),
-            HostLink::Remote(remote) => Some(remote.data_dir.clone()),
+            HostLink::Remote(_) => None,
         }
     }
 
     #[must_use]
     pub(crate) fn themes_dir(&self, cx: &App) -> PathBuf {
-        match self.data_dir(cx) {
-            Some(data) => data.join("themes"),
-            None => panic!("the workspace is open"),
+        match &self.link {
+            HostLink::InProcess(_) => match self.data_dir(cx) {
+                Some(data) => data.join("themes"),
+                None => panic!("the workspace is open"),
+            },
+            HostLink::Remote(remote) => remote.local_dir.join("themes"),
         }
     }
 

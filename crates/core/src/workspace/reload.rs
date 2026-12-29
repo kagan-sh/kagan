@@ -15,6 +15,7 @@ use crate::workspace::{Workspace, WorkspaceHandle};
 use super::state::{Loaded, apply};
 
 const STALE_SETTLE: Duration = Duration::from_millis(100);
+const STALE_LIMIT: u8 = 3;
 
 pub(crate) async fn refresh(handle: &WorkspaceHandle) -> Result<()> {
     let (reply, wait) = oneshot::channel();
@@ -49,6 +50,7 @@ async fn refresh_loop(handle: &WorkspaceHandle) {
 }
 
 async fn run_refreshes(handle: &WorkspaceHandle) -> Result<()> {
+    let mut stale_loads = 0u8;
     loop {
         let (target, generation) = handle
             .update(|workspace, _| (workspace.refresh.calls, workspace.refresh.generation))?;
@@ -62,9 +64,22 @@ async fn run_refreshes(handle: &WorkspaceHandle) -> Result<()> {
             Some(apply(workspace, loaded, cx))
         })?;
         let Some(unshown) = applied else {
-            runtime.timer(STALE_SETTLE).await;
+            stale_loads = stale_loads.saturating_add(1);
+            if stale_loads >= STALE_LIMIT {
+                handle.update(|workspace, _| {
+                    workspace.refresh.running = false;
+                    for (_, waiter) in workspace.refresh.waiters.drain(..) {
+                        let _ = waiter.send(Ok(()));
+                    }
+                })?;
+                return Ok(());
+            }
+            if stale_loads > 1 {
+                runtime.timer(STALE_SETTLE).await;
+            }
             continue;
         };
+        stale_loads = 0;
         restore_unshown(handle, unshown).await?;
         let done = handle.update(|workspace, _| {
             reply(workspace, target);
