@@ -288,6 +288,64 @@ async fn setting_a_preference_emits_a_typed_change_event(cx: &mut TestAppContext
 }
 
 #[kg_test]
+async fn a_socket_cannot_read_or_write_a_device_local_preference(cx: &mut TestAppContext) {
+    let _fixture = Fixture::new(cx).await;
+    let (_present, gone) = async_channel::bounded::<()>(1);
+    let requester = crate::Requester::new(gone);
+    let set = cx.update(|cx| {
+        crate::Workspace::dispatch_for(
+            Op::Preference(PreferenceOp::Set {
+                key: prefs::FONT_UI.into(),
+                value: json!("Comic Sans"),
+            }),
+            Some(requester),
+            cx,
+        )
+    });
+    let refused = set.await.unwrap_err();
+    assert!(matches!(refused, OpError::Invalid(_)), "{refused}");
+    let OpResult::Setting(value) = op(
+        Op::Preference(PreferenceOp::Get {
+            key: prefs::FONT_UI.into(),
+        }),
+        cx,
+    )
+    .await
+    .unwrap() else {
+        panic!("preference")
+    };
+    assert_eq!(value, json!(null));
+
+    let (_present, gone) = async_channel::bounded::<()>(1);
+    let requester = crate::Requester::new(gone);
+    let get = cx.update(|cx| {
+        crate::Workspace::dispatch_for(
+            Op::Preference(PreferenceOp::Get {
+                key: "main.left-width".into(),
+            }),
+            Some(requester),
+            cx,
+        )
+    });
+    let refused = get.await.unwrap_err();
+    assert!(matches!(refused, OpError::Invalid(_)), "{refused}");
+
+    let (_present, gone) = async_channel::bounded::<()>(1);
+    let requester = crate::Requester::new(gone);
+    let shared = cx.update(|cx| {
+        crate::Workspace::dispatch_for(
+            Op::Preference(PreferenceOp::Set {
+                key: prefs::NOTIFY.into(),
+                value: json!("asks"),
+            }),
+            Some(requester),
+            cx,
+        )
+    });
+    assert_eq!(shared.await.unwrap(), OpResult::Setting(json!("asks")));
+}
+
+#[kg_test]
 async fn font_names_are_family_names_or_empty(cx: &mut TestAppContext) {
     let _fixture = Fixture::new(cx).await;
     for good in ["", "Helvetica Neue", "JetBrains Mono"] {

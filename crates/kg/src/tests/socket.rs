@@ -1082,6 +1082,7 @@ impl Host for TestHost {
         _op: Op,
         _gone: &async_channel::Receiver<()>,
         _waiting: &mut dyn FnMut(&str),
+        _remote: bool,
     ) -> Result<OpResult, OpError> {
         let call = self.calls.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
         if call == 0 {
@@ -1143,6 +1144,7 @@ impl Host for WaitingHost {
         _op: Op,
         _gone: &async_channel::Receiver<()>,
         waiting: &mut dyn FnMut(&str),
+        _remote: bool,
     ) -> Result<OpResult, OpError> {
         waiting("Approve deleting the build folder?");
         if let Some(asked) = kg_process::lock(&self.asked).take() {

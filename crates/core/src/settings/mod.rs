@@ -229,10 +229,18 @@ pub(crate) async fn preference(
     handle: &WorkspaceHandle,
     database: Database,
     op: PreferenceOp,
+    from_socket: bool,
 ) -> Result<OpResult> {
     match op {
         PreferenceOp::Get { key } => {
             known_preference(&key)?;
+            if from_socket
+                && kg_domain::prefs::scope(&key) == kg_domain::PreferenceScope::DeviceLocal
+            {
+                return Err(OpError::Invalid(format!(
+                    "preference {key} is device-local"
+                )));
+            }
             let key = key.clone();
             let value = database
                 .call(move |store| store.setting(&key))
@@ -242,6 +250,13 @@ pub(crate) async fn preference(
         }
         PreferenceOp::Set { key, value } => {
             preference_value(&key, &value)?;
+            if from_socket
+                && kg_domain::prefs::scope(&key) == kg_domain::PreferenceScope::DeviceLocal
+            {
+                return Err(OpError::Invalid(format!(
+                    "preference {key} is device-local"
+                )));
+            }
             let changed = kg_domain::prefs::PreferenceChanged {
                 key: key.clone(),
                 value: value.clone(),
@@ -266,6 +281,18 @@ pub(crate) async fn preference(
 fn preference_value(key: &str, value: &serde_json::Value) -> Result<()> {
     let kind = kind(key).ok_or_else(|| OpError::Invalid(format!("unknown preference {key}")))?;
     accepts(kind, key, value)
+}
+
+/// Validates a preference key and, when given, its value.
+///
+/// # Errors
+///
+/// Returns `OpError::Invalid` when the key is unknown or the value has the wrong shape.
+pub fn validate_preference(key: &str, value: Option<&serde_json::Value>) -> Result<()> {
+    match value {
+        Some(value) => preference_value(key, value),
+        None => known_preference(key),
+    }
 }
 
 // The sidebar layout of one window. The layout is saved per window, as `<window>.<name>`, so

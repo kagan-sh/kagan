@@ -99,7 +99,11 @@ impl ThemeState {
         let mode = resolve(settings.mode, system);
         let palette = palette(&file, mode).clone();
         apply(&file, mode, &Families::default(), cx);
-        let watch = super::watch::spawn(dir.clone(), cx);
+        let watch = if HostClient::global(cx).is_remote() {
+            Task::ready(())
+        } else {
+            super::watch::spawn(dir.clone(), cx)
+        };
         let changed = HostClient::global(cx).subscribe_workspace(cx, |this, event, cx| {
             if matches!(event, WorkspaceEvent::Changed) {
                 this.load_settings(cx);

@@ -371,6 +371,10 @@ impl Session {
         &self.peer
     }
 
+    pub(super) fn is_remote(&self) -> bool {
+        self.peer.device_id.is_some()
+    }
+
     pub(super) fn subscribed(&self, topic: &Topic) -> bool {
         kg_process::lock(&self.topics).contains(topic)
     }

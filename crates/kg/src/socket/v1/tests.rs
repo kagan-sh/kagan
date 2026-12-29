@@ -374,6 +374,7 @@ impl Host for AuthHost {
         _op: Op,
         _gone: &Receiver<()>,
         _waiting: &mut dyn FnMut(&str),
+        _remote: bool,
     ) -> Result<OpResult, OpError> {
         kg_process::lock(&self.dispatch_threads).push(thread::current().name().map(str::to_owned));
         if let Some(barrier) = &self.barrier {

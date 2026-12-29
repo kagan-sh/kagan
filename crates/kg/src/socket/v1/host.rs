@@ -84,6 +84,7 @@ pub(crate) trait Host: Send + Sync + 'static {
         op: Op,
         gone: &Receiver<()>,
         waiting: &mut dyn FnMut(&str),
+        remote: bool,
     ) -> Result<OpResult, OpError>;
     fn grid(&self, thread_id: &ThreadId) -> Option<GridSnapshot>;
     fn grid_terminal(&self, thread_id: &ThreadId, _terminal: Option<u32>) -> Option<GridSnapshot> {

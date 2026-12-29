@@ -1035,6 +1035,7 @@ fn dispatch_job(session: &Arc<Session>, host: &Arc<dyn Host>, id: u64, op: Op) {
     let host = Arc::clone(host);
     let gone = session.gone.clone();
     let waiting_session = Arc::clone(session);
+    let remote = session.is_remote();
     spawn_reply(session, id, move || {
         let mut waiting = |question: &str| {
             let _ = waiting_session.send(&HostFrame::Waiting {
@@ -1042,7 +1043,7 @@ fn dispatch_job(session: &Arc<Session>, host: &Arc<dyn Host>, id: u64, op: Op) {
                 question: question.to_owned(),
             });
         };
-        host.dispatch(op, &gone, &mut waiting)
+        host.dispatch(op, &gone, &mut waiting, remote)
     });
 }
 

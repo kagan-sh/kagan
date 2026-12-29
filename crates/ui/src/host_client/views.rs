@@ -263,13 +263,7 @@ impl HostClient {
             HostLink::InProcess(workspace) => workspace
                 .read(|workspace, _| workspace.running_programs())
                 .unwrap_or(0),
-            HostLink::Remote(remote) => remote
-                .client
-                .snapshot()
-                .threads
-                .iter()
-                .filter(|thread| thread.status.running())
-                .count(),
+            HostLink::Remote(_) => 0,
         }
     }
 

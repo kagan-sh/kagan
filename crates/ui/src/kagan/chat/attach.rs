@@ -548,6 +548,7 @@ impl ChatView {
         }
         self.notice = None;
         cx.notify();
+        let remote = crate::HostClient::global(cx).is_remote();
         let read = cx.background_spawn(async move {
             let mut staged = Vec::new();
             let mut refused = None;
@@ -556,7 +557,7 @@ impl ChatView {
                     refused = Some(format!("A message carries up to {ATTACHMENT_LIMIT} files."));
                     break;
                 }
-                match stage(&path) {
+                match stage(&path, remote) {
                     Ok(item) => staged.push(item),
                     Err(reason) => refused = Some(reason),
                 }
@@ -714,7 +715,7 @@ impl ChatView {
     clippy::disallowed_methods,
     reason = "desktop client-local attachment staging reads the chosen file's metadata"
 )]
-fn stage(path: &Path) -> Result<Attachment, String> {
+fn stage(path: &Path, remote: bool) -> Result<Attachment, String> {
     // The box reads this file now and the prompt reads it later from another folder, so the path
     // an attachment carries is absolute from the start.
     let path = std::path::absolute(path).map_err(|error| format!("{}: {error}", path.display()))?;
@@ -736,6 +737,25 @@ fn stage(path: &Path) -> Result<Attachment, String> {
         ));
     }
     Ok(match image_kind(&path) {
+        Some(format) if remote => {
+            let bytes =
+                std::fs::read(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+            if bytes.len() as u64 > ATTACHMENT_MAX_BYTES {
+                return Err(format!(
+                    "{name} is {}; the limit is {} MB per file.",
+                    kg_core::human_size(bytes.len() as u64),
+                    ATTACHMENT_MAX_BYTES >> 20
+                ));
+            }
+            let size = bytes.len() as u64;
+            Attachment::Image {
+                name,
+                mime_type: mime_of(format).into(),
+                data: kg_domain::base64::encode(&bytes),
+                uri: None,
+                size,
+            }
+        }
         Some(format) => Attachment::Image {
             name,
             mime_type: mime_of(format).into(),
@@ -743,6 +763,11 @@ fn stage(path: &Path) -> Result<Attachment, String> {
             uri: Some(path.display().to_string()),
             size: metadata.len(),
         },
+        None if remote => {
+            return Err(format!(
+                "{name} is not an image; a remote host only accepts image attachments."
+            ));
+        }
         None => Attachment::File {
             name,
             uri: path.display().to_string(),
@@ -883,7 +908,7 @@ mod tests {
         let file = folder.path().join("relcheck.txt");
         std::fs::write(&file, "worktree\n").unwrap();
         let relative = file.strip_prefix(&cwd).unwrap();
-        let attachment = stage(relative).unwrap();
+        let attachment = stage(relative, false).unwrap();
         let Attachment::File { uri, .. } = attachment else {
             panic!("a text file is a file attachment");
         };
@@ -896,7 +921,7 @@ mod tests {
         let file = dir.path().join("shot.png");
         let bytes = b"\x89PNG\r\n\x1a\npixels";
         std::fs::write(&file, bytes).unwrap();
-        let staged = Staged::new(stage(&file).unwrap());
+        let staged = Staged::new(stage(&file, false).unwrap());
         let Attachment::Image {
             data, uri, size, ..
         } = &staged.attachment
@@ -912,6 +937,34 @@ mod tests {
             staged.image,
             Some(ImageSource::Resource(gpui::Resource::Path(_)))
         ));
+    }
+
+    #[test]
+    fn a_remote_image_is_staged_with_inline_data() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("shot.png");
+        let bytes = b"\x89PNG\r\n\x1a\npixels";
+        std::fs::write(&file, bytes).unwrap();
+        let Attachment::Image {
+            data, uri, size, ..
+        } = stage(&file, true).unwrap()
+        else {
+            panic!("a png file is an image attachment");
+        };
+        assert_eq!(data, kg_domain::base64::encode(bytes));
+        assert!(uri.is_none());
+        assert_eq!(size, bytes.len() as u64);
+    }
+
+    #[test]
+    fn a_remote_non_image_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("notes.txt");
+        std::fs::write(&file, "hi").unwrap();
+        let error = stage(&file, true)
+            .expect_err("a remote host must not receive a client-local file path");
+        assert!(error.contains("notes.txt"), "{error}");
+        assert!(error.contains("image"), "{error}");
     }
 
     #[test]
