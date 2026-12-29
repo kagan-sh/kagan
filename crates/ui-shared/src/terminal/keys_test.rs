@@ -4,7 +4,8 @@ use kg_domain::KeyPlatform;
 use super::{bytes, bytes_on};
 
 fn parse_key(source: &str) -> Result<Keystroke, String> {
-    Keystroke::parse(source).map_err(|error| error.to_string())
+    Keystroke::parse(Box::leak(source.to_owned().into_boxed_str()))
+        .map_err(|error| error.to_string())
 }
 
 fn sent(key: &str) -> Option<String> {
