@@ -1,13 +1,11 @@
-use crate::kagan::chat::part::model::{Row, RowKind};
 use kg_domain::Role;
+use kg_ui_shared::chat::part::model::{Row, RowKind};
 use std::{ops::Range, rc::Rc};
-
 #[derive(Default)]
 pub(in crate::kagan::chat) struct PromptHistory {
     active: Option<usize>,
     saved_draft: Option<String>,
 }
-
 pub(in crate::kagan::chat) struct Snapshot<'a> {
     pub(in crate::kagan::chat) text: &'a str,
     pub(in crate::kagan::chat) selection: Range<usize>,
@@ -15,7 +13,6 @@ pub(in crate::kagan::chat) struct Snapshot<'a> {
     pub(in crate::kagan::chat) modified: bool,
     pub(in crate::kagan::chat) menu_open: bool,
 }
-
 pub(in crate::kagan::chat) fn entries(rows: &[Rc<Row>]) -> Vec<String> {
     rows.iter()
         .rev()
@@ -29,27 +26,22 @@ pub(in crate::kagan::chat) fn entries(rows: &[Rc<Row>]) -> Vec<String> {
         })
         .collect()
 }
-
 impl PromptHistory {
     pub(in crate::kagan::chat) fn active(&self) -> Option<usize> {
         self.active
     }
-
     pub(in crate::kagan::chat) fn position(&self, entries: &[String]) -> Option<(usize, usize)> {
         let index = self.active?;
         (index < entries.len()).then_some((index, entries.len()))
     }
-
     pub(in crate::kagan::chat) fn caption(&self, entries: &[String]) -> Option<String> {
         let (index, total) = self.position(entries)?;
         Some(format!("History {} / {}", index + 1, total))
     }
-
     pub(in crate::kagan::chat) fn reset(&mut self) {
         self.active = None;
         self.saved_draft = None;
     }
-
     pub(in crate::kagan::chat) fn changed(&mut self, text: &str, entries: &[String]) -> bool {
         let Some(index) = self.active else {
             return false;
@@ -60,7 +52,6 @@ impl PromptHistory {
         self.reset();
         true
     }
-
     fn can_navigate(&self, snapshot: &Snapshot<'_>) -> bool {
         if snapshot.modified || (snapshot.menu_open && self.active.is_none()) {
             return false;
@@ -76,7 +67,6 @@ impl PromptHistory {
                 .and_then(|index| snapshot.entries.get(index))
                 .is_some_and(|entry| entry == snapshot.text)
     }
-
     pub(in crate::kagan::chat) fn up(&mut self, snapshot: &Snapshot<'_>) -> Option<String> {
         if snapshot.entries.is_empty() || !self.can_navigate(snapshot) {
             return None;
@@ -90,7 +80,6 @@ impl PromptHistory {
         self.active = Some(next);
         Some(snapshot.entries[next].clone())
     }
-
     pub(in crate::kagan::chat) fn down(&mut self, snapshot: &Snapshot<'_>) -> Option<String> {
         let index = self.active?;
         if !self.can_navigate(snapshot) {
@@ -107,7 +96,6 @@ impl PromptHistory {
         Some(entry)
     }
 }
-
 #[cfg(test)]
 #[path = "history_test.rs"]
 mod tests;

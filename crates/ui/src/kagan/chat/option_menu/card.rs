@@ -1,5 +1,15 @@
+use crate::design::{
+    self, SpaceStep, choice::ChoiceExt as _, fixed, geometry::composer as geo, radius, space,
+};
+use crate::kagan::chat::option_menu::state::{Menu, ModelEntry, SEARCH, count_line, place};
 use crate::kagan::chat::option_menu::toggle::toggle_row;
 use crate::kagan::chat::thread_option;
+use crate::kagan::chat::view::{ChatView, Handoff};
+use crate::kagan::controls::reported;
+use crate::kagan::search::CardAction;
+use crate::theme::TypeScale as _;
+use crate::ui_observe::UiObserveExt as _;
+use crate::ui_registry::Facts;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, KeyDownEvent,
@@ -12,19 +22,7 @@ use kg_kit::component::input::Input;
 use kg_kit::component::scroll::ScrollableElement as _;
 use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{FocusableExt as _, Icon, Sizable as _, h_flex, v_flex};
-
-use crate::design::{
-    self, SpaceStep, choice::ChoiceExt as _, fixed, geometry::composer as geo, radius, space,
-};
-use crate::kagan::chat::chip::interactive_chip;
-use crate::kagan::chat::option_menu::state::{Menu, ModelEntry, SEARCH, count_line, place};
-use crate::kagan::chat::view::{ChatView, Handoff};
-use crate::kagan::controls::reported;
-use crate::kagan::search::CardAction;
-use crate::theme::TypeScale as _;
-use crate::ui_observe::UiObserveExt as _;
-use crate::ui_registry::Facts;
-
+use kg_ui_shared::chat::chip::interactive_chip;
 fn section(
     option: &ThreadOption,
     weak: &WeakEntity<ChatView>,
@@ -88,7 +86,6 @@ fn section(
         .child(pills)
         .into_any_element()
 }
-
 fn provider_mark(provider: &str, label: &str, color: gpui::Hsla, cx: &App) -> AnyElement {
     let slot = px(fixed::MARK_SLOT);
     if let Some(path) = crate::kagan::picker::mark::command_mark(provider) {
@@ -124,7 +121,6 @@ fn provider_mark(provider: &str, label: &str, color: gpui::Hsla, cx: &App) -> An
         .child(letter)
         .into_any_element()
 }
-
 fn provider_tabs(
     menu: &Menu,
     weak: &WeakEntity<ChatView>,
@@ -200,7 +196,6 @@ fn provider_tabs(
         }))
         .into_any_element()
 }
-
 pub(super) fn card(
     menu: &Menu,
     options: &[ThreadOption],
@@ -292,7 +287,6 @@ pub(super) fn card(
     .ui_container()
     .into_any_element()
 }
-
 fn model_list(
     menu: &Menu,
     model: Option<&ThreadOption>,
@@ -338,14 +332,12 @@ fn model_list(
     )
     .into_any_element()
 }
-
 fn title(text: &str, id: &str, cx: &App) -> AnyElement {
     div()
         .pt(px(space(SpaceStep::Sm, cx)))
         .child(count_line(id.to_owned(), text, text.to_owned(), cx))
         .into_any_element()
 }
-
 fn search(menu: &Menu, weak: &WeakEntity<ChatView>, cx: &Context<ChatView>) -> AnyElement {
     let keys = weak.clone();
     div()
@@ -375,7 +367,6 @@ fn search(menu: &Menu, weak: &WeakEntity<ChatView>, cx: &Context<ChatView>) -> A
         })
         .into_any_element()
 }
-
 fn provider_header(provider: &str, label: &str, cx: &App) -> AnyElement {
     h_flex()
         .id(SharedString::from(format!("chat-option-group-{provider}")))
@@ -401,11 +392,9 @@ fn provider_header(provider: &str, label: &str, cx: &App) -> AnyElement {
         )
         .into_any_element()
 }
-
 fn group_title(entry: &ModelEntry, cx: &App) -> AnyElement {
     provider_header(&entry.provider, &entry.provider_label, cx)
 }
-
 fn entry_parts(
     entry: &ModelEntry,
     model: Option<&ThreadOption>,
@@ -455,7 +444,6 @@ fn entry_parts(
         tip,
     )
 }
-
 fn row(
     menu: &Menu,
     model: Option<&ThreadOption>,

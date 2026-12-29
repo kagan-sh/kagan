@@ -1,11 +1,10 @@
-use std::rc::Rc;
-
-use gpui::WeakEntity;
-
+use super::cut_cache::{self, CutKey, CutProbe};
+use super::pick;
+use crate::chat::host::ChatHost;
+use crate::chat::kind::cut;
+use crate::chat::part::model::RowKey;
 use crate::design::geometry::chat as geo;
 use crate::design::{SpaceScale as _, SpaceStep, fixed, space, text_width};
-use crate::kagan::chat::part::model::RowKey;
-use crate::kagan::chat::view::ChatView;
 use crate::theme::{Tone, TypeScale as _, row_height};
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
@@ -19,11 +18,7 @@ use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{Icon, Sizable as _, h_flex};
 use kg_kit::icons::IconName;
-
-use super::cut_cache::{self, CutKey, CutProbe};
-use super::pick;
-use crate::kagan::chat::kind::cut;
-
+use std::rc::Rc;
 pub(super) fn body_indent(rail: bool) -> f32 {
     if rail {
         geo::RAIL_MARGIN + 1. + geo::RAIL_PAD
@@ -31,7 +26,6 @@ pub(super) fn body_indent(rail: bool) -> f32 {
         geo::NESTED_PAD
     }
 }
-
 pub(super) struct Face {
     pub(super) id: gpui::ElementId,
     pub(super) key: RowKey,
@@ -55,11 +49,9 @@ pub(super) struct Face {
     pub(super) indent: f32,
     pub(super) body: Option<AnyElement>,
 }
-
 pub(super) fn state_of(tone: Tone) -> Option<&'static str> {
     matches!(tone, Tone::Busy | Tone::Failed).then(|| tone.word())
 }
-
 fn cut_to(title: &str, face: &Face, width: Option<f32>, window: &mut Window, cx: &App) -> String {
     let Some(width) = width else {
         return title.to_owned();
@@ -129,7 +121,6 @@ fn cut_to(title: &str, face: &Face, width: Option<f32>, window: &mut Window, cx:
     cut_cache::insert(hash, key, shown.clone());
     shown
 }
-
 fn room(face: &Face, width: f32, window: &mut Window, cx: &App) -> f32 {
     let ui = cx.theme().font_family.clone();
     let small = crate::theme::type_caption(cx);
@@ -158,14 +149,12 @@ fn room(face: &Face, width: f32, window: &mut Window, cx: &App) -> f32 {
     }
     spare
 }
-
 #[derive(Clone, Copy)]
 pub(super) enum Fold {
     None,
     Closed,
     Open,
 }
-
 impl Fold {
     pub(super) fn of(expandable: bool, open: bool) -> Self {
         match (expandable, open) {
@@ -174,29 +163,24 @@ impl Fold {
             (true, false) => Self::Closed,
         }
     }
-
     pub(super) fn open(self) -> bool {
         matches!(self, Self::Open)
     }
-
     pub(super) fn expandable(self) -> bool {
         !matches!(self, Self::None)
     }
 }
-
-pub(super) fn face(
+pub(super) fn face<H: ChatHost>(
     mut face: Face,
-    weak: &WeakEntity<ChatView>,
+    host: &H,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
     let focus = crate::design::tab_stop(window, cx, face.id.clone());
     let toggle: Rc<dyn Fn(&mut App)> = {
-        let weak = weak.clone();
+        let host = host.clone();
         let key = face.key;
-        Rc::new(move |cx| {
-            _ = weak.update(cx, |this, cx| this.toggle(key, cx));
-        })
+        Rc::new(move |cx| host.toggle(key, cx))
     };
     let body = face.body.take();
     let rail = face.rail;
@@ -204,7 +188,7 @@ pub(super) fn face(
     let key = face.key;
     let settle = face.settle;
     let on_rail = (face.indent - body_indent(true)).abs() < f32::EPSILON;
-    let line = line(face, &focus, toggle, weak, window, cx);
+    let line = line(face, &focus, toggle, host, window, cx);
     let mut row = div().relative().child(line);
     if on_rail {
         row = row.child(crate::design::motion::meridian_node(
@@ -243,16 +227,15 @@ pub(super) fn face(
         row.into_any_element()
     }
 }
-
-fn line(
+fn line<H: ChatHost>(
     mut face: Face,
     focus: &gpui::FocusHandle,
     toggle: Rc<dyn Fn(&mut App)>,
-    weak: &WeakEntity<ChatView>,
+    host: &H,
     window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement {
-    let width = weak.read_with(cx, |this, _| this.row_width).ok().flatten();
+    let width = host.row_width(cx);
     let shown = face
         .title
         .as_deref()
@@ -304,7 +287,6 @@ fn line(
             line.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
         })
 }
-
 fn lead(face: &Face, cx: &App) -> gpui::Stateful<gpui::Div> {
     let muted = cx.theme().muted_foreground;
     let glyph = match (face.tone, face.fold.open()) {
@@ -334,7 +316,6 @@ fn lead(face: &Face, cx: &App) -> gpui::Stateful<gpui::Div> {
         let kind = face.kind.clone();
         slot.tooltip(move |window, cx| Tooltip::new(kind.clone()).build(window, cx))
     };
-
     if !face.fold.expandable() || face.fold.open() {
         return slot;
     }
@@ -351,7 +332,6 @@ fn lead(face: &Face, cx: &App) -> gpui::Stateful<gpui::Div> {
             .child(chevron(false, cx)),
     )
 }
-
 fn node(key: RowKey, part: &str) -> ElementId {
     match key {
         RowKey::Row(id) => ElementId::Name(format!("chat-row-{part}-{id}").into()),
@@ -359,8 +339,8 @@ fn node(key: RowKey, part: &str) -> ElementId {
         RowKey::Turn(id) => ElementId::Name(format!("chat-row-turn-{part}-{id}").into()),
     }
 }
-
-pub(crate) fn chevron(open: bool, cx: &App) -> AnyElement {
+#[must_use]
+pub fn chevron(open: bool, cx: &App) -> AnyElement {
     Icon::new(if open {
         IconName::ChevronDown
     } else {
@@ -370,8 +350,7 @@ pub(crate) fn chevron(open: bool, cx: &App) -> AnyElement {
     .text_color(cx.theme().muted_foreground)
     .into_any_element()
 }
-
-pub(crate) fn disclosure(
+pub fn disclosure(
     id: ElementId,
     focus: &FocusHandle,
     toggle: Rc<dyn Fn(&mut App)>,
@@ -390,7 +369,6 @@ pub(crate) fn disclosure(
             }
         })
 }
-
 fn content(row: gpui::Stateful<gpui::Div>, face: Face, cx: &mut App) -> gpui::Stateful<gpui::Div> {
     let muted = cx.theme().muted_foreground;
     let label_color = match (face.tone, face.fold.open()) {
@@ -487,7 +465,6 @@ fn content(row: gpui::Stateful<gpui::Div>, face: Face, cx: &mut App) -> gpui::St
     }
     line
 }
-
 fn status_slot(
     key: RowKey,
     state: Option<&'static str>,

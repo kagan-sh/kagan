@@ -2,20 +2,17 @@ use crate::{chat::part::diff::DiffBody, design::prose};
 use gpui::{ImageSource, SharedString};
 use kg_domain::{Attachment, Role, ThreadId, Timestamp, ToolCall, TurnOutcome};
 use std::{ops::Range, rc::Rc};
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Fold {
     Ignored,
     Dirty(Range<usize>),
 }
-
 #[derive(Clone, Copy, Debug)]
 pub enum Boundary {
     TurnStarted,
     RunEnded(Timestamp),
     TurnEnded(TurnOutcome, Timestamp),
 }
-
 impl Boundary {
     #[must_use]
     pub fn of(event: &kg_domain::Event) -> Option<Self> {
@@ -32,7 +29,6 @@ impl Boundary {
         }
     }
 }
-
 #[must_use]
 pub fn merge_range(
     left: Option<Range<usize>>,
@@ -45,20 +41,17 @@ pub fn merge_range(
         (None, None) => None,
     }
 }
-
 #[derive(Clone, Debug)]
 pub struct Row {
     pub id: u64,
     pub kind: RowKind,
 }
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum RowKey {
     Row(u64),
     Bundle(u64),
     Turn(u64),
 }
-
 #[derive(Clone, Debug)]
 pub enum RowKind {
     Message {
@@ -77,7 +70,6 @@ pub enum RowKind {
     Notice(String),
     Turn(Box<TurnRow>),
 }
-
 #[derive(Clone, Debug)]
 pub struct TurnRow {
     pub from: Timestamp,
@@ -85,14 +77,12 @@ pub struct TurnRow {
     pub state: GroupState,
     pub members: Vec<Rc<Row>>,
 }
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GroupState {
     Open,
     RunEnded,
     Ended(TurnOutcome),
 }
-
 #[derive(Clone, Debug)]
 pub struct ThoughtRow {
     pub text: String,
@@ -100,7 +90,6 @@ pub struct ThoughtRow {
     pub from: Timestamp,
     pub to: Timestamp,
 }
-
 #[derive(Clone, Debug)]
 pub struct ToolRow {
     pub call: ToolCall,
@@ -111,21 +100,18 @@ pub struct ToolRow {
     pub from: Timestamp,
     pub to: Timestamp,
 }
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToolStage {
     Waiting,
     Running,
     Settled,
 }
-
 #[derive(Clone)]
 pub struct Staged {
     pub attachment: Attachment,
     pub image: Option<ImageSource>,
     pub size: u64,
 }
-
 impl std::fmt::Debug for Staged {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Staged")
@@ -135,7 +121,6 @@ impl std::fmt::Debug for Staged {
             .finish()
     }
 }
-
 impl Staged {
     #[must_use]
     pub fn new(attachment: Attachment) -> Self {
@@ -182,7 +167,6 @@ impl Staged {
             size,
         }
     }
-
     #[must_use]
     pub fn with_image(attachment: Attachment, image: std::sync::Arc<gpui::Image>) -> Self {
         let size = image.bytes.len() as u64;
@@ -192,12 +176,10 @@ impl Staged {
             size,
         }
     }
-
     #[must_use]
     pub fn name(&self) -> SharedString {
         self.attachment.name().to_owned().into()
     }
-
     #[must_use]
     pub fn path(&self) -> Option<&str> {
         match &self.attachment {
@@ -206,14 +188,12 @@ impl Staged {
             Attachment::Mention { .. } => None,
         }
     }
-
     #[must_use]
     pub fn video(&self) -> bool {
         matches!(&self.attachment, Attachment::File { mime_type: Some(mime), .. }
             if mime.starts_with("video/"))
     }
 }
-
 fn image_format(attachment: &Attachment) -> Option<gpui::ImageFormat> {
     match attachment {
         Attachment::Image {
@@ -222,7 +202,6 @@ fn image_format(attachment: &Attachment) -> Option<gpui::ImageFormat> {
         Attachment::File { .. } | Attachment::Mention { .. } => None,
     }
 }
-
 fn format_of_mime(mime: &str) -> Option<gpui::ImageFormat> {
     Some(match mime {
         "image/png" => gpui::ImageFormat::Png,
@@ -237,7 +216,6 @@ fn format_of_mime(mime: &str) -> Option<gpui::ImageFormat> {
         _ => return None,
     })
 }
-
 fn image_kind(path: &std::path::Path) -> Option<gpui::ImageFormat> {
     let ext = path
         .extension()

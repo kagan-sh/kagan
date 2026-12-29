@@ -1,65 +1,48 @@
-use crate::kagan::chat::ids::named;
-use std::path::Path;
-use std::rc::Rc;
-
+use super::body;
+use super::host::ChatHost;
+use super::ids::named;
+use super::kind::{self, pick, plural, span_text};
+use super::message;
+use super::part::model::{GroupState, Row, RowKind, ThoughtRow, ToolRow, ToolStage, TurnRow};
+use crate::design::geometry::chat::LIVE_PREVIEW_INDENT;
+use crate::design::{SpaceStep, space};
+use crate::theme::{Tone, TypeScale as _};
+use crate::ui_observe::UiObserveExt as _;
+use crate::ui_registry::Facts;
 use gpui::{
     AnyElement, App, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, Styled as _, WeakEntity, Window, div, px,
+    SharedString, Styled as _, Window, div, px,
 };
 use kg_domain::{Role, Timestamp, TurnOutcome, WorkKind};
 use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::{Icon, Sizable as _};
 use kg_kit::icons::IconName;
-
-use crate::design::geometry::chat::LIVE_PREVIEW_INDENT;
-use crate::design::{SpaceStep, space};
-use crate::kagan::chat::body;
-use crate::kagan::chat::kind::{self, pick, plural, span_text};
-use crate::kagan::chat::part::model::{
-    GroupState, Row, RowKind, ThoughtRow, ToolRow, ToolStage, TurnRow,
-};
-use crate::kagan::chat::view::ChatView;
-use crate::theme::{Tone, TypeScale as _};
-use crate::ui_observe::UiObserveExt as _;
-use crate::ui_registry::Facts;
-
+use std::path::Path;
+use std::rc::Rc;
 mod cut_cache;
 mod row;
-
-pub(super) use row::{chevron, disclosure};
-
 use row::{Face, Fold, body_indent, face, state_of};
-
+pub use row::{chevron, disclosure};
 #[derive(Clone, Copy)]
-pub(super) struct Frame {
+struct Frame {
     open: bool,
     live: bool,
     rail: bool,
     indent: f32,
-    // The clock this frame draws at, while the thread can still answer: a running step has no end
-    // event yet, so its time counts to now.
     now: Option<Timestamp>,
 }
-
-// One match for a row, wherever it is drawn: the transcript's top level, or inside a fold.
-pub(super) fn row_element(
+pub fn row_element<H: ChatHost>(
     row: &Row,
     open: bool,
     live: bool,
     indent: f32,
-    weak: &WeakEntity<ChatView>,
+    host: &H,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let now = weak
-        .read_with(cx, ChatView::busy)
-        .unwrap_or(false)
-        .then(|| crate::HostClient::global(cx).clock_now(cx));
-    let at = cx.background_executor().now();
-    let settle = matches!(&row.kind, RowKind::Work(_) | RowKind::Thought(_))
-        && weak
-            .read_with(cx, |this, _| this.transcript.settling(row.id, at))
-            .unwrap_or(false);
+    let now = host.busy(cx).then(|| host.clock_now(cx));
+    let settle =
+        matches!(&row.kind, RowKind::Work(_) | RowKind::Thought(_)) && host.settling(row.id, cx);
     let frame = Frame {
         open,
         live,
@@ -77,31 +60,14 @@ pub(super) fn row_element(
             clock,
             ..
         } => {
-            if weak
-                .read_with(cx, |this, _| this.editing_sent_seq())
-                .ok()
-                .flatten()
-                == Some(row.id)
-            {
-                return ChatView::draw_sent_editor(weak, row.id, window, cx);
+            if host.editing_sent_seq(cx) == Some(row.id) {
+                return host.sent_editor(row.id, window, cx);
             }
-            let focus = weak
-                .read_with(cx, |this, _| this.message_focus.get(&row.id).cloned())
-                .ok()
-                .flatten()
-                .unwrap_or_else(|| crate::design::tab_stop(window, cx, named("message", row.id)));
-            let Ok((who, thread)) = weak.read_with(cx, |this, cx| {
-                (ChatView::who(this, cx), this.thread.clone())
-            }) else {
-                return div().into_any_element();
-            };
-            let menu = weak
-                .read_with(cx, |this, cx| {
-                    super::message::Menu::of(this, weak, row.id, *role, text.clone(), cx)
-                })
-                .unwrap_or_else(|_| super::message::Menu::none(weak.clone(), row.id, text.clone()));
-            super::message_view(
-                super::message::Said {
+            let focus = host.message_focus(row.id, window, cx);
+            let who = host.who(cx);
+            let host_owned = host.clone();
+            message::message_view(
+                message::Said {
                     id: row.id,
                     role: *role,
                     text,
@@ -109,31 +75,28 @@ pub(super) fn row_element(
                     staged,
                     clock,
                     who: if *role == Role::User { "You" } else { &who },
-                    thread: &thread,
                     ending: *ending,
-                    chat: weak,
+                    host: host_owned,
                 },
-                menu,
                 focus,
-                weak.read_with(cx, |this, _| this.row_width).ok().flatten(),
+                host.row_width(cx),
                 window,
                 cx,
             )
         }
-        RowKind::Thought(thought) => thought_row(row, thought, frame, settle, weak, window, cx),
-        RowKind::Work(tool) => work_row(row, tool, frame, settle, weak, window, cx),
-        RowKind::Bundle(members) => bundle_row(row, members, frame, weak, window, cx),
-        RowKind::Notice(text) => super::notice_view(row.id, text, cx),
-        RowKind::Turn(turn) => turn_row(row, turn, frame, weak, window, cx),
+        RowKind::Thought(thought) => thought_row(row, thought, frame, settle, host, window, cx),
+        RowKind::Work(tool) => work_row(row, tool, frame, settle, host, window, cx),
+        RowKind::Bundle(members) => bundle_row(row, members, frame, host, window, cx),
+        RowKind::Notice(text) => message::notice_view(row.id, text, cx),
+        RowKind::Turn(turn) => turn_row(row, turn, frame, host, window, cx),
     }
 }
-
-pub(super) fn work_row(
+fn work_row<H: ChatHost>(
     row: &Row,
     tool: &ToolRow,
     frame: Frame,
     settle: bool,
-    weak: &WeakEntity<ChatView>,
+    host: &H,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
@@ -145,10 +108,10 @@ pub(super) fn work_row(
     } else {
         stage
     };
-    let folder = weak.read_with(cx, ChatView::folder).ok().flatten();
+    let folder = host.folder(cx);
     let body = frame
         .open
-        .then(|| body::work_body(row.id, tool, &kind, folder.as_deref(), weak, window, cx))
+        .then(|| body::work_body(row.id, tool, &kind, folder.as_deref(), host, window, cx))
         .map(IntoElement::into_any_element);
     let title = kind::title(&kind, &tool.call, folder.as_deref());
     let full = kind::title(&kind, &tool.call, None);
@@ -188,7 +151,7 @@ pub(super) fn work_row(
             indent: frame.indent,
             body,
         },
-        weak,
+        host,
         window,
         cx,
     );
@@ -197,7 +160,6 @@ pub(super) fn work_row(
         None => face,
     }
 }
-
 fn live_preview(row: u64, tool: &ToolRow, cx: &mut App) -> Option<AnyElement> {
     if !tool.running() || kind::of(&tool.call) != WorkKind::Execute {
         return None;
@@ -233,13 +195,12 @@ fn live_preview(row: u64, tool: &ToolRow, cx: &mut App) -> Option<AnyElement> {
             .into_any_element(),
     )
 }
-
-pub(super) fn thought_row(
+fn thought_row<H: ChatHost>(
     row: &Row,
     thought: &ThoughtRow,
     frame: Frame,
     settle: bool,
-    weak: &WeakEntity<ChatView>,
+    host: &H,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
@@ -253,7 +214,7 @@ pub(super) fn thought_row(
     };
     let body = frame
         .open
-        .then(|| body::thought_body(row.id, &thought.text, weak, cx).into_any_element());
+        .then(|| body::thought_body(row.id, &thought.text, host, cx).into_any_element());
     let tone = if frame.live { Tone::Busy } else { Tone::Done };
     face(
         Face {
@@ -279,17 +240,16 @@ pub(super) fn thought_row(
             indent: frame.indent,
             body,
         },
-        weak,
+        host,
         window,
         cx,
     )
 }
-
-pub(super) fn bundle_row(
+fn bundle_row<H: ChatHost>(
     row: &Row,
     members: &[Rc<Row>],
     frame: Frame,
-    weak: &WeakEntity<ChatView>,
+    host: &H,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
@@ -325,7 +285,7 @@ pub(super) fn bundle_row(
             false,
             frame.live,
             frame.indent + body_indent(frame.rail),
-            weak,
+            host,
             window,
             cx,
         )
@@ -354,13 +314,11 @@ pub(super) fn bundle_row(
             indent: frame.indent,
             body: inner,
         },
-        weak,
+        host,
         window,
         cx,
     )
 }
-
-// One line for a run of looking work: `Explored 3 files, searched 2 times`.
 fn explored(members: &[Rc<Row>]) -> String {
     let (files, searches, pages) = members.iter().fold((0, 0, 0), |counts, member| {
         let RowKind::Work(tool) = &member.kind else {
@@ -394,8 +352,6 @@ fn explored(members: &[Rc<Row>]) -> String {
     }
     words.join(", ")
 }
-
-// The step the open turn is on: the verb it is doing and what it names, short for one line.
 fn current(members: &[Rc<Row>], folder: Option<&Path>) -> Option<String> {
     match &members.last()?.kind {
         RowKind::Work(tool) => Some(match kind::step(&tool.call, folder) {
@@ -407,12 +363,11 @@ fn current(members: &[Rc<Row>], folder: Option<&Path>) -> Option<String> {
         _ => None,
     }
 }
-
-pub(super) fn turn_row(
+fn turn_row<H: ChatHost>(
     row: &Row,
     turn: &TurnRow,
     frame: Frame,
-    weak: &WeakEntity<ChatView>,
+    host: &H,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
@@ -422,23 +377,16 @@ pub(super) fn turn_row(
         state,
         members,
     } = turn;
-    let folder = weak.read_with(cx, ChatView::folder).ok().flatten();
-    // The group works only while its thread is busy: a turn whose thread stopped before its own
-    // end event, because kagan quit, is over and reads `stopped`. A group the turn's message rows
-    // follow is still its turn's, so the thread's own state settles it.
-    let busy =
-        matches!(state, GroupState::Open) && weak.read_with(cx, ChatView::busy).unwrap_or_default();
+    let folder = host.folder(cx);
+    let busy = matches!(state, GroupState::Open) && host.busy(cx);
     let state = match state {
         GroupState::Open if !busy => GroupState::Ended(TurnOutcome::Interrupted),
         state => *state,
     };
     let live = state == GroupState::Open;
-    // A live group counts to now; a finished one keeps the time its turn took.
     let to = frame.now.filter(|_| live).map_or(*to, |now| (*to).max(now));
     let span = span_text(kind::span_of(*from, to));
     let steps = members.len();
-    // Running and done read as the same group: the live row says what it is doing, and the fold
-    // says what it did.
     let label = match state {
         GroupState::Open => format!("Working · {steps} {}", plural(steps, "step", "steps")),
         GroupState::RunEnded | GroupState::Ended(TurnOutcome::Completed) => format!(
@@ -453,7 +401,6 @@ pub(super) fn turn_row(
         GroupState::Ended(TurnOutcome::Failed) => Tone::Failed,
         GroupState::RunEnded | GroupState::Ended(_) => Tone::Done,
     };
-    // The failure that ended the turn keeps its body open inside the open fold.
     let failed = state == GroupState::Ended(TurnOutcome::Failed);
     let body = frame.open.then(|| {
         members_under(
@@ -461,7 +408,7 @@ pub(super) fn turn_row(
             failed,
             live,
             frame.indent + body_indent(frame.rail),
-            weak,
+            host,
             window,
             cx,
         )
@@ -478,7 +425,6 @@ pub(super) fn turn_row(
             name: None,
             title_mono: false,
             badge: None,
-            // The live row carries the time the turn has taken; the fold's span is in its label.
             meta: live.then_some(span),
             icons: Vec::new(),
             word: "turn",
@@ -491,33 +437,29 @@ pub(super) fn turn_row(
             indent: frame.indent,
             body,
         },
-        weak,
+        host,
         window,
         cx,
     )
 }
-
-fn members_under(
+fn members_under<H: ChatHost>(
     members: &[Rc<Row>],
     failed_turn: bool,
     live: bool,
     indent: f32,
-    weak: &WeakEntity<ChatView>,
+    host: &H,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
     let children: Vec<AnyElement> = members
         .iter()
         .map(|member| {
-            let chosen = weak
-                .read_with(cx, |this, _| this.transcript.member_choice(member.key()))
-                .ok()
-                .flatten();
+            let chosen = host.member_choice(member.key(), cx);
             let failed = matches!(&member.kind, RowKind::Work(tool) if tool.failed());
             let open = chosen.unwrap_or(failed_turn && failed);
             let active = live
                 && matches!(&member.kind, RowKind::Work(tool) if tool.stage() == ToolStage::Running);
-            row_element(member, open, active, indent, weak, window, cx)
+            row_element(member, open, active, indent, host, window, cx)
         })
         .collect();
     div()

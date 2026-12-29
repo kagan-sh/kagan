@@ -1,13 +1,14 @@
+use crate::chat::chip::interactive_chip;
+use crate::chat::host::ChatHost;
+use crate::chat::part::model::Staged;
 use crate::design::geometry::chat::FILE_CHIP_MAX;
 use crate::design::{SpaceStep, space};
-use crate::kagan::chat::part::model::Staged;
-use crate::kagan::chat::view::{ChatRequest, ChatView};
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
 use gpui::{
     AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use kg_domain::{Attachment, MentionOf, ThreadId};
 use kg_kit::component::ActiveTheme as _;
@@ -15,12 +16,11 @@ use kg_kit::component::tooltip::Tooltip;
 use kg_kit::component::{Icon, Sizable as _, h_flex};
 use kg_kit::icons::IconName;
 use std::rc::Rc;
-
-pub(in crate::kagan::chat) fn file_chips(
+pub fn file_chips<H: ChatHost>(
     id: u64,
     bare: &[ThreadId],
     staged: &[Staged],
-    chat: &WeakEntity<ChatView>,
+    host: &H,
     window: &mut Window,
     cx: &mut App,
 ) -> Option<AnyElement> {
@@ -43,7 +43,7 @@ pub(in crate::kagan::chat) fn file_chips(
         }
     }
     for tid in bare {
-        if !seen.contains(tid) && crate::kagan::chat::refs::resolve(tid, cx).is_some() {
+        if !seen.contains(tid) && host.thread_ref(tid, cx).is_some() {
             seen.push(tid.clone());
             refs.push((tid.clone(), String::new()));
         }
@@ -69,7 +69,7 @@ pub(in crate::kagan::chat) fn file_chips(
         })
         .collect();
     for (offset, (tid, fallback)) in refs.iter().enumerate() {
-        files.push(thread_pill(id, offset, tid, fallback, chat, window, cx));
+        files.push(thread_pill(id, offset, tid, fallback, host, window, cx));
     }
     (!files.is_empty()).then(|| {
         h_flex()
@@ -80,7 +80,6 @@ pub(in crate::kagan::chat) fn file_chips(
             .into_any_element()
     })
 }
-
 fn thread_chip_style(chip: gpui::Stateful<gpui::Div>, cx: &App) -> gpui::Stateful<gpui::Div> {
     chip.h(px(crate::theme::control_height(cx)))
         .px(px(space(SpaceStep::Sm, cx)))
@@ -88,7 +87,6 @@ fn thread_chip_style(chip: gpui::Stateful<gpui::Div>, cx: &App) -> gpui::Statefu
         .rounded(px(crate::theme::radius(cx)))
         .bg(cx.theme().background)
 }
-
 fn thread_chip_contents(name: SharedString, cx: &App) -> [AnyElement; 2] {
     let muted = cx.theme().muted_foreground;
     [
@@ -106,18 +104,16 @@ fn thread_chip_contents(name: SharedString, cx: &App) -> [AnyElement; 2] {
             .into_any_element(),
     ]
 }
-
-fn thread_pill(
+fn thread_pill<H: ChatHost>(
     msg: u64,
     index: usize,
     tid: &ThreadId,
     fallback: &str,
-    chat: &WeakEntity<ChatView>,
+    host: &H,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let record = crate::kagan::chat::refs::resolve(tid, cx);
-    let Some((title, archived)) = record else {
+    let Some((title, archived)) = host.thread_ref(tid, cx) else {
         let name = if fallback.is_empty() {
             tid.0.clone()
         } else {
@@ -147,10 +143,8 @@ fn thread_pill(
     };
     let focus = crate::design::tab_stop(window, cx, format!("chat-thread-ref-{msg}-{index}-focus"));
     let go: Rc<dyn Fn(&mut App)> = {
-        let (chat, target) = (chat.clone(), tid.clone());
-        Rc::new(move |cx| {
-            _ = chat.update(cx, |_, cx| cx.emit(ChatRequest::Select(target.clone())));
-        })
+        let (host, target) = (host.clone(), tid.clone());
+        Rc::new(move |cx| host.select_thread(target.clone(), cx))
     };
     let key_go = go.clone();
     let open = move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| go(cx);
@@ -162,7 +156,7 @@ fn thread_pill(
     };
     let label = format!("Thread {title}");
     let chip = thread_chip_style(
-        crate::kagan::chat::chip::interactive_chip(
+        interactive_chip(
             ElementId::Name(format!("chat-thread-ref-{msg}-{index}-chip").into()),
             &focus,
             cx,
@@ -174,18 +168,18 @@ fn thread_pill(
     .on_click(open)
     .on_key_down(key_open)
     .children(thread_chip_contents(title.into(), cx));
-    crate::kagan::controls::control(
-        ElementId::Name(format!("chat-thread-ref-{msg}-{index}").into()),
-        Facts {
+    div()
+        .id(ElementId::Name(
+            format!("chat-thread-ref-{msg}-{index}").into(),
+        ))
+        .ui_observe_as(Facts {
             focus: Some(focus),
             hint: Some("Open thread".into()),
             ..Facts::button(label)
-        },
-        chip,
-    )
-    .into_any_element()
+        })
+        .child(chip)
+        .into_any_element()
 }
-
 pub(super) fn chip(
     index: usize,
     id: u64,

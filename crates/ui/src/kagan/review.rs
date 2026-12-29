@@ -3,29 +3,21 @@ mod annotations;
 mod comment;
 mod lines;
 mod page;
-mod rows;
 mod search;
 mod split;
 #[cfg(test)]
 pub(crate) mod tests;
-mod text;
 pub(super) mod tree;
-
+use super::Kagan;
 pub(super) use crate::kagan::review::model::AgentAnnotations;
 pub(super) use crate::kagan::review::model::Drafts;
 use crate::kagan::review::model::Review;
-
-use text::renamed_from;
-
 use gpui::actions;
 use kg_domain::{DiffScope, ThreadId};
-
-use super::Kagan;
-
+use kg_ui_shared::review::text::renamed_from;
 pub(crate) const CONTEXT: &str = "Review";
 // A comment's box: deeper than the patch, so its own typing and arrows keep their keys.
 pub(crate) const DRAFT: &str = "CommentDraft";
-
 actions!(
     review,
     [
@@ -48,7 +40,6 @@ actions!(
         AddComment
     ]
 );
-
 struct ReadExpect {
     generation: u64,
     thread: ThreadId,
@@ -56,7 +47,6 @@ struct ReadExpect {
     path: String,
     worktree: Option<std::path::PathBuf>,
 }
-
 impl Review {
     pub(super) fn retarget(
         &mut self,
@@ -80,7 +70,6 @@ impl Review {
         self.generation = self.generation.wrapping_add(1);
     }
 }
-
 pub(super) mod model;
 mod open;
 mod render;

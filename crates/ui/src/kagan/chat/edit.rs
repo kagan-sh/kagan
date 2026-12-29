@@ -1,8 +1,11 @@
 mod branch;
 mod confirm;
-
-use crate::kagan::chat::part::model::{RowKind, Staged};
+use crate::design::note::ComposerNote;
+use crate::design::{Button, SpaceStep, space};
 use crate::kagan::chat::view::{ChatView, EditTarget, Editing};
+use crate::theme::TypeScale as _;
+use crate::ui_observe::UiObserveExt as _;
+use crate::ui_registry::Facts;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
@@ -11,13 +14,7 @@ use gpui::{
 use kg_domain::{Op, ThreadOp};
 use kg_kit::component::input::{InputEvent, Textarea, TextareaState};
 use kg_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
-
-use crate::design::note::ComposerNote;
-use crate::design::{Button, SpaceStep, space};
-use crate::theme::TypeScale as _;
-use crate::ui_observe::UiObserveExt as _;
-use crate::ui_registry::Facts;
-
+use kg_ui_shared::chat::part::model::{RowKind, Staged};
 impl Editing {
     pub(super) fn queued_id(&self) -> Option<u64> {
         match self.target {
@@ -25,7 +22,6 @@ impl Editing {
             EditTarget::Sent { .. } => None,
         }
     }
-
     pub(super) fn sent_seq(&self) -> Option<u64> {
         match self.target {
             EditTarget::Sent { seq, .. } => Some(seq),
@@ -33,7 +29,6 @@ impl Editing {
         }
     }
 }
-
 struct Card {
     id: &'static str,
     text_id: &'static str,
@@ -43,7 +38,6 @@ struct Card {
     cancel: AnyElement,
     confirm: AnyElement,
 }
-
 fn card(text: &Entity<TextareaState>, card: Card, cx: &mut App) -> AnyElement {
     let value: SharedString = text.read(cx).value();
     let focus = text.read(cx).focus_handle(cx);
@@ -107,26 +101,21 @@ fn card(text: &Entity<TextareaState>, card: Card, cx: &mut App) -> AnyElement {
         )
         .into_any_element()
 }
-
 impl ChatView {
     pub(super) fn editing_sent_seq(&self) -> Option<u64> {
         self.editing.as_ref().and_then(Editing::sent_seq)
     }
-
     fn editing_loading(&self) -> bool {
         self.sending.is_some()
     }
-
     fn row_index(&self, seq: u64) -> Option<usize> {
         self.transcript.rows.iter().position(|row| row.id == seq)
     }
-
     fn remeasure_row(&mut self, seq: u64, cx: &mut Context<Self>) {
         if let Some(index) = self.row_index(seq) {
             self.row_changed(index, cx);
         }
     }
-
     pub(super) fn draw_queued_editor(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(editing) = self.editing.as_ref() else {
             return div().into_any_element();
@@ -173,7 +162,6 @@ impl ChatView {
             })
             .into_any_element()
     }
-
     pub(super) fn draw_sent_editor(
         weak: &WeakEntity<Self>,
         seq: u64,
@@ -203,8 +191,9 @@ impl ChatView {
             .read_with(cx, |this, _| this.editing_loading())
             .unwrap_or(false);
         let words = text.read(cx).value().to_string();
-        let refs = super::part::refs_of(&words);
-        let files = super::message::file_chips(seq, &refs, &staged, weak, window, cx);
+        let refs = kg_ui_shared::chat::part::refs_of(&words);
+        let host = super::host::ChatHostRef(weak.clone());
+        let files = kg_ui_shared::chat::message::file_chips(seq, &refs, &staged, &host, window, cx);
         let cancel_weak = weak.clone();
         let cancel = if loading {
             Button::quiet("chat-edit-cancel", "Cancel")
@@ -258,7 +247,6 @@ impl ChatView {
             })
             .into_any_element()
     }
-
     pub(super) fn start_queued(
         &mut self,
         message: u64,
@@ -296,7 +284,6 @@ impl ChatView {
         });
         cx.notify();
     }
-
     pub(super) fn start_sent_here(
         &mut self,
         seq: u64,
@@ -316,7 +303,6 @@ impl ChatView {
         };
         self.start_sent(seq, text_value, staged, window, cx);
     }
-
     fn start_sent(
         &mut self,
         seq: u64,
@@ -363,7 +349,6 @@ impl ChatView {
         self.remeasure_row(seq, cx);
         cx.notify();
     }
-
     pub(super) fn stop_editing(&mut self, cx: &mut Context<Self>) {
         let previous = self.editing_sent_seq();
         self.editing = None;
@@ -372,7 +357,6 @@ impl ChatView {
         }
         cx.notify();
     }
-
     fn stop_and_focus(&mut self, seq: u64, window: &mut Window, cx: &mut Context<Self>) {
         if self.editing_loading() {
             return;
@@ -382,13 +366,11 @@ impl ChatView {
             this.focus_message(seq, window, cx);
         });
     }
-
     fn focus_message(&self, seq: u64, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(focus) = self.message_focus.get(&seq) {
             window.focus(focus, cx);
         }
     }
-
     fn refocus_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(editing) = self.editing.as_ref() {
             let focus = editing.text.read(cx).focus_handle(cx);
@@ -396,7 +378,6 @@ impl ChatView {
         }
         cx.notify();
     }
-
     pub(super) fn save_queued(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(editing) = self.editing.as_ref() else {
             return;
@@ -433,14 +414,12 @@ impl ChatView {
             },
         );
     }
-
     fn edited(&mut self, event: &InputEvent, cx: &mut Context<Self>) {
         if matches!(event, InputEvent::Change) {
             self.notice = None;
             cx.notify();
         }
     }
-
     fn pick_target(&self, candidates: Vec<u64>, window: &Window) -> Option<u64> {
         let focused = candidates.iter().copied().find(|seq| {
             self.message_focus
@@ -449,7 +428,6 @@ impl ChatView {
         });
         focused.or(candidates.into_iter().max())
     }
-
     pub(super) fn edit_message(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let candidates: Vec<u64> = self
             .transcript
@@ -465,7 +443,6 @@ impl ChatView {
         };
         self.start_sent_here(target, window, cx);
     }
-
     pub(super) fn continue_thread(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let candidates: Vec<u64> = self
             .transcript
@@ -483,7 +460,6 @@ impl ChatView {
         self.continue_from(target, window, cx);
     }
 }
-
 fn edit_hint(archived: bool, acp: bool) -> &'static str {
     if archived {
         "This thread is archived; open it to edit its messages."
@@ -493,11 +469,9 @@ fn edit_hint(archived: bool, acp: bool) -> &'static str {
         "Nothing to edit yet."
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::edit_hint;
-
     #[test]
     fn edit_hint_names_why_there_is_nothing_to_edit() {
         assert_eq!(

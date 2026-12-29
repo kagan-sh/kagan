@@ -11,6 +11,7 @@ pub mod chat;
 pub mod client;
 pub mod design;
 pub mod details;
+pub mod review;
 pub mod terminal;
 pub mod theme;
 pub mod thread_list;

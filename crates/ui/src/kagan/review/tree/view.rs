@@ -1,29 +1,26 @@
+use super::{CONTEXT, Down, End, Home, Left, Open, Right, TreeKey, Up};
+use crate::design::{SpaceScale as _, SpaceStep, fixed, geometry::review, space};
+use crate::kagan::Kagan;
 use crate::kagan::actions::NAV_CONTEXT;
 use crate::kagan::changes::counts;
-use std::collections::BTreeMap;
-
-use gpui::prelude::FluentBuilder as _;
-use gpui::{
-    Action, AnyElement, App, Context, ElementId, Focusable as _, InteractiveElement as _,
-    IntoElement, ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div,
-};
-use kg_domain::{DiffFile, DiffStatus};
-use kg_kit::component::input::Input;
-use kg_kit::component::scroll::ScrollableElement as _;
-use kg_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
-use kg_kit::icons::IconName;
-
-use crate::design::{ROW_ONE_LINE, SpaceScale as _, SpaceStep, fixed, geometry::review, space};
-use crate::theme::{self, TypeScale as _};
+use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
-
-use super::{
-    CONTEXT, Down, End, Folder, Home, Left, Open, Right, TreeKey, TreeRow, Up, compact_folder,
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    Action, AnyElement, App, Context, Focusable as _, InteractiveElement as _, IntoElement,
+    ParentElement as _, Styled as _, Window, div,
+};
+use kg_domain::DiffFile;
+use kg_kit::component::input::Input;
+use kg_kit::component::scroll::ScrollableElement as _;
+use kg_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
+use kg_ui_shared::review::tree::{
+    FileRow, Folder, FolderRow, TreeOrder, TreeRow, compact_folder, file_row, folder_row,
     folder_tree, ordered_files, tree_order,
 };
-use crate::kagan::Kagan;
-
+use std::collections::BTreeMap;
+use std::rc::Rc;
 impl Kagan {
     fn tree_key(
         &mut self,
@@ -130,7 +127,6 @@ impl Kagan {
             .filter_map(|(path, folder)| (!folder).then_some(path))
             .collect()
     }
-
     pub(in crate::kagan) fn review_tree(
         &self,
         narrow: bool,
@@ -140,7 +136,6 @@ impl Kagan {
         let Some(review) = self.screen.review() else {
             return div().into_any_element();
         };
-        let focus = review.filter.focus_handle(cx);
         let query = review.filter.read(cx).value().to_lowercase();
         let files: Vec<&DiffFile> = self
             .changes
@@ -149,7 +144,18 @@ impl Kagan {
             .filter(|file| file.path.to_lowercase().contains(&query))
             .collect();
         let root = folder_tree(&files);
-        let order = tree_order(&root, &files, review, window, cx);
+        let order = tree_order(
+            &root,
+            &files,
+            &TreeOrder {
+                tree: review.tree,
+                collapsed: &review.collapsed,
+                focus: review.tree_focus.as_ref(),
+                path: &review.path,
+            },
+            window,
+            cx,
+        );
         let lookup: BTreeMap<_, _> = order.iter().map(|row| (row.path.clone(), row)).collect();
         let rows = if review.tree {
             self.tree_rows(&root, "", 0, &lookup, window, cx)
@@ -166,73 +172,79 @@ impl Kagan {
             .min_h_0()
             .border_l_1()
             .border_color(cx.theme().border)
-            .child(
-                h_flex()
-                    .id("review-tree-bar")
-                    .ui_container()
-                    .h(gpui::px(fixed::BAR_HEIGHT))
-                    .flex_none()
-                    .px_sm(cx)
-                    .gap_sm(cx)
-                    .items_center()
-                    .border_b_1()
-                    .border_color(cx.theme().border)
-                    .when(narrow, |bar| {
-                        bar.child(Self::review_pane_toggle(review, cx))
-                    })
-                    .child(
-                        div()
-                            .id("review-filter")
-                            .flex_1()
-                            .min_w_0()
-                            .ui_observe_as(Facts::input("Filter files", &review.filter, cx))
-                            .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
-                                window.focus(&focus, cx);
-                            })
-                            .child(
-                                Input::new(&review.filter)
-                                    .text_size(gpui::px(crate::theme::type_body(cx)))
-                                    .small(),
-                            ),
-                    )
-                    .child({
-                        let kagan = cx.entity();
-                        let mut group =
-                            crate::design::Segmented::new("review-tree-mode", "File list");
-                        for target in [true, false] {
-                            let label = if target { "Tree" } else { "Path" };
-                            let id = if target { "review-tree" } else { "review-path" };
-                            let icon = if target {
-                                kg_kit::icons::IconName::ListTree
-                            } else {
-                                kg_kit::icons::IconName::List
-                            };
-                            let kagan = kagan.clone();
-                            group = group.segment(
-                                crate::design::Segment::new(
-                                    id,
-                                    label,
-                                    review.tree == target,
-                                    move |_, window, cx| {
-                                        kagan.update(cx, |this, cx| {
-                                            if let Some(review) = this.screen.review_mut() {
-                                                review.tree = target;
-                                            }
-                                            this.focus_review(window, cx);
-                                            cx.notify();
-                                        });
-                                    },
-                                )
-                                .icon(icon),
-                            );
-                        }
-                        div().flex_none().child(group.render(window, cx))
-                    }),
-            )
+            .child(Self::review_tree_header(review, narrow, window, cx))
             .child(Self::tree_list(rows, &order, &query, files.is_empty(), cx))
             .into_any_element()
     }
-
+    fn review_tree_header(
+        review: &crate::kagan::review::model::Review,
+        narrow: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let focus = review.filter.focus_handle(cx);
+        h_flex()
+            .id("review-tree-bar")
+            .ui_container()
+            .h(gpui::px(fixed::BAR_HEIGHT))
+            .flex_none()
+            .px_sm(cx)
+            .gap_sm(cx)
+            .items_center()
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .when(narrow, |bar| {
+                bar.child(Self::review_pane_toggle(review, cx))
+            })
+            .child(
+                div()
+                    .id("review-filter")
+                    .flex_1()
+                    .min_w_0()
+                    .ui_observe_as(Facts::input("Filter files", &review.filter, cx))
+                    .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
+                        window.focus(&focus, cx);
+                    })
+                    .child(
+                        Input::new(&review.filter)
+                            .text_size(gpui::px(crate::theme::type_body(cx)))
+                            .small(),
+                    ),
+            )
+            .child({
+                let kagan = cx.entity();
+                let mut group = crate::design::Segmented::new("review-tree-mode", "File list");
+                for target in [true, false] {
+                    let label = if target { "Tree" } else { "Path" };
+                    let id = if target { "review-tree" } else { "review-path" };
+                    let icon = if target {
+                        kg_kit::icons::IconName::ListTree
+                    } else {
+                        kg_kit::icons::IconName::List
+                    };
+                    let kagan = kagan.clone();
+                    group = group.segment(
+                        crate::design::Segment::new(
+                            id,
+                            label,
+                            review.tree == target,
+                            move |_, window, cx| {
+                                kagan.update(cx, |this, cx| {
+                                    if let Some(review) = this.screen.review_mut() {
+                                        review.tree = target;
+                                    }
+                                    this.focus_review(window, cx);
+                                    cx.notify();
+                                });
+                            },
+                        )
+                        .icon(icon),
+                    );
+                }
+                div().flex_none().child(group.render(window, cx))
+            })
+            .into_any_element()
+    }
     fn tree_list(
         rows: Vec<AnyElement>,
         order: &std::rc::Rc<Vec<TreeRow>>,
@@ -274,7 +286,6 @@ impl Kagan {
             )
             .into_any_element()
     }
-
     fn on_tree<A: Action>(
         order: &std::rc::Rc<Vec<TreeRow>>,
         key: TreeKey,
@@ -287,7 +298,6 @@ impl Kagan {
             }
         })
     }
-
     fn tree_rows(
         &self,
         folder: &Folder<'_>,
@@ -304,70 +314,42 @@ impl Kagan {
                 .screen
                 .review()
                 .is_some_and(|review| review.collapsed.contains(&path));
-            let key = path.clone();
             let Some(item) = lookup.get(&path) else {
                 continue;
             };
             let focus = item.focus.clone();
             let focused = focus.is_focused(window);
+            let entity = cx.entity();
+            let click_key = path.clone();
             let click_focus = focus.clone();
-            rows.push(
-                h_flex()
-                    .id(ElementId::Name(format!("review-folder-{path}").into()))
-                    .ui_observe_as(Facts {
-                        focus: Some(focus.clone()),
-                        ..Facts::button(path.clone())
-                    })
-                    .track_focus(&focus)
-                    .tab_stop(item.tab)
-                    .border_1()
-                    .border_color(gpui::transparent_black())
-                    .when(focused, |row| row.border_color(cx.theme().ring))
-                    .pl(gpui::px(
-                        f32::from(depth) * review::TREE_DEPTH_STEP + review::TREE_FOLDER_INSET,
-                    ))
-                    .pr(gpui::px(space(SpaceStep::Sm, cx)))
-                    .h(gpui::px(ROW_ONE_LINE))
-                    .gap(gpui::px(space(SpaceStep::Xs, cx)))
-                    .rounded(cx.theme().radius)
-                    .type_body(cx)
-                    .hover(|row| row.bg(cx.theme().list_hover))
-                    .child(
-                        Icon::new(if collapsed {
-                            IconName::ChevronRight
-                        } else {
-                            IconName::ChevronDown
-                        })
-                        .xsmall()
-                        .text_color(cx.theme().muted_foreground),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_ellipsis()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(name),
-                    )
-                    .child(
-                        div()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(child.count.to_string()),
-                    )
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        if let Some(review) = this.screen.review_mut()
-                            && !review.collapsed.remove(&key)
-                        {
-                            review.collapsed.insert(key.clone());
-                        }
-                        if let Some(review) = this.screen.review_mut() {
-                            review.tree_focus = Some(key.clone());
-                        }
-                        window.focus(&click_focus, cx);
-                        cx.notify();
-                    }))
-                    .into_any_element(),
-            );
+            let on_click = Rc::new(move |window: &mut Window, cx: &mut App| {
+                entity.update(cx, |this, cx| {
+                    if let Some(review) = this.screen.review_mut()
+                        && !review.collapsed.remove(&click_key)
+                    {
+                        review.collapsed.insert(click_key.clone());
+                    }
+                    if let Some(review) = this.screen.review_mut() {
+                        review.tree_focus = Some(click_key.clone());
+                    }
+                    window.focus(&click_focus, cx);
+                    cx.notify();
+                });
+            });
+            rows.push(folder_row(
+                FolderRow {
+                    name: &name,
+                    path: &path,
+                    count: child.count,
+                    depth,
+                    collapsed,
+                    focused,
+                    tab: item.tab,
+                    focus: &focus,
+                    on_click,
+                },
+                cx,
+            ));
             if !collapsed {
                 rows.extend(self.tree_rows(child, &path, depth + 1, lookup, window, cx));
             }
@@ -378,47 +360,6 @@ impl Kagan {
         }
         rows
     }
-
-    fn file_name(
-        file: &DiffFile,
-        name: &str,
-        viewed: bool,
-        selected: bool,
-        cx: &App,
-    ) -> AnyElement {
-        let (folder, base) = crate::kagan::files::directory_and_name(name);
-        h_flex()
-            .flex_1()
-            .min_w_0()
-            .overflow_hidden()
-            .child(
-                div()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .text_ellipsis()
-                    .whitespace_nowrap()
-                    .when(viewed && !selected, |name| {
-                        name.text_color(cx.theme().muted_foreground)
-                    })
-                    .when(file.status == DiffStatus::Deleted, |name| {
-                        name.line_through().text_color(cx.theme().muted_foreground)
-                    })
-                    .child(base.to_owned()),
-            )
-            .when(!folder.is_empty(), |row| {
-                row.child(
-                    div()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .whitespace_nowrap()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(format!("  {folder}")),
-                )
-            })
-            .into_any_element()
-    }
-
     fn tree_file(
         &self,
         file: &DiffFile,
@@ -433,86 +374,40 @@ impl Kagan {
             return div().into_any_element();
         };
         let focus = item.focus.clone();
-        let focused = focus.is_focused(window);
-        let click_focus = focus.clone();
         let selected = self.screen.review().map(|review| &review.path) == Some(&path);
         let annotations = self.screen.review().map_or(0, |review| {
             self.agent_annotations
                 .count(&review.thread, review.scope, &path)
         });
-        let kind = counts::kind(file.status);
         let viewed = self.is_viewed(&file.path, cx);
-        h_flex()
-            .id(ElementId::Name(format!("review-file-{path}").into()))
-            .ui_observe_as(Facts {
-                focus: Some(focus.clone()),
-                selected: Some(selected),
-                ..Facts::button(path.clone())
-            })
-            .track_focus(&focus)
-            .tab_stop(item.tab)
-            .border_1()
-            .border_color(gpui::transparent_black())
-            .when(focused, |row| row.border_color(cx.theme().ring))
-            .pl(gpui::px(
-                f32::from(depth) * review::TREE_DEPTH_STEP + review::TREE_FILE_INSET,
-            ))
-            .pr(gpui::px(space(SpaceStep::Sm, cx)))
-            .h(gpui::px(ROW_ONE_LINE))
-            .gap(gpui::px(space(SpaceStep::Xs, cx)))
-            .rounded(cx.theme().radius)
-            .type_body(cx)
-            .when(selected, |row| row.bg(cx.theme().list_active))
-            .hover(|row| row.bg(cx.theme().list_hover))
-            .child(
-                div()
-                    .w(gpui::px(fixed::KIND_COLUMN))
-                    .type_caption(cx)
-                    .font_family(cx.theme().mono_font_family.clone())
-                    .font_weight(gpui::FontWeight::MEDIUM)
-                    .text_color(cx.theme().muted_foreground)
-                    .child(kind),
-            )
-            .child(Self::file_name(file, name, viewed, selected, cx))
-            .when(viewed, |row| row.child("✓"))
-            .when(annotations > 0, |row| {
-                row.child(
-                    div()
-                        .id(ElementId::Name(
-                            format!("review-file-annotations-{path}").into(),
-                        ))
-                        .ui_observe_as(Facts::label("Agent annotations", annotations.to_string()))
-                        .flex_none()
-                        .type_caption(cx)
-                        .text_color(cx.theme().info)
-                        .child(format!("{annotations}")),
-                )
-            })
-            .when(file.added > 0, |row| {
-                row.child(
-                    div()
-                        .type_caption(cx)
-                        .font_family(cx.theme().mono_font_family.clone())
-                        .text_color(theme::added(cx))
-                        .child(format!("+{}", file.added)),
-                )
-            })
-            .when(file.removed > 0, |row| {
-                row.child(
-                    div()
-                        .type_caption(cx)
-                        .font_family(cx.theme().mono_font_family.clone())
-                        .text_color(cx.theme().danger)
-                        .child(format!("−{}", file.removed)),
-                )
-            })
-            .on_click(cx.listener(move |this, _, window, cx| {
+        let entity = cx.entity();
+        let click_path = path.clone();
+        let click_focus = focus.clone();
+        let on_click = Rc::new(move |window: &mut Window, cx: &mut App| {
+            entity.update(cx, |this, cx| {
                 if let Some(review) = this.screen.review_mut() {
-                    review.tree_focus = Some(path.clone());
+                    review.tree_focus = Some(click_path.clone());
                 }
-                this.select_review_file(&path, cx);
+                this.select_review_file(&click_path, cx);
                 window.focus(&click_focus, cx);
-            }))
-            .into_any_element()
+            });
+        });
+        file_row(
+            FileRow {
+                file,
+                name,
+                path: &path,
+                kind: counts::kind(file.status),
+                depth,
+                viewed,
+                selected,
+                tab: item.tab,
+                annotations,
+                focus: &focus,
+                on_click,
+            },
+            window,
+            cx,
+        )
     }
 }

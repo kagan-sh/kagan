@@ -1,9 +1,7 @@
-use std::ops::Range;
-
 use kg_domain::{DiffFileView, DiffHunk, DiffLine, DiffLineKind};
-
+use std::ops::Range;
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(in crate::kagan) enum ReviewRow {
+pub enum ReviewRow {
     Line {
         line: DiffLine,
         changed: Option<Range<usize>>,
@@ -12,18 +10,16 @@ pub(in crate::kagan) enum ReviewRow {
         lines: Vec<DiffLine>,
     },
 }
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum SplitRow {
+pub enum SplitRow {
     Fold(usize),
     Pair {
         old: Option<usize>,
         new: Option<usize>,
     },
 }
-
 #[must_use]
-pub(super) fn split_rows(rows: &[ReviewRow]) -> Vec<SplitRow> {
+pub fn split_rows(rows: &[ReviewRow]) -> Vec<SplitRow> {
     let mut out = Vec::new();
     let mut at = 0;
     while at < rows.len() {
@@ -67,13 +63,18 @@ pub(super) fn split_rows(rows: &[ReviewRow]) -> Vec<SplitRow> {
     }
     out
 }
-
 fn kind_is(rows: &[ReviewRow], at: usize, kind: DiffLineKind) -> bool {
     matches!(rows.get(at), Some(ReviewRow::Line { line, .. }) if line.kind == kind)
 }
-
 #[must_use]
-pub(super) fn review_rows(view: &DiffFileView) -> Vec<ReviewRow> {
+pub fn split_row_in(split: &[SplitRow], canonical: usize) -> Option<usize> {
+    split.iter().position(|row| match row {
+        SplitRow::Fold(at) => *at == canonical,
+        SplitRow::Pair { old, new } => *old == Some(canonical) || *new == Some(canonical),
+    })
+}
+#[must_use]
+pub fn review_rows(view: &DiffFileView) -> Vec<ReviewRow> {
     let file: Vec<&str> = view.file.as_deref().unwrap_or("").lines().collect();
     let mut rows = Vec::new();
     let mut next_new = 1u32;
@@ -123,7 +124,6 @@ pub(super) fn review_rows(view: &DiffFileView) -> Vec<ReviewRow> {
     }
     rows
 }
-
 fn replaced_rows<'a>(
     removed: &'a [DiffLine],
     added: &'a [DiffLine],
@@ -145,7 +145,6 @@ fn replaced_rows<'a>(
     };
     side(removed, old).chain(side(added, new))
 }
-
 fn fold(file: &[&str], start: usize, end: usize, next_old: u32, next_new: u32) -> ReviewRow {
     let lines = file[start..end]
         .iter()
@@ -162,13 +161,11 @@ fn fold(file: &[&str], start: usize, end: usize, next_old: u32, next_new: u32) -
         .collect();
     ReviewRow::Fold { lines }
 }
-
 fn similar_change(old: &str, new: &str) -> Option<(Range<usize>, Range<usize>)> {
     let (old_range, new_range) = word_change(old, new);
     let kept = old[..old_range.start].chars().count() + old[old_range.end..].chars().count();
     (kept * 2 >= old.chars().count().max(new.chars().count())).then_some((old_range, new_range))
 }
-
 fn word_change(old: &str, new: &str) -> (Range<usize>, Range<usize>) {
     let mut prefix = 0;
     for (a, b) in old.chars().zip(new.chars()) {
@@ -212,12 +209,11 @@ fn word_change(old: &str, new: &str) -> (Range<usize>, Range<usize>) {
     }
     (prefix..old.len() - suffix, prefix..new.len() - suffix)
 }
-
 fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
-
-pub(super) fn widest_row(rows: &[ReviewRow]) -> Option<usize> {
+#[must_use]
+pub fn widest_row(rows: &[ReviewRow]) -> Option<usize> {
     rows.iter()
         .enumerate()
         .max_by_key(|(_, row)| match row {
@@ -226,8 +222,8 @@ pub(super) fn widest_row(rows: &[ReviewRow]) -> Option<usize> {
         })
         .map(|(index, _)| index)
 }
-
-pub(super) fn hunk_rows(rows: &[ReviewRow], hunks: &[DiffHunk]) -> Vec<u32> {
+#[must_use]
+pub fn hunk_rows(rows: &[ReviewRow], hunks: &[DiffHunk]) -> Vec<u32> {
     let firsts: Vec<&DiffLine> = hunks.iter().filter_map(|hunk| hunk.lines.first()).collect();
     let mut at = 0;
     let mut out = Vec::new();

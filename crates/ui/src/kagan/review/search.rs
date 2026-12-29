@@ -1,7 +1,6 @@
 use super::Kagan;
-use super::rows::ReviewRow;
 use gpui::{Context, Focusable as _, Window};
-
+use kg_ui_shared::review::rows::{ReviewRow, split_row_in};
 pub(super) fn find_in_review(kagan: &mut Kagan, window: &mut Window, cx: &mut Context<Kagan>) {
     if let Some(review) = kagan.screen.review_mut() {
         review.searching = Some(());
@@ -9,7 +8,6 @@ pub(super) fn find_in_review(kagan: &mut Kagan, window: &mut Window, cx: &mut Co
         cx.notify();
     }
 }
-
 pub(super) fn search_match(kagan: &mut Kagan, next: bool, cx: &mut Context<Kagan>) {
     let side_by_side = kagan.review_side_by_side(cx);
     let virtual_rows = kagan.review_virtual_rows(cx);
@@ -57,7 +55,7 @@ pub(super) fn search_match(kagan: &mut Kagan, next: bool, cx: &mut Context<Kagan
         expands = true;
     }
     let row = if side_by_side {
-        super::split::split_row_in(&review.split, row).unwrap_or(row)
+        split_row_in(&review.split, row).unwrap_or(row)
     } else {
         row
     };

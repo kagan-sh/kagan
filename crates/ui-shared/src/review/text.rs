@@ -1,6 +1,6 @@
 use kg_domain::{DiffFile, DiffFileView, DiffLineKind, DiffStatus};
-
-pub(super) fn layout(view: &DiffFileView) -> (String, Vec<u32>) {
+#[must_use]
+pub fn layout(view: &DiffFileView) -> (String, Vec<u32>) {
     let mut rows: Vec<String> = Vec::new();
     let mut starts: Vec<u32> = Vec::new();
     for hunk in &view.hunks {
@@ -31,26 +31,24 @@ pub(super) fn layout(view: &DiffFileView) -> (String, Vec<u32>) {
     }
     (rows.join("\n"), starts)
 }
-
-pub(super) fn sign(kind: DiffLineKind) -> char {
+fn sign(kind: DiffLineKind) -> char {
     match kind {
         DiffLineKind::Add => '+',
         DiffLineKind::Remove => '-',
         DiffLineKind::Context => ' ',
     }
 }
-
-pub(super) fn number(line: Option<u32>) -> String {
+fn number(line: Option<u32>) -> String {
     line.map_or_else(|| " ".repeat(5), |line| format!("{line:>5}"))
 }
-
-pub(super) fn renamed_from(file: &DiffFile) -> Option<String> {
+#[must_use]
+pub fn renamed_from(file: &DiffFile) -> Option<String> {
     (file.status == DiffStatus::Renamed)
         .then(|| file.old_path.clone())
         .flatten()
 }
-
-pub(super) fn notice(view: &DiffFileView) -> Option<String> {
+#[must_use]
+pub fn notice(view: &DiffFileView) -> Option<String> {
     if view.binary {
         Some("This file is binary. Its text is not shown.".to_owned())
     } else if view.too_large {

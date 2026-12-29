@@ -1,19 +1,15 @@
-use super::text::{layout, notice, renamed_from};
-use crate::kagan::screen::state::Center;
-
-use std::collections::BTreeSet;
-
-use gpui::{AppContext as _, Context, ScrollHandle, Task, Window};
-use kg_domain::{DiffOp, Op, OpError, OpResult};
-use kg_kit::component::input::InputState;
-
-use super::rows::{hunk_rows, review_rows, widest_row};
-
 use super::ReadExpect;
 use crate::kagan::Kagan;
 use crate::kagan::changes::query;
 use crate::kagan::changes::state::FileRef;
 use crate::kagan::review::model::{Pane, Review};
+use crate::kagan::screen::state::Center;
+use gpui::{AppContext as _, Context, ScrollHandle, Task, Window};
+use kg_domain::{DiffOp, Op, OpError, OpResult};
+use kg_kit::component::input::InputState;
+use kg_ui_shared::review::rows::{hunk_rows, review_rows, split_rows, widest_row};
+use kg_ui_shared::review::text::{layout, notice, renamed_from};
+use std::collections::BTreeSet;
 impl Kagan {
     pub(crate) fn open_review(
         &mut self,
@@ -109,7 +105,6 @@ impl Kagan {
         self.refresh_review(cx);
         cx.notify();
     }
-
     fn load_viewed_marks(&mut self, cx: &mut Context<Self>) {
         if self.changes.viewed_checking.is_some() {
             return;
@@ -137,13 +132,11 @@ impl Kagan {
         })
         .detach();
     }
-
     pub(in crate::kagan) fn focus_review(&self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(review) = self.screen.review() {
             window.focus(&review.focus, cx);
         }
     }
-
     pub(in crate::kagan) fn refresh_review(&mut self, cx: &mut Context<Self>) {
         let base = self.changes.base.clone();
         let rev = self.changes.rev.clone();
@@ -183,7 +176,6 @@ impl Kagan {
             });
         });
     }
-
     fn apply_review(
         &mut self,
         expect: &ReadExpect,
@@ -215,16 +207,17 @@ impl Kagan {
                 review.revision.clone_from(&view.revision);
                 review.rows = review_rows(&view);
                 review.widest_row = widest_row(&review.rows);
-                review.split = super::rows::split_rows(&review.rows);
+                review.split = split_rows(&review.rows);
                 if review.cursor.is_none() {
-                    review.cursor = super::lines::line_keys(&review.rows).first().copied();
+                    review.cursor = kg_ui_shared::review::lines::line_keys(&review.rows)
+                        .first()
+                        .copied();
                     review.anchor = review.cursor;
                 }
                 review.notice = notice(&view);
                 let (text, _) = layout(&view);
                 review.hunks = hunk_rows(&review.rows, &view.hunks);
                 let text_changed = text != review.shown;
-
                 if text_changed {
                     review.at = None;
                     review.shown.clone_from(&text);
@@ -240,7 +233,6 @@ impl Kagan {
         cx.notify();
     }
 }
-
 #[cfg(test)]
 impl Kagan {
     pub(crate) fn apply_unchanged_review_at_for_test(

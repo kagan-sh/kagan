@@ -1,8 +1,6 @@
-use kg_domain::{Event, TurnOutcome};
-
 use super::model::{Fold, GroupState, merge_range};
 use super::{Boundary, Transcript, rows};
-
+use kg_domain::{Event, TurnOutcome};
 impl Transcript {
     #[must_use]
     pub fn prefix_rows(events: &[Event]) -> usize {
@@ -12,7 +10,6 @@ impl Transcript {
         }
         prefix.rows.len()
     }
-
     pub fn prepend_older(&mut self, events: &[Event], boundary: Option<Boundary>) -> usize {
         let mut prefix = Self::default();
         for event in events {
@@ -33,7 +30,6 @@ impl Transcript {
         self.rows = rows;
         added
     }
-
     pub fn replace_older(
         &mut self,
         old_rows: usize,
@@ -64,7 +60,6 @@ impl Transcript {
         }
         (old_rows, added)
     }
-
     fn settle_before_boundary(&mut self, boundary: Option<Boundary>) {
         match boundary {
             Some(Boundary::TurnStarted) => self.settle_before_turn(),
@@ -78,13 +73,11 @@ impl Transcript {
             None => {}
         }
     }
-
     fn settle_before_turn(&mut self) {
         rows::interrupt_open_calls(&mut self.rows);
         let _ = self.finish(GroupState::Ended(TurnOutcome::Interrupted), None);
         self.streams.clear();
     }
-
     pub fn turn_started(&mut self, event: &Event) -> Fold {
         let calls = rows::interrupt_open_calls(&mut self.rows);
         let settled = self.finish(GroupState::Ended(TurnOutcome::Interrupted), None);
@@ -95,7 +88,6 @@ impl Transcript {
         self.last_outcome = None;
         merge_fold(calls, settled)
     }
-
     pub fn turn_ended(&mut self, event: &Event, outcome: TurnOutcome) -> Fold {
         self.streams.clear();
         self.last_outcome = Some(outcome);
@@ -108,7 +100,6 @@ impl Transcript {
         merge_fold(calls, settled)
     }
 }
-
 fn merge_fold(calls: Option<std::ops::Range<usize>>, settled: Fold) -> Fold {
     match (calls, settled) {
         (calls, Fold::Dirty(range)) => Fold::Dirty(merge_range(calls, Some(range)).unwrap_or(0..0)),
