@@ -420,7 +420,7 @@ impl Page {
             })
             .on_ok(move |confirm, window, cx| {
                 let Some(action) = crate::kagan::PersonAction::from_action(confirm) else {
-                    return false;
+                    return true;
                 };
                 _ = page.update(cx, |page, cx| {
                     page.send_person_only(

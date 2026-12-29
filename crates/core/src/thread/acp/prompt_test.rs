@@ -28,7 +28,11 @@ impl Agent {
             .map(|line| line + "\n")
             .collect();
         std::fs::write(dir.path().join("turns.ndjson"), turns.concat()).unwrap();
-        let program = dir.path().join("opencode");
+        let program = dir.path().join(if cfg!(windows) {
+            "opencode.exe"
+        } else {
+            "opencode"
+        });
         if std::fs::hard_link(std::env::current_exe().unwrap(), &program).is_err() {
             std::fs::copy(std::env::current_exe().unwrap(), &program).unwrap();
         }

@@ -385,7 +385,7 @@ fn send(
             .tooltip(tip)
             .focus(&focus)
             .on_click(cx.listener(|this, event, window, cx| {
-                this.submit(crate::kagan::PersonAction::from_click(event), window, cx);
+                this.submit(|| crate::kagan::PersonAction::from_click(event), window, cx);
             }))
             .into_any_element()
     } else {

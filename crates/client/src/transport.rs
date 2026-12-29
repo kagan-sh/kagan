@@ -614,17 +614,7 @@ impl Supervisor {
                     value: delta.value,
                 });
             }
-            HostEvent::GridUpdate(update) => {
-                let outcome = self.inner.lock_state().apply_grid_update(&update);
-                if let Some((thread_id, terminal, version, full)) = outcome {
-                    self.publish(ClientEvent::Terminal {
-                        thread_id,
-                        terminal,
-                        version,
-                        full,
-                    });
-                }
-            }
+            HostEvent::GridUpdate(update) => self.handle_grid_update(&update),
             HostEvent::Lagged { skipped } => {
                 self.publish(ClientEvent::Lagged { skipped });
                 self.resubscribe();
@@ -632,6 +622,46 @@ impl Supervisor {
             HostEvent::Resync { generation } => {
                 self.publish(ClientEvent::Resynced { generation });
             }
+        }
+    }
+
+    fn handle_grid_update(&mut self, update: &kg_protocol::GridUpdate) {
+        match self.inner.lock_state().apply_grid_update(update) {
+            crate::state::GridApply::Applied {
+                thread_id,
+                terminal,
+                version,
+                full,
+            } => {
+                self.publish(ClientEvent::Terminal {
+                    thread_id,
+                    terminal,
+                    version,
+                    full,
+                });
+            }
+            crate::state::GridApply::NeedFull {
+                thread_id,
+                terminal,
+            } => {
+                let id = self.inner.next_id();
+                if self.try_send(ClientFrame::Grid {
+                    id,
+                    thread_id: thread_id.clone(),
+                    terminal,
+                }) {
+                    self.pending.insert(
+                        id,
+                        Outstanding::Grid {
+                            thread_id,
+                            terminal,
+                            reply: None,
+                            sent: true,
+                        },
+                    );
+                }
+            }
+            crate::state::GridApply::Ignored => {}
         }
     }
 

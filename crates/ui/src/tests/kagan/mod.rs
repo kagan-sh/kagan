@@ -77,6 +77,8 @@ pub(in crate::tests) use start::{choice_focused, press_key};
 #[cfg(unix)]
 pub(in crate::tests) use support::app_then;
 #[cfg(unix)]
+pub(in crate::tests) use support::bounds_found_id;
+#[cfg(unix)]
 pub(in crate::tests) use support::hint_of_id;
 pub(in crate::tests) use support::open_workspace;
 pub(crate) use support::refresh_open;
@@ -84,12 +86,12 @@ pub(in crate::tests) use support::reload_keymap;
 pub(in crate::tests) use support::setup_with;
 pub(in crate::tests) use support::{
     acp_thread, approval_answer, approvals_waiting, approve_next, approve_removal,
-    ask_delete_plugin, ask_yes_no, assert_person_only, bounds_found, bounds_found_id, click,
-    click_within, count_repaints, decline_install, dispatch_key, draw_frame, git, grid_text,
-    host_grid, input, next_approval, open_change, open_fold, open_manage_plugins, open_panel_menu,
-    open_settings, pending, refresh_thread, reopen, reveal_chat, run_child, run_hidden_child,
-    run_in_project, run_program, run_thread, screen_text, scroll_form_to_end, scroll_form_to_start,
-    scroll_to_end, scroll_transcript, set_preference, setup, show_panels, tab_to, tab_until,
+    ask_delete_plugin, ask_yes_no, assert_person_only, bounds_found, click, click_within,
+    count_repaints, decline_install, dispatch_key, draw_frame, git, grid_text, host_grid, input,
+    next_approval, open_change, open_fold, open_manage_plugins, open_panel_menu, open_settings,
+    pending, refresh_thread, reopen, reveal_chat, run_child, run_hidden_child, run_in_project,
+    run_program, run_thread, screen_text, scroll_form_to_end, scroll_form_to_start, scroll_to_end,
+    scroll_transcript, set_preference, setup, show_panels, tab_to, tab_until,
     tabs_stay_in_command_lists, terminal_focused, terminal_run, thread_record, thread_status,
     type_command_search, ui, wait_for_output, wait_for_plugin_loading, wait_for_screen,
     wait_until_reporting, yes_no_options, yes_option,

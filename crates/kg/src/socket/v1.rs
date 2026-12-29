@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, io, sync::Arc};
+use std::{collections::BTreeMap, io, sync::Arc, time::Duration};
 
 use kg_domain::{
     ApprovalDetail, InteractionOption, Op, OpError, OpResult, PendingInteractionId, ThreadId,
@@ -36,6 +36,7 @@ pub(crate) enum Exposure {
 
 struct Access {
     can_answer: bool,
+    can_pair: bool,
     can_manage_pair: bool,
     peer: SessionPeer,
 }
@@ -157,6 +158,7 @@ async fn serve(
         outgoing,
         SessionOptions {
             can_answer: access.can_answer,
+            can_pair: access.can_pair,
             can_manage_pair: access.can_manage_pair,
             capabilities: hello.capabilities.clone(),
             peer: access.peer,
@@ -277,6 +279,7 @@ async fn authorize(
             if exposure == Exposure::Remote {
                 return Ok(Some(Access {
                     can_answer: false,
+                    can_pair: false,
                     can_manage_pair: by_noise
                         .as_ref()
                         .is_some_and(|device| device.scope != DeviceScope::Viewer),
@@ -284,6 +287,7 @@ async fn authorize(
                 }));
             }
             let local = noise.is_none();
+            let local_socket = exposure == Exposure::Local;
             let token_auth = Arc::clone(auth);
             let token = hello.token.clone();
             let token_ok = spawn_blocking(move || {
@@ -296,12 +300,13 @@ async fn authorize(
                 refuse(outgoing, "invalid host token".into()).await?;
                 return Ok(None);
             }
-            let can_manage_pair = token_ok
-                || by_noise
-                    .as_ref()
-                    .is_some_and(|device| device.scope != DeviceScope::Viewer);
+            let can_manage_pair = by_noise
+                .as_ref()
+                .is_some_and(|device| device.scope != DeviceScope::Viewer)
+                || (local_socket && token_ok);
             Ok(Some(Access {
                 can_answer: false,
+                can_pair: local_socket,
                 can_manage_pair,
                 peer: peer_from(by_noise.as_ref(), handshake_hash),
             }))
@@ -360,6 +365,7 @@ async fn authorize_ui(
         .is_none_or(|device| device.scope != DeviceScope::Viewer);
     Ok(Some(Access {
         can_answer: allowed,
+        can_pair: allowed,
         can_manage_pair: allowed,
         peer: peer_from(paired.as_ref(), handshake_hash),
     }))
@@ -373,6 +379,7 @@ async fn authorize_without_auth(
     match hello.role {
         ClientRole::Cli if exposure != Exposure::Remote => Ok(Some(Access {
             can_answer: false,
+            can_pair: false,
             can_manage_pair: false,
             peer: SessionPeer::default(),
         })),
@@ -674,6 +681,41 @@ async fn approve_setup(
     if !allow_person_action(session, auth, host, id, check).await {
         return;
     }
+    let lookup_host = Arc::clone(host);
+    let lookup = project_id.clone();
+    let exists = spawn_blocking(move || {
+        lookup_host.snapshot().map(|snapshot| {
+            snapshot
+                .workspace
+                .projects
+                .iter()
+                .any(|project| project.id == lookup)
+        })
+    })
+    .await;
+    match exists {
+        Ok(true) => {}
+        Ok(false) => {
+            let _ = session.send(&error_reply(
+                id,
+                OpError::NotFound(format!("no project {project_id}")),
+            ));
+            return;
+        }
+        Err(error) => {
+            let _ = session.send(&error_reply(id, error));
+            return;
+        }
+    }
+    if let Some(receipt) = &receipt
+        && !session.claim_receipt(&receipt.signature)
+    {
+        let _ = session.send(&error_reply(
+            id,
+            OpError::Invalid("the approval receipt was already used".into()),
+        ));
+        return;
+    }
     let host = Arc::clone(host);
     spawn_reply(session, id, move || {
         host.approve_setup(project_id, hash, run)
@@ -690,22 +732,8 @@ async fn allow_person_action(
     if !allow_person(session, id) {
         return false;
     }
-    let action = check.action;
-    let signature = check.receipt.map(|receipt| receipt.signature.clone());
     match check_receipt(session, auth, host, check).await {
-        Ok(()) => {
-            if action == "setup"
-                && let Some(signature) = signature
-                && !session.claim_receipt(&signature)
-            {
-                let _ = session.send(&error_reply(
-                    id,
-                    OpError::Invalid("the approval receipt was already used".into()),
-                ));
-                return false;
-            }
-            true
-        }
+        Ok(()) => true,
         Err(error) => {
             let _ = session.send(&error_reply(id, error));
             false
@@ -854,7 +882,6 @@ fn verify_receipt(check: &VerifyReceipt<'_>) -> Result<(), OpError> {
 async fn control_frame(session: &Arc<Session>, host: &Arc<dyn Host>, frame: ClientFrame) {
     match frame {
         ClientFrame::Subscribe { topics, since_seq } => {
-            let mut cursors = session.lock_thread_cursors().await;
             let non_empty = !topics.is_empty();
             let thread_topics: Vec<ThreadId> = topics
                 .iter()
@@ -863,28 +890,10 @@ async fn control_frame(session: &Arc<Session>, host: &Arc<dyn Host>, frame: Clie
                     _ => None,
                 })
                 .collect();
-            let allowed = {
-                let mut set = kg_process::lock(&session.topics);
-                let mut allowed = true;
-                for topic in topics {
-                    set.insert(topic);
-                    if set.total() > MAX_TOPICS {
-                        allowed = false;
-                        break;
-                    }
-                }
-                allowed
-            };
-            if !allowed {
+            let base = since_seq.unwrap_or(0);
+            if !session.subscribe_topics(topics, &thread_topics, base, since_seq.is_some()) {
                 session.disconnect();
                 return;
-            }
-            let base = since_seq.unwrap_or(0);
-            for thread_id in &thread_topics {
-                cursors
-                    .entry(thread_id.clone())
-                    .and_modify(|cursor| *cursor = (*cursor).max(base))
-                    .or_insert(base);
             }
             if non_empty {
                 events::send_snapshot(session, host).await;
@@ -893,29 +902,28 @@ async fn control_frame(session: &Arc<Session>, host: &Arc<dyn Host>, frame: Clie
                         if session.is_closed() {
                             return;
                         }
-                        let after = cursors.get(&thread_id).copied().unwrap_or(base);
+                        let after = session.thread_cursor(&thread_id, base);
                         let subscriber = Arc::clone(host);
                         let requested = thread_id.clone();
                         let replayed =
                             spawn_blocking(move || subscriber.replay_events(&requested, after))
                                 .await;
-                        let Ok(events) = replayed else {
-                            let _ =
-                                session.send(&HostFrame::Event(HostEvent::Lagged { skipped: 0 }));
-                            continue;
-                        };
-                        for event in events {
-                            while session.outbound_len() >= 128 {
-                                if session.is_closed() {
-                                    return;
+                        match replayed {
+                            Ok(events) => {
+                                for event in events {
+                                    if !wait_for_replay_window(session).await {
+                                        session.finish_replay(&thread_id);
+                                        return;
+                                    }
+                                    let _ = session.emit_replay_event(&event);
                                 }
-                                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
                             }
-                            if session.is_closed() {
-                                return;
+                            Err(_) => {
+                                let _ = session
+                                    .send(&HostFrame::Event(HostEvent::Lagged { skipped: 0 }));
                             }
-                            let _ = session.send_thread_event(&mut cursors, &event);
                         }
+                        session.finish_replay(&thread_id);
                     }
                 }
             }
@@ -939,6 +947,23 @@ async fn control_frame(session: &Arc<Session>, host: &Arc<dyn Host>, frame: Clie
         }
         _ => {}
     }
+}
+
+async fn wait_for_replay_window(session: &Session) -> bool {
+    const WINDOW: usize = 128;
+    const STALL: Duration = Duration::from_secs(5);
+    let started = tokio::time::Instant::now();
+    while session.outbound_len() >= WINDOW {
+        if session.is_closed() {
+            return false;
+        }
+        if started.elapsed() >= STALL {
+            session.disconnect();
+            return false;
+        }
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    !session.is_closed()
 }
 
 fn pairing_frame(session: &Arc<Session>, auth: Option<&Arc<HostAuth>>, frame: ClientFrame) {

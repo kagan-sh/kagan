@@ -162,8 +162,8 @@ impl ChatView {
             this.question_left(window, cx);
             this.sync_in(window, cx);
         });
-        crate::HostClient::global(cx).watch_thread(&thread, cx);
         let events = watch_workspace(window, cx);
+        crate::HostClient::global(cx).watch_thread(&thread);
         let folder_key = crate::kagan::ThreadKey::of(thread.clone(), cx);
         let mut this = Self {
             thread,
@@ -332,7 +332,7 @@ impl ChatView {
         self.sync_asking(cx);
         self.sync_message_focus(cx);
         if !self.turn_open(cx) {
-            self.flush_queued_mode(cx);
+            self.flush_queued_mode(|| None, cx);
         }
         let plan = self
             .transcript

@@ -94,7 +94,7 @@ impl ChatView {
 
     pub(super) fn submit_handoff(
         &mut self,
-        action: Option<crate::kagan::PersonAction>,
+        action: impl FnOnce() -> Option<crate::kagan::PersonAction>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -135,7 +135,7 @@ impl ChatView {
             prompt_file: None,
         })));
         let sent = if kg_core::asks_person(&run) {
-            action.map_or_else(
+            action().map_or_else(
                 || {
                     gpui::Task::ready(Err(kg_domain::OpError::Invalid(
                         kg_domain::UI_PERSON_ONLY.into(),
@@ -341,8 +341,13 @@ pub(super) fn submit_button(
             .tooltip(tip.clone())
             .focus(&focus)
             .on_click(move |event, window, cx| {
-                let action = crate::kagan::PersonAction::from_click(event);
-                _ = weak.update(cx, |this, cx| this.submit_handoff(action, window, cx));
+                _ = weak.update(cx, |this, cx| {
+                    this.submit_handoff(
+                        || crate::kagan::PersonAction::from_click(event),
+                        window,
+                        cx,
+                    );
+                });
             });
         if ready {
             action.into_any_element()

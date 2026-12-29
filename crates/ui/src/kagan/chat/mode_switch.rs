@@ -28,7 +28,6 @@ pub(super) struct QueuedModeSwitch {
     pub(super) value: String,
     pub(super) name: String,
     pub(super) risky: bool,
-    action: Option<crate::kagan::PersonAction>,
 }
 
 impl ChatView {
@@ -78,7 +77,7 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((switch, action)) = self.take_pending_mode(action) else {
+        let Some((switch, _)) = self.take_pending_mode(action) else {
             return;
         };
         self.queued_mode_switch = Some(QueuedModeSwitch {
@@ -86,7 +85,6 @@ impl ChatView {
             value: switch.value,
             name: switch.name,
             risky: switch.risky,
-            action,
         });
         let focus = self.prompt.read(cx).focus_handle(cx);
         window.focus(&focus, cx);
@@ -102,11 +100,29 @@ impl ChatView {
         cx.notify();
     }
 
-    pub(super) fn flush_queued_mode(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn flush_queued_mode(
+        &mut self,
+        action: impl FnOnce() -> Option<crate::kagan::PersonAction>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(switch) = self.queued_mode_switch.as_ref() else {
+            return;
+        };
+        let action = if switch.risky {
+            if crate::synthetic::is_synthetic() {
+                return;
+            }
+            let Some(action) = action() else {
+                return;
+            };
+            Some(action)
+        } else {
+            None
+        };
         let Some(switch) = self.queued_mode_switch.take() else {
             return;
         };
-        self.choose(switch.option, switch.value, switch.action, cx);
+        self.choose(switch.option, switch.value, action, cx);
         cx.notify();
     }
 }

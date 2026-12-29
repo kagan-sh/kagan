@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 use async_channel::Receiver;
 use kg_core::{CoreEvent, CoreEventBus, CoreEventSubscription, WorkspaceEvent, WorkspaceSnapshot};
 use kg_domain::{
-    Op, OpError, OpResult, PendingInteraction, PendingInteractionId, PreferenceChanged, ProjectId,
-    ThreadId, Timestamp,
+    Op, OpError, OpResult, PendingInteraction, PendingInteractionId, PreferenceChanged, Project,
+    ProjectId, ProjectKind, ThreadId, Timestamp,
 };
 use kg_protocol::{
     AnswerTarget, ApprovalReceipt, Capabilities, ClientFrame, ClientHello, ClientRole, DeviceScope,
@@ -162,7 +162,15 @@ impl AuthHost {
             bus: CoreEventBus::new(16),
             snapshot: Mutex::new(Arc::new(WorkspaceSnapshot {
                 generation: 1,
-                projects: Vec::new(),
+                projects: vec![Project {
+                    id: ProjectId("p1".into()),
+                    kind: ProjectKind::Standard,
+                    name: "p1".into(),
+                    path: std::path::PathBuf::from("/tmp/p1"),
+                    git_remote_url: None,
+                    sort: 0,
+                    program: None,
+                }],
                 environments: Vec::new(),
                 threads: Vec::new(),
                 sections: Vec::new(),
@@ -1122,7 +1130,19 @@ fn pair_redeem_over_noise_ik_redeems_once_and_burns_after_five_failures() {
     assert_eq!(id, 7);
     assert_eq!(host_id, auth.host_id().to_string());
     assert_eq!(device_id, key.verifying_key().device_id().to_string());
-    assert_eq!(scope, DeviceScope::Operator);
+    assert_eq!(scope, DeviceScope::Viewer);
+    assert!(
+        auth.paired_device_for_token(&kg_domain::hex::encode(key.seed()))
+            .is_none(),
+        "a redeemed device waits for explicit confirmation"
+    );
+    let (confirmed, _) = auth.confirm_pairing(&challenge.code).unwrap();
+    assert_eq!(confirmed.id.to_string(), device_id);
+    assert_eq!(confirmed.scope, DeviceScope::Operator);
+    assert!(
+        auth.paired_device_for_token(&kg_domain::hex::encode(key.seed()))
+            .is_some()
+    );
     stream
         .write_frame_line(&redeeming_frame(8, &challenge.ticket, &key, &hash, "phone"))
         .unwrap();
@@ -1486,6 +1506,97 @@ fn approval_receipts_cover_setup_approvals() {
     drop(dir);
 }
 
+fn flip_hex_case(signature: &str) -> String {
+    let mut chars: Vec<char> = signature.chars().collect();
+    if let Some(index) = chars.iter().position(char::is_ascii_alphabetic) {
+        chars[index] = if chars[index].is_ascii_lowercase() {
+            chars[index].to_ascii_uppercase()
+        } else {
+            chars[index].to_ascii_lowercase()
+        };
+    }
+    chars.into_iter().collect()
+}
+
+#[test]
+fn setup_receipt_replay_with_flipped_hex_case_is_rejected() {
+    let (dir, auth) = auth_dir();
+    let host = AuthHost::new();
+    let addr = loopback_server(Arc::clone(&host) as Arc<dyn Host>, Arc::clone(&auth));
+    let (key, _, _) = pair_for_test(&auth, "phone");
+    let (mut paired, _, hash) = paired_ui(addr, &auth, &key);
+    let host_id = auth.host_id();
+    let receipt = setup_receipt_for(&key, host_id, hash, "setup:p1:abc", "approve");
+    let result = send_and_reply(
+        &mut paired,
+        &setup_approval(1, "p1", "abc", true, Some(receipt.clone())),
+    );
+    assert_eq!(result, Ok(Box::new(OpResult::Done)));
+    let mut flipped = receipt;
+    flipped.signature = flip_hex_case(&flipped.signature);
+    let result = send_and_reply(
+        &mut paired,
+        &setup_approval(2, "p1", "abc", true, Some(flipped)),
+    );
+    assert!(
+        matches!(&result, Err(OpError::Invalid(message)) if message.contains("already used")),
+        "{result:?}"
+    );
+    drop(dir);
+}
+
+#[test]
+fn setup_receipt_for_a_missing_project_is_not_claimed() {
+    let (dir, auth) = auth_dir();
+    let host = AuthHost::new();
+    let addr = loopback_server(Arc::clone(&host) as Arc<dyn Host>, Arc::clone(&auth));
+    let (key, _, _) = pair_for_test(&auth, "phone");
+    let (mut paired, _, hash) = paired_ui(addr, &auth, &key);
+    let host_id = auth.host_id();
+    let missing = ProjectId("missing".into());
+    let prompt = setup_prompt(&missing, "abc");
+    let fields = BTreeMap::new();
+    let receipt = receipt_with(
+        &key,
+        host_id,
+        hash,
+        ReceiptSpec {
+            action: "setup",
+            thread_id: "",
+            interaction_id: "setup:missing:abc",
+            option_id: "approve",
+            prompt: &prompt,
+            fields: &fields,
+        },
+    );
+    let result = send_and_reply(
+        &mut paired,
+        &setup_approval(3, "missing", "abc", true, Some(receipt.clone())),
+    );
+    assert!(matches!(&result, Err(OpError::NotFound(_))), "{result:?}");
+    let mut projects = kg_process::lock(&host.snapshot).projects.clone();
+    projects.push(Project {
+        id: ProjectId("missing".into()),
+        kind: ProjectKind::Standard,
+        name: "missing".into(),
+        path: std::path::PathBuf::from("/tmp/missing"),
+        git_remote_url: None,
+        sort: 0,
+        program: None,
+    });
+    let current = Arc::clone(&kg_process::lock(&host.snapshot));
+    *kg_process::lock(&host.snapshot) = Arc::new(WorkspaceSnapshot {
+        projects,
+        ..(*current).clone()
+    });
+    let result = send_and_reply(
+        &mut paired,
+        &setup_approval(4, "missing", "abc", true, Some(receipt)),
+    );
+    assert_eq!(result, Ok(Box::new(OpResult::Done)));
+    drop(dir);
+}
+
 fn send_and_reply(
     stream: &mut NoiseStream<TcpStream>,
     frame: &ClientFrame,
@@ -1799,7 +1910,8 @@ fn cancel_question_requires_a_scoped_receipt_over_a_paired_session() {
         },
     );
     empty.sign(&key);
-    let _ = empty;
+    let result = send_and_reply(&mut paired, &cancel(3, Some(empty)));
+    assert_eq!(result, Ok(Box::new(OpResult::Done)));
     drop(dir);
 }
 

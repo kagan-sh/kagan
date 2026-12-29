@@ -21,10 +21,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-use kg_domain::{OpError, PendingInteractionId, ProjectId, ThreadId};
+use kg_domain::{OpError, OpResult, PendingInteractionId, ProjectId, ThreadId};
 use kg_protocol::{
-    AnswerTarget, Capabilities, ClientFrame, ClientHello, ClientRole, HostFrame, PROTOCOL_VERSION,
-    decode_line, encode_line,
+    AnswerTarget, Capabilities, ClientFrame, ClientHello, ClientRole, DeviceScope, Domain,
+    HostFrame, NoiseStream, PROTOCOL_VERSION, ServerHello, SigningKeypair, decode_line,
+    encode_line,
 };
 
 fn kg(home: &Path, data: &Path, socket: &Path) -> Command {
@@ -144,8 +145,37 @@ fn host_token(data: &Path) -> String {
     }
 }
 
+fn wait_tcp(addr: std::net::SocketAddr) -> std::net::TcpStream {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        match std::net::TcpStream::connect(addr) {
+            Ok(stream) => return stream,
+            Err(error) if Instant::now() >= deadline => panic!("{addr}: {error}"),
+            Err(_) => thread::sleep(Duration::from_millis(50)),
+        }
+    }
+}
+
+fn pair_starting(client: &mut Client, id: u64) -> (String, String) {
+    client.send(&ClientFrame::PairStart {
+        id,
+        label: "phone".into(),
+    });
+    let Ok(boxed) = reply(client, id) else {
+        panic!("expected a pairing challenge");
+    };
+    let OpResult::Text(text) = *boxed else {
+        panic!("expected a pairing challenge");
+    };
+    let challenge: serde_json::Value = serde_json::from_str(&text).unwrap();
+    (
+        challenge["ticket"].as_str().unwrap().to_owned(),
+        challenge["code"].as_str().unwrap().to_owned(),
+    )
+}
+
 #[test]
-fn local_cli_cannot_pair_or_answer_for_the_person() {
+fn local_cli_can_pair_start_but_cannot_answer_or_confirm_for_the_person() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
     let data = dir.path().join("data");
@@ -153,12 +183,6 @@ fn local_cli_cannot_pair_or_answer_for_the_person() {
     let _host = Host(kg(dir.path(), &data, &socket).spawn().unwrap());
 
     let mut cli = connect_cli(&socket, None);
-    cli.send(&ClientFrame::PairStart {
-        id: 1,
-        label: "attacker".into(),
-    });
-    assert!(matches!(error(&mut cli, 1), OpError::Invalid(_)));
-
     cli.send(&ClientFrame::PairConfirm {
         id: 2,
         code: "000000".into(),
@@ -166,19 +190,38 @@ fn local_cli_cannot_pair_or_answer_for_the_person() {
     assert!(matches!(error(&mut cli, 2), OpError::Invalid(_)));
 
     let mut local_cli = connect_cli(&socket, Some(&host_token(&data)));
-    local_cli.send(&ClientFrame::PairStart {
-        id: 6,
-        label: "attacker".into(),
-    });
-    assert!(
-        matches!(error(&mut local_cli, 6), OpError::Invalid(_)),
-        "a token-bearing CLI session must not mint a pairing ticket"
-    );
     local_cli.send(&ClientFrame::PairConfirm {
         id: 7,
         code: "000000".into(),
     });
-    assert!(matches!(error(&mut local_cli, 7), OpError::Invalid(_)));
+    assert!(
+        matches!(error(&mut local_cli, 7), OpError::Invalid(_)),
+        "a CLI session must not confirm a pairing"
+    );
+
+    let output = Command::new(env!("CARGO_BIN_EXE_kg"))
+        .args(["host", "pair", "--label", "phone", "--code"])
+        .env("HOME", dir.path())
+        .env("USERPROFILE", dir.path())
+        .env("KG_SOCKET", &socket)
+        .env("KG_DATA_DIR", &data)
+        .env_remove("KG_HOST_TOKEN")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "kg host pair must work on the local socket: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.starts_with("kagan://pair?"),
+        "kg host pair printed no pairing uri: {stdout}"
+    );
+    assert!(
+        stdout.lines().nth(1).is_some_and(|code| code.len() == 6),
+        "kg host pair printed no pairing code: {stdout}"
+    );
 
     let ui_stream = wait_connect(&socket);
     let mut ui_writer = ui_stream.try_clone().unwrap();
@@ -232,24 +275,144 @@ fn local_cli_cannot_pair_or_answer_for_the_person() {
         receipt: None,
     });
     assert!(matches!(error(&mut cli, 5), OpError::Invalid(_)));
+}
 
-    let output = Command::new(env!("CARGO_BIN_EXE_kg"))
-        .args(["host", "pair", "--label", "phone"])
-        .env("HOME", dir.path())
-        .env("USERPROFILE", dir.path())
-        .env("KG_SOCKET", &socket)
-        .env("KG_DATA_DIR", &data)
-        .env_remove("KG_HOST_TOKEN")
-        .output()
+fn token_tcp_cli_refusals(stream: &mut NoiseStream<std::net::TcpStream>, code: &str) {
+    for (id, frame) in [
+        (
+            1,
+            ClientFrame::PairStart {
+                id: 1,
+                label: "attacker".into(),
+            },
+        ),
+        (
+            2,
+            ClientFrame::PairConfirm {
+                id: 2,
+                code: code.to_owned(),
+            },
+        ),
+        (3, ClientFrame::PairList { id: 3 }),
+        (
+            4,
+            ClientFrame::PairRevoke {
+                id: 4,
+                device_id: "kgd1_attacker".into(),
+            },
+        ),
+    ] {
+        stream.write_frame_line(&frame).unwrap();
+        let line = stream.read_frame_line().unwrap().unwrap();
+        let HostFrame::Reply { id: seen, result } = decode_line(&line).unwrap() else {
+            panic!("expected a refusal for {id}");
+        };
+        assert_eq!(seen, id);
+        let result: Result<Box<OpResult>, OpError> = result.into();
+        assert!(
+            matches!(result, Err(OpError::Invalid(_))),
+            "token-bearing TCP cli frame {frame:?}: {result:?}"
+        );
+    }
+}
+
+fn redeem_payload_bytes(hash: &[u8; 32], ticket: &str, key: &SigningKeypair) -> Vec<u8> {
+    let device_id = key.verifying_key().device_id();
+    let mut payload = Vec::new();
+    payload.extend_from_slice(hash);
+    payload.extend_from_slice(device_id.as_pubkey_bytes());
+    payload.extend_from_slice(&u32::try_from(ticket.len()).unwrap().to_be_bytes());
+    payload.extend_from_slice(ticket.as_bytes());
+    payload.extend_from_slice(b"attacker");
+    payload
+}
+
+fn unconfirmed_device_cannot_answer(socket: &Path, token: String) {
+    let stream = wait_connect(socket);
+    let mut writer = stream.try_clone().unwrap();
+    let mut reader = BufReader::new(stream);
+    writer
+        .write_all(
+            encode_line(&ClientHello {
+                protocol: PROTOCOL_VERSION,
+                role: ClientRole::Ui,
+                token: Some(token),
+                client: "attacker".into(),
+                capabilities: Capabilities::default(),
+            })
+            .unwrap()
+            .as_bytes(),
+        )
         .unwrap();
+    writer.write_all(b"\n").unwrap();
+    writer.flush().unwrap();
+    let mut line = String::new();
+    assert!(reader.read_line(&mut line).unwrap() > 0);
     assert!(
-        !output.status.success(),
-        "kg host pair must not mint a pairing ticket from a token-bearing CLI session: {}",
-        String::from_utf8_lossy(&output.stdout)
+        matches!(decode_line::<OpError>(&line), Ok(OpError::Invalid(_))),
+        "an unconfirmed redeemed device authenticated as ui: {line}"
     );
-    assert!(
-        !String::from_utf8_lossy(&output.stdout).starts_with("kagan://pair?"),
-        "{}",
-        String::from_utf8_lossy(&output.stdout)
+}
+
+#[test]
+fn token_tcp_cli_cannot_start_pairing_revoke_devices_or_mint_an_operator() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    let data = dir.path().join("data");
+    let socket = dir.path().join("kg.sock");
+    let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = probe.local_addr().unwrap();
+    drop(probe);
+    let listen = addr.to_string();
+    let _host = Host(
+        kg(dir.path(), &data, &socket)
+            .args(["--listen", listen.as_str()])
+            .spawn()
+            .unwrap(),
     );
+    let token = host_token(&data);
+    let mut local = connect_cli(&socket, Some(&token));
+    let (ticket, code) = pair_starting(&mut local, 20);
+
+    let tcp = wait_tcp(addr);
+    tcp.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let key = SigningKeypair::from_seed([91; 32]);
+    let mut stream = NoiseStream::connect_xx(tcp, &key).unwrap();
+    stream
+        .write_frame_line(&ClientHello {
+            protocol: PROTOCOL_VERSION,
+            role: ClientRole::Cli,
+            token: Some(token),
+            client: "token-tcp".into(),
+            capabilities: Capabilities::default(),
+        })
+        .unwrap();
+    let hello: ServerHello = decode_line(&stream.read_frame_line().unwrap().unwrap()).unwrap();
+    assert_eq!(hello.protocol, PROTOCOL_VERSION);
+    token_tcp_cli_refusals(&mut stream, &code);
+
+    let mut redeem_stream = NoiseStream::connect_xx(wait_tcp(addr), &key).unwrap();
+    let hash = redeem_stream.handshake_hash();
+    let device_id = key.verifying_key().device_id();
+    let payload = redeem_payload_bytes(&hash, &ticket, &key);
+    let signature = kg_domain::hex::encode(&key.sign(Domain::PairRedeem, &payload));
+    redeem_stream
+        .write_frame_line(&ClientFrame::PairRedeem {
+            id: 5,
+            ticket,
+            device_id: device_id.to_string(),
+            label: "attacker".into(),
+            signature,
+        })
+        .unwrap();
+    let line = redeem_stream.read_frame_line().unwrap().unwrap();
+    let HostFrame::PairRedeemed { scope, .. } = decode_line(&line).unwrap() else {
+        panic!("expected a pending redemption");
+    };
+    assert_eq!(
+        scope,
+        DeviceScope::Viewer,
+        "an unconfirmed redeemed device must not mint Operator"
+    );
+    unconfirmed_device_cannot_answer(&socket, kg_domain::hex::encode(key.seed()));
 }

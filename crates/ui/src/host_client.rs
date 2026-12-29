@@ -226,6 +226,10 @@ impl HostClient {
         _action: PersonAction,
         cx: &mut App,
     ) -> Task<Result<OpResult, OpError>> {
+        if crate::synthetic::is_synthetic() {
+            crate::synthetic::mark_person_blocked();
+            return Task::ready(Err(OpError::Invalid(kg_domain::UI_PERSON_ONLY.into())));
+        }
         self.dispatch_raw(op, cx)
     }
 
@@ -331,23 +335,20 @@ impl HostClient {
         }
     }
 
-    pub(crate) fn watch_thread(&self, thread_id: &ThreadId, cx: &mut App) {
+    pub(crate) fn watch_thread(&self, thread_id: &ThreadId) {
         let HostLink::Remote(remote) = &self.link else {
             return;
         };
         if !remote.threads.borrow_mut().insert(thread_id.clone()) {
             return;
         }
-        let client = remote.client.clone();
-        let remote = Rc::clone(remote);
-        let thread_id = thread_id.clone();
-        let watched = thread_id.clone();
-        cx.spawn(async move |_| {
-            if client.subscribe_thread(thread_id, None).is_err() {
-                remote.threads.borrow_mut().remove(&watched);
-            }
-        })
-        .detach();
+        if remote
+            .client
+            .subscribe_thread(thread_id.clone(), None)
+            .is_err()
+        {
+            remote.threads.borrow_mut().remove(thread_id);
+        }
     }
 
     pub(crate) fn watch_terminal(&self, thread_id: &ThreadId, terminal: Option<u32>, cx: &mut App) {

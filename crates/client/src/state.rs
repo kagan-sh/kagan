@@ -117,25 +117,55 @@ impl ClientState {
         version
     }
 
-    pub(crate) fn apply_grid_update(
-        &mut self,
-        update: &GridUpdate,
-    ) -> Option<(ThreadId, Option<u32>, u64, bool)> {
-        let thread_id = update.thread_id.clone()?;
+    pub(crate) fn apply_grid_update(&mut self, update: &GridUpdate) -> GridApply {
+        let Some(thread_id) = update.thread_id.clone() else {
+            return GridApply::Ignored;
+        };
         let terminal = update.terminal;
         let full = update.full;
         let key = (thread_id.clone(), terminal);
-        let grid = if full {
-            self.grids.entry(key).or_default()
-        } else {
-            self.grids.get_mut(&key)?
-        };
-        if !full && update.version < grid.meta.version {
-            return None;
+        if !full {
+            let Some(grid) = self.grids.get_mut(&key) else {
+                return GridApply::NeedFull {
+                    thread_id,
+                    terminal,
+                };
+            };
+            if update.version < grid.meta.version {
+                return GridApply::Ignored;
+            }
+            grid.apply(update);
+            return GridApply::Applied {
+                thread_id,
+                terminal,
+                version: grid.meta.version,
+                full,
+            };
         }
+        let grid = self.grids.entry(key).or_default();
         grid.apply(update);
-        Some((thread_id, terminal, grid.meta.version, full))
+        GridApply::Applied {
+            thread_id,
+            terminal,
+            version: grid.meta.version,
+            full,
+        }
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum GridApply {
+    Applied {
+        thread_id: ThreadId,
+        terminal: Option<u32>,
+        version: u64,
+        full: bool,
+    },
+    NeedFull {
+        thread_id: ThreadId,
+        terminal: Option<u32>,
+    },
+    Ignored,
 }
 
 fn compact_to_grid(compact: &CompactGrid) -> Grid {

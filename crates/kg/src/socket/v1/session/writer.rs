@@ -330,13 +330,48 @@ mod tests {
         assert!(row0.contains("ROW0-KEPT"), "{row0}");
     }
 
-    #[test]
-    fn forgetting_a_terminal_drops_its_last_grid() {
+    struct NoSession(Capabilities);
+
+    impl WriterSession for NoSession {
+        fn writer_closed(&self) -> bool {
+            false
+        }
+
+        fn writer_capabilities(&self) -> &Capabilities {
+            &self.0
+        }
+
+        fn writer_next(&self) -> Option<WriteItem> {
+            None
+        }
+
+        fn writer_disconnect(&self) {}
+    }
+
+    #[tokio::test]
+    async fn forgetting_a_terminal_drops_its_last_grid() {
         let mut state = WriterState::default();
         let thread = ThreadId("thr".into());
+        let other = ThreadId("thr_other".into());
         let key = (thread.clone(), None);
+        let kept = (other.clone(), None);
         state.last_grids.insert(key.clone(), CompactGrid::default());
-        state.last_grids.retain(|(seen, _), _| seen != &thread);
+        state
+            .last_grids
+            .insert(kept.clone(), CompactGrid::default());
+        let session = NoSession(Capabilities::default());
+        let mut outgoing = Outgoing::Plain(Box::pin(tokio::io::sink()));
+        let (_cancel, mut cancelled) = tokio::sync::watch::channel(false);
+        write_item(
+            &session,
+            &mut outgoing,
+            &mut cancelled,
+            &mut state,
+            WriteItem::ForgetTerminal(thread),
+        )
+        .await
+        .unwrap();
         assert!(!state.last_grids.contains_key(&key));
+        assert!(state.last_grids.contains_key(&kept));
     }
 }

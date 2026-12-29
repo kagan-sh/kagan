@@ -52,7 +52,15 @@ fn full_grid_reset_replaces_a_newer_cached_version() {
         version: 3,
     };
     let outcome = state.apply_grid_update(&update);
-    assert_eq!(outcome, Some((thread.clone(), None, 3, true)));
+    assert_eq!(
+        outcome,
+        crate::state::GridApply::Applied {
+            thread_id: thread.clone(),
+            terminal: None,
+            version: 3,
+            full: true,
+        }
+    );
     let grid = state.terminal_compact(&thread, None).unwrap();
     assert_eq!(grid.meta.version, 3);
     assert_eq!(grid.rows.len(), 1);
@@ -641,6 +649,42 @@ mod behavior {
     }
 
     #[tokio::test]
+    async fn orphan_partial_grid_update_requests_a_full_grid() {
+        let mut host = spawn_host(Handshake::Okay {
+            host_id: None,
+            protocol: PROTOCOL_VERSION,
+        })
+        .await;
+        let client = connect(host.addr).await;
+        let thread = ThreadId("thr_orphan_request".into());
+        let update = kg_protocol::GridUpdate {
+            thread_id: Some(thread.clone()),
+            terminal: None,
+            full: false,
+            rows: Vec::new(),
+            row_count: None,
+            meta: None,
+            display_offset: 0,
+            history_size: 0,
+            version: 1,
+        };
+        host.send(HostFrame::Event(kg_protocol::HostEvent::GridUpdate(update)));
+        let frame = host.next_topic_frame().await;
+        assert!(
+            matches!(
+                frame,
+                ClientFrame::Grid {
+                    thread_id: ref seen,
+                    terminal: None,
+                    ..
+                } if *seen == thread
+            ),
+            "an orphaned grid update did not ask for a full grid: {frame:?}"
+        );
+        client.close();
+    }
+
+    #[tokio::test]
     async fn stale_session_receipt_is_dropped_from_the_outbox_on_reconnect() {
         let mut host = spawn_host(Handshake::Okay {
             host_id: None,
@@ -761,7 +805,15 @@ mod behavior {
             version: 11,
         };
         let outcome = state.apply_grid_update(&update);
-        assert_eq!(outcome, Some((thread.clone(), None, 11, false)));
+        assert_eq!(
+            outcome,
+            crate::state::GridApply::Applied {
+                thread_id: thread.clone(),
+                terminal: None,
+                version: 11,
+                full: false,
+            }
+        );
         let grid = state.terminal_compact(&thread, None).unwrap();
         assert_eq!(grid.rows.len(), 3);
         assert_eq!(grid.meta.cursor, Some(GridCursor { line: 1, column: 2 }));
@@ -792,7 +844,10 @@ mod behavior {
             history_size: 0,
             version: 9,
         };
-        assert_eq!(state.apply_grid_update(&update), None);
+        assert_eq!(
+            state.apply_grid_update(&update),
+            crate::state::GridApply::Ignored
+        );
         let grid = state.terminal_compact(&thread, None).unwrap();
         assert_eq!(grid.rows.len(), 2);
         assert_eq!(grid.meta.version, 10);
@@ -809,7 +864,13 @@ mod behavior {
             history_size: 0,
             version: 1,
         };
-        assert_eq!(state.apply_grid_update(&orphan_update), None);
+        assert_eq!(
+            state.apply_grid_update(&orphan_update),
+            crate::state::GridApply::NeedFull {
+                thread_id: orphan.clone(),
+                terminal: None,
+            }
+        );
         assert!(state.terminal_compact(&orphan, None).is_none());
     }
 

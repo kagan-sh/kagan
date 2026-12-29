@@ -78,6 +78,8 @@ fn pairing_tickets_are_bounded_single_use_and_expire_monotonically() {
         )
         .unwrap();
     assert_eq!(device.id, key.verifying_key().device_id());
+    assert_eq!(device.scope, DeviceScope::Viewer);
+    assert!(store.verify_pubkey(&device.pubkey).is_none());
     assert!(
         store
             .redeem_pairing(
@@ -90,6 +92,11 @@ fn pairing_tickets_are_bounded_single_use_and_expire_monotonically() {
             )
             .is_err()
     );
+    assert!(store.list().is_empty());
+    let (confirmed, token) = store.confirm_pairing(&challenge.code, expired).unwrap();
+    assert_eq!(confirmed.id, device.id);
+    assert_eq!(confirmed.scope, DeviceScope::Operator);
+    assert!(token.is_empty());
     assert_eq!(store.list().len(), 1);
     let debug = format!("{store:?}");
     assert!(debug.contains("HostTrustStore"));

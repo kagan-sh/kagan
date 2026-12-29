@@ -64,13 +64,7 @@ async fn on_event(
             workspace_changed(session, host, state).await;
         }
         CoreEvent::ThreadEvent { event, .. } => {
-            let topic = Topic::ThreadEvents {
-                thread_id: event.thread_id.clone(),
-            };
-            if session.subscribed(&topic) {
-                let mut cursors = session.lock_thread_cursors().await;
-                session.send_thread_event(&mut cursors, event);
-            }
+            session.deliver_thread_event(event);
         }
         CoreEvent::ScreenDirty { thread_id, extra } => {
             screen_dirty(session, host, thread_id, *extra).await;

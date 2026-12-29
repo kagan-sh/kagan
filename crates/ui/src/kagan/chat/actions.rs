@@ -82,7 +82,7 @@ impl ChatView {
                 shift: false,
                 secondary: false,
             } => self.submit(
-                crate::kagan::PersonAction::from_input_event(event),
+                || crate::kagan::PersonAction::from_input_event(event),
                 window,
                 cx,
             ),
@@ -91,7 +91,7 @@ impl ChatView {
                 shift: false,
                 secondary: true,
             } => self.steer_draft(
-                crate::kagan::PersonAction::from_input_event(event),
+                || crate::kagan::PersonAction::from_input_event(event),
                 window,
                 cx,
             ),
@@ -215,30 +215,21 @@ impl ChatView {
         true
     }
 
-    pub(super) fn take_submission(
-        &mut self,
-        action: Option<crate::kagan::PersonAction>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<(String, Vec<Attachment>)> {
-        if self.handoff.is_some() {
-            self.submit_handoff(action, window, cx);
-            return None;
-        }
-        self.composition(cx)
-    }
-
     pub(super) fn submit(
         &mut self,
-        action: Option<crate::kagan::PersonAction>,
+        action: impl FnOnce() -> Option<crate::kagan::PersonAction>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((text, attachments)) = self.take_submission(action, window, cx) else {
+        if self.handoff.is_some() {
+            self.submit_handoff(action, window, cx);
+            return;
+        }
+        let Some((text, attachments)) = self.composition(cx) else {
             return;
         };
         if !self.turn_open(cx) {
-            self.flush_queued_mode(cx);
+            self.flush_queued_mode(action, cx);
         }
         let op = Op::Thread(ThreadOp::Input {
             id: self.thread.clone(),

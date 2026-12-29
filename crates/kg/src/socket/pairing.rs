@@ -67,6 +67,7 @@ struct PendingTicket {
 pub(crate) struct HostTrustStore {
     devices: Vec<PairedDevice>,
     challenges: HashMap<String, PendingTicket>,
+    pending: HashMap<String, (PairedDevice, Instant)>,
     path: PathBuf,
     identity: Arc<HostIdentity>,
 }
@@ -131,6 +132,7 @@ impl HostTrustStore {
                 let store = Self {
                     devices: Vec::new(),
                     challenges: HashMap::new(),
+                    pending: HashMap::new(),
                     path,
                     identity,
                 };
@@ -164,6 +166,7 @@ impl HostTrustStore {
         Ok(Self {
             devices,
             challenges: HashMap::new(),
+            pending: HashMap::new(),
             path,
             identity,
         })
@@ -209,6 +212,11 @@ impl HostTrustStore {
         now: Instant,
     ) -> io::Result<(PairedDevice, String)> {
         self.prune(now);
+        if let Some((mut device, _)) = self.pending.remove(code) {
+            device.scope = DeviceScope::Operator;
+            self.install_device(device.clone(), "")?;
+            return Ok((device, String::new()));
+        }
         let found = self
             .challenges
             .iter()
@@ -247,6 +255,7 @@ impl HostTrustStore {
             return Err(invalid_code());
         };
         let chosen_label = found.1.label.clone();
+        let code = found.1.code.clone();
         let Ok(stored_label) = normalize_label(&chosen_label) else {
             self.fail_ticket(&found.0);
             return Err(invalid("invalid device label"));
@@ -263,13 +272,14 @@ impl HostTrustStore {
         let device = PairedDevice {
             id: device_id,
             pubkey,
-            scope: DeviceScope::Operator,
+            scope: DeviceScope::Viewer,
             label: stored_label,
             created_at: SystemTime::now(),
             revoked_at: None,
         };
         self.challenges.remove(&found.0);
-        self.install_device(device.clone(), &found.0)?;
+        self.pending
+            .insert(code, (device.clone(), now + PAIRING_TTL));
         Ok(device)
     }
 
@@ -386,6 +396,7 @@ impl HostTrustStore {
     fn prune(&mut self, now: Instant) {
         self.challenges
             .retain(|_, pending| pending.expires_at > now);
+        self.pending.retain(|_, (_, expires_at)| *expires_at > now);
     }
 
     fn save(&self) -> io::Result<()> {

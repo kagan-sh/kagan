@@ -337,7 +337,10 @@ impl Kagan {
             self.note = None;
         }
         match result {
-            Ok(OpResult::Thread(thread)) => self.select(thread.id, window, cx),
+            Ok(OpResult::Thread(thread)) => {
+                self.open_thread = Some(thread.clone());
+                self.select(thread.id, window, cx);
+            }
             Ok(_) => self.refresh(window, cx),
             Err(error) => {
                 self.note = Some(format!("Could not {action}: {error}").into());

@@ -704,23 +704,7 @@ fn endings_of_a_log_use_the_endings_index() {
         }],
         "a terminal thread's end is still there"
     );
-    let sql = "WITH starts AS MATERIALIZED ( \
-                 SELECT thread_id, MAX(seq) AS seq FROM events INDEXED BY events_started \
-                 WHERE json_extract(kind, '$.type') = 'started' AND NOT EXISTS ( \
-                     SELECT 1 FROM events AS rewind INDEXED BY events_rewinds \
-                     WHERE rewind.thread_id = events.thread_id \
-                       AND json_extract(rewind.kind, '$.type') = 'rewound' \
-                       AND events.seq >= json_extract(rewind.kind, '$.data.beforeSeq') \
-                       AND events.seq < rewind.seq) \
-                 GROUP BY thread_id) \
-             SELECT thread_id, kind FROM ( \
-                 SELECT e.thread_id, e.kind, \
-                     ROW_NUMBER() OVER (PARTITION BY e.thread_id ORDER BY e.seq DESC) AS n \
-                 FROM events e INDEXED BY events_endings \
-                 LEFT JOIN starts s ON s.thread_id = e.thread_id \
-                 WHERE json_extract(e.kind, '$.type') IN ('stopped', 'exited', 'failed') \
-                     AND e.seq > COALESCE(s.seq, 0)) WHERE n <= 4 ORDER BY thread_id, n";
-    let plan = plan(&store, sql, &[]);
+    let plan = plan(&store, &crate::store::endings_sql(), &[]);
     assert!(
         plan.iter().any(|line| line.contains("events_started"))
             && plan.iter().any(|line| line.contains("events_endings")),
@@ -733,10 +717,11 @@ fn latest_start_uses_the_started_index() {
     let store = busy_log();
     let latest = store.last_started(&id("thr_long")).unwrap();
     assert_eq!(latest, Some(Timestamp(LONG_AT)));
-    let sql = "SELECT at FROM events WHERE thread_id = ?1 AND seq = \
-               (SELECT MAX(start.seq) FROM events AS start INDEXED BY events_started \
-                WHERE start.thread_id = ?1 AND json_extract(start.kind, '$.type') = 'started')";
-    let plan = plan(&store, sql, &[&Text("thr_long")]);
+    let plan = plan(
+        &store,
+        &crate::store::last_started_sql(),
+        &[&Text("thr_long")],
+    );
     assert!(
         plan.iter().any(|line| line.contains("events_started")),
         "{plan:?}"
@@ -751,15 +736,11 @@ fn last_options_uses_the_options_index_and_skips_rewound_rows() {
         options[0].value, "model-12",
         "the choice the rewind took back is not the last one"
     );
-    let sql = "WITH rewinds AS MATERIALIZED ( \
-                   SELECT json_extract(kind, '$.data.beforeSeq') AS since, seq AS until \
-                   FROM events INDEXED BY events_rewinds \
-                   WHERE thread_id = ?1 AND json_extract(kind, '$.type') = 'rewound') \
-               SELECT kind FROM events INDEXED BY events_options \
-               WHERE thread_id = ?1 AND json_extract(kind, '$.type') = 'options' \
-                 AND NOT EXISTS (SELECT 1 FROM rewinds WHERE events.seq >= since AND events.seq < until) \
-               ORDER BY seq DESC LIMIT 1";
-    let plan = plan(&store, sql, &[&Text("thr_long")]);
+    let plan = plan(
+        &store,
+        &crate::store::last_options_sql(),
+        &[&Text("thr_long")],
+    );
     assert!(
         plan.iter().any(|line| line.contains("events_options")),
         "{plan:?}"
@@ -774,16 +755,11 @@ fn latest_options_across_threads_uses_the_options_index() {
         options[0].value, "model-12",
         "the newest choice the provider's threads still show"
     );
-    let sql = "SELECT kind FROM events INDEXED BY events_options \
-               WHERE json_extract(kind, '$.type') = 'options' \
-                 AND thread_id IN (SELECT id FROM threads WHERE provider = ?1) \
-                 AND NOT EXISTS (SELECT 1 FROM events AS rewind INDEXED BY events_rewinds \
-                   WHERE rewind.thread_id = events.thread_id \
-                     AND json_extract(rewind.kind, '$.type') = 'rewound' \
-                     AND events.seq >= json_extract(rewind.kind, '$.data.beforeSeq') \
-                     AND events.seq < rewind.seq) \
-               ORDER BY at DESC, seq DESC LIMIT 1";
-    let plan = plan(&store, sql, &[&"claude-code"]);
+    let plan = plan(
+        &store,
+        &crate::store::latest_options_sql(),
+        &[&"claude-code"],
+    );
     assert!(
         plan.iter().any(|line| line.contains("events_options")),
         "{plan:?}"
@@ -807,16 +783,13 @@ fn a_kind_filter_on_events_uses_the_type_index() {
         panic!("an options event");
     };
     assert_eq!(options[0].value, "model-12");
-    let sql = "WITH rewinds AS MATERIALIZED ( \
-                   SELECT json_extract(kind, '$.data.beforeSeq') AS since, seq AS until \
-                   FROM events INDEXED BY events_rewinds \
-                   WHERE thread_id = ?1 AND json_extract(kind, '$.type') = 'rewound') \
-               SELECT thread_id, seq, at, kind FROM events INDEXED BY events_thread_type_seq \
-               WHERE thread_id = ?1 AND seq > 0 \
-                 AND json_extract(kind, '$.type') = 'options' \
-                 AND NOT EXISTS (SELECT 1 FROM rewinds WHERE events.seq >= since AND events.seq < until) \
-               ORDER BY seq DESC LIMIT 1";
-    let plan = plan(&store, sql, &[&Text("thr_long")]);
+    let sql = crate::store::events_sql(Some("options"), Order::Desc);
+    let after = 0_u64;
+    let before: Option<u64> = None;
+    let limit = 1_i64;
+    let params: [&dyn rusqlite::ToSql; 5] =
+        [&Text("thr_long"), &after, &before, &"options", &limit];
+    let plan = plan(&store, &sql, &params);
     assert!(
         plan.iter()
             .any(|line| line.contains("events_thread_type_seq")),
