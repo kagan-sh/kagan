@@ -1,9 +1,8 @@
 use std::{cell::Cell, rc::Rc};
 
 use gpui::{
-    AnyWindowHandle, App, AppContext as _, AsyncApp, BackgroundExecutor, Bounds, Hitbox,
-    HitboxBehavior, MouseDownEvent, Pixels, PlatformInput, Point, Task, Window,
-    WindowCompositionSurface,
+    AnyWindowHandle, App, AsyncApp, BackgroundExecutor, Bounds, Hitbox, HitboxBehavior,
+    MouseDownEvent, Pixels, PlatformInput, Point, Task, Window, WindowCompositionSurface,
 };
 
 mod capture;
