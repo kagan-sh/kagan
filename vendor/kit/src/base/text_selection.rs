@@ -241,11 +241,6 @@ impl TextSelectionRegistration {
         self
     }
 
-    pub fn with_scope(mut self, scope: TextSelectionScopeId) -> Self {
-        self.scope = scope;
-        self
-    }
-
     pub fn with_document_order(mut self, document_order: u64) -> Self {
         self.document_order = document_order;
         self
@@ -1274,10 +1269,6 @@ impl TextSelectionHandle {
     pub fn set_local_selection(&self, active: bool, cx: &mut App) {
         self.0
             .update(cx, |state, _| state.set_local_selection(active));
-    }
-
-    pub fn has_local_selection(&self, cx: &App) -> bool {
-        self.0.read(cx).local_selection
     }
 
     pub fn register(

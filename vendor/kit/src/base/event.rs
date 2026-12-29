@@ -1,6 +1,6 @@
 use gpui::{
-    App, ClickEvent, InteractiveElement, OngoingScroll, Pixels, Point, Stateful,
-    StatefulInteractiveElement, TouchPhase, Window,
+    InteractiveElement, OngoingScroll, Pixels, Point, Stateful, StatefulInteractiveElement,
+    TouchPhase,
 };
 
 pub trait OngoingScrollExt {
@@ -29,21 +29,6 @@ pub trait InteractiveElementExt: InteractiveElement {
         {
             self.restrict_scroll_to_axis()
         }
-    }
-
-    fn on_double_click(
-        mut self,
-        listener: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-    ) -> Self
-    where
-        Self: Sized,
-    {
-        self.interactivity().on_click(move |event, window, cx| {
-            if event.click_count() == 2 {
-                listener(event, window, cx);
-            }
-        });
-        self
     }
 }
 

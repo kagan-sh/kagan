@@ -272,16 +272,6 @@ impl ResizableState {
         self.adjust_to_container_size(cx);
     }
 
-    pub fn reset_panel(&mut self, panel_ix: usize, cx: &mut Context<Self>) {
-        let panel = &mut self.panels[panel_ix];
-        *panel = ResizablePanelState {
-            hidden: panel.hidden,
-            size: if panel.hidden { panel.size } else { None },
-            ..Default::default()
-        };
-        self.adjust_to_container_size(cx);
-    }
-
     pub fn clear(&mut self) {
         self.panels.clear();
         self.sizes.clear();

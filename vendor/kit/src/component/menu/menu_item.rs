@@ -85,7 +85,6 @@ impl MenuItemElement {
         self
     }
 
-    #[allow(unused)]
     pub fn on_hover(mut self, handler: impl Fn(&bool, &mut Window, &mut App) + 'static) -> Self {
         self.on_hover = Some(Box::new(handler));
         self

@@ -73,7 +73,7 @@ where
 {
     fn render_popover(
         self,
-        trigger_focus: FocusHandle,
+        _trigger_focus: FocusHandle,
         window: &mut Window,
         cx: &mut App,
     ) -> Popover {
@@ -96,9 +96,6 @@ where
                         let builder = builder.clone();
                         let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
                             builder(menu, window, cx)
-                        });
-                        menu.update(cx, |menu, cx| {
-                            menu.set_trigger_focus(Some(trigger_focus.clone()), cx)
                         });
                         menu_state.update(cx, |state, _| {
                             state.menu = Some(menu.clone());

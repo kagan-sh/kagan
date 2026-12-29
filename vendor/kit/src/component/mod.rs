@@ -4,11 +4,9 @@ mod beyond_window;
 mod component_traits;
 pub mod global_state;
 mod icon;
-mod index_path;
 mod root;
 mod sizing;
 mod styled;
-mod virtual_list;
 
 pub(crate) mod actions {
     pub use crate::base::actions::*;
@@ -26,16 +24,16 @@ pub mod spinner;
 pub mod theme;
 pub mod tooltip;
 
+pub use crate::base::IndexPath;
 pub use crate::base::Root;
-pub use crate::base::animation;
 pub use crate::base::{
     AxisExt, Edges, ElementExt, FocusTrapElement, InteractiveElementExt, OngoingScrollExt,
-    Placement, Side,
+    Placement,
 };
+pub use crate::base::{VirtualList, VirtualListScrollHandle, h_virtual_list, v_virtual_list};
 pub use component_traits::*;
 pub use global_state::GlobalState;
 pub use icon::*;
-pub use index_path::IndexPath;
 pub use input::{Rope, RopeExt, RopeLines};
 pub use resizable::{
     ResizablePanel, ResizablePanelEvent, ResizablePanelGroup, ResizableState, h_resizable,
@@ -43,7 +41,6 @@ pub use resizable::{
 };
 pub use styled::*;
 pub use theme::*;
-pub use virtual_list::{VirtualList, VirtualListScrollHandle, h_virtual_list, v_virtual_list};
 
 pub const TITLE_BAR_HEIGHT: Pixels = px(34.);
 
@@ -55,5 +52,4 @@ pub fn init(cx: &mut App) {
     command::init(cx);
     popover::init(cx);
     menu::init(cx);
-    tooltip::init(cx);
 }

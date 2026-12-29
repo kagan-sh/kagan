@@ -8,46 +8,29 @@ use gpui::{
 
 use crate::base::{TextSelectionHandle, TextSelectionRegistration, TextSelectionRun};
 
-type RevealHandlerFn = dyn Fn(Bounds<Pixels>, &mut Window, &mut App);
-
 pub struct SelectableText {
     id: ElementId,
-    handle: Option<TextSelectionHandle>,
     text: SharedString,
     styled_text: StyledText,
     document_order: u64,
     text_style: Option<TextStyleRefinement>,
     selection_color: Option<Hsla>,
     reveal_range: Option<Range<usize>>,
-    reveal_handler: Option<Box<RevealHandlerFn>>,
 }
 
 struct RevealedRange(Range<usize>);
 
 impl SelectableText {
     pub fn new(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Self {
-        Self::build(id.into(), None, text.into())
-    }
-
-    pub fn with_handle(
-        id: impl Into<ElementId>,
-        handle: TextSelectionHandle,
-        text: impl Into<SharedString>,
-    ) -> Self {
-        Self::build(id.into(), Some(handle), text.into())
-    }
-
-    fn build(id: ElementId, handle: Option<TextSelectionHandle>, text: SharedString) -> Self {
+        let text = text.into();
         Self {
-            id,
-            handle,
+            id: id.into(),
             styled_text: StyledText::new(text.clone()),
             text,
             document_order: 0,
             text_style: None,
             selection_color: None,
             reveal_range: None,
-            reveal_handler: None,
         }
     }
 
@@ -79,20 +62,11 @@ impl SelectableText {
         self
     }
 
-    pub fn on_reveal(
-        mut self,
-        handler: impl Fn(Bounds<Pixels>, &mut Window, &mut App) + 'static,
-    ) -> Self {
-        self.reveal_handler = Some(Box::new(handler));
-        self
-    }
-
     fn reveal(
         &self,
         global_id: Option<&GlobalElementId>,
         bounds: Bounds<Pixels>,
         window: &mut Window,
-        cx: &mut App,
     ) {
         let (Some(range), Some(global_id)) = (self.reveal_range.as_ref(), global_id) else {
             return;
@@ -115,11 +89,7 @@ impl SelectableText {
             gpui::point(bounds.left(), position.y),
             gpui::size(bounds.size.width, layout.line_height()),
         );
-        if let Some(handler) = self.reveal_handler.as_ref() {
-            handler(line, window, cx);
-        } else {
-            window.request_autoscroll(line);
-        }
+        window.request_autoscroll(line);
     }
 
     fn paint_selection(
@@ -201,22 +171,20 @@ impl Element for SelectableText {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
-        let handle = self.handle.clone().unwrap_or_else(|| {
-            window.with_element_state(
-                global_id.expect("SelectableText must have a stable element id"),
-                |retained: Option<OwnedSelection>, window| {
-                    let retained = retained.unwrap_or_else(|| {
-                        let handle = TextSelectionHandle::new(self.text.clone(), cx);
-                        let refresh = handle.refresh_window_on_change(window, cx);
-                        OwnedSelection {
-                            handle,
-                            _refresh: refresh,
-                        }
-                    });
-                    (retained.handle.clone(), retained)
-                },
-            )
-        });
+        let handle = window.with_element_state(
+            global_id.expect("SelectableText must have a stable element id"),
+            |retained: Option<OwnedSelection>, window| {
+                let retained = retained.unwrap_or_else(|| {
+                    let handle = TextSelectionHandle::new(self.text.clone(), cx);
+                    let refresh = handle.refresh_window_on_change(window, cx);
+                    OwnedSelection {
+                        handle,
+                        _refresh: refresh,
+                    }
+                });
+                (retained.handle.clone(), retained)
+            },
+        );
         let (layout_id, ()) = if let Some(style) = self.text_style.clone() {
             window.with_text_style(Some(style), |window| {
                 self.styled_text
@@ -246,7 +214,7 @@ impl Element for SelectableText {
             .with_text_bounds(vec![bounds])
             .with_rendered_element(handle, window, cx);
         handle.register(registration, window, cx);
-        self.reveal(global_id, bounds, window, cx);
+        self.reveal(global_id, bounds, window);
         hitbox
     }
 

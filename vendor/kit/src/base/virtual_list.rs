@@ -101,12 +101,6 @@ impl VirtualListScrollHandle {
             scroll_strict: false,
         });
     }
-
-    pub fn scroll_to_bottom(&self) {
-        let mut state = self.state.borrow_mut();
-        state.deferred_scroll_to_item = None;
-        state.deferred_scroll_to_bottom = true;
-    }
 }
 
 #[inline]
@@ -209,19 +203,6 @@ impl VirtualList {
 
     pub fn with_sizing_behavior(mut self, behavior: ListSizingBehavior) -> Self {
         self.sizing_behavior = behavior;
-        self
-    }
-
-    pub fn with_item_to_measure_index(mut self, index: usize) -> Self {
-        self.item_to_measure_index = index;
-        self
-    }
-
-    #[doc(hidden)]
-    pub fn with_scroll_handle(mut self, scroll_handle: &VirtualListScrollHandle) -> Self {
-        self.base = div().id(self.id.clone()).size_full();
-        self.scroll_handle = scroll_handle.clone();
-        self.measure_cross_axis = false;
         self
     }
 

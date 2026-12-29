@@ -4,14 +4,13 @@ use std::{
     rc::{Rc, Weak},
 };
 
-use gpui::{App, Bounds, Entity, Global, OwnedMenu, Pixels, Point};
+use gpui::{App, Bounds, Entity, Global, Pixels, Point};
 
 use crate::base::text::TextViewState;
 
 pub struct DeferredPopover(Rc<()>);
 
 pub struct GlobalState {
-    app_menus: Vec<OwnedMenu>,
     deferred_popovers: Vec<Weak<()>>,
     suppress_text_selection: bool,
     text_view_state_stack: RefCell<Vec<Entity<TextViewState>>>,
@@ -24,7 +23,6 @@ impl Global for GlobalState {}
 impl GlobalState {
     fn new() -> Self {
         Self {
-            app_menus: Vec::new(),
             deferred_popovers: Vec::new(),
             suppress_text_selection: false,
             text_view_state_stack: RefCell::new(Vec::new()),
@@ -95,17 +93,6 @@ impl GlobalState {
 
     pub(crate) fn table_cell(&self) -> Option<Bounds<Pixels>> {
         self.table_cell_stack.borrow().last().copied()
-    }
-
-    #[doc(hidden)]
-    pub fn begin_selection_frame(&self) {}
-
-    pub fn app_menus(&self) -> &[OwnedMenu] {
-        &self.app_menus
-    }
-
-    pub fn set_app_menus(&mut self, menus: Vec<OwnedMenu>) {
-        self.app_menus = menus;
     }
 
     pub fn is_in_deferred_context(cx: &App) -> bool {

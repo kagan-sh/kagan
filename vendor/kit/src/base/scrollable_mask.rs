@@ -4,11 +4,10 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use gpui::{
-    App, Axis, BorderStyle, Bounds, ContentMask, Edges, Element, ElementId, GlobalElementId,
-    Hitbox, Hsla, InteractiveElement as _, IntoElement, IsZero as _, LayoutId, OngoingScroll,
-    PaintQuad, ParentElement as _, Point, Position, ScrollDelta, ScrollEvent, ScrollHandle,
-    StatefulInteractiveElement as _, Style, StyleRefinement, Styled as _, Window, div, px,
-    relative,
+    App, Axis, Bounds, ContentMask, Element, ElementId, GlobalElementId, Hitbox, Hsla,
+    InteractiveElement as _, IntoElement, IsZero as _, LayoutId, OngoingScroll, ParentElement as _,
+    Point, Position, ScrollDelta, ScrollEvent, ScrollHandle, StatefulInteractiveElement as _,
+    Style, StyleRefinement, Styled as _, Window, div, px, relative,
 };
 use gpui::{Corners, Pixels};
 
@@ -258,7 +257,6 @@ pub struct ScrollableMask<H: ScrollbarHandle + Clone = ScrollHandle> {
     id: ElementId,
     scroll_handle: H,
     vertical_wheel: bool,
-    debug: Option<Hsla>,
 }
 
 impl<H: ScrollbarHandle + Clone> ScrollableMask<H> {
@@ -269,7 +267,6 @@ impl<H: ScrollbarHandle + Clone> ScrollableMask<H> {
             axis,
             id: caller_id(),
             vertical_wheel: false,
-            debug: None,
         }
     }
 
@@ -283,12 +280,6 @@ impl<H: ScrollbarHandle + Clone> ScrollableMask<H> {
 
     pub fn id(mut self, id: impl Into<ElementId>) -> Self {
         self.id = id.into();
-        self
-    }
-
-    #[allow(dead_code)]
-    pub fn debug(mut self) -> Self {
-        self.debug = Some(gpui::yellow());
         self
     }
 }
@@ -365,17 +356,6 @@ impl<H: ScrollbarHandle + Clone> Element for ScrollableMask<H> {
             .unwrap_or_default();
 
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
-            if let Some(color) = self.debug {
-                window.paint_quad(PaintQuad {
-                    bounds,
-                    border_widths: Edges::all(px(1.0)),
-                    border_color: color,
-                    background: gpui::transparent_white().into(),
-                    corner_radii: Corners::all(px(0.)),
-                    border_style: BorderStyle::default(),
-                });
-            }
-
             window.on_mouse_event({
                 let view_id = window.current_view();
                 let scroll_handle = self.scroll_handle.clone();

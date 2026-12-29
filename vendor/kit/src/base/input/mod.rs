@@ -30,7 +30,6 @@ mod movement;
 mod native;
 #[path = "base/rope_ext.rs"]
 mod rope_ext;
-mod scrollbar_presentation;
 #[path = "base/selection.rs"]
 mod selection;
 #[path = "base/state.rs"]
@@ -55,7 +54,6 @@ pub use mode::TabSize;
 pub use native::{NativeMenu, NativeMenuItem};
 pub use rope_ext::{InputEdit, Point, Position, RopeExt, RopeLines};
 pub use ropey::Rope;
-pub use scrollbar_presentation::{EditorScrollbarContext, EditorScrollbarRenderer};
 pub use state::*;
 pub use style::InputStyle;
 pub use textarea::{Textarea, TextareaState};
