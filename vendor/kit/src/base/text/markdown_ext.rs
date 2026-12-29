@@ -83,16 +83,8 @@ impl MarkdownNode {
         &self.text
     }
 
-    pub fn as_markdown(&self) -> &str {
-        &self.markdown
-    }
-
     pub fn source_range(&self) -> Option<Range<usize>> {
         self.span.map(|span| span.start..span.end)
-    }
-
-    pub fn accessibility_name(&self) -> &str {
-        self.accessibility_label.as_deref().unwrap_or(&self.text)
     }
 
     pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
@@ -154,10 +146,7 @@ impl PartialEq for MarkdownNode {
 
 #[derive(Clone, Default)]
 pub struct MarkdownExtensions {
-    enable_mdx: bool,
-    enable_frontmatter: bool,
     breaks: bool,
-    disable_raw_html: bool,
     block_parsers: Vec<Arc<MarkdownBlockParserFn>>,
     block_renderers: HashMap<SharedString, Arc<MarkdownBlockRenderFn>>,
     block_surfaces: HashMap<SharedString, Arc<BlockSurfaceRenderFn>>,
@@ -172,26 +161,8 @@ impl MarkdownExtensions {
         self
     }
 
-    pub fn frontmatter(mut self) -> Self {
-        self.enable_frontmatter = true;
-        self.bump_revision();
-        self
-    }
-
-    pub fn mdx(mut self) -> Self {
-        self.enable_mdx = true;
-        self.bump_revision();
-        self
-    }
-
     pub fn breaks(mut self) -> Self {
         self.breaks = true;
-        self.bump_revision();
-        self
-    }
-
-    pub fn raw_html(mut self, enabled: bool) -> Self {
-        self.disable_raw_html = !enabled;
         self.bump_revision();
         self
     }
@@ -200,51 +171,13 @@ impl MarkdownExtensions {
         self.breaks
     }
 
-    pub fn block_parser<F>(mut self, parser: F) -> Self
-    where
-        F: for<'a> Fn(&mdast::Node, &MarkdownParseContext<'a>) -> Option<MarkdownNode>
-            + Send
-            + Sync
-            + 'static,
-    {
-        self.push_block_parser(parser);
-        self
-    }
-
-    pub fn block_renderer<F, E>(mut self, name: impl Into<SharedString>, renderer: F) -> Self
-    where
-        F: Fn(&MarkdownNode, &mut Window, &mut App) -> E + Send + Sync + 'static,
-        E: IntoElement,
-    {
-        self.push_block_renderer(name, renderer);
-        self
-    }
-
-    pub fn block_surface<F>(mut self, name: impl Into<SharedString>, render: F) -> Self
-    where
-        F: Fn(&mut Window, &mut App) -> Div + Send + Sync + 'static,
-    {
-        let name = name.into();
-        let name = if name.bytes().any(|byte| byte.is_ascii_uppercase()) {
-            name.to_ascii_lowercase().into()
-        } else {
-            name
-        };
-        self.block_surfaces.insert(name, Arc::new(render));
-        self.bump_revision();
-        self
-    }
-
     pub(crate) fn revision(&self) -> u64 {
         self.revision
     }
 
     pub(crate) fn has_same_parser_configuration(&self, other: &Self) -> bool {
         self.parser_revision == other.parser_revision
-            && self.enable_mdx == other.enable_mdx
-            && self.enable_frontmatter == other.enable_frontmatter
             && self.breaks == other.breaks
-            && self.disable_raw_html == other.disable_raw_html
             && self.block_parsers.len() == other.block_parsers.len()
             && self.block_renderers.len() == other.block_renderers.len()
             && self.block_surfaces.len() == other.block_surfaces.len()
@@ -283,21 +216,8 @@ impl MarkdownExtensions {
 
     pub(crate) fn parse_options(&self) -> ParseOptions {
         let mut options = ParseOptions::gfm();
-        options.constructs.frontmatter = self.enable_frontmatter;
         options.constructs.math_text = true;
         options.constructs.math_flow = true;
-        if self.disable_raw_html {
-            options.constructs.html_flow = false;
-            options.constructs.html_text = false;
-        }
-        if self.enable_mdx {
-            options.constructs.html_flow = false;
-            options.constructs.html_text = false;
-            options.constructs.mdx_expression_flow = true;
-            options.constructs.mdx_expression_text = true;
-            options.constructs.mdx_jsx_flow = true;
-            options.constructs.mdx_jsx_text = true;
-        }
         options
     }
 

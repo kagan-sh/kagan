@@ -42,26 +42,6 @@ impl Size {
         }
     }
 
-    pub fn smaller(&self) -> Self {
-        match self {
-            Size::XSmall => Size::XSmall,
-            Size::Small => Size::XSmall,
-            Size::Medium => Size::Small,
-            Size::Large => Size::Medium,
-            Size::Size(val) => Size::Size(*val * 0.2),
-        }
-    }
-
-    pub fn larger(&self) -> Self {
-        match self {
-            Size::XSmall => Size::Small,
-            Size::Small => Size::Medium,
-            Size::Medium => Size::Large,
-            Size::Large => Size::Large,
-            Size::Size(val) => Size::Size(*val * 1.2),
-        }
-    }
-
     pub fn max(&self, other: Self) -> Self {
         match (self, other) {
             (Size::Size(a), Size::Size(b)) => Size::Size(px(a.as_f32().min(b.as_f32()))),

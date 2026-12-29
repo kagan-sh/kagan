@@ -334,15 +334,14 @@ fn powers_that_grow_on_disk_are_not_loaded_until_approved() {
         open(cx, &[installed(plugin.path())]);
 
         let mut grown = sample_manifest();
-        grown["powers"]["clipboard"]["read"] = json!(true);
         grown["powers"]["fetch"] = json!([{ "host": "api.github.com", "methods": ["POST"] }]);
         write_plugin(plugin.path(), &grown);
         run(cx, Op::Plugin(plugin_disable(ID))).unwrap();
         let error = run(cx, Op::Plugin(plugin_enable(ID))).unwrap_err();
         assert!(
-            error.to_string().contains(
-                "needs approval for: talks to api.github.com (POST), reads your clipboard"
-            ),
+            error
+                .to_string()
+                .contains("needs approval for: talks to api.github.com (POST)"),
             "{error}"
         );
         assert_eq!(tool_names(cx).1, ["skill_load"]);
@@ -738,7 +737,7 @@ fn reload_and_dev_wait_for_app_approval_for_added_powers() {
         let plugin = plugin_dir();
         open(cx, &[installed(plugin.path())]);
         let mut changed = sample_manifest();
-        changed["powers"]["clipboard"]["read"] = true.into();
+        changed["powers"]["openUrl"] = true.into();
         std::fs::write(
             plugin.path().join(crate::manifest::FILE),
             changed.to_string(),
@@ -750,7 +749,7 @@ fn reload_and_dev_wait_for_app_approval_for_added_powers() {
             detail
                 .powers
                 .iter()
-                .any(|p| p.contains("reads your clipboard"))
+                .any(|p| p.contains("opens links in your browser"))
         }));
         assert_eq!(approval.options[0].label, "Cancel");
         answer_standalone(cx, "decline");
@@ -760,7 +759,7 @@ fn reload_and_dev_wait_for_app_approval_for_added_powers() {
             detail
                 .powers
                 .iter()
-                .any(|power| power.contains("reads your clipboard"))
+                .any(|power| power.contains("opens links in your browser"))
         }));
         assert!(cx.foreground_executor().block_test(pending).is_err());
         let pending = plugin_op(
@@ -774,7 +773,7 @@ fn reload_and_dev_wait_for_app_approval_for_added_powers() {
             detail
                 .powers
                 .iter()
-                .any(|power| power.contains("reads your clipboard"))
+                .any(|power| power.contains("opens links in your browser"))
         }));
         assert!(matches!(
             cx.foreground_executor().block_test(pending).unwrap(),

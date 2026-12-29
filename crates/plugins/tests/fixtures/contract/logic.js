@@ -277,7 +277,6 @@ async function hostProbe(job) {
     "openPanel",
     "openUrl",
     "toast",
-    "addComment",
     "pasteIntoThread",
     "writeClipboardPng",
     "setStatus",
@@ -295,9 +294,6 @@ async function hostProbe(job) {
     openPanel: await attempt(() => host.openPanel("board", { contract: true })),
     openUrl: await attempt(() => host.openUrl("https://example.test/contract")),
     toast: await attempt(() => host.toast("contract toast")),
-    addComment: await attempt(() =>
-      host.addComment({ path: "note.txt", start: 1, end: 1, text: "note" }),
-    ),
     writeClipboardPng: await attempt(() => host.writeClipboardPng("iVBORw0KGgo=")),
     setStatus: await attempt(() => host.setStatus("working", { tone: "busy", tooltip: "contract" })),
     setStatusHide: await attempt(() => host.setStatus(null)),

@@ -2892,18 +2892,6 @@ impl<M: InputModeKind> InputBaseState<M> {
         ))
     }
 
-    pub fn row_bounds(&self, row: usize) -> Option<Bounds<Pixels>> {
-        let last_layout = self.last_layout.as_ref()?;
-        let last_bounds = self.last_bounds?;
-        let ix = last_layout.visible_buffer_lines.binary_search(&row).ok()?;
-        let (top, height) = last_layout.row_extents().nth(ix)?;
-
-        Some(Bounds::new(
-            point(self.input_bounds.origin.x, last_bounds.origin.y + top),
-            gpui::size(self.input_bounds.size.width, height),
-        ))
-    }
-
     pub(crate) fn replace_text_in_range_silent(
         &mut self,
         range_utf16: Option<Range<usize>>,

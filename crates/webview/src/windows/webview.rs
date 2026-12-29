@@ -13,12 +13,12 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT, CreateCoreWebView2EnvironmentWithOptions,
     ICoreWebView2, ICoreWebView2_13, ICoreWebView2CompositionController, ICoreWebView2Controller,
     ICoreWebView2Controller2, ICoreWebView2Controller3, ICoreWebView2Controller4,
-    ICoreWebView2ControllerOptions3, ICoreWebView2Environment, ICoreWebView2Environment5,
-    ICoreWebView2Environment10, ICoreWebView2EnvironmentOptions, ICoreWebView2Profile2,
+    ICoreWebView2ControllerOptions3, ICoreWebView2Environment, ICoreWebView2Environment10,
+    ICoreWebView2EnvironmentOptions, ICoreWebView2Profile2,
 };
 use webview2_com::{
-    BrowserProcessExitedEventHandler, ClearBrowsingDataCompletedHandler,
-    CoreWebView2EnvironmentOptions, CreateCoreWebView2CompositionControllerCompletedHandler,
+    ClearBrowsingDataCompletedHandler, CoreWebView2EnvironmentOptions,
+    CreateCoreWebView2CompositionControllerCompletedHandler,
     CreateCoreWebView2EnvironmentCompletedHandler, CursorChangedEventHandler,
 };
 use windows::{
@@ -51,7 +51,6 @@ pub(super) struct RawWebView {
     hwnd: HWND,
     controller: ICoreWebView2Controller,
     pub(super) webview: ICoreWebView2,
-    pub(super) env: ICoreWebView2Environment,
     protocol: Option<String>,
     transparent: bool,
     loading: Rc<Cell<bool>>,
@@ -121,7 +120,6 @@ impl RawWebView {
             hwnd: parent,
             controller,
             webview,
-            env,
             protocol,
             transparent,
             loading,
@@ -157,11 +155,6 @@ impl RawWebView {
         let url = workaround_for_protocol(url, self.protocol.as_deref());
         // SAFETY: the webview is live on this UI thread.
         unsafe { self.webview.Navigate(&HSTRING::from(url)) }.map_err(Error::io)
-    }
-
-    pub(super) fn load_html(&self, html: &str) -> Result<(), Error> {
-        // SAFETY: the webview is live on this UI thread.
-        unsafe { self.webview.NavigateToString(&HSTRING::from(html)) }.map_err(Error::io)
     }
 
     pub(super) fn reload(&self) -> Result<(), Error> {
@@ -211,11 +204,6 @@ impl RawWebView {
                 .SetPreferredColorScheme(scheme)
                 .map_err(Error::io)
         }
-    }
-
-    pub(super) fn set_zoom(&self, zoom: f64) -> Result<(), Error> {
-        // SAFETY: the controller is live on this UI thread.
-        unsafe { self.controller.SetZoomFactor(zoom) }.map_err(Error::io)
     }
 
     pub(super) fn set_background_color(&self, color: [u8; 4]) -> Result<(), Error> {
@@ -318,27 +306,6 @@ impl RawWebView {
 
     pub(super) fn send_pointer(&self, event: PagePointer) -> Result<(), Error> {
         pointer::send_pointer(&self.controller, event)
-    }
-
-    pub(super) fn browser_process_exited(
-        &self,
-    ) -> Result<(mpsc::Receiver<()>, ICoreWebView2Environment), Error> {
-        let (tx, rx) = mpsc::channel();
-        let env = self.env.clone();
-        let env5 = env.cast::<ICoreWebView2Environment5>().map_err(Error::io)?;
-        let mut token = 0i64;
-        // SAFETY: env is this page's environment and the handler sends once on exit.
-        unsafe {
-            env5.add_BrowserProcessExited(
-                &BrowserProcessExitedEventHandler::create(Box::new(move |_, _| {
-                    let _ = tx.send(());
-                    Ok(())
-                })),
-                &raw mut token,
-            )
-            .map_err(Error::io)?;
-        }
-        Ok((rx, env))
     }
 
     pub(super) fn quiet_dialogs(&self) -> Result<(), Error> {

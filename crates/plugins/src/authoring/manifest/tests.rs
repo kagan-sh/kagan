@@ -11,7 +11,6 @@ fn every_area_names_its_own_power() {
         Area::Database,
         Area::Process,
         Area::Browser,
-        Area::Chat,
         Area::Programs,
     ]
     .map(Area::phrase);

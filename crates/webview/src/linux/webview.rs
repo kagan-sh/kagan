@@ -277,10 +277,10 @@ impl RawWebView {
         window.size_allocate(&gtk::Allocation::new(0, 0, width, height));
     }
 
-    pub(super) fn match_scale_factor(&self, scale_factor: f32, zoom: f64) {
+    pub(super) fn match_scale_factor(&self, scale_factor: f32) {
         let gdk_scale = self.webview.scale_factor().max(1);
         self.webview
-            .set_zoom_level(f64::from(scale_factor) / f64::from(gdk_scale) * zoom);
+            .set_zoom_level(f64::from(scale_factor) / f64::from(gdk_scale));
     }
 
     pub(super) fn widget(&self) -> gtk::Widget {

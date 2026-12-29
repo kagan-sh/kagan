@@ -1,4 +1,4 @@
-use gpui::{BoxShadow, FontWeight, Hsla, Pixels, SharedString, hsla, point, px, rgba};
+use gpui::{FontWeight, Hsla, Pixels, SharedString, hsla, px, rgba};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
@@ -6,9 +6,7 @@ use serde::{Deserialize, Serialize};
 pub struct SemanticThemeTokens {
     pub colors: ColorTokens,
     pub radius: RadiusTokens,
-    pub spacing: SpacingTokens,
     pub typography: TypographyTokens,
-    pub shadow: ShadowTokens,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -17,7 +15,6 @@ pub struct ColorTokens {
     pub background: Hsla,
     pub foreground: Hsla,
     pub surface: Hsla,
-    pub surface_foreground: Hsla,
     pub primary: Hsla,
     pub primary_foreground: Hsla,
     pub secondary: Hsla,
@@ -27,7 +24,6 @@ pub struct ColorTokens {
     pub accent: Hsla,
     pub accent_foreground: Hsla,
     pub destructive: Hsla,
-    pub destructive_foreground: Hsla,
     pub border: Hsla,
     pub input: Hsla,
     pub ring: Hsla,
@@ -47,7 +43,6 @@ impl ColorTokens {
             background: hsla(0., 0., 1., 1.),
             foreground: hsla(0., 0., 0.039, 1.),
             surface: hsla(0., 0., 1., 1.),
-            surface_foreground: hsla(0., 0., 0.039, 1.),
             primary: hsla(0., 0., 0.09, 1.),
             primary_foreground: hsla(0., 0., 0.98, 1.),
             secondary: hsla(0., 0., 0.898, 1.),
@@ -57,34 +52,10 @@ impl ColorTokens {
             accent: hsla(0., 0., 0.961, 1.),
             accent_foreground: hsla(0., 0., 0.09, 1.),
             destructive: hsla(0., 0.842, 0.602, 1.),
-            destructive_foreground: hsla(0., 0., 0.98, 1.),
             border: hsla(0., 0., 0.898, 1.),
             input: hsla(0., 0., 0.898, 1.),
             ring: hsla(0., 0., 0.639, 1.),
             selection: Hsla::from(rgba(0x55a0fc4d)),
-        }
-    }
-
-    pub fn dark() -> Self {
-        Self {
-            background: hsla(0., 0., 0.039, 1.),
-            foreground: hsla(0., 0., 0.98, 1.),
-            surface: hsla(0., 0., 0.039, 1.),
-            surface_foreground: hsla(0., 0., 0.98, 1.),
-            primary: hsla(0., 0., 0.98, 1.),
-            primary_foreground: hsla(0., 0., 0.09, 1.),
-            secondary: hsla(0., 0., 0.149, 1.),
-            secondary_foreground: hsla(0., 0., 0.98, 1.),
-            muted: hsla(0., 0., 0.149, 1.),
-            muted_foreground: hsla(0., 0., 0.639, 1.),
-            accent: hsla(0., 0., 0.149, 1.),
-            accent_foreground: hsla(0., 0., 0.98, 1.),
-            destructive: hsla(0., 0.906, 0.708, 1.),
-            destructive_foreground: hsla(0., 0.722, 0.506, 1.),
-            border: hsla(0., 0., 0.149, 1.),
-            input: hsla(0., 0., 47. / 255., 1.),
-            ring: hsla(0., 0., 0.451, 1.),
-            selection: Hsla::from(rgba(0x1d4ed84d)),
         }
     }
 
@@ -113,32 +84,6 @@ impl Default for RadiusTokens {
             lg: px(8.),
             xl: px(12.),
             full: px(9999.),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct SpacingTokens {
-    pub xxs: Pixels,
-    pub xs: Pixels,
-    pub sm: Pixels,
-    pub md: Pixels,
-    pub lg: Pixels,
-    pub xl: Pixels,
-    pub xxl: Pixels,
-}
-
-impl Default for SpacingTokens {
-    fn default() -> Self {
-        Self {
-            xxs: px(2.),
-            xs: px(4.),
-            sm: px(8.),
-            md: px(12.),
-            lg: px(16.),
-            xl: px(24.),
-            xxl: px(32.),
         }
     }
 }
@@ -185,24 +130,6 @@ impl Default for TypographyTokens {
     }
 }
 
-#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct ShadowTokens {
-    pub sm: Vec<BoxShadow>,
-    pub md: Vec<BoxShadow>,
-    pub lg: Vec<BoxShadow>,
-}
-
-impl ShadowTokens {
-    pub fn elevations(color: Hsla) -> Self {
-        Self {
-            sm: vec![box_shadow(0., 1., 2., 0., color)],
-            md: vec![box_shadow(0., 4., 8., -2., color)],
-            lg: vec![box_shadow(0., 12., 24., -4., color)],
-        }
-    }
-}
-
 fn text_style(size: f32, line_height: f32) -> TextStyleToken {
     TextStyleToken {
         size: px(size),
@@ -218,15 +145,5 @@ fn default_mono_font_family() -> SharedString {
         "Consolas".into()
     } else {
         "DejaVu Sans Mono".into()
-    }
-}
-
-fn box_shadow(x: f32, y: f32, blur: f32, spread: f32, color: Hsla) -> BoxShadow {
-    BoxShadow {
-        color,
-        offset: point(px(x), px(y)),
-        blur_radius: px(blur),
-        spread_radius: px(spread),
-        inset: false,
     }
 }

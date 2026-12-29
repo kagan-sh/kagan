@@ -164,7 +164,6 @@ impl Grant {
                     })
                     .collect(),
                 clipboard: Clipboard {
-                    read: mine.clipboard.read && theirs.clipboard.read,
                     write: mine.clipboard.write && theirs.clipboard.write,
                 },
                 areas: mine.areas.intersection(&theirs.areas).copied().collect(),
@@ -287,9 +286,6 @@ impl Grant {
                 }
                 _ => lines.push(format!("talks to {} ({methods})", fetch.host)),
             }
-        }
-        if powers.clipboard.read {
-            lines.push("reads your clipboard".into());
         }
         if powers.clipboard.write {
             lines.push("writes to your clipboard".into());

@@ -84,11 +84,6 @@ impl WrapMap {
         self.wrapper.prepare_if_need(text, cx)
     }
 
-    pub(super) fn set_text(&mut self, text: &Rope, cx: &mut App) {
-        self.wrapper.set_default_text(text);
-        self.wrapper.prepare_if_need(text, cx);
-    }
-
     pub(crate) fn wrapper(&self) -> &TextWrapper {
         &self.wrapper
     }
@@ -96,9 +91,5 @@ impl WrapMap {
     #[inline]
     pub(crate) fn line(&self, row: usize) -> Option<&LineItem> {
         self.wrapper.line(row)
-    }
-
-    pub(super) fn text(&self) -> &Rope {
-        self.wrapper.text()
     }
 }

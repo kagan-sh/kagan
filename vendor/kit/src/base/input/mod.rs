@@ -47,7 +47,7 @@ pub(crate) fn init(cx: &mut App) {
 pub use base::{InputBase, InputContextMenuCapabilities, InputStyles};
 pub use blink_cursor::CursorBlink;
 pub use cursor::Selection;
-pub use display_map::{BufferPoint, DisplayMap, DisplayPoint, WrappingIndent};
+pub use display_map::{DisplayMap, WrappingIndent};
 pub use input::{Input, InputState};
 pub use kind::{InputMode, InputModeKind, TextareaMode};
 pub use mode::TabSize;

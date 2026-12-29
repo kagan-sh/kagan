@@ -1,6 +1,6 @@
 use gpui::{
-    BoxShadow, Corners, DefiniteLength, Div, Edges, Hsla, Pixels, Refineable as _, Role,
-    StyleRefinement, Styled, div, point,
+    Corners, DefiniteLength, Div, Edges, Pixels, Refineable as _, Role, StyleRefinement, Styled,
+    div,
 };
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -37,22 +37,6 @@ pub fn h_flex() -> Div {
 
 pub fn v_flex() -> Div {
     div().v_flex()
-}
-
-pub fn box_shadow(
-    x: impl Into<Pixels>,
-    y: impl Into<Pixels>,
-    blur: impl Into<Pixels>,
-    spread: impl Into<Pixels>,
-    color: Hsla,
-) -> BoxShadow {
-    BoxShadow {
-        offset: point(x.into(), y.into()),
-        blur_radius: blur.into(),
-        spread_radius: spread.into(),
-        inset: false,
-        color,
-    }
 }
 
 macro_rules! font_weight {

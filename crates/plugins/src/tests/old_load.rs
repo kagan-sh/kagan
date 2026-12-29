@@ -186,10 +186,6 @@ fn watch_ui(live: &RealHost) -> Arc<Mutex<Vec<String>>> {
                 let _ = reply.try_send(Ok(()));
                 "toast"
             }
-            HostUiEvent::Comment { reply, .. } => {
-                let _ = reply.try_send(Ok(()));
-                "comment"
-            }
             HostUiEvent::PostPage { reply, .. } => {
                 let _ = reply.try_send(Ok(()));
                 "postPage"

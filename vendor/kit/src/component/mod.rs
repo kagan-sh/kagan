@@ -30,7 +30,7 @@ pub use crate::base::{
     AxisExt, Edges, ElementExt, FocusTrapElement, InteractiveElementExt, OngoingScrollExt,
     Placement,
 };
-pub use crate::base::{VirtualList, VirtualListScrollHandle, h_virtual_list, v_virtual_list};
+pub use crate::base::{VirtualList, VirtualListScrollHandle, v_virtual_list};
 pub use component_traits::*;
 pub use global_state::GlobalState;
 pub use icon::*;

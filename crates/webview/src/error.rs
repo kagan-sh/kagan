@@ -8,8 +8,6 @@ pub enum Error {
     UnsupportedWindowHandle,
     #[error("the page must be created on the main thread")]
     NotMainThread,
-    #[error("the data store is in use")]
-    DataStoreInUse,
 }
 
 impl Error {

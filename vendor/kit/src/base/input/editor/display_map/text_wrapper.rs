@@ -418,18 +418,8 @@ impl TextWrapper {
     }
 
     #[inline]
-    pub(crate) fn text(&self) -> &Rope {
-        &self.text
-    }
-
-    #[inline]
     pub(crate) fn len(&self) -> usize {
         self.lines.summary().wrap_rows
-    }
-
-    #[inline]
-    pub(crate) fn version(&self) -> usize {
-        self.version
     }
 
     #[inline]

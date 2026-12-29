@@ -65,7 +65,6 @@ pub(crate) struct Platform {
     composition: Option<NativeWebViewSurface>,
     origin: Rc<Cell<Point<Pixels>>>,
     scale_factor: Cell<f32>,
-    zoom: Cell<f64>,
     host: Option<c_ulong>,
     executor: BackgroundExecutor,
     pump: GtkPump,
@@ -120,7 +119,7 @@ impl Platform {
         let pump = attach_gtk(cx);
         let release_focus = focus_handle.clone();
         forward_mouse_down(&raw, Rc::clone(&origin), focus_handle, window, cx);
-        raw.match_scale_factor(window.scale_factor(), 1.0);
+        raw.match_scale_factor(window.scale_factor());
         let host = Some(parent.window());
         if let Some(host) = host {
             keyboard::register(&raw.widget(), host, host_keys);
@@ -131,7 +130,6 @@ impl Platform {
             composition,
             origin,
             scale_factor: Cell::new(window.scale_factor()),
-            zoom: Cell::new(1.0),
             host,
             executor: cx.background_executor().clone(),
             pump,
@@ -143,11 +141,6 @@ impl Platform {
                 })
             }),
         })
-    }
-
-    pub(crate) fn set_zoom(&self, zoom: f64) {
-        self.zoom.set(zoom);
-        self.raw.match_scale_factor(self.scale_factor.get(), zoom);
     }
 
     pub(crate) fn reset_session(&self) -> Result<(), Error> {
@@ -177,7 +170,7 @@ impl Platform {
         }
         let previous = self.scale_factor.replace(scale);
         if (previous - scale).abs() > f32::EPSILON {
-            self.raw.match_scale_factor(scale, self.zoom.get());
+            self.raw.match_scale_factor(scale);
         }
     }
 
