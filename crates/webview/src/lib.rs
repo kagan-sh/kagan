@@ -147,7 +147,7 @@ pub use builder::{NewWindowResponse, PageLoadEvent, Theme, WebViewBuilder};
 pub use capture::{CaptureError, Image, composite};
 pub use error::Error;
 pub use request::{IpcRequest, Request, Response};
-pub use view::{WebView, WebViewElement};
+pub use view::{Copy, Cut, Paste, SelectAll, WebView, WebViewElement};
 
 #[cfg(test)]
 mod tests;

@@ -16,9 +16,9 @@ dunce.workspace = true
 futures.workspace = true
 indexmap = { version = "=2.15.0", features = ["serde"] }
 keyring-core.workspace = true
-rusqlite = { workspace = true, features = ["hooks"] }
+rusqlite = { workspace = true, features = ["hooks", "limits"] }
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["preserve_order"] }
 sha2.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
@@ -39,7 +39,6 @@ zbus-secret-service-keyring-store = { version = "=1.0.1", features = ["rt-async-
 test = ["kg-core/test"]
 
 [dev-dependencies]
-gpui-fast = { workspace = true, features = ["test-support"] }
 kg-core = { workspace = true, features = ["test"] }
 kg-store.workspace = true
 

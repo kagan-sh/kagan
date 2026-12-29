@@ -20,16 +20,6 @@ impl<T: IconNamed> From<T> for Icon {
     }
 }
 
-pub trait IconNameExt {
-    fn view(self, cx: &mut App) -> Entity<Icon>;
-}
-
-impl IconNameExt for crate::icons::IconName {
-    fn view(self, cx: &mut App) -> Entity<Icon> {
-        Icon::build(self).view(cx)
-    }
-}
-
 struct IconResolver(Rc<dyn Fn(&str, &App) -> Option<SharedString>>);
 
 impl Global for IconResolver {}

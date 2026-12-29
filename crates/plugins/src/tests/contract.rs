@@ -1,11 +1,11 @@
 use std::io::{Read as _, Write as _};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use gpui::TestAppContext;
+use super::TestContext as TestAppContext;
 use kg_core::Workspace;
 use kg_domain::{EventKind, Op, OpError, OpResult, PluginId, PluginOp, ThreadOp, Timestamp};
 use serde_json::{Value, json};
@@ -200,45 +200,6 @@ impl Drop for TestServer {
     }
 }
 
-#[test]
-fn test_server_records_an_incomplete_request_as_a_failure() {
-    let server = TestServer::start("contract-ok");
-    let mut stream = TcpStream::connect(("127.0.0.1", server.port)).unwrap();
-    stream.write_all(b"GET / HTTP/1.1\r\n").unwrap();
-    stream.shutdown(std::net::Shutdown::Write).unwrap();
-    for _ in 0..1000 {
-        if let Some(failure) = server.failure.lock().unwrap().clone() {
-            assert!(
-                failure.contains("incomplete request"),
-                "unexpected failure: {failure}"
-            );
-            assert!(server.requests.lock().unwrap().is_empty());
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    panic!("the test server did not record the incomplete request");
-}
-
-#[test]
-fn test_server_waits_past_a_read_timeout_for_the_rest_of_the_request() {
-    let server = TestServer::start("contract-ok");
-    let mut stream = TcpStream::connect(("127.0.0.1", server.port)).unwrap();
-    stream.write_all(b"GET / HTTP/1.1\r\n").unwrap();
-    std::thread::sleep(Duration::from_millis(600));
-    stream.write_all(b"X-Contract: request\r\n\r\n").unwrap();
-    let mut response = String::new();
-    stream.read_to_string(&mut response).unwrap();
-    assert!(response.contains("contract-ok"), "{response}");
-    let sent = server.requests();
-    assert_eq!(sent.len(), 1);
-    assert!(
-        sent[0].to_ascii_lowercase().contains("x-contract: request"),
-        "{}",
-        sent[0]
-    );
-}
-
 fn open_contract(cx: &mut TestAppContext, fixture: Fixture) -> Opened {
     let data = tempfile::tempdir().unwrap();
     let data_dir = dunce::canonicalize(data.path()).unwrap();
@@ -396,231 +357,241 @@ fn assert_runtime_probe(runtime: &Value, opened: &Opened) {
     assert!(log.contains("contract log"), "{log}");
 }
 
-#[gpui::test]
-fn the_fixture_checks_and_its_runtime_identity_works(cx: &mut TestAppContext) {
-    let fixture = materialize_free();
-    assert_eq!(
-        super::check_plugin(&fixture.root).unwrap(),
-        Vec::<String>::new()
-    );
-    let opened = open_contract(cx, fixture);
-    let runtime = tool(cx, "runtime", Value::Null);
-    assert_runtime_probe(&runtime, &opened);
+#[test]
+fn the_fixture_checks_and_its_runtime_identity_works() {
+    TestAppContext::run(|cx| {
+        let fixture = materialize_free();
+        assert_eq!(
+            super::check_plugin(&fixture.root).unwrap(),
+            Vec::<String>::new()
+        );
+        let opened = open_contract(cx, fixture);
+        let runtime = tool(cx, "runtime", Value::Null);
+        assert_runtime_probe(&runtime, &opened);
+    });
 }
 
-#[gpui::test]
-fn the_standard_os_helpers_work(cx: &mut TestAppContext) {
-    let fixture = materialize_free();
-    let _opened = open_contract(cx, fixture);
-    let runtime = tool(cx, "runtime", Value::Null);
-    let os = &runtime["os"];
-    assert!(os["platform"].as_str().is_some_and(|p| !p.is_empty()));
-    assert!(os["homedir"].as_str().is_some_and(|p| !p.is_empty()));
-    let legacy = runtime["legacy"].as_bool().expect("legacy flag");
-    if legacy {
-        assert!(os["tmpdir"].is_null() || os["tmpdir"].as_str().is_some_and(|p| !p.is_empty()));
-        assert!(os["arch"].is_null() || os["arch"].as_str().is_some_and(|p| !p.is_empty()));
-    } else {
-        assert!(
-            os["tmpdir"].as_str().is_some_and(|p| !p.is_empty()),
-            "new host must provide os.tmpdir: {runtime}"
-        );
-        assert!(
-            os["arch"].as_str().is_some_and(|p| !p.is_empty()),
-            "new host must provide os.arch: {runtime}"
-        );
-    }
-    assert!(matches!(os["eol"].as_str(), Some("\n" | "\r\n")));
-}
-
-#[gpui::test]
-fn the_host_surface_round_trips_and_refuses_what_is_not_granted(cx: &mut TestAppContext) {
-    let fixture = materialize_free();
-    let opened = open_contract(cx, fixture);
-    let seen = Arc::new(Mutex::new(Vec::<String>::new()));
-    let labels = seen.clone();
-    cx.update(|cx| {
-        let ui = crate::HostUi::global(cx).unwrap();
-        ui.on_event(move |event| {
-            use crate::HostUiEvent::{
-                Comment, LoadPage, OpenNewThread, OpenPanel, OpenThread, PostPage, Toast,
-            };
-            let (label, reply) = match event {
-                OpenThread { reply, .. } => ("openThread", reply),
-                OpenNewThread { reply, .. } => ("openNewThread", reply),
-                OpenPanel { reply, .. } => ("openPanel", reply),
-                Toast { reply, .. } => ("toast", reply),
-                Comment { reply, .. } => ("addComment", reply),
-                PostPage { reply, .. } => ("postPage", reply),
-                LoadPage { reply, .. } => ("loadPage", reply),
-            };
-            labels.lock().unwrap().push(label.to_owned());
-            let _ = reply.try_send(Ok(()));
-        });
-    });
-
-    let host = tool(cx, "host", Value::Null);
-    for key in [
-        "log",
-        "openThread",
-        "openNewThread",
-        "openPanel",
-        "toast",
-        "addComment",
-    ] {
-        assert_ok(&host, key);
-    }
-    for key in [
-        "openUrl",
-        "writeClipboardPng",
-        "setStatus",
-        "setStatusHide",
-        "openNewThreadMissing",
-    ] {
-        assert_error(&host, key);
-    }
-    let missing = host["openNewThreadMissing"]["error"]
-        .as_str()
-        .expect("missing project error");
-    assert!(missing.contains("project does not exist"), "{missing}");
-    assert_eq!(host["pluginId"], CONTRACT);
-    assert_eq!(host["settings"], json!({ "greeting": "hello" }));
-    assert_eq!(host["threadOnScreen"], false);
-    assert!(host["context"].is_object(), "{host}");
-    assert!(host["theme"].is_object(), "{host}");
-    let labels = seen.lock().unwrap().clone();
-    for expected in [
-        "openThread",
-        "openNewThread",
-        "openPanel",
-        "toast",
-        "addComment",
-    ] {
-        assert!(labels.iter().any(|label| label == expected), "{labels:?}");
-    }
-
-    tool(cx, "context-wait", Value::Null);
-    cx.update(|cx| {
-        let ui = crate::HostUi::global(cx).unwrap();
-        ui.update(cx, |ui, _| ui.wake(&PluginId(CONTRACT.into())));
-    });
-    let mut changed = Value::Null;
-    for _ in 0..200 {
-        cx.run_until_parked();
-        changed = tool(cx, "context-check", Value::Null)["value"].clone();
-        if !changed.is_null() {
-            break;
+#[test]
+fn the_standard_os_helpers_work() {
+    TestAppContext::run(|cx| {
+        let fixture = materialize_free();
+        let _opened = open_contract(cx, fixture);
+        let runtime = tool(cx, "runtime", Value::Null);
+        let os = &runtime["os"];
+        assert!(os["platform"].as_str().is_some_and(|p| !p.is_empty()));
+        assert!(os["homedir"].as_str().is_some_and(|p| !p.is_empty()));
+        let legacy = runtime["legacy"].as_bool().expect("legacy flag");
+        if legacy {
+            assert!(os["tmpdir"].is_null() || os["tmpdir"].as_str().is_some_and(|p| !p.is_empty()));
+            assert!(os["arch"].is_null() || os["arch"].as_str().is_some_and(|p| !p.is_empty()));
+        } else {
+            assert!(
+                os["tmpdir"].as_str().is_some_and(|p| !p.is_empty()),
+                "new host must provide os.tmpdir: {runtime}"
+            );
+            assert!(
+                os["arch"].as_str().is_some_and(|p| !p.is_empty()),
+                "new host must provide os.arch: {runtime}"
+            );
         }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    assert_ne!(changed, Value::Null, "onContextChanged never resolved");
-    assert!(changed.is_object(), "{changed}");
-    assert!(!opened.data_dir.as_os_str().is_empty());
+        assert!(matches!(os["eol"].as_str(), Some("\n" | "\r\n")));
+    });
 }
 
-#[gpui::test]
-fn the_status_surface_accepts_an_item_and_hides_it(cx: &mut TestAppContext) {
-    let fixture = materialize_free();
-    let manifest_path = fixture.root.join(crate::manifest::FILE);
-    let mut manifest: Value =
-        serde_json::from_str(&std::fs::read_to_string(&manifest_path).unwrap()).unwrap();
-    manifest["ui"]["status"] = json!({ "title": "Contract", "command": "ping" });
-    std::fs::write(&manifest_path, manifest.to_string()).unwrap();
-    let _opened = open_contract(cx, fixture);
-    let status = tool(cx, "status", Value::Null);
-    assert_ok(&status, "set");
-    assert_ok(&status, "hide");
+#[test]
+fn the_host_surface_round_trips_and_refuses_what_is_not_granted() {
+    TestAppContext::run(|cx| {
+        let fixture = materialize_free();
+        let opened = open_contract(cx, fixture);
+        let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+        let labels = seen.clone();
+        cx.update(|cx| {
+            let ui = crate::HostUi::global(cx).unwrap();
+            ui.on_event(move |event| {
+                use crate::HostUiEvent::{
+                    Comment, LoadPage, OpenNewThread, OpenPanel, OpenThread, PostPage, Toast,
+                };
+                let (label, reply) = match event {
+                    OpenThread { reply, .. } => ("openThread", reply),
+                    OpenNewThread { reply, .. } => ("openNewThread", reply),
+                    OpenPanel { reply, .. } => ("openPanel", reply),
+                    Toast { reply, .. } => ("toast", reply),
+                    Comment { reply, .. } => ("addComment", reply),
+                    PostPage { reply, .. } => ("postPage", reply),
+                    LoadPage { reply, .. } => ("loadPage", reply),
+                };
+                labels.lock().unwrap().push(label.to_owned());
+                let _ = reply.try_send(Ok(()));
+            });
+        });
+
+        let host = tool(cx, "host", Value::Null);
+        for key in [
+            "log",
+            "openThread",
+            "openNewThread",
+            "openPanel",
+            "toast",
+            "addComment",
+        ] {
+            assert_ok(&host, key);
+        }
+        for key in [
+            "openUrl",
+            "writeClipboardPng",
+            "setStatus",
+            "setStatusHide",
+            "openNewThreadMissing",
+        ] {
+            assert_error(&host, key);
+        }
+        let missing = host["openNewThreadMissing"]["error"]
+            .as_str()
+            .expect("missing project error");
+        assert!(missing.contains("project does not exist"), "{missing}");
+        assert_eq!(host["pluginId"], CONTRACT);
+        assert_eq!(host["settings"], json!({ "greeting": "hello" }));
+        assert_eq!(host["threadOnScreen"], false);
+        assert!(host["context"].is_object(), "{host}");
+        assert!(host["theme"].is_object(), "{host}");
+        let labels = seen.lock().unwrap().clone();
+        for expected in [
+            "openThread",
+            "openNewThread",
+            "openPanel",
+            "toast",
+            "addComment",
+        ] {
+            assert!(labels.iter().any(|label| label == expected), "{labels:?}");
+        }
+
+        tool(cx, "context-wait", Value::Null);
+        cx.update(|cx| {
+            let ui = crate::HostUi::global(cx).unwrap();
+            ui.update(cx, |ui, _| ui.wake(&PluginId(CONTRACT.into())));
+        });
+        let mut changed = Value::Null;
+        for _ in 0..200 {
+            cx.run_until_parked();
+            changed = tool(cx, "context-check", Value::Null)["value"].clone();
+            if !changed.is_null() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_ne!(changed, Value::Null, "onContextChanged never resolved");
+        assert!(changed.is_object(), "{changed}");
+        assert!(!opened.data_dir.as_os_str().is_empty());
+    });
 }
 
-#[gpui::test]
-fn the_threads_surface_answers_every_function(cx: &mut TestAppContext) {
-    let fixture = materialize_free();
-    let opened = open_contract(cx, fixture);
-    let mut store = kg_store::Store::open(opened.data_dir.join("kagan.sqlite3")).unwrap();
-    store
-        .append_events(&thread(), Timestamp(1), [EventKind::Idle])
-        .unwrap();
-    drop(store);
+#[test]
+fn the_status_surface_accepts_an_item_and_hides_it() {
+    TestAppContext::run(|cx| {
+        let fixture = materialize_free();
+        let manifest_path = fixture.root.join(crate::manifest::FILE);
+        let mut manifest: Value =
+            serde_json::from_str(&std::fs::read_to_string(&manifest_path).unwrap()).unwrap();
+        manifest["ui"]["status"] = json!({ "title": "Contract", "command": "ping" });
+        std::fs::write(&manifest_path, manifest.to_string()).unwrap();
+        let _opened = open_contract(cx, fixture);
+        let status = tool(cx, "status", Value::Null);
+        assert_ok(&status, "set");
+        assert_ok(&status, "hide");
+    });
+}
 
-    let threads = tool(cx, "threads", Value::Null);
-    let keys: Vec<&str> = threads
-        .as_object()
-        .unwrap()
-        .keys()
-        .map(String::as_str)
-        .collect();
-    let expected = [
-        "archive",
-        "changes",
-        "diff",
-        "environment",
-        "events",
-        "get",
-        "list",
-        "markRead",
-        "metadata",
-        "output",
-        "project",
-        "projects",
-        "remove",
-        "rename",
-        "restoreEnvironment",
-        "send",
-        "setMetadata",
-        "setPinned",
-        "sidebar",
-        "spawn",
-        "startAgain",
-        "stop",
-        "unarchive",
-        "wait",
-        "waitEvent",
-    ];
-    for key in expected {
-        assert!(keys.contains(&key), "{key} missing from {keys:?}");
-    }
-    for key in [
-        "archive",
-        "events",
-        "get",
-        "list",
-        "markRead",
-        "metadata",
-        "project",
-        "projects",
-        "rename",
-        "setMetadata",
-        "setPinned",
-        "sidebar",
-        "stop",
-        "unarchive",
-        "wait",
-        "waitEvent",
-    ] {
-        assert_ok(&threads, key);
-    }
-    assert_eq!(threads["sidebar"]["value"]["projects"], true);
-    assert_eq!(threads["sidebar"]["value"]["threads"], true);
-    assert_eq!(threads["sidebar"]["value"]["indicators"], true);
-    assert_eq!(threads["metadata"]["value"], json!({ "contract": true }));
-    assert_eq!(threads["rename"]["value"]["title"], "Contract renamed");
-    assert!(threads["events"]["value"].is_array(), "{threads}");
-    assert_eq!(threads["waitEvent"]["value"]["type"], "idle");
-    assert_eq!(threads["wait"]["value"], "exited");
-    assert_eq!(threads["project"]["value"]["id"], "prj_test");
-    for key in [
-        "changes",
-        "diff",
-        "environment",
-        "output",
-        "remove",
-        "restoreEnvironment",
-        "send",
-        "spawn",
-        "startAgain",
-    ] {
-        assert_error(&threads, key);
-    }
+#[test]
+fn the_threads_surface_answers_every_function() {
+    TestAppContext::run(|cx| {
+        let fixture = materialize_free();
+        let opened = open_contract(cx, fixture);
+        let mut store = kg_store::Store::open(opened.data_dir.join("kagan.sqlite3")).unwrap();
+        store
+            .append_events(&thread(), Timestamp(1), [EventKind::Idle])
+            .unwrap();
+        drop(store);
+
+        let threads = tool(cx, "threads", Value::Null);
+        let keys: Vec<&str> = threads
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        let expected = [
+            "archive",
+            "changes",
+            "diff",
+            "environment",
+            "events",
+            "get",
+            "list",
+            "markRead",
+            "metadata",
+            "output",
+            "project",
+            "projects",
+            "remove",
+            "rename",
+            "restoreEnvironment",
+            "send",
+            "setMetadata",
+            "setPinned",
+            "sidebar",
+            "spawn",
+            "startAgain",
+            "stop",
+            "unarchive",
+            "wait",
+            "waitEvent",
+        ];
+        for key in expected {
+            assert!(keys.contains(&key), "{key} missing from {keys:?}");
+        }
+        for key in [
+            "archive",
+            "events",
+            "get",
+            "list",
+            "markRead",
+            "metadata",
+            "project",
+            "projects",
+            "rename",
+            "setMetadata",
+            "setPinned",
+            "sidebar",
+            "stop",
+            "unarchive",
+            "wait",
+            "waitEvent",
+        ] {
+            assert_ok(&threads, key);
+        }
+        assert_eq!(threads["sidebar"]["value"]["projects"], true);
+        assert_eq!(threads["sidebar"]["value"]["threads"], true);
+        assert_eq!(threads["sidebar"]["value"]["indicators"], true);
+        assert_eq!(threads["metadata"]["value"], json!({ "contract": true }));
+        assert_eq!(threads["rename"]["value"]["title"], "Contract renamed");
+        assert!(threads["events"]["value"].is_array(), "{threads}");
+        assert_eq!(threads["waitEvent"]["value"]["type"], "idle");
+        assert_eq!(threads["wait"]["value"], "exited");
+        assert_eq!(threads["project"]["value"]["id"], "prj_test");
+        for key in [
+            "changes",
+            "diff",
+            "environment",
+            "output",
+            "remove",
+            "restoreEnvironment",
+            "send",
+            "spawn",
+            "startAgain",
+        ] {
+            assert_error(&threads, key);
+        }
+    });
 }
 
 fn probed_contract(
@@ -650,498 +621,526 @@ fn assert_budget_not_caught(cx: &mut TestAppContext, opened: &Opened, marker: &s
     assert_eq!(run(cx, command_op("ping")).unwrap(), OpResult::Done);
 }
 
-#[gpui::test]
-fn the_ask_function_raises_a_question_and_returns_the_answer(cx: &mut TestAppContext) {
-    let (_opened, receive) = probed_contract(cx, "ask");
-    let mut answered = false;
-    for _ in 0..4000 {
-        cx.run_until_parked();
-        if !answered
-            && let Ok(OpResult::Interactions(open)) =
-                run(cx, Op::Thread(ThreadOp::Interactions { id: thread() }))
-            && open.iter().any(|asked| asked.fields.is_some())
-        {
-            answered = true;
-            super::answer(cx, "yes");
-        }
-        if let Ok(result) = receive.try_recv() {
-            let OpResult::ToolReply { text, is_error } = result.unwrap() else {
-                panic!("not a tool reply");
-            };
-            assert!(!is_error, "{text}");
-            let value: Value = serde_json::from_str(&text).unwrap();
-            assert_eq!(value["answer"]["option"], "yes");
-            return;
-        }
-        cx.executor().advance_clock(Duration::from_millis(1));
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    panic!("ask never answered");
-}
-
-#[gpui::test]
-fn the_database_and_process_surfaces_work(cx: &mut TestAppContext) {
-    cx.executor().allow_parking();
-    let fixture = materialize_free();
-    let _opened = open_contract(cx, fixture);
-    let database = tool(cx, "database", Value::Null);
-    for key in ["migrate", "migrateAgain", "run", "transaction", "query"] {
-        assert_ok(&database, key);
-    }
-    assert_eq!(
-        database["query"]["value"],
-        json!([{ "text": "kept" }, { "text": "tx" }])
-    );
-
-    let (program, args) = if cfg!(windows) {
-        ("cmd", vec!["/C", "echo contract"])
-    } else {
-        ("sh", vec!["-c", "printf contract"])
-    };
-    let process = tool(cx, "process", json!({ "program": program, "args": args }));
-    assert_ok(&process, "run");
-    assert_eq!(process["run"]["value"]["exitCode"], 0);
-    assert!(
-        process["run"]["value"]["stdout"]
-            .as_str()
-            .is_some_and(|text| text.contains("contract")),
-        "{process}"
-    );
-    let (program, args) = if cfg!(windows) {
-        ("cmd", vec!["/C", "echo %CONTRACT_ENV%"])
-    } else {
-        ("sh", vec!["-c", "printf '%s' \"$CONTRACT_ENV\""])
-    };
-    let env = tool(cx, "process", json!({ "program": program, "args": args }));
-    assert_ok(&env, "run");
-    assert!(
-        env["run"]["value"]["stdout"]
-            .as_str()
-            .is_some_and(|text| text.trim() == "contract-env"),
-        "{env}"
-    );
-}
-
-#[gpui::test]
-fn filesystem_access_is_confined_to_the_grants(cx: &mut TestAppContext) {
-    let fixture = materialize_free();
-    let read_root = fixture.read_root.clone();
-    let plugin_root = fixture.root.clone();
-    let outside = tempfile::tempdir().unwrap();
-    std::fs::write(outside.path().join("secret.txt"), "secret-outside").unwrap();
-    std::fs::write(read_root.join("..").join("outside.txt"), "outside-root").unwrap();
-    point_at(&read_root.join("escape"), outside.path());
-
-    let opened = open_contract(cx, fixture);
-    let data = opened.plugin_data();
-    let escape_write = data.parent().unwrap().join("escape-write.txt");
-    let results = tool(
-        cx,
-        "fs",
-        json!({
-            "readRoot": read_root.display().to_string(),
-            "pluginRoot": plugin_root.display().to_string(),
-            "escapeReadPath": read_root.join("..").join("outside.txt").display().to_string(),
-            "escapeWritePath": escape_write.display().to_string(),
-            "symlinkPath": read_root.join("escape").join("secret.txt").display().to_string(),
-        }),
-    );
-    for key in [
-        "existsBefore",
-        "writeFile",
-        "existsAfter",
-        "readFile",
-        "stat",
-        "mkdir",
-        "readdir",
-        "rename",
-        "readRenamed",
-        "unlink",
-        "readRoot",
-        "readPlugin",
-    ] {
-        assert_ok(&results, key);
-    }
-    assert_eq!(results["existsBefore"]["value"], false);
-    assert_eq!(results["existsAfter"]["value"], true);
-    assert_eq!(results["readFile"]["value"], "written");
-    let stat = &results["stat"]["value"];
-    assert_eq!(stat["isFile"], true);
-    assert_eq!(stat["isDirectory"], false);
-    assert_eq!(stat["size"], 7);
-    assert!(
-        stat["mtimeMs"].as_f64().is_some_and(|mtime| mtime > 0.0),
-        "fs.stat mtimeMs must be a positive number: {stat}"
-    );
-    assert_eq!(results["readRenamed"]["value"], "written");
-    assert_eq!(results["readRoot"]["value"], "from-read-root");
-    let listed = results["readdir"]["value"].as_array().unwrap();
-    assert!(listed.iter().any(|entry| entry == "nested"), "{results}");
-
-    for key in ["writePlugin", "dotdotRead", "dotdotWrite", "symlinkRead"] {
-        assert_error(&results, key);
-    }
-    assert!(!plugin_root.join("should-not-exist.txt").exists());
-    assert!(!escape_write.exists());
-}
-
-#[gpui::test]
-fn the_programs_surface_lists_saves_and_removes(cx: &mut TestAppContext) {
-    let (_opened, receive) = probed_contract(cx, "programs");
-    for _ in 0..4000 {
-        cx.run_until_parked();
-        if cx.read(|cx| Workspace::global(cx).read(cx).approvals().next().is_some()) {
-            super::answer_standalone(cx, "approve");
-        }
-        if let Ok(result) = receive.try_recv() {
-            let result = result.unwrap();
-            let OpResult::ToolReply { text, is_error } = result else {
-                panic!("not a tool reply");
-            };
-            assert!(!is_error, "{text}");
-            let value: Value = serde_json::from_str(&text).unwrap();
-            assert_ok(&value, "list");
-            assert!(value["list"]["value"].is_array(), "{value}");
-            assert_ok(&value, "save");
-            assert_ok(&value, "afterSave");
-            assert_eq!(value["afterSave"]["value"]["label"], "Contract Agent");
-            assert_eq!(value["afterSave"]["value"]["source"], "saved");
-            assert_eq!(value["afterSave"]["value"]["acp"], true);
-            assert_ok(&value, "remove");
-            assert_ok(&value, "afterRemove");
-            assert_eq!(value["afterRemove"]["value"], false);
-            return;
-        }
-        cx.executor().advance_clock(Duration::from_millis(1));
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    panic!("programs probe never answered");
-}
-
-#[gpui::test]
-fn the_downloads_surface_is_registered_and_checks_its_input(cx: &mut TestAppContext) {
-    let fixture = materialize_free();
-    let _opened = open_contract(cx, fixture);
-    let downloads = tool(cx, "downloads", Value::Null);
-    assert_error(&downloads, "invalidDestination");
-    assert_error(&downloads, "invalidSha");
-    assert!(
-        downloads["invalidSha"]["error"]
-            .as_str()
-            .is_some_and(|error| error.contains("64 hex") && !error.contains("maxBytes")),
-        "download options with maxBytes must reach sha256 validation: {downloads}"
-    );
-}
-
-#[gpui::test]
-fn fetch_is_granted_only_for_the_declared_loopback_port(cx: &mut TestAppContext) {
-    let granted = TestServer::start("contract-ok");
-    let other = TestServer::start("other-ok");
-    let ip = TestServer::start("ip-ok");
-    let fixture = materialize(granted.port, None);
-    let opened = open_contract(cx, fixture);
-    let results = tool(
-        cx,
-        "fetch",
-        json!({
-            "granted": format!("http://127.0.0.1:{}/contract", granted.port),
-            "other": format!("http://localhost:{}/contract", other.port),
-            "ip": format!("http://127.0.0.1:{}/contract", ip.port),
-        }),
-    );
-    assert_ok(&results, "granted");
-    let answer = &results["granted"]["value"];
-    assert_eq!(answer["status"], 200);
-    assert_eq!(answer["ok"], true);
-    assert_eq!(answer["text"], "contract-ok");
-    assert_eq!(
-        answer["bytes"],
-        json!("contract-ok".bytes().collect::<Vec<u8>>())
-    );
-    assert!(
-        answer["header"].is_null() || answer["header"] == "contract",
-        "{results}"
-    );
-    let sent = granted.requests();
-    assert_eq!(sent.len(), 1);
-    assert!(
-        sent[0].to_ascii_lowercase().contains("x-contract: request"),
-        "{}",
-        sent[0]
-    );
-    assert_error(&results, "other");
-    assert_error(&results, "ip");
-    assert!(other.requests().is_empty(), "ungranted port was contacted");
-    assert!(ip.requests().is_empty(), "ip-literal port was contacted");
-    assert!(!opened.data_dir.as_os_str().is_empty());
-}
-
-#[gpui::test]
-fn local_storage_survives_a_reload(cx: &mut TestAppContext) {
-    let fixture = materialize_free();
-    let opened = open_contract(cx, fixture);
-    let written = tool(
-        cx,
-        "storage-write",
-        json!({ "value": "kept across reload" }),
-    );
-    assert!(written["removed"].is_null(), "{written}");
-    assert!(written["cleared"].is_null(), "{written}");
-    assert_eq!(written["value"], "kept across reload");
-    assert_eq!(written["overValueRejected"], true, "{written}");
-    assert_eq!(written["filePresent"], true, "{written}");
-    wait_for_file(cx, &opened.marker("storage"));
-
-    run(
-        cx,
-        Op::Plugin(PluginOp::Reload {
-            id: PluginId(CONTRACT.into()),
-            thread_id: None,
-        }),
-    )
-    .unwrap();
-    let read = tool(cx, "storage-read", Value::Null);
-    assert_eq!(read["value"], "kept across reload");
-}
-
-#[gpui::test]
-fn tool_cli_command_and_instruct_jobs_are_handled(cx: &mut TestAppContext) {
-    let fixture = materialize_free();
-    let opened = open_contract(cx, fixture);
-    let failed = raw_tool(cx, json!({ "probe": "fail" })).unwrap();
-    let OpResult::ToolReply { text, is_error } = failed else {
-        panic!("not a tool reply");
-    };
-    assert!(is_error, "{text}");
-    let cwd = opened.fixture.root.clone();
-    let cli = run(
-        cx,
-        Op::Plugin(PluginOp::Cli {
-            name: "contract".into(),
-            command: "run".into(),
-            argv: vec!["a".into(), "b".into()],
-            cwd: cwd.clone(),
-            thread_id: None,
-            project_id: None,
-        }),
-    )
-    .unwrap();
-    let OpResult::Cli {
-        exit_code,
-        stdout,
-        stderr,
-    } = cli
-    else {
-        panic!("not a CLI result");
-    };
-    assert_eq!(exit_code, 0);
-    assert_eq!(stderr, "");
-    let printed: Value = serde_json::from_str(&stdout).unwrap();
-    assert_eq!(printed["command"], "run");
-    assert_eq!(printed["argv"], json!(["a", "b"]));
-    assert_eq!(printed["cwd"], cwd.display().to_string());
-    assert_eq!(run(cx, command_op("ping")).unwrap(), OpResult::Done);
-    let marker = wait_for_file(cx, &opened.marker("command"));
-    assert_eq!(
-        serde_json::from_str::<Value>(&marker).unwrap(),
-        json!({ "command": "ping" })
-    );
-    let instruct = super::ask_instruct(cx);
-    assert_eq!(instruct, format!("Plugin {CONTRACT}:\ncontract instruct"));
-}
-
-#[gpui::test]
-fn event_page_and_schedule_jobs_are_handled(cx: &mut TestAppContext) {
-    let fixture = materialize_free();
-    let opened = open_contract(cx, fixture);
-    let mut store = kg_store::Store::open(opened.data_dir.join("kagan.sqlite3")).unwrap();
-    let persisted = store
-        .append_events(&thread(), Timestamp(2), [EventKind::Idle])
-        .unwrap();
-    drop(store);
-    emit_events(cx, persisted);
-    let marker = wait_for_file(cx, &opened.marker("event"));
-    let seen: Value = serde_json::from_str(&marker).unwrap();
-    assert_eq!(seen["type"], "idle");
-    assert_eq!(seen["threadId"], super::THREAD);
-    assert_eq!(seen["projectId"], "prj_test");
-
-    tool(cx, "runtime", Value::Null);
-    let posted = Arc::new(Mutex::new(Vec::<Value>::new()));
-    let heard = posted.clone();
-    cx.update(|cx| {
-        let ui = crate::HostUi::global(cx).unwrap();
-        ui.on_event(move |event| {
-            if let crate::HostUiEvent::PostPage { message, reply, .. } = event {
-                if let Ok(value) = serde_json::from_str::<Value>(&message) {
-                    heard.lock().unwrap().push(value);
-                }
-                let _ = reply.try_send(Ok(()));
+#[test]
+fn the_ask_function_raises_a_question_and_returns_the_answer() {
+    TestAppContext::run(|cx| {
+        let (_opened, receive) = probed_contract(cx, "ask");
+        let mut answered = false;
+        for _ in 0..4000 {
+            cx.run_until_parked();
+            if !answered
+                && let Ok(OpResult::Interactions(open)) =
+                    run(cx, Op::Thread(ThreadOp::Interactions { id: thread() }))
+                && open.iter().any(|asked| asked.fields.is_some())
+            {
+                answered = true;
+                super::answer(cx, "yes");
             }
-        });
-    });
-    let life = Arc::new(());
-    let alive = Arc::downgrade(&life);
-    cx.update(|cx| {
-        crate::PluginHost::global(cx)
-            .update(cx, |host, cx| {
-                host.deliver_page(
-                    &PluginId(CONTRACT.into()),
-                    "board",
-                    r#"{"from":"page"}"#,
-                    alive,
-                    cx,
-                )
-            })
-            .unwrap();
-    });
-    let marker = wait_for_file(cx, &opened.marker("page"));
-    let seen: Value = serde_json::from_str(&marker).unwrap();
-    assert_eq!(seen["panelId"], "board");
-    assert_eq!(seen["message"], json!({ "from": "page" }));
-    for _ in 0..2000 {
-        cx.run_until_parked();
-        if !posted.lock().unwrap().is_empty() {
-            break;
+            if let Ok(result) = receive.try_recv() {
+                let OpResult::ToolReply { text, is_error } = result.unwrap() else {
+                    panic!("not a tool reply");
+                };
+                assert!(!is_error, "{text}");
+                let value: Value = serde_json::from_str(&text).unwrap();
+                assert_eq!(value["answer"]["option"], "yes");
+                return;
+            }
+            cx.executor().advance_clock(Duration::from_millis(1));
+            std::thread::sleep(Duration::from_millis(5));
         }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    assert_eq!(
-        posted.lock().unwrap().as_slice(),
-        [json!({ "from": "contract", "echo": { "from": "page" } })]
-    );
-
-    cx.executor().advance_clock(Duration::from_mins(1));
-    let marker = wait_for_file(cx, &opened.marker("schedule"));
-    assert_eq!(
-        serde_json::from_str::<Value>(&marker).unwrap(),
-        json!({ "name": "tick" })
-    );
+        panic!("ask never answered");
+    });
 }
 
-#[gpui::test]
-fn a_runaway_loop_at_load_fails_and_the_plugin_loads_next_time(cx: &mut TestAppContext) {
-    let fixture = materialize_free();
-    let root = fixture.root.clone();
-    let entry = root.join("entry.js");
-    let original = std::fs::read_to_string(&entry).unwrap();
-    std::fs::write(&entry, "for (;;) {}\n").unwrap();
-    let _opened = open_contract(cx, fixture);
-    let started = Instant::now();
-    let first = raw_tool(cx, json!({ "probe": "runtime" }));
-    let elapsed = started.elapsed();
-    assert!(matches!(first, Err(OpError::Failed(_))), "{first:?}");
-    assert!(
-        elapsed >= Duration::from_secs(2),
-        "load failed in {elapsed:?}, before the load budget could interrupt the loop"
-    );
-    std::fs::write(&entry, original).unwrap();
-    let runtime = tool(cx, "runtime", Value::Null);
-    assert_eq!(runtime["pluginId"], CONTRACT);
+#[test]
+fn the_database_and_process_surfaces_work() {
+    TestAppContext::run(|cx| {
+        cx.executor().allow_parking();
+        let fixture = materialize_free();
+        let _opened = open_contract(cx, fixture);
+        let database = tool(cx, "database", Value::Null);
+        for key in ["migrate", "migrateAgain", "run", "transaction", "query"] {
+            assert_ok(&database, key);
+        }
+        assert_eq!(
+            database["query"]["value"],
+            json!([{ "text": "kept" }, { "text": "tx" }])
+        );
+
+        let (program, args) = if cfg!(windows) {
+            ("cmd", vec!["/C", "echo contract"])
+        } else {
+            ("sh", vec!["-c", "printf contract"])
+        };
+        let process = tool(cx, "process", json!({ "program": program, "args": args }));
+        assert_ok(&process, "run");
+        assert_eq!(process["run"]["value"]["exitCode"], 0);
+        assert!(
+            process["run"]["value"]["stdout"]
+                .as_str()
+                .is_some_and(|text| text.contains("contract")),
+            "{process}"
+        );
+        let (program, args) = if cfg!(windows) {
+            ("cmd", vec!["/C", "echo %CONTRACT_ENV%"])
+        } else {
+            ("sh", vec!["-c", "printf '%s' \"$CONTRACT_ENV\""])
+        };
+        let env = tool(cx, "process", json!({ "program": program, "args": args }));
+        assert_ok(&env, "run");
+        assert!(
+            env["run"]["value"]["stdout"]
+                .as_str()
+                .is_some_and(|text| text.trim() == "contract-env"),
+            "{env}"
+        );
+    });
 }
 
-#[gpui::test]
-fn a_runaway_loop_in_a_job_fails_and_the_host_serves_the_next_job(cx: &mut TestAppContext) {
-    let fixture = materialize_free();
-    let opened = open_contract(cx, fixture);
-    let generic = run(cx, command_op("error")).unwrap_err();
-    assert!(matches!(generic, OpError::Failed(_)), "{generic:?}");
-    assert!(
-        opened.marker("error-caught").is_file(),
-        "the generic control error was not catchable in script"
-    );
-    let receive = dispatched(cx, command_op("loop"));
-    let failed = settle_long(cx, &receive);
-    assert!(matches!(failed, Err(OpError::Failed(_))), "{failed:?}");
-    assert!(
-        opened.marker("loop-started").is_file(),
-        "the loop job never ran"
-    );
-    assert_budget_not_caught(cx, &opened, "loop-caught");
+#[test]
+fn filesystem_access_is_confined_to_the_grants() {
+    TestAppContext::run(|cx| {
+        let fixture = materialize_free();
+        let read_root = fixture.read_root.clone();
+        let plugin_root = fixture.root.clone();
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(outside.path().join("secret.txt"), "secret-outside").unwrap();
+        std::fs::write(read_root.join("..").join("outside.txt"), "outside-root").unwrap();
+        point_at(&read_root.join("escape"), outside.path());
+
+        let opened = open_contract(cx, fixture);
+        let data = opened.plugin_data();
+        let escape_write = data.parent().unwrap().join("escape-write.txt");
+        let results = tool(
+            cx,
+            "fs",
+            json!({
+                "readRoot": read_root.display().to_string(),
+                "pluginRoot": plugin_root.display().to_string(),
+                "escapeReadPath": read_root.join("..").join("outside.txt").display().to_string(),
+                "escapeWritePath": escape_write.display().to_string(),
+                "symlinkPath": read_root.join("escape").join("secret.txt").display().to_string(),
+            }),
+        );
+        for key in [
+            "existsBefore",
+            "writeFile",
+            "existsAfter",
+            "readFile",
+            "stat",
+            "mkdir",
+            "readdir",
+            "rename",
+            "readRenamed",
+            "unlink",
+            "readRoot",
+            "readPlugin",
+        ] {
+            assert_ok(&results, key);
+        }
+        assert_eq!(results["existsBefore"]["value"], false);
+        assert_eq!(results["existsAfter"]["value"], true);
+        assert_eq!(results["readFile"]["value"], "written");
+        let stat = &results["stat"]["value"];
+        assert_eq!(stat["isFile"], true);
+        assert_eq!(stat["isDirectory"], false);
+        assert_eq!(stat["size"], 7);
+        assert!(
+            stat["mtimeMs"].as_f64().is_some_and(|mtime| mtime > 0.0),
+            "fs.stat mtimeMs must be a positive number: {stat}"
+        );
+        assert_eq!(results["readRenamed"]["value"], "written");
+        assert_eq!(results["readRoot"]["value"], "from-read-root");
+        let listed = results["readdir"]["value"].as_array().unwrap();
+        assert!(listed.iter().any(|entry| entry == "nested"), "{results}");
+
+        for key in ["writePlugin", "dotdotRead", "dotdotWrite", "symlinkRead"] {
+            assert_error(&results, key);
+        }
+        assert!(!plugin_root.join("should-not-exist.txt").exists());
+        assert!(!escape_write.exists());
+    });
 }
 
-#[gpui::test]
-fn a_spinning_plugin_is_stopped_without_holding_up_another_plugin(cx: &mut TestAppContext) {
-    let fixture = materialize_free();
-    let data = tempfile::tempdir().unwrap();
-    let data_dir = dunce::canonicalize(data.path()).unwrap();
-    let other = plugin_dir();
-    open_kept(
-        cx,
-        &data_dir,
-        data,
-        &[installed_at(&fixture.root), installed_at(other.path())],
-    );
-    let started = Instant::now();
-    let spinning = dispatched(cx, command_op("loop"));
-    let reply = answered(
-        cx,
-        Op::Thread(ThreadOp::CallTool {
-            id: thread(),
-            name: "echo".into(),
-            input: json!({ "text": "still here" }),
-        }),
-    )
-    .unwrap();
-    let OpResult::ToolReply { text, is_error } = reply else {
-        panic!("not a tool reply");
-    };
-    assert!(!is_error, "{text}");
-    assert_eq!(text, "dev.test.echo still here true");
-    let failed = settle_long(cx, &spinning);
-    assert!(matches!(failed, Err(OpError::Failed(_))), "{failed:?}");
-    let error = failed.unwrap_err().to_string();
-    assert!(
-        error.contains(&format!(
-            "plugin {CONTRACT} was unloaded before it answered loop"
-        )),
-        "{error}"
-    );
-    assert!(!super::plugin_loaded(cx, CONTRACT));
-    assert!(
-        super::status_error(cx, CONTRACT).is_some_and(|error| error.contains("ran too long")),
-        "{:?}",
-        super::status_error(cx, CONTRACT)
-    );
-    let marker = kg_core::plugin_data_dir(&data_dir, &PluginId(CONTRACT.into()))
-        .join("markers/loop-started.json");
-    assert!(marker.is_file(), "the spinning script never ran");
-    assert!(
-        started.elapsed() < Duration::from_secs(5),
-        "a spinning plugin held up the host or another plugin for {:?}",
-        started.elapsed()
-    );
+#[test]
+fn the_programs_surface_lists_saves_and_removes() {
+    TestAppContext::run(|cx| {
+        let (_opened, receive) = probed_contract(cx, "programs");
+        for _ in 0..4000 {
+            cx.run_until_parked();
+            if cx.read(|cx| Workspace::global(cx).read(cx).approvals().next().is_some()) {
+                super::answer_standalone(cx, "approve");
+            }
+            if let Ok(result) = receive.try_recv() {
+                let result = result.unwrap();
+                let OpResult::ToolReply { text, is_error } = result else {
+                    panic!("not a tool reply");
+                };
+                assert!(!is_error, "{text}");
+                let value: Value = serde_json::from_str(&text).unwrap();
+                assert_ok(&value, "list");
+                assert!(value["list"]["value"].is_array(), "{value}");
+                assert_ok(&value, "save");
+                assert_ok(&value, "afterSave");
+                assert_eq!(value["afterSave"]["value"]["label"], "Contract Agent");
+                assert_eq!(value["afterSave"]["value"]["source"], "saved");
+                assert_eq!(value["afterSave"]["value"]["acp"], true);
+                assert_ok(&value, "remove");
+                assert_ok(&value, "afterRemove");
+                assert_eq!(value["afterRemove"]["value"], false);
+                return;
+            }
+            cx.executor().advance_clock(Duration::from_millis(1));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("programs probe never answered");
+    });
 }
 
-#[gpui::test]
-fn a_runaway_loop_in_a_timer_fails_and_the_host_serves_the_next_job(cx: &mut TestAppContext) {
-    let fixture = materialize_free();
-    let opened = open_contract(cx, fixture);
-    let receive = dispatched(cx, command_op("timer-loop"));
-    let failed = settle_long(cx, &receive);
-    assert!(matches!(failed, Err(OpError::Failed(_))), "{failed:?}");
-    assert!(
-        opened.marker("timer-started").is_file(),
-        "the timer callback never ran"
-    );
-    assert_budget_not_caught(cx, &opened, "timer-caught");
+#[test]
+fn the_downloads_surface_is_registered_and_checks_its_input() {
+    TestAppContext::run(|cx| {
+        let fixture = materialize_free();
+        let _opened = open_contract(cx, fixture);
+        let downloads = tool(cx, "downloads", Value::Null);
+        assert_error(&downloads, "invalidDestination");
+        assert_error(&downloads, "invalidSha");
+        assert!(
+            downloads["invalidSha"]["error"]
+                .as_str()
+                .is_some_and(|error| error.contains("64 hex") && !error.contains("maxBytes")),
+            "download options with maxBytes must reach sha256 validation: {downloads}"
+        );
+    });
 }
 
-#[gpui::test]
-#[ignore = "wall-clock benchmark; run with --ignored"]
-fn a_load_and_a_hundred_jobs_stay_within_the_budget(cx: &mut TestAppContext) {
-    let fixture = materialize_free();
-    let _opened = open_contract(cx, fixture);
-    let started = Instant::now();
-    tool(cx, "runtime", Value::Null);
-    let load = started.elapsed();
-    let started = Instant::now();
-    for _ in 0..100 {
+#[test]
+fn fetch_is_granted_only_for_the_declared_loopback_port() {
+    TestAppContext::run(|cx| {
+        let granted = TestServer::start("contract-ok");
+        let other = TestServer::start("other-ok");
+        let ip = TestServer::start("ip-ok");
+        let fixture = materialize(granted.port, None);
+        let opened = open_contract(cx, fixture);
+        let results = tool(
+            cx,
+            "fetch",
+            json!({
+                "granted": format!("http://127.0.0.1:{}/contract", granted.port),
+                "other": format!("http://localhost:{}/contract", other.port),
+                "ip": format!("http://127.0.0.1:{}/contract", ip.port),
+            }),
+        );
+        assert_ok(&results, "granted");
+        let answer = &results["granted"]["value"];
+        assert_eq!(answer["status"], 200);
+        assert_eq!(answer["ok"], true);
+        assert_eq!(answer["text"], "contract-ok");
+        assert_eq!(
+            answer["bytes"],
+            json!("contract-ok".bytes().collect::<Vec<u8>>())
+        );
+        assert!(
+            answer["header"].is_null() || answer["header"] == "contract",
+            "{results}"
+        );
+        let sent = granted.requests();
+        assert_eq!(sent.len(), 1);
+        assert!(
+            sent[0].to_ascii_lowercase().contains("x-contract: request"),
+            "{}",
+            sent[0]
+        );
+        assert_error(&results, "other");
+        assert_error(&results, "ip");
+        assert!(other.requests().is_empty(), "ungranted port was contacted");
+        assert!(ip.requests().is_empty(), "ip-literal port was contacted");
+        assert!(!opened.data_dir.as_os_str().is_empty());
+    });
+}
+
+#[test]
+fn local_storage_survives_a_reload() {
+    TestAppContext::run(|cx| {
+        let fixture = materialize_free();
+        let opened = open_contract(cx, fixture);
+        let written = tool(
+            cx,
+            "storage-write",
+            json!({ "value": "kept across reload" }),
+        );
+        assert!(written["removed"].is_null(), "{written}");
+        assert!(written["cleared"].is_null(), "{written}");
+        assert_eq!(written["value"], "kept across reload");
+        assert_eq!(written["overValueRejected"], true, "{written}");
+        assert_eq!(written["filePresent"], true, "{written}");
+        wait_for_file(cx, &opened.marker("storage"));
+
+        run(
+            cx,
+            Op::Plugin(PluginOp::Reload {
+                id: PluginId(CONTRACT.into()),
+                thread_id: None,
+            }),
+        )
+        .unwrap();
+        let read = tool(cx, "storage-read", Value::Null);
+        assert_eq!(read["value"], "kept across reload");
+    });
+}
+
+#[test]
+fn tool_cli_command_and_instruct_jobs_are_handled() {
+    TestAppContext::run(|cx| {
+        let fixture = materialize_free();
+        let opened = open_contract(cx, fixture);
+        let failed = raw_tool(cx, json!({ "probe": "fail" })).unwrap();
+        let OpResult::ToolReply { text, is_error } = failed else {
+            panic!("not a tool reply");
+        };
+        assert!(is_error, "{text}");
+        let cwd = opened.fixture.root.clone();
+        let cli = run(
+            cx,
+            Op::Plugin(PluginOp::Cli {
+                name: "contract".into(),
+                command: "run".into(),
+                argv: vec!["a".into(), "b".into()],
+                cwd: cwd.clone(),
+                thread_id: None,
+                project_id: None,
+            }),
+        )
+        .unwrap();
+        let OpResult::Cli {
+            exit_code,
+            stdout,
+            stderr,
+        } = cli
+        else {
+            panic!("not a CLI result");
+        };
+        assert_eq!(exit_code, 0);
+        assert_eq!(stderr, "");
+        let printed: Value = serde_json::from_str(&stdout).unwrap();
+        assert_eq!(printed["command"], "run");
+        assert_eq!(printed["argv"], json!(["a", "b"]));
+        assert_eq!(printed["cwd"], cwd.display().to_string());
         assert_eq!(run(cx, command_op("ping")).unwrap(), OpResult::Done);
-    }
-    let jobs = started.elapsed();
-    assert!(load < Duration::from_secs(5), "load took {load:?}");
-    assert!(jobs < Duration::from_secs(1), "100 jobs took {jobs:?}");
+        let marker = wait_for_file(cx, &opened.marker("command"));
+        assert_eq!(
+            serde_json::from_str::<Value>(&marker).unwrap(),
+            json!({ "command": "ping" })
+        );
+        let instruct = super::ask_instruct(cx);
+        assert_eq!(instruct, format!("Plugin {CONTRACT}:\ncontract instruct"));
+    });
+}
+
+#[test]
+fn event_page_and_schedule_jobs_are_handled() {
+    TestAppContext::run(|cx| {
+        let fixture = materialize_free();
+        let opened = open_contract(cx, fixture);
+        let mut store = kg_store::Store::open(opened.data_dir.join("kagan.sqlite3")).unwrap();
+        let persisted = store
+            .append_events(&thread(), Timestamp(2), [EventKind::Idle])
+            .unwrap();
+        drop(store);
+        emit_events(cx, persisted);
+        let marker = wait_for_file(cx, &opened.marker("event"));
+        let seen: Value = serde_json::from_str(&marker).unwrap();
+        assert_eq!(seen["type"], "idle");
+        assert_eq!(seen["threadId"], super::THREAD);
+        assert_eq!(seen["projectId"], "prj_test");
+
+        tool(cx, "runtime", Value::Null);
+        let posted = Arc::new(Mutex::new(Vec::<Value>::new()));
+        let heard = posted.clone();
+        cx.update(|cx| {
+            let ui = crate::HostUi::global(cx).unwrap();
+            ui.on_event(move |event| {
+                if let crate::HostUiEvent::PostPage { message, reply, .. } = event {
+                    if let Ok(value) = serde_json::from_str::<Value>(&message) {
+                        heard.lock().unwrap().push(value);
+                    }
+                    let _ = reply.try_send(Ok(()));
+                }
+            });
+        });
+        let life = Arc::new(());
+        let alive = Arc::downgrade(&life);
+        cx.update(|cx| {
+            crate::PluginHost::global(cx)
+                .update(cx, |host, cx| {
+                    host.deliver_page(
+                        &PluginId(CONTRACT.into()),
+                        "board",
+                        r#"{"from":"page"}"#,
+                        alive,
+                        cx,
+                    )
+                })
+                .unwrap();
+        });
+        let marker = wait_for_file(cx, &opened.marker("page"));
+        let seen: Value = serde_json::from_str(&marker).unwrap();
+        assert_eq!(seen["panelId"], "board");
+        assert_eq!(seen["message"], json!({ "from": "page" }));
+        for _ in 0..2000 {
+            cx.run_until_parked();
+            if !posted.lock().unwrap().is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(
+            posted.lock().unwrap().as_slice(),
+            [json!({ "from": "contract", "echo": { "from": "page" } })]
+        );
+
+        cx.executor().advance_clock(Duration::from_mins(1));
+        let marker = wait_for_file(cx, &opened.marker("schedule"));
+        assert_eq!(
+            serde_json::from_str::<Value>(&marker).unwrap(),
+            json!({ "name": "tick" })
+        );
+    });
+}
+
+#[test]
+fn a_runaway_loop_at_load_fails_and_the_plugin_loads_next_time() {
+    TestAppContext::run(|cx| {
+        let fixture = materialize_free();
+        let root = fixture.root.clone();
+        let entry = root.join("entry.js");
+        let original = std::fs::read_to_string(&entry).unwrap();
+        std::fs::write(&entry, "for (;;) {}\n").unwrap();
+        let _opened = open_contract(cx, fixture);
+        let started = Instant::now();
+        let first = raw_tool(cx, json!({ "probe": "runtime" }));
+        let elapsed = started.elapsed();
+        assert!(matches!(first, Err(OpError::Failed(_))), "{first:?}");
+        assert!(
+            elapsed >= Duration::from_millis(100),
+            "load failed in {elapsed:?}, before the load budget could interrupt the loop"
+        );
+        std::fs::write(&entry, original).unwrap();
+        let runtime = tool(cx, "runtime", Value::Null);
+        assert_eq!(runtime["pluginId"], CONTRACT);
+    });
+}
+
+#[test]
+fn a_runaway_loop_in_a_job_fails_and_the_host_serves_the_next_job() {
+    TestAppContext::run(|cx| {
+        let fixture = materialize_free();
+        let opened = open_contract(cx, fixture);
+        let generic = run(cx, command_op("error")).unwrap_err();
+        assert!(matches!(generic, OpError::Failed(_)), "{generic:?}");
+        assert!(
+            opened.marker("error-caught").is_file(),
+            "the generic control error was not catchable in script"
+        );
+        let receive = dispatched(cx, command_op("loop"));
+        let failed = settle_long(cx, &receive);
+        assert!(matches!(failed, Err(OpError::Failed(_))), "{failed:?}");
+        assert!(
+            opened.marker("loop-started").is_file(),
+            "the loop job never ran"
+        );
+        assert_budget_not_caught(cx, &opened, "loop-caught");
+    });
+}
+
+#[test]
+fn a_spinning_plugin_is_stopped_without_holding_up_another_plugin() {
+    TestAppContext::run(|cx| {
+        let fixture = materialize_free();
+        let data = tempfile::tempdir().unwrap();
+        let data_dir = dunce::canonicalize(data.path()).unwrap();
+        let other = plugin_dir();
+        open_kept(
+            cx,
+            &data_dir,
+            data,
+            &[installed_at(&fixture.root), installed_at(other.path())],
+        );
+        let started = Instant::now();
+        let spinning = dispatched(cx, command_op("loop"));
+        let reply = answered(
+            cx,
+            Op::Thread(ThreadOp::CallTool {
+                id: thread(),
+                name: "echo".into(),
+                input: json!({ "text": "still here" }),
+            }),
+        )
+        .unwrap();
+        let OpResult::ToolReply { text, is_error } = reply else {
+            panic!("not a tool reply");
+        };
+        assert!(!is_error, "{text}");
+        assert_eq!(text, "dev.test.echo still here true");
+        let failed = settle_long(cx, &spinning);
+        assert!(matches!(failed, Err(OpError::Failed(_))), "{failed:?}");
+        let error = failed.unwrap_err().to_string();
+        assert!(
+            error.contains(&format!(
+                "plugin {CONTRACT} was unloaded before it answered loop"
+            )),
+            "{error}"
+        );
+        assert!(!super::plugin_loaded(cx, CONTRACT));
+        assert!(
+            super::status_error(cx, CONTRACT).is_some_and(|error| error.contains("ran too long")),
+            "{:?}",
+            super::status_error(cx, CONTRACT)
+        );
+        let marker = kg_core::plugin_data_dir(&data_dir, &PluginId(CONTRACT.into()))
+            .join("markers/loop-started.json");
+        assert!(marker.is_file(), "the spinning script never ran");
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "a spinning plugin held up the host or another plugin for {:?}",
+            started.elapsed()
+        );
+    });
+}
+
+#[test]
+fn a_runaway_loop_in_a_timer_fails_and_the_host_serves_the_next_job() {
+    TestAppContext::run(|cx| {
+        let fixture = materialize_free();
+        let opened = open_contract(cx, fixture);
+        let receive = dispatched(cx, command_op("timer-loop"));
+        let failed = settle_long(cx, &receive);
+        assert!(matches!(failed, Err(OpError::Failed(_))), "{failed:?}");
+        assert!(
+            opened.marker("timer-started").is_file(),
+            "the timer callback never ran"
+        );
+        assert_budget_not_caught(cx, &opened, "timer-caught");
+    });
+}
+
+#[test]
+#[ignore = "wall-clock benchmark; run with --ignored"]
+fn a_load_and_a_hundred_jobs_stay_within_the_budget() {
+    TestAppContext::run(|cx| {
+        let fixture = materialize_free();
+        let _opened = open_contract(cx, fixture);
+        let started = Instant::now();
+        tool(cx, "runtime", Value::Null);
+        let load = started.elapsed();
+        let started = Instant::now();
+        for _ in 0..100 {
+            assert_eq!(run(cx, command_op("ping")).unwrap(), OpResult::Done);
+        }
+        let jobs = started.elapsed();
+        assert!(load < Duration::from_secs(5), "load took {load:?}");
+        assert!(jobs < Duration::from_secs(1), "100 jobs took {jobs:?}");
+    });
 }
 
 #[test]

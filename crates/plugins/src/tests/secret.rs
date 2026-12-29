@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use gpui::TestAppContext;
+use super::TestContext as TestAppContext;
 use kg_core::Workspace;
 use kg_domain::{ConfigOp, DiagnosticsOp, Op, OpError, OpResult, PluginId, PluginOp, ThreadId};
 use serde_json::{Value, json};
@@ -106,146 +106,152 @@ fn holding(dir: &Path, needle: &str, skip: &Path) -> Vec<std::path::PathBuf> {
     found
 }
 
-#[gpui::test]
-fn a_secret_reaches_its_plugin_and_no_one_else(cx: &mut TestAppContext) {
-    let plugin = secret_plugin();
-    open(cx, &[installed(plugin.path())]);
-    assert_eq!(token(cx, None), Value::Null);
-    assert_eq!(plugin_reads(cx), (Value::Null, None));
+#[test]
+fn a_secret_reaches_its_plugin_and_no_one_else() {
+    TestAppContext::run(|cx| {
+        let plugin = secret_plugin();
+        open(cx, &[installed(plugin.path())]);
+        assert_eq!(token(cx, None), Value::Null);
+        assert_eq!(plugin_reads(cx), (Value::Null, None));
 
-    let OpResult::Warnings(warnings) = set(cx, json!(SECRET)).unwrap() else {
-        panic!("a warning: tests have no keychain, so the secret goes to a file")
-    };
-    assert!(
-        warnings[0].contains("files only you can read"),
-        "{warnings:?}"
-    );
-    assert_eq!(token(cx, None), json!("set"));
-    assert_eq!(token(cx, Some(thread())), json!("set"));
-    assert_eq!(plugin_reads(cx), (json!("[secret]"), Some(SECRET.into())));
+        let OpResult::Warnings(warnings) = set(cx, json!(SECRET)).unwrap() else {
+            panic!("a warning: tests have no keychain, so the secret goes to a file")
+        };
+        assert!(
+            warnings[0].contains("files only you can read"),
+            "{warnings:?}"
+        );
+        assert_eq!(token(cx, None), json!("set"));
+        assert_eq!(token(cx, Some(thread())), json!("set"));
+        assert_eq!(plugin_reads(cx), (json!("[secret]"), Some(SECRET.into())));
 
-    let log_file = data_dir(cx).join("plugins").join(ID).join("logs.jsonl");
-    for _ in 0..200 {
-        cx.run_until_parked();
-        let text = std::fs::read_to_string(&log_file).unwrap_or_default();
-        if text.contains("console Linear with [secret]") {
-            break;
+        let log_file = data_dir(cx).join("plugins").join(ID).join("logs.jsonl");
+        for _ in 0..200 {
+            cx.run_until_parked();
+            let text = std::fs::read_to_string(&log_file).unwrap_or_default();
+            if text.contains("console Linear with [secret]") {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-    let Ok(OpResult::Logs { text, .. }) = run(
-        cx,
-        Op::Plugin(PluginOp::Logs {
-            id: PluginId(ID.into()),
-            follow: false,
-            after: None,
-        }),
-    ) else {
-        panic!("logs")
-    };
-    assert!(text.contains("calling Linear with [secret]"), "{text}");
-    assert!(text.contains("console Linear with [secret]"), "{text}");
-    let Ok(OpResult::Diagnostics { path }) =
-        run(cx, Op::Diagnostics(DiagnosticsOp::Export { path: None }))
-    else {
-        panic!("diagnostics")
-    };
-    assert!(path.exists());
-    let data = data_dir(cx);
-    let secrets = data.join("secrets");
-    assert_eq!(
-        holding(&data, SECRET, &secrets),
-        Vec::<std::path::PathBuf>::new()
-    );
-    let file = secrets.join(format!("{ID}.json"));
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode(&file), 0o600);
-        assert_eq!(mode(&secrets), 0o700);
-    }
+        let Ok(OpResult::Logs { text, .. }) = run(
+            cx,
+            Op::Plugin(PluginOp::Logs {
+                id: PluginId(ID.into()),
+                follow: false,
+                after: None,
+            }),
+        ) else {
+            panic!("logs")
+        };
+        assert!(text.contains("calling Linear with [secret]"), "{text}");
+        assert!(text.contains("console Linear with [secret]"), "{text}");
+        let Ok(OpResult::Diagnostics { path }) =
+            run(cx, Op::Diagnostics(DiagnosticsOp::Export { path: None }))
+        else {
+            panic!("diagnostics")
+        };
+        assert!(path.exists());
+        let data = data_dir(cx);
+        let secrets = data.join("secrets");
+        assert_eq!(
+            holding(&data, SECRET, &secrets),
+            Vec::<std::path::PathBuf>::new()
+        );
+        let file = secrets.join(format!("{ID}.json"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode(&file), 0o600);
+            assert_eq!(mode(&secrets), 0o700);
+        }
 
-    let replace = run(
-        cx,
-        config(
-            ConfigOp::Set {
-                key: "token".into(),
-                value: None,
+        let replace = run(
+            cx,
+            config(
+                ConfigOp::Set {
+                    key: "token".into(),
+                    value: None,
+                },
+                None,
+            ),
+        );
+        assert!(replace.unwrap_err().to_string().contains("prompt or stdin"));
+        let refused = set(cx, json!("two\nlines")).unwrap_err().to_string();
+        assert!(
+            refused.contains("one line of text") && !refused.contains("two"),
+            "{refused}"
+        );
+        assert_eq!(plugin_reads(cx).1.as_deref(), Some(SECRET));
+
+        let clear = ConfigOp::Clear {
+            key: "token".into(),
+        };
+        assert_eq!(run(cx, config(clear, None)).unwrap(), OpResult::Done);
+        assert_eq!(token(cx, None), Value::Null);
+        assert_eq!(plugin_reads(cx), (Value::Null, None));
+        assert!(!file.exists());
+        let plain = ConfigOp::Clear {
+            key: "sounds".into(),
+        };
+        let error = run(cx, config(plain, None)).unwrap_err().to_string();
+        assert!(error.contains("not a secret"), "{error}");
+    });
+}
+
+#[test]
+fn a_secret_is_read_again_on_enable_and_goes_with_its_plugin() {
+    TestAppContext::run(|cx| {
+        let plugin = secret_plugin();
+        open(cx, &[installed(plugin.path())]);
+        set(cx, json!(SECRET)).unwrap();
+        let disable = run(
+            cx,
+            Op::Plugin(PluginOp::Disable {
+                id: PluginId(ID.into()),
+            }),
+        );
+        disable.unwrap();
+        let enable = run(
+            cx,
+            Op::Plugin(PluginOp::Enable {
+                id: PluginId(ID.into()),
+            }),
+        );
+        enable.unwrap();
+        assert_eq!(token(cx, None), json!("set"));
+        assert_eq!(plugin_reads(cx).1.as_deref(), Some(SECRET));
+
+        let file = data_dir(cx).join("secrets").join(format!("{ID}.json"));
+        assert!(file.exists());
+        let removing = plugin_op(
+            cx,
+            PluginOp::Remove {
+                id: PluginId(ID.into()),
+                thread_id: None,
             },
-            None,
-        ),
-    );
-    assert!(replace.unwrap_err().to_string().contains("prompt or stdin"));
-    let refused = set(cx, json!("two\nlines")).unwrap_err().to_string();
-    assert!(
-        refused.contains("one line of text") && !refused.contains("two"),
-        "{refused}"
-    );
-    assert_eq!(plugin_reads(cx).1.as_deref(), Some(SECRET));
-
-    let clear = ConfigOp::Clear {
-        key: "token".into(),
-    };
-    assert_eq!(run(cx, config(clear, None)).unwrap(), OpResult::Done);
-    assert_eq!(token(cx, None), Value::Null);
-    assert_eq!(plugin_reads(cx), (Value::Null, None));
-    assert!(!file.exists());
-    let plain = ConfigOp::Clear {
-        key: "sounds".into(),
-    };
-    let error = run(cx, config(plain, None)).unwrap_err().to_string();
-    assert!(error.contains("not a secret"), "{error}");
+        );
+        answer_standalone(cx, "approve");
+        cx.run_until_parked();
+        cx.foreground_executor().block_test(removing).unwrap();
+        assert!(!file.exists());
+    });
 }
 
-#[gpui::test]
-fn a_secret_is_read_again_on_enable_and_goes_with_its_plugin(cx: &mut TestAppContext) {
-    let plugin = secret_plugin();
-    open(cx, &[installed(plugin.path())]);
-    set(cx, json!(SECRET)).unwrap();
-    let disable = run(
-        cx,
-        Op::Plugin(PluginOp::Disable {
-            id: PluginId(ID.into()),
-        }),
-    );
-    disable.unwrap();
-    let enable = run(
-        cx,
-        Op::Plugin(PluginOp::Enable {
-            id: PluginId(ID.into()),
-        }),
-    );
-    enable.unwrap();
-    assert_eq!(token(cx, None), json!("set"));
-    assert_eq!(plugin_reads(cx).1.as_deref(), Some(SECRET));
+#[test]
+fn an_error_holding_a_secret_shows_it_hidden_to_every_caller() {
+    TestAppContext::run(|cx| {
+        let plugin = secret_plugin();
+        open(cx, &[installed(plugin.path())]);
+        set(cx, json!(SECRET)).unwrap();
 
-    let file = data_dir(cx).join("secrets").join(format!("{ID}.json"));
-    assert!(file.exists());
-    let removing = plugin_op(
-        cx,
-        PluginOp::Remove {
-            id: PluginId(ID.into()),
-            thread_id: None,
-        },
-    );
-    answer_standalone(cx, "approve");
-    cx.run_until_parked();
-    cx.foreground_executor().block_test(removing).unwrap();
-    assert!(!file.exists());
-}
-
-#[gpui::test]
-fn an_error_holding_a_secret_shows_it_hidden_to_every_caller(cx: &mut TestAppContext) {
-    let plugin = secret_plugin();
-    open(cx, &[installed(plugin.path())]);
-    set(cx, json!(SECRET)).unwrap();
-
-    let Ok(OpResult::ToolReply { text, is_error }) = call(cx, "broken", json!({})) else {
-        panic!("tool reply")
-    };
-    assert!(is_error);
-    assert_eq!(text, "401 for Bearer [secret]");
+        let Ok(OpResult::ToolReply { text, is_error }) = call(cx, "broken", json!({})) else {
+            panic!("tool reply")
+        };
+        assert!(is_error);
+        assert_eq!(text, "401 for Bearer [secret]");
+    });
 }
 
 fn use_mock_keychain(cx: &mut TestAppContext) -> Arc<CredentialStore> {
@@ -284,74 +290,82 @@ fn remove(cx: &mut TestAppContext) -> OpResult {
     cx.foreground_executor().block_test(removing).unwrap()
 }
 
-#[gpui::test]
-fn a_keychain_secret_goes_with_its_plugin_even_when_its_folder_is_gone(cx: &mut TestAppContext) {
-    let plugin = secret_plugin();
-    open(cx, &[installed(plugin.path())]);
-    let mock = use_mock_keychain(cx);
-    assert_eq!(
-        set(cx, json!(SECRET)).unwrap(),
-        OpResult::Done,
-        "no warning"
-    );
-    let data = data_dir(cx);
-    let item = keychain_item(&mock, &data, "token");
-    assert_eq!(item.get_password().unwrap(), SECRET);
-    let kept = std::fs::read_to_string(data.join("secrets").join(format!("{ID}.json"))).unwrap();
-    assert!(kept.contains("token") && !kept.contains(SECRET), "{kept}");
-    disable_and_enable(cx);
-    assert_eq!(plugin_reads(cx).1.as_deref(), Some(SECRET));
+#[test]
+fn a_keychain_secret_goes_with_its_plugin_even_when_its_folder_is_gone() {
+    TestAppContext::run(|cx| {
+        let plugin = secret_plugin();
+        open(cx, &[installed(plugin.path())]);
+        let mock = use_mock_keychain(cx);
+        assert_eq!(
+            set(cx, json!(SECRET)).unwrap(),
+            OpResult::Done,
+            "no warning"
+        );
+        let data = data_dir(cx);
+        let item = keychain_item(&mock, &data, "token");
+        assert_eq!(item.get_password().unwrap(), SECRET);
+        let kept =
+            std::fs::read_to_string(data.join("secrets").join(format!("{ID}.json"))).unwrap();
+        assert!(kept.contains("token") && !kept.contains(SECRET), "{kept}");
+        disable_and_enable(cx);
+        assert_eq!(plugin_reads(cx).1.as_deref(), Some(SECRET));
 
-    // A loaded plugin holds its grant folder open; Windows refuses removal until it is unloaded.
-    #[cfg(windows)]
-    run(
-        cx,
-        Op::Plugin(PluginOp::Disable {
-            id: PluginId(ID.into()),
-        }),
-    )
-    .unwrap();
-    std::fs::remove_dir_all(plugin.path()).unwrap();
-    assert_eq!(remove(cx), OpResult::Done);
-    assert!(matches!(
-        item.get_password(),
-        Err(keyring_core::Error::NoEntry)
-    ));
+        // A loaded plugin holds its grant folder open; Windows refuses removal until it is unloaded.
+        #[cfg(windows)]
+        run(
+            cx,
+            Op::Plugin(PluginOp::Disable {
+                id: PluginId(ID.into()),
+            }),
+        )
+        .unwrap();
+        std::fs::remove_dir_all(plugin.path()).unwrap();
+        assert_eq!(remove(cx), OpResult::Done);
+        assert!(matches!(
+            item.get_password(),
+            Err(keyring_core::Error::NoEntry)
+        ));
+    });
 }
 
-#[gpui::test]
-fn an_update_that_drops_a_secret_forgets_it(cx: &mut TestAppContext) {
-    let plugin = secret_plugin();
-    open(cx, &[installed(plugin.path())]);
-    let mock = use_mock_keychain(cx);
-    set(cx, json!(SECRET)).unwrap();
-    let path = plugin.path().join(crate::manifest::FILE);
-    let mut value: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-    value["settings"].as_object_mut().unwrap().remove("token");
-    std::fs::write(&path, value.to_string()).unwrap();
-    disable_and_enable(cx);
-    let item = keychain_item(&mock, &data_dir(cx), "token");
-    assert!(matches!(
-        item.get_password(),
-        Err(keyring_core::Error::NoEntry)
-    ));
+#[test]
+fn an_update_that_drops_a_secret_forgets_it() {
+    TestAppContext::run(|cx| {
+        let plugin = secret_plugin();
+        open(cx, &[installed(plugin.path())]);
+        let mock = use_mock_keychain(cx);
+        set(cx, json!(SECRET)).unwrap();
+        let path = plugin.path().join(crate::manifest::FILE);
+        let mut value: Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        value["settings"].as_object_mut().unwrap().remove("token");
+        std::fs::write(&path, value.to_string()).unwrap();
+        disable_and_enable(cx);
+        let item = keychain_item(&mock, &data_dir(cx), "token");
+        assert!(matches!(
+            item.get_password(),
+            Err(keyring_core::Error::NoEntry)
+        ));
+    });
 }
 
-#[gpui::test]
-fn a_keychain_that_refuses_does_not_block_a_removal(cx: &mut TestAppContext) {
-    let plugin = secret_plugin();
-    open(cx, &[installed(plugin.path())]);
-    let mock = use_mock_keychain(cx);
-    set(cx, json!(SECRET)).unwrap();
-    let item = keychain_item(&mock, &data_dir(cx), "token");
-    let cred: &keyring_core::mock::Cred = item.as_any().downcast_ref().unwrap();
-    cred.set_error(keyring_core::Error::PlatformFailure("locked".into()));
+#[test]
+fn a_keychain_that_refuses_does_not_block_a_removal() {
+    TestAppContext::run(|cx| {
+        let plugin = secret_plugin();
+        open(cx, &[installed(plugin.path())]);
+        let mock = use_mock_keychain(cx);
+        set(cx, json!(SECRET)).unwrap();
+        let item = keychain_item(&mock, &data_dir(cx), "token");
+        let cred: &keyring_core::mock::Cred = item.as_any().downcast_ref().unwrap();
+        cred.set_error(keyring_core::Error::PlatformFailure("locked".into()));
 
-    let OpResult::Warnings(warnings) = remove(cx) else {
-        panic!("a warning names the secret left behind")
-    };
-    assert!(warnings[0].contains("token"), "{warnings:?}");
-    assert!(super::records(cx).is_empty());
+        let OpResult::Warnings(warnings) = remove(cx) else {
+            panic!("a warning names the secret left behind")
+        };
+        assert!(warnings[0].contains("token"), "{warnings:?}");
+        assert!(super::records(cx).is_empty());
+    });
 }
 
 #[test]
@@ -446,23 +460,25 @@ fn a_secret_key_fits_the_keychain() {
     assert!(error.to_string().contains("at most 64 bytes"), "{error}");
 }
 
-#[gpui::test]
-fn a_toast_holding_a_secret_shows_it_hidden(cx: &mut TestAppContext) {
-    let plugin = secret_plugin();
-    open(cx, &[installed(plugin.path())]);
-    set(cx, json!(SECRET)).unwrap();
-    let (sender, toasts) = async_channel::unbounded();
-    cx.update(|cx| {
-        let ui = crate::HostUi::global(cx).unwrap();
-        ui.on_event(move |event| {
-            if let crate::HostUiEvent::Toast { message, .. } = event {
-                let _ = sender.try_send(message.clone());
-            }
+#[test]
+fn a_toast_holding_a_secret_shows_it_hidden() {
+    TestAppContext::run(|cx| {
+        let plugin = secret_plugin();
+        open(cx, &[installed(plugin.path())]);
+        set(cx, json!(SECRET)).unwrap();
+        let (sender, toasts) = async_channel::unbounded();
+        cx.update(|cx| {
+            let ui = crate::HostUi::global(cx).unwrap();
+            ui.on_event(move |event| {
+                if let crate::HostUiEvent::Toast { message, .. } = event {
+                    let _ = sender.try_send(message.clone());
+                }
+            });
         });
+        call(cx, "peek", json!({})).unwrap();
+        cx.run_until_parked();
+        assert_eq!(toasts.try_recv().unwrap(), "Linear failed: [secret]");
     });
-    call(cx, "peek", json!({})).unwrap();
-    cx.run_until_parked();
-    assert_eq!(toasts.try_recv().unwrap(), "Linear failed: [secret]");
 }
 
 // A keychain kagan cannot reach in this run, as on Linux with no D-Bus answering.
@@ -491,34 +507,37 @@ impl keyring_core::api::CredentialStoreApi for Unreachable {
     }
 }
 
-#[gpui::test]
-fn a_keychain_out_of_reach_keeps_the_names_of_the_secrets_it_holds(cx: &mut TestAppContext) {
-    let plugin = secret_plugin();
-    open(cx, &[installed(plugin.path())]);
-    let mock = use_mock_keychain(cx);
-    set(cx, json!(SECRET)).unwrap();
-    let data = data_dir(cx);
-    let item = keychain_item(&mock, &data, "token");
-    cx.update(|cx| {
-        crate::PluginHost::global(cx).update(cx, |host, _| {
-            host.secrets = Store::new(Some(Arc::new(Unreachable)), host.data_dir.clone());
+#[test]
+fn a_keychain_out_of_reach_keeps_the_names_of_the_secrets_it_holds() {
+    TestAppContext::run(|cx| {
+        let plugin = secret_plugin();
+        open(cx, &[installed(plugin.path())]);
+        let mock = use_mock_keychain(cx);
+        set(cx, json!(SECRET)).unwrap();
+        let data = data_dir(cx);
+        let item = keychain_item(&mock, &data, "token");
+        cx.update(|cx| {
+            crate::PluginHost::global(cx).update(cx, |host, _| {
+                host.secrets = Store::new(Some(Arc::new(Unreachable)), host.data_dir.clone());
+            });
         });
-    });
 
-    let error = set(cx, json!("lin_api_newer")).unwrap_err().to_string();
-    assert!(error.contains("cannot be reached"), "{error}");
-    let OpResult::Warnings(warnings) = remove(cx) else {
-        panic!("a warning names the secret the keychain still holds")
-    };
-    assert!(warnings[0].contains("token"), "{warnings:?}");
-    assert_eq!(
-        item.get_password().unwrap(),
-        SECRET,
-        "not moved to the file"
-    );
-    let kept = std::fs::read_to_string(data.join("secrets").join(format!("{ID}.json"))).unwrap();
-    assert!(
-        kept.contains("token") && !kept.contains("lin_api_newer"),
-        "{kept}"
-    );
+        let error = set(cx, json!("lin_api_newer")).unwrap_err().to_string();
+        assert!(error.contains("cannot be reached"), "{error}");
+        let OpResult::Warnings(warnings) = remove(cx) else {
+            panic!("a warning names the secret the keychain still holds")
+        };
+        assert!(warnings[0].contains("token"), "{warnings:?}");
+        assert_eq!(
+            item.get_password().unwrap(),
+            SECRET,
+            "not moved to the file"
+        );
+        let kept =
+            std::fs::read_to_string(data.join("secrets").join(format!("{ID}.json"))).unwrap();
+        assert!(
+            kept.contains("token") && !kept.contains("lin_api_newer"),
+            "{kept}"
+        );
+    });
 }

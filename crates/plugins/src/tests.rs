@@ -28,14 +28,16 @@ mod share;
 mod sidecar;
 mod skills;
 mod status;
+mod support;
 
 use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use gpui::TestAppContext;
 use kg_core::Workspace;
 use serde_json::{Value, json};
+pub(crate) use support::TestContext;
+use support::TestContext as TestAppContext;
 use tempfile::TempDir;
 
 use crate::PluginHostGlobal;
@@ -169,8 +171,6 @@ struct Opened {
     _data: TempDir,
 }
 
-impl gpui::Global for Opened {}
-
 fn open(cx: &mut TestAppContext, plugins: &[Plugin]) {
     let data = tempfile::tempdir().unwrap();
     let path = data.path().to_path_buf();
@@ -182,13 +182,11 @@ fn open_kept(cx: &mut TestAppContext, data: &Path, keep: TempDir, plugins: &[Plu
 }
 
 fn test_runtime(cx: &mut TestAppContext) -> kg_core::Runtime {
-    let ordered = cx.foreground_executor.to_send();
-    kg_core::test_runtime!(gpui, cx.background_executor.clone(), ordered)
+    cx.runtime()
 }
 
 fn open_test_workspace(cx: &mut TestAppContext, data: &Path) -> kg_core::TestWorkspace {
-    let ordered = cx.foreground_executor.to_send();
-    let runtime = kg_core::test_runtime!(gpui, cx.background_executor.clone(), ordered);
+    let runtime = cx.runtime();
     let opened = kg_core::open_test_workspace(
         data.to_path_buf(),
         std::env::current_exe().unwrap(),
@@ -253,8 +251,7 @@ fn open_kept_mode(
                     host.quit().await;
                 }
             }
-        })
-        .detach();
+        });
     });
     cx.update(|cx| cx.set_global(Opened { _data: keep }));
 }
@@ -1541,47 +1538,49 @@ fn plugin_loaded(cx: &mut TestAppContext, id: &str) -> bool {
     })
 }
 
-#[gpui::test]
-fn tool_events_reach_a_subscribed_plugin(cx: &mut TestAppContext) {
-    let plugin = plugin_dir();
-    let subscriber = event_plugin(
-        "dev.test.tools",
-        &["thread.tool.started", "thread.tool.ended"],
-    );
-    open(
-        cx,
-        &[installed(plugin.path()), installed_at(subscriber.path())],
-    );
-    let data = cx.read(|cx| Workspace::global(cx).read(cx).data_dir().to_owned());
-    let dir = data.join("plugins").join("dev.test.tools").join("data");
-    let started_path = dir.join("started.json");
-    let ended_path = dir.join("ended.json");
-    std::fs::write(
-        subscriber.path().join("main.js"),
-        event_script_for("tool.started", &started_path, &ended_path),
-    )
-    .unwrap();
-    assert_eq!(
-        call(cx, "echo", json!({ "text": "hi" })).unwrap(),
-        OpResult::ToolReply {
-            text: format!("{ID} hi true"),
-            is_error: false,
-        }
-    );
-    let started = job_seen(cx, &started_path, "tool.started");
-    let ended = job_seen(cx, &ended_path, "tool.ended");
-    assert_eq!(started["data"]["name"], "echo", "{started}");
-    assert_eq!(ended["data"]["status"], "ok", "{ended}");
-    assert_eq!(
-        started["data"]["id"], ended["data"]["id"],
-        "{started} {ended}"
-    );
-    assert_eq!(started["data"].as_object().unwrap().len(), 2, "{started}");
-    assert_eq!(ended["data"].as_object().unwrap().len(), 2, "{ended}");
-    assert!(
-        started["data"]["id"].as_str().unwrap().starts_with("tool_"),
-        "{started}"
-    );
+#[test]
+fn tool_events_reach_a_subscribed_plugin() {
+    TestAppContext::run(|cx| {
+        let plugin = plugin_dir();
+        let subscriber = event_plugin(
+            "dev.test.tools",
+            &["thread.tool.started", "thread.tool.ended"],
+        );
+        open(
+            cx,
+            &[installed(plugin.path()), installed_at(subscriber.path())],
+        );
+        let data = cx.read(|cx| Workspace::global(cx).read(cx).data_dir().to_owned());
+        let dir = data.join("plugins").join("dev.test.tools").join("data");
+        let started_path = dir.join("started.json");
+        let ended_path = dir.join("ended.json");
+        std::fs::write(
+            subscriber.path().join("main.js"),
+            event_script_for("tool.started", &started_path, &ended_path),
+        )
+        .unwrap();
+        assert_eq!(
+            call(cx, "echo", json!({ "text": "hi" })).unwrap(),
+            OpResult::ToolReply {
+                text: format!("{ID} hi true"),
+                is_error: false,
+            }
+        );
+        let started = job_seen(cx, &started_path, "tool.started");
+        let ended = job_seen(cx, &ended_path, "tool.ended");
+        assert_eq!(started["data"]["name"], "echo", "{started}");
+        assert_eq!(ended["data"]["status"], "ok", "{ended}");
+        assert_eq!(
+            started["data"]["id"], ended["data"]["id"],
+            "{started} {ended}"
+        );
+        assert_eq!(started["data"].as_object().unwrap().len(), 2, "{started}");
+        assert_eq!(ended["data"].as_object().unwrap().len(), 2, "{ended}");
+        assert!(
+            started["data"]["id"].as_str().unwrap().starts_with("tool_"),
+            "{started}"
+        );
+    });
 }
 
 const WAIT_TOOL_ENDED: &str = r#"
@@ -1601,31 +1600,33 @@ import * as threads from "kagan/threads";
 
 "#;
 
-#[gpui::test]
-fn wait_event_returns_a_tool_ended_row(cx: &mut TestAppContext) {
-    let plugin = probe_plugin(&["threads"], WAIT_TOOL_ENDED);
-    open(cx, &[installed(plugin.path())]);
-    let data = cx.read(|cx| Workspace::global(cx).read(cx).data_dir().to_owned());
-    let mut store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
-    store
-        .append_events(
-            &thread(),
-            Timestamp(2),
-            [EventKind::ToolEnded {
-                id: "tool_seed".into(),
-                status: ToolOutcome::Ok,
-            }],
-        )
-        .unwrap();
-    drop(store);
-    let Ok(OpResult::ToolReply { text, is_error }) = call(cx, "probe", json!({})) else {
-        panic!("probe")
-    };
-    assert!(!is_error);
-    let event: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(event["type"], "tool.ended", "{event}");
-    assert_eq!(event["data"]["id"], "tool_seed", "{event}");
-    assert_eq!(event["data"]["status"], "ok", "{event}");
+#[test]
+fn wait_event_returns_a_tool_ended_row() {
+    TestAppContext::run(|cx| {
+        let plugin = probe_plugin(&["threads"], WAIT_TOOL_ENDED);
+        open(cx, &[installed(plugin.path())]);
+        let data = cx.read(|cx| Workspace::global(cx).read(cx).data_dir().to_owned());
+        let mut store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
+        store
+            .append_events(
+                &thread(),
+                Timestamp(2),
+                [EventKind::ToolEnded {
+                    id: "tool_seed".into(),
+                    status: ToolOutcome::Ok,
+                }],
+            )
+            .unwrap();
+        drop(store);
+        let Ok(OpResult::ToolReply { text, is_error }) = call(cx, "probe", json!({})) else {
+            panic!("probe")
+        };
+        assert!(!is_error);
+        let event: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(event["type"], "tool.ended", "{event}");
+        assert_eq!(event["data"]["id"], "tool_seed", "{event}");
+        assert_eq!(event["data"]["status"], "ok", "{event}");
+    });
 }
 
 fn job_seen(cx: &mut TestAppContext, path: &Path, kind: &str) -> Value {
@@ -1726,15 +1727,10 @@ fn page_plugin(cx: &mut TestAppContext) -> TempDir {
 }
 
 fn load_page(cx: &mut TestAppContext) {
-    let handle = cx.add_window(|_, _| gpui::EmptyView);
     let task = cx.update(|cx| {
-        handle
-            .update(cx, |_, _window, cx| {
-                crate::PluginHost::global(cx).update(&mut **cx, |host, cx| {
-                    host.load_plugin(&PluginId(PAGE_PLUGIN.into()), cx)
-                })
-            })
-            .unwrap()
+        crate::PluginHost::global(cx).update(cx, |host, cx| {
+            host.load_plugin(&PluginId(PAGE_PLUGIN.into()), cx)
+        })
     });
     cx.foreground_executor().block_test(task).unwrap();
 }
@@ -1842,14 +1838,6 @@ fn flood_page(
 
 fn deliver_page(cx: &mut TestAppContext, run: &PageRun, raw: &str) -> Result<(), OpError> {
     flood_page(cx, &run.life, raw)
-}
-
-fn pending_page_bytes(cx: &mut TestAppContext) -> usize {
-    cx.update(|cx| {
-        crate::PluginHost::global(cx)
-            .read(cx)
-            .pending_page_bytes(&PluginId(PAGE_PLUGIN.into()))
-    })
 }
 
 fn instruct_plugin(script: &str) -> TempDir {

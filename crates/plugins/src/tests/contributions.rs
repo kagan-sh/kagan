@@ -1,4 +1,4 @@
-use gpui::TestAppContext;
+use super::TestContext as TestAppContext;
 use kg_domain::PluginOp;
 use serde_json::{Value, json};
 
@@ -7,14 +7,16 @@ use super::{
     write_plugin,
 };
 
-#[gpui::test]
-fn an_active_plugin_is_listed_for_the_window(cx: &mut TestAppContext) {
-    let dir = plugin_dir();
-    write_plugin(dir.path(), &sample_manifest());
-    open(cx, &[installed_at(dir.path())]);
-    let listed = cx.update(|cx| crate::contributions(cx)).unwrap();
-    let ids: Vec<&str> = listed.iter().map(|(id, _)| id.0.as_str()).collect();
-    assert_eq!(ids, [super::ID]);
+#[test]
+fn an_active_plugin_is_listed_for_the_window() {
+    TestAppContext::run(|cx| {
+        let dir = plugin_dir();
+        write_plugin(dir.path(), &sample_manifest());
+        open(cx, &[installed_at(dir.path())]);
+        let listed = cx.update(|cx| crate::contributions(cx)).unwrap();
+        let ids: Vec<&str> = listed.iter().map(|(id, _)| id.0.as_str()).collect();
+        assert_eq!(ids, [super::ID]);
+    });
 }
 
 #[test]
@@ -225,25 +227,27 @@ fn removed_ui_fields_are_refused() {
     }
 }
 
-#[gpui::test]
-fn check_reports_a_web_page_with_a_form(cx: &mut TestAppContext) {
-    let plugin = plugin_dir();
-    std::fs::create_dir_all(plugin.path().join("ui")).unwrap();
-    std::fs::write(plugin.path().join("ui/index.html"), "<form></form>").unwrap();
-    let mut declared = sample_manifest();
-    declared["ui"] =
-        json!({"panels": [{"id":"p","title":"P","web":"ui/index.html","placement":"right"}]});
-    write_plugin(plugin.path(), &declared);
-    open(cx, &[]);
-    let task = plugin_op(
-        cx,
-        PluginOp::Check {
-            path: plugin.path().to_path_buf(),
-        },
-    );
-    let result = cx.foreground_executor().block_test(task).unwrap();
-    let kg_domain::OpResult::Warnings(warnings) = result else {
-        panic!("warnings")
-    };
-    assert!(warnings[0].contains("<form"), "{warnings:?}");
+#[test]
+fn check_reports_a_web_page_with_a_form() {
+    TestAppContext::run(|cx| {
+        let plugin = plugin_dir();
+        std::fs::create_dir_all(plugin.path().join("ui")).unwrap();
+        std::fs::write(plugin.path().join("ui/index.html"), "<form></form>").unwrap();
+        let mut declared = sample_manifest();
+        declared["ui"] =
+            json!({"panels": [{"id":"p","title":"P","web":"ui/index.html","placement":"right"}]});
+        write_plugin(plugin.path(), &declared);
+        open(cx, &[]);
+        let task = plugin_op(
+            cx,
+            PluginOp::Check {
+                path: plugin.path().to_path_buf(),
+            },
+        );
+        let result = cx.foreground_executor().block_test(task).unwrap();
+        let kg_domain::OpResult::Warnings(warnings) = result else {
+            panic!("warnings")
+        };
+        assert!(warnings[0].contains("<form"), "{warnings:?}");
+    });
 }

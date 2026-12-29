@@ -6,12 +6,12 @@ experimental = ["wrapper-scripts"]
 command = { command-line = "scripts/test-seal.sh", relative-to = "workspace-root" }
 
 # ClosePseudoConsole on Windows before build 26100 can block forever.
-# Stop a stuck test after two minutes instead of the CI job cap.
+# Warn about a test past 10 seconds and stop a stuck one after two minutes instead of the CI job cap.
 [profile.default]
-slow-timeout = { period = "60s", terminate-after = 2 }
+slow-timeout = { period = "10s", terminate-after = 12 }
 
 [[profile.default.overrides]]
-filter = 'test(three_failed_runs_in_a_row_pause_the_automation) | test(host_run_removes_its_socket_on_sigterm) | test(ten_limits_read_in_words) | test(a_preview_page_takes_a_fill_a_click_and_a_plugin_answer)'
+filter = 'test(three_failed_runs_in_a_row_pause_the_automation) | test(host_run_removes_its_socket_on_sigterm)'
 priority = 100
 
 [[profile.default.scripts]]
@@ -21,5 +21,5 @@ run-wrapper = 'seal'
 
 [profile.ci]
 fail-fast = false
-slow-timeout = { period = "60s", terminate-after = 2 }
+slow-timeout = { period = "10s", terminate-after = 12 }
 retries = { backoff = "fixed", count = 1, delay = "2s" }

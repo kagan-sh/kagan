@@ -6,7 +6,7 @@ use std::process::Command;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use gpui::TestAppContext;
+use super::TestContext as TestAppContext;
 use kg_core::Workspace;
 use kg_domain::{
     Event, EventKind, Op, OpError, OpResult, PluginId, ProjectId, ThreadOp, ThreadStatus,
@@ -259,77 +259,81 @@ fn a_git_step_past_its_limit_says_so() {
     );
 }
 
-#[gpui::test]
-fn a_thread_idle_event_reaches_only_a_subscribed_plugin(cx: &mut TestAppContext) {
-    let idle = event_plugin(IDLE_PLUGIN, &["thread.idle"]);
-    let quiet = event_plugin(QUIET_PLUGIN, &["thread.archived"]);
-    open(cx, &[installed_at(idle.path()), installed_at(quiet.path())]);
-    assert!(!plugin_loaded(cx, IDLE_PLUGIN));
-    assert!(!plugin_loaded(cx, QUIET_PLUGIN));
+#[test]
+fn a_thread_idle_event_reaches_only_a_subscribed_plugin() {
+    TestAppContext::run(|cx| {
+        let idle = event_plugin(IDLE_PLUGIN, &["thread.idle"]);
+        let quiet = event_plugin(QUIET_PLUGIN, &["thread.archived"]);
+        open(cx, &[installed_at(idle.path()), installed_at(quiet.path())]);
+        assert!(!plugin_loaded(cx, IDLE_PLUGIN));
+        assert!(!plugin_loaded(cx, QUIET_PLUGIN));
 
-    let data = cx.read(|cx| Workspace::global(cx).read(cx).data_dir().to_owned());
-    let idle_seen = data
-        .join("plugins")
-        .join(IDLE_PLUGIN)
-        .join("data")
-        .join("seen.json");
-    let quiet_seen = data
-        .join("plugins")
-        .join(QUIET_PLUGIN)
-        .join("data")
-        .join("seen.json");
-    std::fs::write(idle.path().join("main.js"), event_script(&idle_seen)).unwrap();
-    std::fs::write(quiet.path().join("main.js"), event_script(&quiet_seen)).unwrap();
+        let data = cx.read(|cx| Workspace::global(cx).read(cx).data_dir().to_owned());
+        let idle_seen = data
+            .join("plugins")
+            .join(IDLE_PLUGIN)
+            .join("data")
+            .join("seen.json");
+        let quiet_seen = data
+            .join("plugins")
+            .join(QUIET_PLUGIN)
+            .join("data")
+            .join("seen.json");
+        std::fs::write(idle.path().join("main.js"), event_script(&idle_seen)).unwrap();
+        std::fs::write(quiet.path().join("main.js"), event_script(&quiet_seen)).unwrap();
 
-    let mut store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
-    store
-        .set_thread_status(&thread(), ThreadStatus::Active, Timestamp(1))
-        .unwrap();
-    let persisted = store
-        .append_events(&thread(), Timestamp(2), [EventKind::Idle])
-        .unwrap();
-    drop(store);
-    assert!(persisted.iter().any(|event| event.kind == EventKind::Idle));
-    emit_events(cx, persisted);
+        let mut store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
+        store
+            .set_thread_status(&thread(), ThreadStatus::Active, Timestamp(1))
+            .unwrap();
+        let persisted = store
+            .append_events(&thread(), Timestamp(2), [EventKind::Idle])
+            .unwrap();
+        drop(store);
+        assert!(persisted.iter().any(|event| event.kind == EventKind::Idle));
+        emit_events(cx, persisted);
 
-    for _ in 0..2000 {
-        cx.run_until_parked();
-        if idle_seen.is_file() {
-            break;
+        for _ in 0..2000 {
+            cx.run_until_parked();
+            if idle_seen.is_file() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
         }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    let seen: Value = serde_json::from_str(&std::fs::read_to_string(&idle_seen).unwrap()).unwrap();
-    assert_eq!(
-        seen,
-        json!({
-            "kind": "event",
-            "type": "idle",
-            "threadId": THREAD,
-            "projectId": "prj_test",
-            "data": null
-        })
-    );
-    assert!(plugin_loaded(cx, IDLE_PLUGIN));
-    assert!(!plugin_loaded(cx, QUIET_PLUGIN));
-    assert!(!quiet_seen.exists());
+        let seen: Value =
+            serde_json::from_str(&std::fs::read_to_string(&idle_seen).unwrap()).unwrap();
+        assert_eq!(
+            seen,
+            json!({
+                "kind": "event",
+                "type": "idle",
+                "threadId": THREAD,
+                "projectId": "prj_test",
+                "data": null
+            })
+        );
+        assert!(plugin_loaded(cx, IDLE_PLUGIN));
+        assert!(!plugin_loaded(cx, QUIET_PLUGIN));
+        assert!(!quiet_seen.exists());
+    });
 }
 
-#[gpui::test]
-fn a_burst_of_events_reaches_a_plugin_whole(cx: &mut TestAppContext) {
-    const BURST: usize = 300;
-    let plugin = event_plugin("dev.test.burst", &["thread.idle"]);
-    open(cx, &[installed_at(plugin.path())]);
-    let data = cx.read(|cx| Workspace::global(cx).read(cx).data_dir().to_owned());
-    let seen = data
-        .join("plugins")
-        .join("dev.test.burst")
-        .join("data")
-        .join("seen.json");
-    std::fs::write(
-        plugin.path().join("main.js"),
-        format!(
-            r#"
+#[test]
+fn a_burst_of_events_reaches_a_plugin_whole() {
+    TestAppContext::run(|cx| {
+        const BURST: usize = 300;
+        let plugin = event_plugin("dev.test.burst", &["thread.idle"]);
+        open(cx, &[installed_at(plugin.path())]);
+        let data = cx.read(|cx| Workspace::global(cx).read(cx).data_dir().to_owned());
+        let seen = data
+            .join("plugins")
+            .join("dev.test.burst")
+            .join("data")
+            .join("seen.json");
+        std::fs::write(
+            plugin.path().join("main.js"),
+            format!(
+                r#"
 import {{ next, reply }} from "kagan/jobs";
 import {{ writeFile }} from "fs/promises";
 (async () => {{
@@ -343,398 +347,426 @@ import {{ writeFile }} from "fs/promises";
   }}
 }})();
 "#,
-            json!(seen)
-        ),
-    )
-    .unwrap();
-    let persisted = kg_store::Store::open(data.join("kagan.sqlite3"))
-        .unwrap()
-        .append_events(&thread(), Timestamp(2), vec![EventKind::Idle; BURST])
-        .unwrap();
-    emit_events(cx, persisted);
-    job_seen(cx, &seen, "all");
-}
-
-#[gpui::test]
-fn turn_events_reach_a_subscribed_plugin(cx: &mut TestAppContext) {
-    let plugin = event_plugin(
-        "dev.test.turns",
-        &["thread.turn.started", "thread.turn.ended"],
-    );
-    open(cx, &[installed_at(plugin.path())]);
-    let data = cx.read(|cx| Workspace::global(cx).read(cx).data_dir().to_owned());
-    let dir = data.join("plugins").join("dev.test.turns").join("data");
-    let started_path = dir.join("started.json");
-    let ended_path = dir.join("ended.json");
-    std::fs::write(
-        plugin.path().join("main.js"),
-        event_script_for("turn.started", &started_path, &ended_path),
-    )
-    .unwrap();
-    let mut store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
-    let persisted = store
-        .append_events(
-            &thread(),
-            Timestamp(2),
-            [
-                EventKind::TurnStarted,
-                EventKind::TurnEnded {
-                    outcome: TurnOutcome::Completed,
-                    error: None,
-                },
-            ],
+                json!(seen)
+            ),
         )
         .unwrap();
-    drop(store);
-    emit_events(cx, persisted);
-    let started = job_seen(cx, &started_path, "turn.started");
-    assert_eq!(started["data"], Value::Null, "{started}");
-    let ended = job_seen(cx, &ended_path, "turn.ended");
-    assert_eq!(
-        ended["data"],
-        json!({ "outcome": "completed", "error": null }),
-        "{ended}"
-    );
-}
-
-#[gpui::test]
-fn created_and_deleted_events_carry_the_project(cx: &mut TestAppContext) {
-    let plugin = event_plugin("dev.test.life", &["thread.created", "thread.deleted"]);
-    open(cx, &[installed_at(plugin.path())]);
-    let data = cx.read(|cx| Workspace::global(cx).read(cx).data_dir().to_owned());
-    let seen = data
-        .join("plugins")
-        .join("dev.test.life")
-        .join("data")
-        .join("seen.json");
-    std::fs::write(plugin.path().join("main.js"), event_script(&seen)).unwrap();
-
-    let OpResult::Thread(forked) = run(
-        cx,
-        run_op(
-            if cfg!(windows) { "cmd.exe" } else { "/bin/sh" }.into(),
-            None,
-        ),
-    )
-    .unwrap() else {
-        panic!("run")
-    };
-    assert_eq!(
-        job_seen(cx, &seen, "created"),
-        json!({
-            "kind": "event",
-            "type": "created",
-            "threadId": forked.id,
-            "projectId": "prj_test",
-            "data": null
-        })
-    );
-
-    let deleting = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Thread(ThreadOp::Delete {
-                id: forked.id.clone(),
-                approval_thread_id: None,
-            }),
-            cx,
-        )
+        let persisted = kg_store::Store::open(data.join("kagan.sqlite3"))
+            .unwrap()
+            .append_events(&thread(), Timestamp(2), vec![EventKind::Idle; BURST])
+            .unwrap();
+        emit_events(cx, persisted);
+        job_seen(cx, &seen, "all");
     });
-    cx.run_until_parked();
-    answer_standalone(cx, "approve");
-    cx.foreground_executor().block_test(deleting).unwrap();
-    assert_eq!(
-        job_seen(cx, &seen, "deleted"),
-        json!({
-            "kind": "event",
-            "type": "deleted",
-            "threadId": forked.id,
-            "projectId": "prj_test",
-            "data": null
-        })
-    );
 }
 
-#[gpui::test]
-fn removing_a_project_delivers_deleted_events_to_plugins(cx: &mut TestAppContext) {
-    let plugin = event_plugin("dev.test.removal", &["thread.deleted"]);
-    open(cx, &[installed_at(plugin.path())]);
-    let data = cx.read(|cx| Workspace::global(cx).read(cx).data_dir().to_owned());
-    let seen = data
-        .join("plugins")
-        .join("dev.test.removal")
-        .join("data")
-        .join("seen.json");
-    std::fs::write(plugin.path().join("main.js"), event_script(&seen)).unwrap();
-    let removing = cx.update(|cx| {
-        Workspace::dispatch(
-            Op::Project(kg_domain::ProjectOp::Remove {
-                id: ProjectId("prj_test".into()),
-            }),
-            cx,
+#[test]
+fn turn_events_reach_a_subscribed_plugin() {
+    TestAppContext::run(|cx| {
+        let plugin = event_plugin(
+            "dev.test.turns",
+            &["thread.turn.started", "thread.turn.ended"],
+        );
+        open(cx, &[installed_at(plugin.path())]);
+        let data = cx.read(|cx| Workspace::global(cx).read(cx).data_dir().to_owned());
+        let dir = data.join("plugins").join("dev.test.turns").join("data");
+        let started_path = dir.join("started.json");
+        let ended_path = dir.join("ended.json");
+        std::fs::write(
+            plugin.path().join("main.js"),
+            event_script_for("turn.started", &started_path, &ended_path),
         )
+        .unwrap();
+        let mut store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
+        let persisted = store
+            .append_events(
+                &thread(),
+                Timestamp(2),
+                [
+                    EventKind::TurnStarted,
+                    EventKind::TurnEnded {
+                        outcome: TurnOutcome::Completed,
+                        error: None,
+                    },
+                ],
+            )
+            .unwrap();
+        drop(store);
+        emit_events(cx, persisted);
+        let started = job_seen(cx, &started_path, "turn.started");
+        assert_eq!(started["data"], Value::Null, "{started}");
+        let ended = job_seen(cx, &ended_path, "turn.ended");
+        assert_eq!(
+            ended["data"],
+            json!({ "outcome": "completed", "error": null }),
+            "{ended}"
+        );
     });
-    cx.run_until_parked();
-    answer_standalone(cx, "approve");
-    cx.foreground_executor().block_test(removing).unwrap();
-    assert_eq!(
-        job_seen(cx, &seen, "deleted"),
-        json!({
-            "kind": "event", "type": "deleted", "threadId": THREAD,
-            "projectId": "prj_test", "data": null
-        })
-    );
 }
 
-#[gpui::test]
-fn a_plugin_without_powers_says_what_it_cannot_do(cx: &mut TestAppContext) {
-    let plugin = tempfile::tempdir().unwrap();
-    let mut value = sample_manifest();
-    value["powers"] = json!({});
-    value["settings"] = json!({});
-    value["tools"] = json!([]);
-    value.as_object_mut().unwrap().remove("instructions");
-    write_plugin(plugin.path(), &value);
-    open(cx, &[]);
-    let install_task = plugin_op(cx, install(plugin.path().display().to_string(), None, None));
-    let approval = standalone_approval(cx);
-    let detail = approval.detail.expect("the card's parts");
-    assert!(
-        detail.powers.is_empty(),
-        "no extra powers: {:?}",
-        detail.powers
-    );
-    answer_standalone(cx, "decline");
-    assert!(cx.foreground_executor().block_test(install_task).is_err());
+#[test]
+fn created_and_deleted_events_carry_the_project() {
+    TestAppContext::run(|cx| {
+        let plugin = event_plugin("dev.test.life", &["thread.created", "thread.deleted"]);
+        open(cx, &[installed_at(plugin.path())]);
+        let data = cx.read(|cx| Workspace::global(cx).read(cx).data_dir().to_owned());
+        let seen = data
+            .join("plugins")
+            .join("dev.test.life")
+            .join("data")
+            .join("seen.json");
+        std::fs::write(plugin.path().join("main.js"), event_script(&seen)).unwrap();
+
+        let OpResult::Thread(forked) = run(
+            cx,
+            run_op(
+                if cfg!(windows) { "cmd.exe" } else { "/bin/sh" }.into(),
+                None,
+            ),
+        )
+        .unwrap() else {
+            panic!("run")
+        };
+        assert_eq!(
+            job_seen(cx, &seen, "created"),
+            json!({
+                "kind": "event",
+                "type": "created",
+                "threadId": forked.id,
+                "projectId": "prj_test",
+                "data": null
+            })
+        );
+
+        let deleting = cx.update(|cx| {
+            Workspace::dispatch(
+                Op::Thread(ThreadOp::Delete {
+                    id: forked.id.clone(),
+                    approval_thread_id: None,
+                }),
+                cx,
+            )
+        });
+        cx.run_until_parked();
+        answer_standalone(cx, "approve");
+        cx.foreground_executor().block_test(deleting).unwrap();
+        assert_eq!(
+            job_seen(cx, &seen, "deleted"),
+            json!({
+                "kind": "event",
+                "type": "deleted",
+                "threadId": forked.id,
+                "projectId": "prj_test",
+                "data": null
+            })
+        );
+    });
 }
 
-#[gpui::test]
-fn process_run_refuses_an_env_name_outside_the_grant(cx: &mut TestAppContext) {
-    cx.executor().allow_parking();
-    let (_plugin, _grant) = forwarding(
-        cx,
-        json!({"run": [{"program": "sh", "allowEnv": ["ELECTRON_OZONE_PLATFORM_HINT"]}]}),
-    );
-    // No shell starts: the grant check fails first, so this holds on every platform.
-    let refused = forward(
-        cx,
-        "process",
-        "run",
-        &json!(["sh", [], {"env": {"UNGRANTED": "1"}}]),
-    )
-    .unwrap_err();
-    assert!(refused.contains("not granted"), "{refused}");
+#[test]
+fn removing_a_project_delivers_deleted_events_to_plugins() {
+    TestAppContext::run(|cx| {
+        let plugin = event_plugin("dev.test.removal", &["thread.deleted"]);
+        open(cx, &[installed_at(plugin.path())]);
+        let data = cx.read(|cx| Workspace::global(cx).read(cx).data_dir().to_owned());
+        let seen = data
+            .join("plugins")
+            .join("dev.test.removal")
+            .join("data")
+            .join("seen.json");
+        std::fs::write(plugin.path().join("main.js"), event_script(&seen)).unwrap();
+        let removing = cx.update(|cx| {
+            Workspace::dispatch(
+                Op::Project(kg_domain::ProjectOp::Remove {
+                    id: ProjectId("prj_test".into()),
+                }),
+                cx,
+            )
+        });
+        cx.run_until_parked();
+        answer_standalone(cx, "approve");
+        cx.foreground_executor().block_test(removing).unwrap();
+        assert_eq!(
+            job_seen(cx, &seen, "deleted"),
+            json!({
+                "kind": "event", "type": "deleted", "threadId": THREAD,
+                "projectId": "prj_test", "data": null
+            })
+        );
+    });
+}
+
+#[test]
+fn a_plugin_without_powers_says_what_it_cannot_do() {
+    TestAppContext::run(|cx| {
+        let plugin = tempfile::tempdir().unwrap();
+        let mut value = sample_manifest();
+        value["powers"] = json!({});
+        value["settings"] = json!({});
+        value["tools"] = json!([]);
+        value.as_object_mut().unwrap().remove("instructions");
+        write_plugin(plugin.path(), &value);
+        open(cx, &[]);
+        let install_task = plugin_op(cx, install(plugin.path().display().to_string(), None, None));
+        let approval = standalone_approval(cx);
+        let detail = approval.detail.expect("the card's parts");
+        assert!(
+            detail.powers.is_empty(),
+            "no extra powers: {:?}",
+            detail.powers
+        );
+        answer_standalone(cx, "decline");
+        assert!(cx.foreground_executor().block_test(install_task).is_err());
+    });
+}
+
+#[test]
+fn process_run_refuses_an_env_name_outside_the_grant() {
+    TestAppContext::run(|cx| {
+        cx.executor().allow_parking();
+        let (_plugin, _grant) = forwarding(
+            cx,
+            json!({"run": [{"program": "sh", "allowEnv": ["ELECTRON_OZONE_PLATFORM_HINT"]}]}),
+        );
+        // No shell starts: the grant check fails first, so this holds on every platform.
+        let refused = forward(
+            cx,
+            "process",
+            "run",
+            &json!(["sh", [], {"env": {"UNGRANTED": "1"}}]),
+        )
+        .unwrap_err();
+        assert!(refused.contains("not granted"), "{refused}");
+    });
 }
 
 #[cfg(unix)]
-#[gpui::test]
-fn process_run_passes_only_allowlisted_env_into_the_child(cx: &mut TestAppContext) {
-    cx.executor().allow_parking();
-    let (_plugin, _grant) = forwarding(
-        cx,
-        json!({"run": [{"program": "sh", "allowEnv": ["ELECTRON_OZONE_PLATFORM_HINT"]}]}),
-    );
-    let output = forward(
-        cx,
-        "process",
-        "run",
-        &json!([
-            "sh",
-            ["-c", "printf '%s|%s' \"$ELECTRON_OZONE_PLATFORM_HINT\" \"${KG_SOCKET:-absent}\""],
-            {"env": {"ELECTRON_OZONE_PLATFORM_HINT": "x11"}}
-        ]),
-    )
-    .unwrap();
-    assert_eq!(output["exitCode"], 0);
-    assert_eq!(output["stdout"], "x11|absent", "{output}");
+#[test]
+fn process_run_passes_only_allowlisted_env_into_the_child() {
+    TestAppContext::run(|cx| {
+        cx.executor().allow_parking();
+        let (_plugin, _grant) = forwarding(
+            cx,
+            json!({"run": [{"program": "sh", "allowEnv": ["ELECTRON_OZONE_PLATFORM_HINT"]}]}),
+        );
+        let output = forward(
+            cx,
+            "process",
+            "run",
+            &json!([
+                "sh",
+                ["-c", "printf '%s|%s' \"$ELECTRON_OZONE_PLATFORM_HINT\" \"${KG_SOCKET:-absent}\""],
+                {"env": {"ELECTRON_OZONE_PLATFORM_HINT": "x11"}}
+            ]),
+        )
+        .unwrap();
+        assert_eq!(output["exitCode"], 0);
+        assert_eq!(output["stdout"], "x11|absent", "{output}");
+    });
 }
 
 #[cfg(unix)]
-#[gpui::test]
-fn process_run_starts_a_data_program_in_the_data_folder(cx: &mut TestAppContext) {
-    use std::os::unix::fs::PermissionsExt as _;
+#[test]
+fn process_run_starts_a_data_program_in_the_data_folder() {
+    TestAppContext::run(|cx| {
+        use std::os::unix::fs::PermissionsExt as _;
 
-    cx.executor().allow_parking();
-    let (_plugin, _grant) = forwarding(
-        cx,
-        json!({"run": [
-            {"program": "tool.sh", "from": "data"},
-            {"program": "plain.sh", "from": "data"},
-            {"program": "link/tool.sh", "from": "data"},
-        ]}),
-    );
-    let data = cx.read(|cx| Workspace::global(cx).read(cx).data_dir().to_owned());
-    let dir = data.join("plugins").join(ID).join("data");
-    std::fs::create_dir_all(&dir).unwrap();
-    let script = "#!/bin/sh\nprintf 'here:%s' \"$(pwd)\"\n";
-    std::fs::write(dir.join("tool.sh"), script).unwrap();
-    std::fs::write(dir.join("plain.sh"), script).unwrap();
-    std::fs::set_permissions(dir.join("tool.sh"), std::fs::Permissions::from_mode(0o755)).unwrap();
-    let output = forward(
-        cx,
-        "process",
-        "run",
-        &json!(["tool.sh", [], {"cwd": dir.display().to_string()}]),
-    )
-    .unwrap();
-    let Some(printed) = output["stdout"]
-        .as_str()
-        .and_then(|stdout| stdout.strip_prefix("here:"))
-    else {
-        panic!("a data program runs in the data folder: {output}");
-    };
-    assert_eq!(
-        dunce::canonicalize(std::path::Path::new(printed)).unwrap(),
-        dunce::canonicalize(&dir).unwrap()
-    );
-    let refused = forward(cx, "process", "run", &json!(["plain.sh", []])).unwrap_err();
-    assert!(refused.contains("is not executable"), "{refused}");
-    let outside = tempfile::tempdir().unwrap();
-    std::fs::write(outside.path().join("tool.sh"), script).unwrap();
-    std::os::unix::fs::symlink(outside.path(), dir.join("link")).unwrap();
-    let refused = forward(cx, "process", "run", &json!(["link/tool.sh", []])).unwrap_err();
-    assert!(
-        refused.contains("inside the plugin's data folder"),
-        "{refused}"
-    );
+        cx.executor().allow_parking();
+        let (_plugin, _grant) = forwarding(
+            cx,
+            json!({"run": [
+                {"program": "tool.sh", "from": "data"},
+                {"program": "plain.sh", "from": "data"},
+                {"program": "link/tool.sh", "from": "data"},
+            ]}),
+        );
+        let data = cx.read(|cx| Workspace::global(cx).read(cx).data_dir().to_owned());
+        let dir = data.join("plugins").join(ID).join("data");
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = "#!/bin/sh\nprintf 'here:%s' \"$(pwd)\"\n";
+        std::fs::write(dir.join("tool.sh"), script).unwrap();
+        std::fs::write(dir.join("plain.sh"), script).unwrap();
+        std::fs::set_permissions(dir.join("tool.sh"), std::fs::Permissions::from_mode(0o755))
+            .unwrap();
+        let output = forward(
+            cx,
+            "process",
+            "run",
+            &json!(["tool.sh", [], {"cwd": dir.display().to_string()}]),
+        )
+        .unwrap();
+        let Some(printed) = output["stdout"]
+            .as_str()
+            .and_then(|stdout| stdout.strip_prefix("here:"))
+        else {
+            panic!("a data program runs in the data folder: {output}");
+        };
+        assert_eq!(
+            dunce::canonicalize(std::path::Path::new(printed)).unwrap(),
+            dunce::canonicalize(&dir).unwrap()
+        );
+        let refused = forward(cx, "process", "run", &json!(["plain.sh", []])).unwrap_err();
+        assert!(refused.contains("is not executable"), "{refused}");
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(outside.path().join("tool.sh"), script).unwrap();
+        std::os::unix::fs::symlink(outside.path(), dir.join("link")).unwrap();
+        let refused = forward(cx, "process", "run", &json!(["link/tool.sh", []])).unwrap_err();
+        assert!(
+            refused.contains("inside the plugin's data folder"),
+            "{refused}"
+        );
+    });
 }
 
 // Without the power the host never registers the module, so the script's import fails the
 // load instead of reaching the network.
-#[gpui::test]
-fn downloads_stays_unregistered_without_the_power(cx: &mut TestAppContext) {
-    cx.executor().allow_parking();
-    let (_plugin, _grant) = downloads_forwarding(cx, json!({}));
-    let error = answered(
-        cx,
-        forwarded(
-            "downloads",
-            "download",
-            &json!(["https://api.github.com/tool.tgz", "tool.tgz", {"sha256": "a".repeat(64)}]),
-        ),
-    )
-    .unwrap_err();
-    assert!(error.to_string().contains("downloads"), "{error}");
+#[test]
+fn downloads_stays_unregistered_without_the_power() {
+    TestAppContext::run(|cx| {
+        cx.executor().allow_parking();
+        let (_plugin, _grant) = downloads_forwarding(cx, json!({}));
+        let error = answered(
+            cx,
+            forwarded(
+                "downloads",
+                "download",
+                &json!(["https://api.github.com/tool.tgz", "tool.tgz", {"sha256": "a".repeat(64)}]),
+            ),
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("downloads"), "{error}");
+    });
 }
 
-#[gpui::test]
-fn downloads_rejects_a_bad_digest_before_the_network(cx: &mut TestAppContext) {
-    cx.executor().allow_parking();
-    let (_plugin, _grant) = downloads_forwarding(
-        cx,
-        json!({"downloads": [{"host": "api.github.com", "maxBytes": 1024}]}),
-    );
-    let refused = forward(
-        cx,
-        "downloads",
-        "download",
-        &json!(["https://api.github.com/tool.tgz", "tool.tgz", {"sha256": "not-hex"}]),
-    )
-    .unwrap_err();
-    assert!(refused.contains("64 hex"), "{refused}");
-}
-
-#[gpui::test]
-fn downloads_rejects_a_dest_outside_the_data_folder(cx: &mut TestAppContext) {
-    cx.executor().allow_parking();
-    let (_plugin, _grant) = downloads_forwarding(
-        cx,
-        json!({"downloads": [{"host": "api.github.com", "maxBytes": 1024}]}),
-    );
-    let sha = "a".repeat(64);
-    for dest in ["..", "../x", "/abs", "a\\b", "a\0b"] {
+#[test]
+fn downloads_rejects_a_bad_digest_before_the_network() {
+    TestAppContext::run(|cx| {
+        cx.executor().allow_parking();
+        let (_plugin, _grant) = downloads_forwarding(
+            cx,
+            json!({"downloads": [{"host": "api.github.com", "maxBytes": 1024}]}),
+        );
         let refused = forward(
             cx,
             "downloads",
             "download",
-            &json!(["https://api.github.com/tool.tgz", dest, {"sha256": sha}]),
+            &json!(["https://api.github.com/tool.tgz", "tool.tgz", {"sha256": "not-hex"}]),
         )
         .unwrap_err();
-        assert!(refused.contains("relative path"), "{dest:?}: {refused}");
-    }
+        assert!(refused.contains("64 hex"), "{refused}");
+    });
 }
 
-#[gpui::test]
-fn unloading_a_plugin_cancels_its_downloads(cx: &mut TestAppContext) {
-    cx.executor().allow_parking();
-    let (_plugin, _grant) = downloads_forwarding(
-        cx,
-        json!({"downloads": [{"host": "api.github.com", "maxBytes": 1024}]}),
-    );
-    // A refused call still loads the plugin, so its cancel flag is readable.
-    let _ = forward(
-        cx,
-        "downloads",
-        "download",
-        &json!(["https://api.github.com/tool.tgz", "tool.tgz", {"sha256": "not-hex"}]),
-    )
-    .unwrap_err();
-    let cancel = loaded_plugin(cx, |loaded| loaded.downloads.shared())
-        .expect("the download test plugin is loaded");
-    assert!(!cancel.cancel().load(Ordering::SeqCst));
-    run(cx, Op::Plugin(plugin_disable(ID))).unwrap();
-    assert!(cancel.cancel().load(Ordering::SeqCst));
+#[test]
+fn downloads_rejects_a_dest_outside_the_data_folder() {
+    TestAppContext::run(|cx| {
+        cx.executor().allow_parking();
+        let (_plugin, _grant) = downloads_forwarding(
+            cx,
+            json!({"downloads": [{"host": "api.github.com", "maxBytes": 1024}]}),
+        );
+        let sha = "a".repeat(64);
+        for dest in ["..", "../x", "/abs", "a\\b", "a\0b"] {
+            let refused = forward(
+                cx,
+                "downloads",
+                "download",
+                &json!(["https://api.github.com/tool.tgz", dest, {"sha256": sha}]),
+            )
+            .unwrap_err();
+            assert!(refused.contains("relative path"), "{dest:?}: {refused}");
+        }
+    });
+}
+
+#[test]
+fn unloading_a_plugin_cancels_its_downloads() {
+    TestAppContext::run(|cx| {
+        cx.executor().allow_parking();
+        let (_plugin, _grant) = downloads_forwarding(
+            cx,
+            json!({"downloads": [{"host": "api.github.com", "maxBytes": 1024}]}),
+        );
+        // A refused call still loads the plugin, so its cancel flag is readable.
+        let _ = forward(
+            cx,
+            "downloads",
+            "download",
+            &json!(["https://api.github.com/tool.tgz", "tool.tgz", {"sha256": "not-hex"}]),
+        )
+        .unwrap_err();
+        let cancel = loaded_plugin(cx, |loaded| loaded.downloads.shared())
+            .expect("the download test plugin is loaded");
+        assert!(!cancel.cancel().load(Ordering::SeqCst));
+        run(cx, Op::Plugin(plugin_disable(ID))).unwrap();
+        assert!(cancel.cancel().load(Ordering::SeqCst));
+    });
 }
 
 // The manifest never grants a denied variable, but a tampered in-memory grant must still lose
 // to the runtime denylist.
-#[gpui::test]
-fn process_run_refuses_a_denied_env_even_when_the_grant_names_it(cx: &mut TestAppContext) {
-    cx.executor().allow_parking();
-    let (_plugin, _grant) = forwarding(
-        cx,
-        json!({"run": [{"program": "sh", "allowEnv": ["ELECTRON_OZONE_PLATFORM_HINT"]}]}),
-    );
-    cx.update(|cx| {
-        let host = cx.global::<PluginHostGlobal>().0.clone();
-        host.update(cx, |host, _| {
-            host.active
-                .get_mut(&PluginId(ID.into()))
-                .expect("active")
-                .grant
-                .powers
-                .run[0]
-                .allow_env
-                .insert("LD_PRELOAD".into());
+#[test]
+fn process_run_refuses_a_denied_env_even_when_the_grant_names_it() {
+    TestAppContext::run(|cx| {
+        cx.executor().allow_parking();
+        let (_plugin, _grant) = forwarding(
+            cx,
+            json!({"run": [{"program": "sh", "allowEnv": ["ELECTRON_OZONE_PLATFORM_HINT"]}]}),
+        );
+        cx.update(|cx| {
+            let host = cx.global::<PluginHostGlobal>().0.clone();
+            host.update(cx, |host, _| {
+                host.active
+                    .get_mut(&PluginId(ID.into()))
+                    .expect("active")
+                    .grant
+                    .powers
+                    .run[0]
+                    .allow_env
+                    .insert("LD_PRELOAD".into());
+            });
         });
+        // No shell starts: the denylist check fails first, so this holds on every platform.
+        let refused = forward(
+            cx,
+            "process",
+            "run",
+            &json!(["sh", [], {"env": {"LD_PRELOAD": "/tmp/x.so"}}]),
+        )
+        .unwrap_err();
+        assert!(refused.contains("cannot be set"), "{refused}");
     });
-    // No shell starts: the denylist check fails first, so this holds on every platform.
-    let refused = forward(
-        cx,
-        "process",
-        "run",
-        &json!(["sh", [], {"env": {"LD_PRELOAD": "/tmp/x.so"}}]),
-    )
-    .unwrap_err();
-    assert!(refused.contains("cannot be set"), "{refused}");
 }
 
 #[cfg(unix)]
-#[gpui::test]
-fn plugin_folders_are_private_and_existing_ones_are_tightened(cx: &mut TestAppContext) {
-    use std::os::unix::fs::PermissionsExt as _;
+#[test]
+fn plugin_folders_are_private_and_existing_ones_are_tightened() {
+    TestAppContext::run(|cx| {
+        use std::os::unix::fs::PermissionsExt as _;
 
-    use super::{call, open_kept, plugin_dir};
+        use super::{call, open_kept, plugin_dir};
 
-    let plugin = plugin_dir();
-    let data = tempfile::tempdir().unwrap();
-    let path = data.path().to_path_buf();
-    let plugins = path.join("plugins");
-    let id_dir = plugins.join(ID);
-    let plugin_data = id_dir.join("data");
-    std::fs::create_dir_all(&plugin_data).unwrap();
-    for folder in [&plugins, &id_dir, &plugin_data] {
-        std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
-    open_kept(cx, &path, data, &[installed_at(plugin.path())]);
-    call(cx, "echo", json!({ "text": "hi" })).unwrap();
-    for folder in [&plugins, &id_dir, &plugin_data] {
-        let mode = std::fs::symlink_metadata(folder)
-            .unwrap()
-            .permissions()
-            .mode()
-            & 0o777;
-        assert_eq!(mode, 0o700, "{} is {mode:o}", folder.display());
-    }
+        let plugin = plugin_dir();
+        let data = tempfile::tempdir().unwrap();
+        let path = data.path().to_path_buf();
+        let plugins = path.join("plugins");
+        let id_dir = plugins.join(ID);
+        let plugin_data = id_dir.join("data");
+        std::fs::create_dir_all(&plugin_data).unwrap();
+        for folder in [&plugins, &id_dir, &plugin_data] {
+            std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        open_kept(cx, &path, data, &[installed_at(plugin.path())]);
+        call(cx, "echo", json!({ "text": "hi" })).unwrap();
+        for folder in [&plugins, &id_dir, &plugin_data] {
+            let mode = std::fs::symlink_metadata(folder)
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, 0o700, "{} is {mode:o}", folder.display());
+        }
+    });
 }
 
 const ORDER_EVENTS: &str = r#"

@@ -129,6 +129,8 @@ jobs:
           tool: ast-grep@${{ steps.ast-grep-checks.outputs.version }}
       - name: Test env reads
         run: python3 -I scripts/check.py test-env
+      - name: Check script selftest
+        run: python3 -I scripts/check.py --selftest
       - name: View colors
         env:
           BASE_REF: ${{ github.base_ref }}
@@ -245,6 +247,8 @@ jobs:
         run: ast-grep test -c .config/sgconfig.yml --skip-snapshot-tests
       - name: AST rules
         run: python3 -I scripts/check.py ast-rules
+      - name: Nextest filters
+        run: python3 -I scripts/check.py nextest
       - name: Reachability
         run: python3 -I scripts/check.py reachability
       - name: Test env reads

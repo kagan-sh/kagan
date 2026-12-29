@@ -75,7 +75,8 @@ pub(crate) fn modules(
     let status = values.status.clone();
     let generation = values.generation;
     let secrets = values.secrets.clone();
-    let filesystem = crate::fs::module(bound.map(|bound| bound.files));
+    let protected = bound.map_or_default(|bound| crate::fs::protected_paths(bound.grant));
+    let filesystem = crate::fs::module(bound.map(|bound| bound.files), &protected);
     vec![
         (Gate::Always, jobs.module()),
         (Gate::Always, crate::page::module(id)),

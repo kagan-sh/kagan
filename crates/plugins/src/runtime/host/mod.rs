@@ -30,9 +30,6 @@ mod views;
 
 #[cfg(test)]
 pub(crate) struct PluginHostGlobal(pub(crate) PluginHostHandle);
-#[cfg(test)]
-impl gpui::Global for PluginHostGlobal {}
-
 pub(crate) use activation::{activate, start};
 pub use boot::{init, init_safe_mode};
 #[cfg(test)]

@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use gpui::TestAppContext;
+use super::TestContext as TestAppContext;
 use kg_domain::{ConfigOp, Op, OpResult, PluginId, PluginOp};
 use serde_json::{Value, json};
 
@@ -112,92 +112,96 @@ fn assert_config_refused(cx: &mut TestAppContext, key: &str, value: serde_json::
     );
 }
 
-#[gpui::test]
-fn config_set_accepts_unconstrained_strings_and_numbers(cx: &mut TestAppContext) {
-    let dir = plugin(&json!({
-        "notes": {
-            "type": "string",
-            "title": "Notes",
-            "multiline": true
-        },
-        "retries": {
-            "type": "number",
-            "title": "Retries"
-        }
-    }));
-    open(cx, &[installed(dir.path())]);
+#[test]
+fn config_set_accepts_unconstrained_strings_and_numbers() {
+    TestAppContext::run(|cx| {
+        let dir = plugin(&json!({
+            "notes": {
+                "type": "string",
+                "title": "Notes",
+                "multiline": true
+            },
+            "retries": {
+                "type": "number",
+                "title": "Retries"
+            }
+        }));
+        open(cx, &[installed(dir.path())]);
 
-    for (key, value) in [
-        ("notes", json!("one\ntwo")),
-        ("notes", json!("far too many characters")),
-        ("retries", json!(9)),
-        ("retries", json!(2.5)),
-    ] {
-        run(
-            cx,
-            config(ConfigOp::Set {
-                key: key.into(),
-                value: Some(value.clone()),
-            }),
-        )
-        .unwrap();
-        assert_eq!(
-            run(cx, config(ConfigOp::Get { key: key.into() })).unwrap(),
-            OpResult::Setting(value)
-        );
-    }
-    for (key, value) in [("notes", json!(3)), ("retries", json!("three"))] {
-        assert_config_refused(cx, key, value);
-    }
+        for (key, value) in [
+            ("notes", json!("one\ntwo")),
+            ("notes", json!("far too many characters")),
+            ("retries", json!(9)),
+            ("retries", json!(2.5)),
+        ] {
+            run(
+                cx,
+                config(ConfigOp::Set {
+                    key: key.into(),
+                    value: Some(value.clone()),
+                }),
+            )
+            .unwrap();
+            assert_eq!(
+                run(cx, config(ConfigOp::Get { key: key.into() })).unwrap(),
+                OpResult::Setting(value)
+            );
+        }
+        for (key, value) in [("notes", json!(3)), ("retries", json!("three"))] {
+            assert_config_refused(cx, key, value);
+        }
+    });
 }
 
-#[gpui::test]
-fn config_set_checks_select_project_and_secret_settings(cx: &mut TestAppContext) {
-    let dir = plugin(&json!({
-        "mode": { "type": "select", "title": "Mode", "options": ["fast", "slow"] },
-        "board": { "type": "project", "title": "Board" },
-        "token": { "type": "secret", "title": "Token" },
-        "name": { "type": "string", "title": "Name" }
-    }));
-    open(cx, &[installed(dir.path())]);
+#[test]
+fn config_set_checks_select_project_and_secret_settings() {
+    TestAppContext::run(|cx| {
+        let dir = plugin(&json!({
+            "mode": { "type": "select", "title": "Mode", "options": ["fast", "slow"] },
+            "board": { "type": "project", "title": "Board" },
+            "token": { "type": "secret", "title": "Token" },
+            "name": { "type": "string", "title": "Name" }
+        }));
+        open(cx, &[installed(dir.path())]);
 
-    for (key, value) in [
-        ("mode", json!("fast")),
-        ("board", json!("prj_test")),
-        ("name", json!("kagan")),
-        ("token", json!("s3cret")),
-    ] {
-        run(
-            cx,
-            config(ConfigOp::Set {
-                key: key.into(),
-                value: Some(value),
-            }),
-        )
-        .unwrap();
-    }
-    assert_eq!(
-        run(cx, config(ConfigOp::Get { key: "mode".into() })).unwrap(),
-        OpResult::Setting(json!("fast"))
-    );
-    assert_eq!(
-        run(
-            cx,
-            config(ConfigOp::Get {
-                key: "board".into()
-            })
-        )
-        .unwrap(),
-        OpResult::Setting(json!("prj_test"))
-    );
+        for (key, value) in [
+            ("mode", json!("fast")),
+            ("board", json!("prj_test")),
+            ("name", json!("kagan")),
+            ("token", json!("s3cret")),
+        ] {
+            run(
+                cx,
+                config(ConfigOp::Set {
+                    key: key.into(),
+                    value: Some(value),
+                }),
+            )
+            .unwrap();
+        }
+        assert_eq!(
+            run(cx, config(ConfigOp::Get { key: "mode".into() })).unwrap(),
+            OpResult::Setting(json!("fast"))
+        );
+        assert_eq!(
+            run(
+                cx,
+                config(ConfigOp::Get {
+                    key: "board".into()
+                })
+            )
+            .unwrap(),
+            OpResult::Setting(json!("prj_test"))
+        );
 
-    for (key, value) in [
-        ("mode", json!("other")),
-        ("board", json!("")),
-        ("board", json!("a\nb")),
-        ("name", json!(3)),
-        ("token", json!("")),
-    ] {
-        assert_config_refused(cx, key, value);
-    }
+        for (key, value) in [
+            ("mode", json!("other")),
+            ("board", json!("")),
+            ("board", json!("a\nb")),
+            ("name", json!(3)),
+            ("token", json!("")),
+        ] {
+            assert_config_refused(cx, key, value);
+        }
+    });
 }

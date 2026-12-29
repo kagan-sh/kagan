@@ -851,8 +851,6 @@ def cmd_test_env(root, out, err):
         "KG_TEST_DEFAULTS": "a test starts itself again as a child with this set",
         "KG_TEST_ID_HINT": "a test starts itself again as a child with this set",
         "KG_FAKE_PI_DIR": "a test starts itself again as a fake Pi agent with this set",
-        "KAGAN_FETCH_CASE": "a test starts itself again as a child with this set",
-        "KAGAN_FETCH_SOURCE": "a test starts itself again as a child with this set",
         "KAGAN_LOCALE_TEST": "a test starts itself again as a child with this set",
         "KAGAN_PROXY_ENV_TEST": "a test starts itself again as a child with this set",
         "KAGAN_STALE_ENV_TEST": "a test starts itself again as a child with this set",
@@ -865,6 +863,10 @@ def cmd_test_env(root, out, err):
         "KG_UPDATE_KEYS": "the developer's switch that rewrites book/src/keys.md",
     }
     dynamic_reviewed = {
+        ("crates/core/src/host/program_test.rs", "std::env::var_os(super::home_variable())"): (
+            1,
+            "the test compares the home variable with the same helper the product reads",
+        ),
         ("crates/kg/src/tests/socket.rs", "std::env::var_os(key)"): (
             2,
             "set_env and unset_env save the variable they set or remove",
@@ -910,6 +912,7 @@ def cmd_test_env(root, out, err):
     reads = 0
     dynamic_seen = {}
     source_cache = {}
+    ast_lines = Counter()
     for raw in p.stdout.splitlines():
         if not raw.strip():
             continue
@@ -931,6 +934,7 @@ def cmd_test_env(root, out, err):
                 source_cache[rel] = ""
         if line_is_test(rel, line, source_cache):
             reads += 1
+            ast_lines[(rel, line)] += 1
             text = hit.get("text", "")
             arg = extract_call_argument(text)
             literals = string_literals(arg)
@@ -962,6 +966,76 @@ def cmd_test_env(root, out, err):
                 errors.append(
                     f"test-env-check: {rel}:{line}: a test reads an env var through a "
                     f"dynamic expression ({normalized}); use a literal or review the dynamic site"
+                )
+    call_pattern = re.compile(
+        r"(?<![\w.])(?:[A-Za-z_]\w*::)*(?:var|var_os)\s*\("
+    )
+    for path in sorted((Path(root) / "crates").glob("**/*.rs")):
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        if "var" not in text:
+            continue
+        rel = path.relative_to(root).as_posix()
+        if path_is_test(rel):
+            test_ranges = None
+        else:
+            test_ranges = test_line_ranges(text)
+            if not test_ranges:
+                continue
+        masked = mask_rust(text)
+        line_hits = Counter()
+        for match in call_pattern.finditer(masked):
+            line = masked.count("\n", 0, match.start()) + 1
+            if test_ranges is not None and not any(
+                start <= line <= end for start, end in test_ranges
+            ):
+                continue
+            line_hits[(rel, line)] += 1
+            if line_hits[(rel, line)] <= ast_lines.get((rel, line), 0):
+                continue
+            open_at = match.end() - 1
+            depth = 0
+            at = open_at
+            while at < len(masked):
+                if masked[at] == "(":
+                    depth += 1
+                elif masked[at] == ")":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                at += 1
+            call = text[match.start() : at + 1]
+            arg = extract_call_argument(call)
+            literals = string_literals(arg)
+            names = sorted(
+                {
+                    found.group(0)
+                    for lit in literals
+                    for found in re.finditer(
+                        r"(?<![A-Za-z0-9_])(?:KG|KAGAN)_[A-Z0-9_]*", lit
+                    )
+                }
+            )
+            if names:
+                for name in names:
+                    if name not in reviewed:
+                        errors.append(
+                            f"test-env-check: {rel}:{line}: a test reads {name}, "
+                            "which it did not set. Set it in the test, or review it and add it to REVIEWED."
+                        )
+                continue
+            if single_string_literal(arg) is not None:
+                continue
+            normalized = " ".join(call.split())
+            key = (rel, normalized)
+            dynamic_seen[key] = dynamic_seen.get(key, 0) + 1
+            allowed, reason = dynamic_reviewed.get(key, (0, ""))
+            if dynamic_seen[key] > allowed:
+                errors.append(
+                    f"test-env-check: {rel}:{line}: a test reads an env var through a "
+                    f"macro or an expression the AST rule misses ({normalized}); review the site"
                 )
     if errors:
         for line in errors:
@@ -1007,7 +1081,7 @@ def pub_use_names(statement):
 
 def cmd_reachability(root, out, err):
     root = Path(root)
-    targets = ("core", "protocol", "plugins", "ui")
+    targets = ("client", "core", "protocol", "plugins", "ui", "ui-shared")
     all_files = {}
     active_kg = set()
     for path in sorted((root / "crates").glob("*/src/**/*.rs")):
@@ -1118,6 +1192,16 @@ def cmd_reachability(root, out, err):
         if (path, name) in seen:
             continue
         seen.add((path, name))
+        if kind == "mod":
+            directory = path.rsplit("/", 1)[0]
+            if any(
+                candidate in active
+                for candidate in (
+                    f"{directory}/{name}.rs",
+                    f"{directory}/{name}/mod.rs",
+                )
+            ):
+                continue
         if active_tokens[name] <= active_decls.get(name, 0):
             failures.append(
                 f"reachability: {path}: pub {kind} {name} has no non-test caller reachable from crates/kg/src/main.rs"
@@ -1579,7 +1663,7 @@ def cmd_crate_boundaries(root, out, err):
         "kg-domain": set(),
         "kg-process": set(),
         "kg-terminal": {"kg-domain", "kg-process"},
-        "kg-webview": {"kg-kit"},
+        "kg-webview": set(),
         "kg-kit": set(),
         "kg-test-macro": set(),
     }
@@ -1993,26 +2077,32 @@ def cmd_view_colors(root, out, err, arg_root=".", write_baseline=False, base=Non
     baseline_path = root / ".config" / "design-baseline.txt"
     errors = []
     counts = {}
-    ui = scan_root / "crates" / "ui" / "src"
-    for path in view_product_rs(ui):
-        rel = path.relative_to(scan_root).as_posix()
-        if rel.startswith(("crates/ui/src/design/", "crates/ui/src/theme/")):
-            continue
-        text = path.read_text(encoding="utf-8")
-        for i, line in enumerate(text.splitlines(), 1):
-            if HEX.search(line) or CTOR.search(line) or INT.search(line):
-                errors.append(
-                    f"view-colors: {rel}:{i}: color literal in a view. "
-                    "Colors come from the Workbench theme tokens (docs/look.md), "
-                    "never literals in views.\n"
-                    f"    {line.strip()}"
+    for crate in ("ui", "ui-shared"):
+        ui = scan_root / "crates" / crate / "src"
+        for path in view_product_rs(ui):
+            rel = path.relative_to(scan_root).as_posix()
+            if rel.startswith(
+                (
+                    f"crates/{crate}/src/design/",
+                    f"crates/{crate}/src/theme/",
                 )
-        body = strip_test_modules(text)
-        file_counts = {rule: len(pattern.findall(body)) for rule, pattern in VIEW_RULES.items()}
-        file_counts["opacity"] = opacity_hits(body)
-        for rule, count in file_counts.items():
-            if count:
-                counts[(rel, rule)] = count
+            ):
+                continue
+            text = path.read_text(encoding="utf-8")
+            for i, line in enumerate(text.splitlines(), 1):
+                if HEX.search(line) or CTOR.search(line) or INT.search(line):
+                    errors.append(
+                        f"view-colors: {rel}:{i}: color literal in a view. "
+                        "Colors come from the Workbench theme tokens (docs/look.md), "
+                        "never literals in views.\n"
+                        f"    {line.strip()}"
+                    )
+            body = strip_test_modules(text)
+            file_counts = {rule: len(pattern.findall(body)) for rule, pattern in VIEW_RULES.items()}
+            file_counts["opacity"] = opacity_hits(body)
+            for rule, count in file_counts.items():
+                if count:
+                    counts[(rel, rule)] = count
     if write_baseline:
         baseline_path.parent.mkdir(parents=True, exist_ok=True)
         lines = [
@@ -2140,8 +2230,11 @@ def is_github_attachment_url(url):
         "user-images.githubusercontent.com",
         "private-user-images.githubusercontent.com",
         "objects.githubusercontent.com",
-        "gist.githubusercontent.com",
     }
+
+
+def screenshot_key(url):
+    return url.split("#", 1)[0].split("?", 1)[0]
 
 
 def has_embedded_screenshot(body):
@@ -2149,10 +2242,11 @@ def has_embedded_screenshot(body):
 
 
 def screenshot_in_git_log(root, url):
+    key = screenshot_key(url)
     messages = git(root, ["log", "--all", "--format=%B"])
-    if messages.returncode == 0 and url in messages.stdout:
+    if messages.returncode == 0 and key in messages.stdout:
         return True
-    diff = git(root, ["log", "--all", "-S", url, "--format=%H", "-n", "1"])
+    diff = git(root, ["log", "--all", "-S", key, "--format=%H", "-n", "1"])
     return diff.returncode == 0 and bool(diff.stdout.strip())
 
 
@@ -2198,7 +2292,11 @@ def cmd_pr_body(root, out, err, body_text, env):
         if line and line not in body:
             errors.append(f"the body needs the line: {line}")
     scene_dir = root / "scripts" / "smoke-scenes"
-    scenes = {p.stem for p in scene_dir.glob("*.sh")} if scene_dir.is_dir() else set()
+    scenes = (
+        {p.stem for p in scene_dir.glob("*.sh")} - {"common"}
+        if scene_dir.is_dir()
+        else set()
+    )
     if env.get("UI_CHANGED") == "1":
         screens = next((line for line in lines if re.match(r"^Screens:", line)), "")
         if not re.match(r"^Screens:\s*\S", screens):
@@ -2232,7 +2330,7 @@ def cmd_pr_body(root, out, err, body_text, env):
                 "(GitHub attachment hosts only; local paths do not render on GitHub)"
             )
         for url in valid_urls:
-            if screenshot_in_git_log(root, url):
+            if screenshot_in_git_log(root, screenshot_key(url)):
                 errors.append(
                     f"screenshot URL already appears in git log: {url}; attach a fresh capture"
                 )
@@ -2474,7 +2572,9 @@ def cmd_rules(root, out, err):
             err.write(p.stderr)
         err.write("ast-rules: ast-grep could not scan\n")
         return 1
+    base = Path(root).resolve()
     fails = []
+    sleep_lines = set()
     for raw in p.stdout.splitlines():
         if not raw.strip():
             continue
@@ -2484,18 +2584,93 @@ def cmd_rules(root, out, err):
             continue
         file_name = hit.get("file", "")
         try:
-            rel = Path(file_name).resolve().relative_to(Path(root).resolve()).as_posix()
+            rel = Path(file_name).resolve().relative_to(base).as_posix()
         except ValueError:
             rel = file_name.replace(os.sep, "/")
         line = hit.get("range", {}).get("start", {}).get("line", 0) + 1
+        if hit.get("ruleId") == "test-sleep":
+            sleep_lines.add((rel, line))
         fails.append(
             f"ast-rules: {rel}:{line}: {hit.get('message', '')} ({hit.get('ruleId', '')})"
         )
+    crates = base / "crates"
+    if crates.is_dir():
+        for path in sorted(crates.glob("**/*.rs")):
+            try:
+                text = path.read_text(encoding="utf-8")
+            except OSError:
+                continue
+            if "ast-grep-ignore" not in text:
+                continue
+            rel = path.relative_to(base).as_posix()
+            for lineno, line in enumerate(text.splitlines(), 1):
+                if "ast-grep-ignore" in line:
+                    fails.append(
+                        f"ast-rules: {rel}:{lineno}: ast-grep-ignore is not allowed "
+                        "(0 ceiling); fix the finding instead"
+                    )
+    sleep_call = re.compile(r"(?<![\w.])(?:[A-Za-z_]\w*::)*(?:thread::)?sleep\s*\(")
+    ui_tests = crates / "ui" / "src" / "tests"
+    if ui_tests.is_dir():
+        for path in sorted(ui_tests.glob("**/*.rs")):
+            if path.name == "support.rs":
+                continue
+            try:
+                text = path.read_text(encoding="utf-8")
+            except OSError:
+                continue
+            if "sleep" not in text:
+                continue
+            masked = mask_rust(text)
+            rel = path.relative_to(base).as_posix()
+            for match in sleep_call.finditer(masked):
+                line = masked.count("\n", 0, match.start()) + 1
+                if (rel, line) in sleep_lines:
+                    continue
+                fails.append(
+                    f"ast-rules: {rel}:{line}: tests wait for the condition with "
+                    "wait_until or a channel, not thread::sleep (masked)"
+                )
     if fails:
         for line in sorted(fails):
             err.write(f"{line}\n")
         return 1
     out.write("ast-rules: new ast-grep bans pass\n")
+    return 0
+
+
+def cmd_nextest(root, out, err):
+    root = Path(root)
+    path = root / ".config" / "nextest.toml"
+    if not path.is_file():
+        err.write("nextest-check: missing .config/nextest.toml\n")
+        return 1
+    text = path.read_text(encoding="utf-8")
+    names = {
+        match.group(1)
+        for match in re.finditer(
+            r"\btest\(\s*=?\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)", text
+        )
+    }
+    if not names:
+        out.write("nextest-check: no test filters\n")
+        return 0
+    corpus = "\n".join(
+        p.read_text(encoding="utf-8", errors="ignore")
+        for p in sorted((root / "crates").glob("**/*.rs"))
+    )
+    missing = sorted(
+        name
+        for name in names
+        if not re.search(r"\bfn\s+" + re.escape(name) + r"\b", corpus)
+    )
+    if missing:
+        for name in missing:
+            err.write(f"nextest-check: filter names a deleted or missing test: {name}\n")
+        return 1
+    out.write(
+        f"nextest-check: {len(names)} nextest test filters name existing tests\n"
+    )
     return 0
 
 
@@ -2663,6 +2838,7 @@ def cmd_all(root, out, err, no_jscpd=False, base_arg=None, body_file=None):
             )
         add("ast-rules", lambda log: cmd_rules(root, log, log))
         add("ast-test", lambda log: cmd_ast_test(root, log, log))
+        add("nextest", lambda log: cmd_nextest(root, log, log))
         add("reachability", lambda log: cmd_reachability(root, log, log))
         add("size-budget", lambda log: cmd_size_budget(root, log, log, base=base))
         add("crate-boundaries", lambda log: cmd_crate_boundaries(root, log, log))
@@ -2855,6 +3031,22 @@ def cmd_selftest(root, out, err):
         rc == 1 and "embedded screenshot" in log,
         log,
     )
+    rc, log = pr(
+        ui + f"\n![a](https://gist.githubusercontent.com/u/raw/{shot})\n",
+        {"UI_CHANGED": "1"},
+    )
+    check(
+        "pr-body ui rejects gist screenshot host",
+        rc == 1 and "embedded screenshot" in log,
+        log,
+    )
+    common_scene = ui.replace("Screens: threads", "Screens: common") + f"\n![after]({shot})\n"
+    rc, log = pr(common_scene, {"UI_CHANGED": "1"})
+    check(
+        "pr-body rejects common as a scene",
+        rc == 1 and "unknown scene" in log,
+        log,
+    )
     bad_scene = ui.replace("Screens: threads", "Screens: not-a-scene") + f"\n![after]({shot})\n"
     rc, log = pr(bad_scene, {"UI_CHANGED": "1"})
     check("pr-body rejects unknown scene", rc == 1 and "unknown scene" in log, log)
@@ -2871,6 +3063,13 @@ def cmd_selftest(root, out, err):
         rc, log = pr(body, {"UI_CHANGED": "1"}, probe)
         check(
             "pr-body rejects screenshot already in git log",
+            rc == 1 and "already appears in git log" in log,
+            log,
+        )
+        body = ui + f"\n![after]({shot}?v=w3-a#frag)\n"
+        rc, log = pr(body, {"UI_CHANGED": "1"}, probe)
+        check(
+            "pr-body rejects reused screenshot with query or fragment",
             rc == 1 and "already appears in git log" in log,
             log,
         )
@@ -3026,6 +3225,18 @@ def cmd_selftest(root, out, err):
         e = io.StringIO()
         rc = cmd_view_colors(probe, o, e, str(probe))
         check("view-colors exact design prefix exempt", rc == 0, o.getvalue() + e.getvalue())
+        shared = probe / "crates" / "ui-shared" / "src"
+        shared.mkdir(parents=True)
+        (shared / "paint.rs").write_text("fn f() { let _ = px(4.); }\n", encoding="utf-8")
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_view_colors(probe, o, e, str(probe))
+        check(
+            "view-colors scans ui-shared",
+            rc == 1 and " px: " in (o.getvalue() + e.getvalue()),
+            o.getvalue() + e.getvalue(),
+        )
+        (shared / "paint.rs").unlink()
     with tempfile.TemporaryDirectory(prefix="check-selftest-design-base-") as tmp:
         probe = Path(tmp)
         (probe / ".config").mkdir()
@@ -3254,6 +3465,18 @@ def cmd_selftest(root, out, err):
             "ast rule rejects sleep in ui tests",
         )
         rule_case(
+            "crates/ui/src/tests/probe.rs",
+            "fn f() { assert_eq!(std::thread::sleep(std::time::Duration::from_millis(1)), ()); }\n",
+            "thread::sleep",
+            "ast rule rejects sleep hidden in a macro",
+        )
+        rule_case(
+            "crates/x/src/lib.rs",
+            "// ast-grep-ignore: narrative -- explained\nfn f() {}\n",
+            "ast-grep-ignore",
+            "ast rule rejects ast-grep-ignore comments",
+        )
+        rule_case(
             "crates/store/src/store/probe.rs",
             "fn f(row: &Row) { let _: i64 = row.get(0); }\n",
             "store-positional-get",
@@ -3328,6 +3551,46 @@ def cmd_selftest(root, out, err):
             rc == 1 and "KG_UNREVIEWED" in e.getvalue(),
             o.getvalue() + e.getvalue(),
         )
+        probe_src.write_text(
+            '#[test]\nfn t() { assert_eq!(std::env::var("KG_UNREVIEWED").ok(), None); }\n',
+            encoding="utf-8",
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_test_env(probe, o, e)
+        check(
+            "test-env rejects env read hidden in a macro",
+            rc == 1 and "KG_UNREVIEWED" in e.getvalue(),
+            o.getvalue() + e.getvalue(),
+        )
+
+    with tempfile.TemporaryDirectory(prefix="check-selftest-nextest-") as tmp:
+        probe = Path(tmp)
+        (probe / ".config").mkdir()
+        (probe / "crates" / "a" / "src").mkdir(parents=True)
+        (probe / "crates" / "a" / "src" / "lib.rs").write_text(
+            "fn existing_test() {}\n", encoding="utf-8"
+        )
+        (probe / ".config" / "nextest.toml").write_text(
+            '[[profile.default.overrides]]\nfilter = \'test(existing_test) | test(deleted_test)\'\n',
+            encoding="utf-8",
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_nextest(probe, o, e)
+        check(
+            "nextest check rejects a deleted test filter",
+            rc == 1 and "deleted_test" in e.getvalue(),
+            o.getvalue() + e.getvalue(),
+        )
+        (probe / ".config" / "nextest.toml").write_text(
+            '[[profile.default.overrides]]\nfilter = \'test(existing_test)\'\n',
+            encoding="utf-8",
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_nextest(probe, o, e)
+        check("nextest check accepts live filters", rc == 0, o.getvalue() + e.getvalue())
 
     with tempfile.TemporaryDirectory(prefix="check-selftest-reach-") as tmp:
         probe = Path(tmp)
@@ -3422,6 +3685,7 @@ def build_parser():
     p = sub.add_parser("reachability", help="check public entrypoints have callers from kg main")
     p = sub.add_parser("ast-rules", help="run new ast-grep bans over crates")
     p = sub.add_parser("ast-test", help="run ast-grep rule fixtures")
+    p = sub.add_parser("nextest", help="check nextest filters name existing tests")
     p = sub.add_parser("deny", help="run cargo deny checks")
     p = sub.add_parser("shear", help="run cargo shear")
     p = sub.add_parser("crate-boundaries", help="check the workspace crate graph")
@@ -3484,6 +3748,8 @@ def main(argv=None):
         return cmd_rules(root, out, err)
     if command == "ast-test":
         return cmd_ast_test(root, out, err)
+    if command == "nextest":
+        return cmd_nextest(root, out, err)
     if command == "deny":
         return cmd_deny(root, out, err)
     if command == "shear":

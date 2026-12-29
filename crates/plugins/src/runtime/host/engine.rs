@@ -276,7 +276,7 @@ async fn start_script(
         request.generation,
     );
     let prepared = enter_app(host, || {
-        Script::prepare(&loaded, script_modules, kg_script::Limits::default())
+        Script::prepare(&loaded, script_modules, script_limits())
     })
     .map_err(|error| error.to_string())?;
     tokio::task::yield_now().await;
@@ -366,6 +366,20 @@ async fn drive(
                 }
             }
         }
+    }
+}
+
+fn script_limits() -> kg_script::Limits {
+    #[cfg(test)]
+    {
+        kg_script::Limits {
+            load: Duration::from_millis(200),
+            ..kg_script::Limits::default()
+        }
+    }
+    #[cfg(not(test))]
+    {
+        kg_script::Limits::default()
     }
 }
 

@@ -6,6 +6,7 @@ use std::time::UNIX_EPOCH;
 use crate::area::bytes_from_items;
 pub(crate) mod roots;
 
+use crate::manifest::{Grant, ProgramSource};
 use crate::module::{HostArguments, HostError, HostModule, HostValue};
 use crate::runtime::atomic::write_atomic;
 use crate::runtime::tasks::spawn;
@@ -20,9 +21,10 @@ pub(crate) const DECLARATIONS: &str = "export function readFile(path: string, en
 struct Fs {
     read: Arc<Vec<Root>>,
     data: Arc<Root>,
+    protected: Arc<Vec<PathBuf>>,
 }
 
-pub(crate) fn module(held: Option<&Held>) -> HostModule {
+pub(crate) fn module(held: Option<&Held>, protected: &[PathBuf]) -> HostModule {
     let module = HostModule::new("fs/promises").declarations(DECLARATIONS);
     let Some(held) = held else {
         return module;
@@ -33,8 +35,47 @@ pub(crate) fn module(held: Option<&Held>) -> HostModule {
     let fs = Arc::new(Fs {
         read: held.read.clone(),
         data: data.clone(),
+        protected: Arc::new(protected.to_vec()),
     });
     host(module, &fs)
+}
+
+pub(crate) fn protected_paths(grant: &Grant) -> Vec<PathBuf> {
+    let mut paths = vec![
+        PathBuf::from(".local-storage.json"),
+        PathBuf::from("database.sqlite3"),
+        PathBuf::from("database.sqlite3-journal"),
+        PathBuf::from("database.sqlite3-wal"),
+        PathBuf::from("database.sqlite3-shm"),
+    ];
+    for program in &grant.powers.run {
+        if matches!(program.from, ProgramSource::Data) {
+            paths.push(PathBuf::from(&program.name));
+        }
+    }
+    for sidecar in &grant.powers.sidecar {
+        paths.push(PathBuf::from(&sidecar.program));
+    }
+    #[cfg(windows)]
+    {
+        let extensions = kg_process::pathext().unwrap_or_default();
+        let mut extra = Vec::new();
+        for path in &paths {
+            if path.extension().is_none() {
+                for extension in extensions
+                    .to_string_lossy()
+                    .split(';')
+                    .filter(|extension| !extension.is_empty())
+                {
+                    let mut name = path.as_os_str().to_os_string();
+                    name.push(extension);
+                    extra.push(PathBuf::from(name));
+                }
+            }
+        }
+        paths.extend(extra);
+    }
+    paths
 }
 
 fn host(module: HostModule, fs: &Arc<Fs>) -> HostModule {
@@ -87,7 +128,8 @@ fn host(module: HostModule, fs: &Arc<Fs>) -> HostModule {
             let fs = unlink.clone();
             spawn(move || {
                 let relative = fs.writable(&path)?;
-                fs.check_parents(&relative)?;
+                fs.check_no_links(&relative)?;
+                fs.check_protected(&relative)?;
                 let name = fs.shown(&fs.data.path.join(&relative));
                 fs.data
                     .dir
@@ -103,8 +145,10 @@ fn host(module: HostModule, fs: &Arc<Fs>) -> HostModule {
             spawn(move || {
                 let from_relative = fs.writable(&from)?;
                 let to_relative = fs.writable(&to)?;
-                fs.check_parents(&from_relative)?;
-                fs.check_parents(&to_relative)?;
+                fs.check_no_links(&from_relative)?;
+                fs.check_no_links(&to_relative)?;
+                fs.check_protected(&from_relative)?;
+                fs.check_protected(&to_relative)?;
                 let name = fs.shown(&fs.data.path.join(&from_relative));
                 fs.data
                     .dir
@@ -227,6 +271,17 @@ impl Fs {
             })
     }
 
+    fn check_protected(&self, relative: &Path) -> Result<(), HostError> {
+        let key = path_key(relative);
+        if let Some(path) = self.protected.iter().find(|path| path_key(path) == key) {
+            return Err(HostError::new(format!(
+                "`{}` is managed by kagan or granted as a program; fs/promises cannot change it",
+                path.display()
+            )));
+        }
+        Ok(())
+    }
+
     fn check_parents(&self, relative: &Path) -> Result<(), HostError> {
         let mut current = PathBuf::new();
         if let Some(parent) = relative.parent() {
@@ -299,6 +354,7 @@ impl Fs {
     fn write_file(&self, path: &str, contents: &[u8]) -> Result<HostValue, HostError> {
         let relative = self.writable(path)?;
         self.check_no_links(&relative)?;
+        self.check_protected(&relative)?;
         if relative.file_name().is_none_or(std::ffi::OsStr::is_empty) {
             return Err(HostError::new("fs.writeFile needs a file path"));
         }
@@ -319,6 +375,7 @@ impl Fs {
     fn make_dir(&self, path: &str, recursive: bool) -> Result<HostValue, HostError> {
         let relative = self.writable(path)?;
         self.check_no_links(&relative)?;
+        self.check_protected(&relative)?;
         let made = if recursive {
             self.data.dir.create_dir_all(&relative)
         } else {
@@ -416,6 +473,18 @@ impl Fs {
             ),
             ("mtimeMs".into(), HostValue::Number(mtime_ms)),
         ]))
+    }
+}
+
+fn path_key(path: &Path) -> String {
+    let text = path.to_string_lossy().replace('\\', "/");
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        text.to_ascii_lowercase()
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        text
     }
 }
 

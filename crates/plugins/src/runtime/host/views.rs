@@ -153,15 +153,6 @@ impl PluginHost {
         self.secrets
             .note_later(plugin, crate::Level::Warn, message, &runtime);
     }
-
-    /// Bytes of page payloads still held for `next()` on this plugin.
-    #[must_use]
-    pub fn pending_page_bytes(&self, id: &PluginId) -> usize {
-        self.active
-            .get(id)
-            .and_then(|active| active.loaded.as_ref())
-            .map_or(0, |loaded| loaded.jobs.pending_page_bytes())
-    }
 }
 impl PluginHost {
     pub fn ensure_loaded(

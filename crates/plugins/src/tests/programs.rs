@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use gpui::TestAppContext;
+use super::TestContext as TestAppContext;
 use kg_domain::{Op, OpResult, ProgramOp};
 use serde_json::json;
 
@@ -75,57 +75,61 @@ fn forward_remove(cx: &mut TestAppContext, name: &str) -> Result<serde_json::Val
     panic!("no answer")
 }
 
-#[gpui::test]
-fn a_plugin_without_the_programs_area_cannot_import_it(cx: &mut TestAppContext) {
-    let plugin = programs_plugin(&["threads"], &forward_script_for_programs());
-    open(cx, &[installed(plugin.path())]);
-    let reply = super::answered(
-        cx,
-        Op::Thread(kg_domain::ThreadOp::CallTool {
-            id: super::thread(),
-            name: "probe".into(),
-            input: json!({ "module": "programs", "call": "list", "args": [] }),
-        }),
-    );
-    let error = match reply {
-        Ok(result) => super::forwarded_reply(Ok(result)).unwrap_err(),
-        Err(error) => error.to_string(),
-    };
-    assert!(
-        error.contains("kagan/programs"),
-        "a plugin without programs is refused: {error}"
-    );
+#[test]
+fn a_plugin_without_the_programs_area_cannot_import_it() {
+    TestAppContext::run(|cx| {
+        let plugin = programs_plugin(&["threads"], &forward_script_for_programs());
+        open(cx, &[installed(plugin.path())]);
+        let reply = super::answered(
+            cx,
+            Op::Thread(kg_domain::ThreadOp::CallTool {
+                id: super::thread(),
+                name: "probe".into(),
+                input: json!({ "module": "programs", "call": "list", "args": [] }),
+            }),
+        );
+        let error = match reply {
+            Ok(result) => super::forwarded_reply(Ok(result)).unwrap_err(),
+            Err(error) => error.to_string(),
+        };
+        assert!(
+            error.contains("kagan/programs"),
+            "a plugin without programs is refused: {error}"
+        );
+    });
 }
 
-#[gpui::test]
-fn a_plugin_with_the_programs_area_lists_saves_and_removes(cx: &mut TestAppContext) {
-    let plugin = programs_plugin(&["programs"], &forward_script_for_programs());
-    open(cx, &[installed(plugin.path())]);
-    let listed = forward(cx, "list", &json!([])).unwrap();
-    assert!(listed.is_array(), "{listed}");
+#[test]
+fn a_plugin_with_the_programs_area_lists_saves_and_removes() {
+    TestAppContext::run(|cx| {
+        let plugin = programs_plugin(&["programs"], &forward_script_for_programs());
+        open(cx, &[installed(plugin.path())]);
+        let listed = forward(cx, "list", &json!([])).unwrap();
+        assert!(listed.is_array(), "{listed}");
 
-    let agent = save_and_find(
-        cx,
-        &json!({ "name": "Agent", "line": "tool --acp", "acp": true }),
-    );
-    assert_eq!(agent["command"], "tool --acp");
-    assert_eq!(agent["acp"], true);
-    assert!(agent.get("path").is_none(), "raw host paths stay hidden");
-    assert!(
-        agent.get("icon").is_none(),
-        "absolute icon paths stay hidden"
-    );
+        let agent = save_and_find(
+            cx,
+            &json!({ "name": "Agent", "line": "tool --acp", "acp": true }),
+        );
+        assert_eq!(agent["command"], "tool --acp");
+        assert_eq!(agent["acp"], true);
+        assert!(agent.get("path").is_none(), "raw host paths stay hidden");
+        assert!(
+            agent.get("icon").is_none(),
+            "absolute icon paths stay hidden"
+        );
 
-    forward_remove(cx, "Agent").unwrap();
-    let listed = forward(cx, "list", &json!([])).unwrap();
-    assert!(
-        listed
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|entry| entry["label"] != "Agent"),
-        "{listed}"
-    );
+        forward_remove(cx, "Agent").unwrap();
+        let listed = forward(cx, "list", &json!([])).unwrap();
+        assert!(
+            listed
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|entry| entry["label"] != "Agent"),
+            "{listed}"
+        );
+    });
 }
 
 #[test]
@@ -177,37 +181,39 @@ fn the_programs_module_is_named_and_declared() {
     }
 }
 
-#[gpui::test]
-fn a_saved_icon_inside_the_data_dir_lists_without_its_path(cx: &mut TestAppContext) {
-    let plugin = programs_plugin(&["programs"], &forward_script_for_programs());
-    open(cx, &[installed(plugin.path())]);
-    let data = cx.read(|cx| {
-        kg_core::Workspace::global(cx)
-            .read(cx)
-            .data_dir()
-            .to_owned()
-    });
-    let plugin_data = data.join("plugins").join(super::ID).join("data");
-    let icons = plugin_data.join("icons");
-    std::fs::create_dir_all(&icons).unwrap();
-    std::fs::write(icons.join("agent.svg"), "<svg></svg>").unwrap();
-    let agent = save_and_find(
-        cx,
-        &json!({ "name": "Agent", "line": "tool --acp", "acp": true, "icon": "icons/agent.svg" }),
-    );
-    assert_eq!(agent["acp"], true);
-    assert!(agent.get("icon").is_none());
+#[test]
+fn a_saved_icon_inside_the_data_dir_lists_without_its_path() {
+    TestAppContext::run(|cx| {
+        let plugin = programs_plugin(&["programs"], &forward_script_for_programs());
+        open(cx, &[installed(plugin.path())]);
+        let data = cx.read(|cx| {
+            kg_core::Workspace::global(cx)
+                .read(cx)
+                .data_dir()
+                .to_owned()
+        });
+        let plugin_data = data.join("plugins").join(super::ID).join("data");
+        let icons = plugin_data.join("icons");
+        std::fs::create_dir_all(&icons).unwrap();
+        std::fs::write(icons.join("agent.svg"), "<svg></svg>").unwrap();
+        let agent = save_and_find(
+            cx,
+            &json!({ "name": "Agent", "line": "tool --acp", "acp": true, "icon": "icons/agent.svg" }),
+        );
+        assert_eq!(agent["acp"], true);
+        assert!(agent.get("icon").is_none());
 
-    let Ok(OpResult::Programs(list)) =
-        run(cx, Op::Program(ProgramOp::Discover { project_id: None }))
-    else {
-        panic!("programs")
-    };
-    let saved = list
-        .programs
-        .iter()
-        .find(|program| program.command == "tool --acp")
-        .unwrap();
-    assert!(saved.acp);
-    assert!(saved.icon.is_some());
+        let Ok(OpResult::Programs(list)) =
+            run(cx, Op::Program(ProgramOp::Discover { project_id: None }))
+        else {
+            panic!("programs")
+        };
+        let saved = list
+            .programs
+            .iter()
+            .find(|program| program.command == "tool --acp")
+            .unwrap();
+        assert!(saved.acp);
+        assert!(saved.icon.is_some());
+    });
 }

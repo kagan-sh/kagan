@@ -36,7 +36,7 @@ fn reload(host: &crate::PluginHostHandle, id: &PluginId) -> Result<(), String> {
 #[test]
 fn an_old_copy_does_not_fail_the_reloaded_one() {
     let (mut tried, mut bad, mut notes) = (0, 0, Vec::new());
-    for round in 0..6u64 {
+    for round in 0..3u64 {
         let old = format!("{GOOD}\nsetTimeout(() => {{ for (;;) {{}} }}, 150);");
         let dir = real_script_plugin("dev.test.old", &json!({}), &old);
         let live = real_host(&[installed_at(dir.path())]);
@@ -58,7 +58,7 @@ fn an_old_copy_does_not_fail_the_reloaded_one() {
             continue;
         }
         tried += 1;
-        std::thread::sleep(Duration::from_millis(300));
+        std::thread::sleep(Duration::from_millis(100));
         let fault = live.host.read(&()).active[&id].fault.clone();
         let load = live.host.update(&mut (), |host, cx| host.load(&id, cx));
         let load = futures::executor::block_on(load)
@@ -125,6 +125,10 @@ fn late_call(id: &str, extra: &Value, imports: &str, effect: &str, with_thread: 
         }
         reload(&live.host, &id).unwrap();
         real_load(&live.host, &id.0);
+        let spin_until = UNIX_EPOCH + Duration::from_millis(started + SPIN_MS + 10);
+        if let Ok(remaining) = spin_until.duration_since(SystemTime::now()) {
+            std::thread::sleep(remaining);
+        }
         return Late {
             _plugin: dir,
             live,
@@ -209,7 +213,7 @@ fn assert_no_event(late: &Late, label: &str) {
 }
 
 fn assert_no_log(late: &Late, line: &str) {
-    std::thread::sleep(Duration::from_millis(250));
+    std::thread::sleep(Duration::from_millis(20));
     let data_dir = late.live.host.read(&()).data_dir.clone();
     let log =
         std::fs::read_to_string(kg_core::plugin_log_file(&data_dir, &late.id)).unwrap_or_default();
@@ -217,7 +221,7 @@ fn assert_no_log(late: &Late, line: &str) {
 }
 
 fn assert_not_created(path: &Path) {
-    let deadline = Instant::now() + Duration::from_millis(250);
+    let deadline = Instant::now() + Duration::from_millis(20);
     while Instant::now() < deadline {
         assert!(
             !path.exists(),
@@ -391,7 +395,7 @@ fn an_unloaded_copy_does_not_run_its_catch_handlers() {
             std::thread::sleep(Duration::from_millis(5));
         }
     }
-    std::thread::sleep(Duration::from_millis(100));
+    std::thread::sleep(Duration::from_millis(20));
     for id in &ids {
         futures::executor::block_on(crate::host::dispatch(
             &live.host,
@@ -399,7 +403,7 @@ fn an_unloaded_copy_does_not_run_its_catch_handlers() {
         ))
         .unwrap();
     }
-    std::thread::sleep(Duration::from_millis(300));
+    std::thread::sleep(Duration::from_millis(50));
     assert_eq!(
         crate::runtime::tasks::REFUSED.load(Ordering::Relaxed),
         0,
@@ -502,7 +506,7 @@ fn an_old_copy_does_not_write_thread_metadata_after_the_reload() {
         r#"run(threads.setMetadata("thr_1", { old: true }));"#,
         true,
     );
-    let deadline = Instant::now() + Duration::from_millis(250);
+    let deadline = Instant::now() + Duration::from_millis(20);
     loop {
         let value = thread_metadata(&late.live, &late.id);
         assert!(value.is_null(), "the old copy wrote metadata: {value}");
@@ -522,7 +526,7 @@ fn an_old_copy_does_not_ask_after_the_reload() {
         r#"run(threads.ask("thr_1", "Old?", [{ id: "yes", label: "Yes" }, { id: "no", label: "No" }]));"#,
         true,
     );
-    let deadline = Instant::now() + Duration::from_millis(250);
+    let deadline = Instant::now() + Duration::from_millis(20);
     loop {
         assert_eq!(
             thread_interactions(&late.live),

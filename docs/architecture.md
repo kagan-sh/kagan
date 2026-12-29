@@ -27,7 +27,7 @@ kg-store ──► kg-domain
 kg-domain ──►
 kg-process ──►
 kg-terminal ──► kg-domain, kg-process
-kg-webview ──► kg-kit
+kg-webview ──►
 kg-kit ──►
 kg-test-macro ──►
 ```
