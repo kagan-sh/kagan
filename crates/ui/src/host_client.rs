@@ -12,7 +12,8 @@ use kg_core::UiDispatch;
 use kg_core::{WorkspaceEvent, WorkspaceHandle, WorkspaceSnapshot};
 use kg_domain::Grid;
 use kg_domain::{
-    Keymap, Op, OpError, OpResult, PendingInteractionId, ProjectId, ThreadId, ThreadOp,
+    HostProjection, Keymap, Op, OpError, OpResult, PendingInteractionId, PreferenceOp, ProjectId,
+    ThreadId, ThreadOp,
 };
 use serde_json::Value;
 
@@ -38,6 +39,7 @@ struct RemoteHost {
     data_dir: PathBuf,
     terminals: RefCell<HashSet<(ThreadId, Option<u32>)>>,
     threads: RefCell<HashSet<ThreadId>>,
+    workspace: RefCell<Option<(Arc<HostProjection>, Arc<WorkspaceSnapshot>)>>,
 }
 
 impl std::fmt::Debug for HostClient {
@@ -105,6 +107,7 @@ impl HostClient {
                 data_dir,
                 terminals: RefCell::new(HashSet::new()),
                 threads: RefCell::new(HashSet::new()),
+                workspace: RefCell::new(None),
             })),
             events,
         });
@@ -143,14 +146,21 @@ impl HostClient {
             }
             HostLink::Remote(remote) => {
                 let host = remote.client.snapshot();
-                Arc::new(WorkspaceSnapshot {
+                if let Some((cached_host, snapshot)) = remote.workspace.borrow().as_ref()
+                    && Arc::ptr_eq(cached_host, &host)
+                {
+                    return Arc::clone(snapshot);
+                }
+                let snapshot = Arc::new(WorkspaceSnapshot {
                     generation: host.generation,
-                    projects: host.projects,
-                    environments: host.environments,
-                    threads: host.threads,
-                    sections: host.sections,
-                    saved_programs: host.saved_programs,
-                })
+                    projects: host.projects.clone(),
+                    environments: host.environments.clone(),
+                    threads: host.threads.clone(),
+                    sections: host.sections.clone(),
+                    saved_programs: host.saved_programs.clone(),
+                });
+                *remote.workspace.borrow_mut() = Some((Arc::clone(&host), Arc::clone(&snapshot)));
+                snapshot
             }
         }
     }
@@ -198,6 +208,11 @@ impl HostClient {
         match &self.link {
             HostLink::InProcess(workspace) => self.relay(workspace.dispatch(op), cx),
             HostLink::Remote(remote) => {
+                if let Op::Preference(PreferenceOp::Get { key }) = &op
+                    && let Some(value) = remote.client.preference(key)
+                {
+                    return Task::ready(Ok(OpResult::Setting(value)));
+                }
                 let client = remote.client.clone();
                 self.remote_result(async move { client.dispatch(op).await }, cx)
             }
@@ -322,10 +337,7 @@ impl HostClient {
                 .read(|workspace, _| workspace.grid(thread_id, terminal))
                 .ok()
                 .flatten(),
-            HostLink::Remote(remote) => remote
-                .client
-                .terminal_grid(thread_id, terminal)
-                .map(Arc::new),
+            HostLink::Remote(remote) => remote.client.terminal_grid_arc(thread_id, terminal),
         }
     }
 

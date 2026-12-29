@@ -174,6 +174,7 @@ pub(super) struct SessionOptions {
     pub(super) capabilities: Capabilities,
     pub(super) peer: SessionPeer,
     pub(super) active: Option<Arc<ActiveSessions>>,
+    pub(super) host: Option<Arc<dyn super::Host>>,
 }
 
 impl SessionOptions {
@@ -188,6 +189,7 @@ impl SessionOptions {
             capabilities: Capabilities::default(),
             peer: SessionPeer::default(),
             active: None,
+            host: None,
         }
     }
 }
@@ -303,20 +305,43 @@ impl Session {
         }
         writer::spawn_writer(Arc::clone(&session), outgoing, wake_rx, cancel_rx);
         let delivery = Arc::clone(&session);
+        let host = options.host;
         dirty.start(
             dirty_rx,
             session.cancel.subscribe(),
             move |thread_id, terminal| {
-                if delivery.is_closed() || !delivery.screen_subscribed(&thread_id) {
-                    return;
+                let delivery = Arc::clone(&delivery);
+                let host = host.clone();
+                async move {
+                    if delivery.is_closed() || !delivery.screen_subscribed(&thread_id) {
+                        return;
+                    }
+                    if delivery.capabilities().compact_grid
+                        && let Some(host) = host
+                    {
+                        let requested = thread_id.clone();
+                        let Some(mut grid) = super::transport::spawn_blocking(move || {
+                            host.compact_grid(&requested, terminal)
+                        })
+                        .await
+                        else {
+                            return;
+                        };
+                        if delivery.is_closed() || !delivery.screen_subscribed(&thread_id) {
+                            return;
+                        }
+                        grid.terminal = terminal;
+                        delivery.set_grid(thread_id, terminal, grid);
+                        return;
+                    }
+                    let _ = delivery.send_coalesced(
+                        CoalesceKey::Screen(thread_id.clone(), terminal),
+                        &HostFrame::Event(HostEvent::ScreenDirty {
+                            thread_id,
+                            terminal,
+                        }),
+                    );
                 }
-                let _ = delivery.send_coalesced(
-                    CoalesceKey::Screen(thread_id.clone(), terminal),
-                    &HostFrame::Event(HostEvent::ScreenDirty {
-                        thread_id,
-                        terminal,
-                    }),
-                );
             },
         );
         (session, event_stopped)

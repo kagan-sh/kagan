@@ -7,8 +7,9 @@ use kg_domain::{
 
 use kg_domain::{
     Environment, EnvironmentId, EnvironmentProvider, EnvironmentStatus, Link, Op,
-    PendingInteractionId, Project, ProjectId, ProjectKind, SavedProgram, Section, SectionId,
-    Thread, ThreadId, ThreadMark, ThreadNotify, ThreadStatus, Timestamp, Visibility,
+    PendingInteractionId, Project, ProjectId, ProjectKind, QueuedMessage, SavedProgram, Section,
+    SectionId, Thread, ThreadId, ThreadMark, ThreadNotify, ThreadRuntime, ThreadStatus, Timestamp,
+    Visibility,
 };
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -677,6 +678,25 @@ fn sample_workspace_state() -> WorkspaceState {
             sample_saved_program("one", "claude"),
             sample_saved_program("three", "codex"),
         ],
+        thread_runtimes: BTreeMap::from([
+            (
+                ThreadId("t1".into()),
+                ThreadRuntime {
+                    busy: true,
+                    ..ThreadRuntime::default()
+                },
+            ),
+            (ThreadId("t3".into()), ThreadRuntime::default()),
+        ]),
+        queued: BTreeMap::from([(
+            ThreadId("t1".into()),
+            vec![QueuedMessage {
+                id: 1,
+                text: "waiting".into(),
+                attachments: Vec::new(),
+                origin: None,
+            }],
+        )]),
     }
 }
 
@@ -716,6 +736,34 @@ fn sample_workspace_delta() -> WorkspaceDelta {
             sample_saved_program("two", "codex"),
         ],
         removed_saved_programs: vec!["three".into()],
+        upserted_thread_runtimes: BTreeMap::from([
+            (
+                ThreadId("t1".into()),
+                ThreadRuntime {
+                    busy: false,
+                    resting: true,
+                    ..ThreadRuntime::default()
+                },
+            ),
+            (
+                ThreadId("t2".into()),
+                ThreadRuntime {
+                    queued: 1,
+                    ..ThreadRuntime::default()
+                },
+            ),
+        ]),
+        removed_thread_runtimes: vec![ThreadId("t3".into())],
+        upserted_queued: BTreeMap::from([(
+            ThreadId("t2".into()),
+            vec![QueuedMessage {
+                id: 1,
+                text: "queued".into(),
+                attachments: Vec::new(),
+                origin: None,
+            }],
+        )]),
+        removed_queued: vec![ThreadId("t1".into())],
     }
 }
 
@@ -767,6 +815,15 @@ fn workspace_delta_roundtrips_and_applies() {
             ("one".into(), "claude --verbose".into()),
             ("two".into(), "codex".into()),
         ]
+    );
+    assert_eq!(
+        state.thread_runtimes.keys().cloned().collect::<Vec<_>>(),
+        vec![ThreadId("t1".into()), ThreadId("t2".into())]
+    );
+    assert!(state.thread_runtimes[&ThreadId("t1".into())].resting);
+    assert_eq!(
+        state.queued.keys().cloned().collect::<Vec<_>>(),
+        vec![ThreadId("t2".into())]
     );
     let before = state.clone();
     let mut old_delta = delta.clone();

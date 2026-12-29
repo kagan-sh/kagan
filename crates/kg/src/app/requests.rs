@@ -574,7 +574,15 @@ fn event_snapshot_request(
 ) {
     let result = workspace
         .read(|workspace, _| {
-            let workspace_snapshot = include_workspace.then(|| workspace.snapshot());
+            let (workspace_snapshot, thread_runtimes, queued) = if include_workspace {
+                (
+                    Some(workspace.snapshot()),
+                    workspace.thread_runtimes(),
+                    workspace.queued_messages(),
+                )
+            } else {
+                (None, BTreeMap::new(), BTreeMap::new())
+            };
             let pending = include_pending.then(|| {
                 let mut pending = workspace.thread_pending_interactions();
                 pending.extend(workspace.standalone_pending_approvals());
@@ -582,6 +590,8 @@ fn event_snapshot_request(
             });
             v1::EventSnapshot {
                 workspace: workspace_snapshot,
+                thread_runtimes,
+                queued,
                 pending,
             }
         })

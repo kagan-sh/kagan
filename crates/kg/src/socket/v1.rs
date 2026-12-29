@@ -162,6 +162,7 @@ async fn serve(
             capabilities: hello.capabilities.clone(),
             peer: access.peer,
             active: auth.map(|auth| Arc::clone(auth.active_sessions())),
+            host: Some(Arc::clone(host)),
         },
     );
     spawn_events(
@@ -899,7 +900,7 @@ fn verify_receipt(check: &VerifyReceipt<'_>) -> Result<(), OpError> {
 async fn control_frame(session: &Arc<Session>, host: &Arc<dyn Host>, frame: ClientFrame) {
     match frame {
         ClientFrame::Subscribe { topics, since_seq } => {
-            let non_empty = !topics.is_empty();
+            let includes_workspace = topics.contains(&Topic::Workspace);
             let thread_topics: Vec<ThreadId> = topics
                 .iter()
                 .filter_map(|topic| match topic {
@@ -914,15 +915,15 @@ async fn control_frame(session: &Arc<Session>, host: &Arc<dyn Host>, frame: Clie
                 session.disconnect();
                 return;
             };
-            if non_empty {
+            if includes_workspace {
                 events::send_snapshot(session, host).await;
-                if !jobs.is_empty() {
-                    let session = Arc::clone(session);
-                    let host = Arc::clone(host);
-                    spawn_task(async move {
-                        replay_threads(session, host, jobs).await;
-                    });
-                }
+            }
+            if !jobs.is_empty() {
+                let session = Arc::clone(session);
+                let host = Arc::clone(host);
+                spawn_task(async move {
+                    replay_threads(session, host, jobs).await;
+                });
             }
         }
         ClientFrame::Unsubscribe { topics } => {

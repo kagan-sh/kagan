@@ -31,6 +31,8 @@ impl HostSnapshot {
 #[derive(Clone, Debug)]
 pub(crate) struct EventSnapshot {
     pub(crate) workspace: Option<Arc<WorkspaceSnapshot>>,
+    pub(crate) thread_runtimes: BTreeMap<ThreadId, ThreadRuntime>,
+    pub(crate) queued: BTreeMap<ThreadId, Vec<QueuedMessage>>,
     pub(crate) pending: Option<Vec<PendingInteraction>>,
 }
 
@@ -40,8 +42,19 @@ pub(crate) trait Host: Send + Sync + 'static {
     fn snapshot_for(&self, workspace: bool, pending: bool) -> Result<EventSnapshot, OpError> {
         let snapshot = self.snapshot()?;
         let pending_items = pending.then(|| snapshot.pending());
+        let (workspace, thread_runtimes, queued) = if workspace {
+            (
+                Some(snapshot.workspace),
+                snapshot.thread_runtimes,
+                snapshot.queued,
+            )
+        } else {
+            (None, BTreeMap::new(), BTreeMap::new())
+        };
         Ok(EventSnapshot {
-            workspace: workspace.then_some(snapshot.workspace),
+            workspace,
+            thread_runtimes,
+            queued,
             pending: pending_items,
         })
     }

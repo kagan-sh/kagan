@@ -267,6 +267,7 @@ struct Supervisor {
     subscriptions: Subscriptions,
     pending: BTreeMap<u64, Outstanding>,
     outbox: VecDeque<(u64, ClientFrame)>,
+    pending_subscribe: BTreeMap<Option<u64>, Vec<Topic>>,
     reconnect_at: Option<Instant>,
     reconnect_attempt: u32,
     next_ping: Option<Instant>,
@@ -291,12 +292,31 @@ impl Supervisor {
             subscriptions: Subscriptions::default(),
             pending: BTreeMap::new(),
             outbox: VecDeque::new(),
+            pending_subscribe: BTreeMap::new(),
             reconnect_at: None,
             reconnect_attempt: 0,
             next_ping: None,
             pending_ping: None,
             ping_seq: 0,
             suspended: false,
+        }
+    }
+
+    fn queue_subscribe(&mut self, since_seq: Option<u64>, topic: Topic) {
+        let topics = self.pending_subscribe.entry(since_seq).or_default();
+        if !topics.contains(&topic) {
+            topics.push(topic);
+        }
+    }
+
+    fn flush_subscribes(&mut self) {
+        let grouped = std::mem::take(&mut self.pending_subscribe);
+        for (since_seq, topics) in grouped {
+            let frame = ClientFrame::Subscribe { topics, since_seq };
+            if self.connection.is_some() && !self.try_send(frame) {
+                self.drop_connection("connection closed".into());
+                return;
+            }
         }
     }
 
@@ -511,13 +531,19 @@ impl Supervisor {
 
     fn handle_command(&mut self, command: Command) {
         match command {
-            Command::Request { id, frame, reply } => self.queue_request(id, *frame, reply),
+            Command::Request { id, frame, reply } => {
+                self.flush_subscribes();
+                self.queue_request(id, *frame, reply);
+            }
             Command::GridRequest {
                 id,
                 thread_id,
                 terminal,
                 reply,
-            } => self.queue_grid(id, thread_id, terminal, reply),
+            } => {
+                self.flush_subscribes();
+                self.queue_grid(id, thread_id, terminal, reply);
+            }
             Command::SubscribeThread {
                 thread_id,
                 since_seq,
@@ -532,10 +558,9 @@ impl Supervisor {
                 {
                     *existing = seq;
                 }
-                self.send_if_connected(ClientFrame::Subscribe {
-                    topics: vec![Topic::ThreadEvents { thread_id }],
-                    since_seq,
-                });
+                if self.connection.is_some() {
+                    self.queue_subscribe(since_seq, Topic::ThreadEvents { thread_id });
+                }
             }
             Command::SubscribeTerminal {
                 thread_id,
@@ -544,12 +569,12 @@ impl Supervisor {
                 self.subscriptions
                     .terminals
                     .insert((thread_id.clone(), terminal));
-                self.send_if_connected(ClientFrame::Subscribe {
-                    topics: vec![Topic::TerminalScreen { thread_id }],
-                    since_seq: None,
-                });
+                if self.connection.is_some() {
+                    self.queue_subscribe(None, Topic::TerminalScreen { thread_id });
+                }
             }
             Command::UnsubscribeThread { thread_id } => {
+                self.flush_subscribes();
                 self.subscriptions.threads.remove(&thread_id);
                 self.send_if_connected(ClientFrame::Unsubscribe {
                     topics: vec![Topic::ThreadEvents { thread_id }],
@@ -559,6 +584,7 @@ impl Supervisor {
                 thread_id,
                 terminal,
             } => {
+                self.flush_subscribes();
                 self.subscriptions
                     .terminals
                     .remove(&(thread_id.clone(), terminal));
@@ -612,6 +638,8 @@ impl Supervisor {
         *self.inner.lock_session() = None;
         self.next_ping = None;
         self.pending_ping = None;
+        self.inner.lock_state().prefs.clear();
+        self.pending_subscribe.clear();
         let stale: BTreeSet<u64> = self
             .outbox
             .iter()
@@ -653,6 +681,7 @@ impl Supervisor {
             pending.fail(Failure::Closed);
         }
         self.outbox.clear();
+        self.pending_subscribe.clear();
     }
 
     fn timer_deadline(&self) -> Option<Instant> {
@@ -769,19 +798,23 @@ impl Supervisor {
                 standalone_approvals,
                 pending,
             } => {
-                self.inner.lock_state().host = HostProjection {
-                    generation,
-                    projects,
-                    threads,
-                    environments,
-                    sections,
-                    saved_programs,
-                    thread_runtimes,
-                    queued,
-                    pending_interactions,
-                    standalone_approvals,
-                    pending,
-                };
+                {
+                    let mut state = self.inner.lock_state();
+                    state.prefs.clear();
+                    state.host = Arc::new(HostProjection {
+                        generation,
+                        projects,
+                        threads,
+                        environments,
+                        sections,
+                        saved_programs,
+                        thread_runtimes,
+                        queued,
+                        pending_interactions,
+                        standalone_approvals,
+                        pending,
+                    });
+                }
                 self.publish(ClientEvent::Snapshot { generation });
                 if let Some(ready) = ready.take() {
                     let _ = ready.send(Ok(()));
@@ -813,16 +846,20 @@ impl Supervisor {
                 environments,
                 sections,
                 saved_programs,
+                thread_runtimes,
+                queued,
             } => {
                 {
                     let mut state = self.inner.lock_state();
-                    let host = &mut state.host;
+                    let host = Arc::make_mut(&mut state.host);
                     host.generation = generation;
                     host.projects = projects;
                     host.threads = threads;
                     host.environments = environments;
                     host.sections = sections;
                     host.saved_programs = saved_programs;
+                    host.thread_runtimes = thread_runtimes;
+                    host.queued = queued;
                 }
                 self.publish(ClientEvent::Workspace {
                     generation,
@@ -867,6 +904,12 @@ impl Supervisor {
                 self.publish(ClientEvent::Notification(notification));
             }
             HostEvent::PreferenceChanged(delta) => {
+                if kg_domain::prefs::scope(&delta.key) == kg_domain::PreferenceScope::Shared {
+                    self.inner
+                        .lock_state()
+                        .prefs
+                        .set(delta.key.clone(), delta.value.clone());
+                }
                 self.publish(ClientEvent::Preference {
                     key: delta.key,
                     value: delta.value,
@@ -874,10 +917,12 @@ impl Supervisor {
             }
             HostEvent::GridUpdate(update) => self.handle_grid_update(&update),
             HostEvent::Lagged { skipped } => {
+                self.inner.lock_state().prefs.clear();
                 self.publish(ClientEvent::Lagged { skipped });
                 self.resubscribe();
             }
             HostEvent::Resync { generation } => {
+                self.inner.lock_state().prefs.clear();
                 self.publish(ClientEvent::Resynced { generation });
             }
         }
@@ -941,29 +986,38 @@ impl Supervisor {
     }
 
     fn subscription_frames(&mut self) -> Vec<ClientFrame> {
-        let mut frames = vec![ClientFrame::Subscribe {
-            topics: base_topics(),
-            since_seq: None,
-        }];
-        frames.extend(
-            self.subscriptions
-                .threads
-                .iter()
-                .map(|(thread_id, cursor)| ClientFrame::Subscribe {
-                    topics: vec![Topic::ThreadEvents {
-                        thread_id: thread_id.clone(),
-                    }],
-                    since_seq: *cursor,
-                }),
-        );
+        let mut grouped: BTreeMap<Option<u64>, Vec<Topic>> = BTreeMap::new();
+        let mut add = |since_seq: Option<u64>, topic: Topic| {
+            let topics = grouped.entry(since_seq).or_default();
+            if !topics.contains(&topic) {
+                topics.push(topic);
+            }
+        };
+        for topic in base_topics() {
+            add(None, topic);
+        }
+        for (thread_id, cursor) in &self.subscriptions.threads {
+            add(
+                *cursor,
+                Topic::ThreadEvents {
+                    thread_id: thread_id.clone(),
+                },
+            );
+        }
+        for (thread_id, _) in &self.subscriptions.terminals {
+            add(
+                None,
+                Topic::TerminalScreen {
+                    thread_id: thread_id.clone(),
+                },
+            );
+        }
+        let mut frames: Vec<ClientFrame> = grouped
+            .into_iter()
+            .map(|(since_seq, topics)| ClientFrame::Subscribe { topics, since_seq })
+            .collect();
         let terminals: Vec<_> = self.subscriptions.terminals.iter().cloned().collect();
         for (thread_id, terminal) in terminals {
-            frames.push(ClientFrame::Subscribe {
-                topics: vec![Topic::TerminalScreen {
-                    thread_id: thread_id.clone(),
-                }],
-                since_seq: None,
-            });
             let id = self.inner.next_id();
             frames.push(ClientFrame::Grid {
                 id,
@@ -1179,7 +1233,16 @@ pub(crate) async fn supervise(
         };
         match wake {
             Wake::Shutdown | Wake::Command(None) => break,
-            Wake::Command(Some(command)) => supervisor.handle_command(command),
+            Wake::Command(Some(command)) => {
+                supervisor.handle_command(command);
+                for _ in 0..63 {
+                    let Ok(command) = commands.try_recv() else {
+                        break;
+                    };
+                    supervisor.handle_command(command);
+                }
+                supervisor.flush_subscribes();
+            }
             Wake::Connection(Some(ConnEvent::Frame(frame))) => {
                 supervisor.handle_frame(*frame, &mut ready);
             }

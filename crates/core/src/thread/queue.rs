@@ -294,7 +294,10 @@ pub(crate) async fn recover(handle: &WorkspaceHandle) -> Result<()> {
 }
 
 pub(super) fn changed(handle: &WorkspaceHandle, id: &ThreadId) -> Result<()> {
-    handle.update(|_, cx| cx.emit(WorkspaceEvent::Queue(id.clone())))
+    handle.update(|workspace, cx| {
+        workspace.emit_changed(cx);
+        cx.emit(WorkspaceEvent::Queue(id.clone()));
+    })
 }
 
 impl Workspace {

@@ -1356,9 +1356,8 @@ fn v1_subscribe_caps_topics_per_session() {
         topics,
         since_seq: None,
     });
-    let HostFrame::Snapshot { .. } = client.frame() else {
-        panic!("expected a snapshot at the topic cap");
-    };
+    client.send(&ClientFrame::Ping { seq: 1 });
+    assert_eq!(client.frame(), HostFrame::Pong { seq: 1 });
     client.send(&ClientFrame::Subscribe {
         topics: vec![Topic::Workspace],
         since_seq: None,

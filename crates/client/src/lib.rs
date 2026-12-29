@@ -15,5 +15,5 @@ pub use error::ClientError;
 pub use kg_domain::HostProjection as HostSnapshot;
 pub use kg_protocol::{AnswerTarget, ApprovalReceipt};
 pub use noise::{NoiseConfig, PairOutcome};
-pub use state::ClientState;
+pub use state::{ClientState, PrefsSnapshot};
 pub use transport::{ClientEvent, EventStream};

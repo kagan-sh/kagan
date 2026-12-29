@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, io, time::Duration};
+use std::{collections::BTreeMap, io, sync::Arc, time::Duration};
 
 use kg_domain::ThreadId;
 use kg_protocol::{
@@ -10,7 +10,10 @@ use tokio::{
     net::{TcpListener, TcpStream},
 };
 
-use crate::{NoiseClient, NoiseConfig, state::ClientState};
+use crate::{
+    NoiseClient, NoiseConfig,
+    state::{CachedGrid, ClientState},
+};
 
 fn spans(text: &str) -> Vec<StyledSpan> {
     vec![StyledSpan {
@@ -33,7 +36,9 @@ fn full_grid_reset_replaces_a_newer_cached_version() {
             spans: spans("stale"),
         },
     ];
-    state.grids.insert((thread.clone(), None), grid);
+    state
+        .grids
+        .insert((thread.clone(), None), CachedGrid::new(grid));
     let update = GridUpdate {
         full: true,
         terminal: None,
@@ -65,6 +70,47 @@ fn full_grid_reset_replaces_a_newer_cached_version() {
     assert_eq!(grid.meta.version, 3);
     assert_eq!(grid.rows.len(), 1);
     assert_eq!(grid.rows[0].spans[0].text, "reset");
+}
+
+#[test]
+fn cached_grid_arc_stays_shared_until_the_grid_changes() {
+    let thread = ThreadId("thread".into());
+    let mut state = ClientState::default();
+    state.apply_grid_snapshot(
+        &thread,
+        None,
+        &kg_protocol::GridSnapshot {
+            version: 4,
+            ..kg_protocol::GridSnapshot::default()
+        },
+    );
+    let first = state.terminal_grid_arc(&thread, None).unwrap();
+    let second = state.terminal_grid_arc(&thread, None).unwrap();
+    assert!(Arc::ptr_eq(&first, &second));
+    let update = GridUpdate {
+        full: true,
+        terminal: None,
+        thread_id: Some(thread.clone()),
+        rows: vec![GridRowDiff {
+            row: 0,
+            spans: spans("restarted"),
+        }],
+        row_count: Some(1),
+        meta: Some(GridMeta {
+            version: 4,
+            ..GridMeta::default()
+        }),
+        display_offset: 0,
+        history_size: 0,
+        version: 4,
+    };
+    state.apply_grid_update(&update);
+    let third = state.terminal_grid_arc(&thread, None).unwrap();
+    assert!(
+        !Arc::ptr_eq(&first, &third),
+        "a same-version reset must replace the cached Arc"
+    );
+    assert_eq!(third.lines[0][0].c, 'r');
 }
 
 async fn read_wire_frame(
@@ -180,13 +226,14 @@ mod behavior {
     use std::{collections::BTreeMap, io, net::SocketAddr, sync::Arc, time::Duration};
 
     use kg_domain::{
-        Event, EventKind, Op, OpError, PendingInteractionId, ThreadId, ThreadOp, Timestamp,
+        Event, EventKind, Op, OpError, OpResult, PendingInteractionId, PreferenceOp, QueuedMessage,
+        ThreadId, ThreadOp, ThreadRuntime, Timestamp,
     };
     use kg_protocol::{
-        AnswerTarget, ApprovalReceipt, ClientFrame, DeviceScope, Domain, GridCursor, GridMeta,
-        GridRowDiff, GridSnapshot, HostEvent, HostFrame, NoiseHandshake, NoiseReader, NoiseWriter,
-        PROTOCOL_VERSION, PairingUri, ServerHello, SigningKeypair, Topic, decode_line, encode_line,
-        redeem_payload,
+        AnswerTarget, ApprovalReceipt, ClientFrame, DeviceScope, Domain, FrameResult, GridCursor,
+        GridMeta, GridRowDiff, GridSnapshot, HostEvent, HostFrame, NoiseHandshake, NoiseReader,
+        NoiseWriter, PROTOCOL_VERSION, PairingUri, PreferenceDelta, ServerHello, SigningKeypair,
+        Topic, WorkspaceDelta, decode_line, encode_line, redeem_payload,
     };
     use tokio::{
         io::{AsyncWriteExt as _, ReadHalf, WriteHalf},
@@ -197,7 +244,7 @@ mod behavior {
     use super::{empty_snapshot, read_wire_frame, write_wire_frame};
     use crate::{
         ClientError, NoiseClient, NoiseConfig,
-        state::ClientState,
+        state::{CachedGrid, ClientState},
         transport::{MAX_OUTBOX, backoff_delay},
     };
 
@@ -371,6 +418,18 @@ mod behavior {
                                 ClientFrame::Grid { id, .. } => Some(*id),
                                 _ => None,
                             };
+                            let preference_reply = match &frame {
+                                ClientFrame::Dispatch { id, op } => match op.as_ref() {
+                                    Op::Preference(PreferenceOp::Get { key }) => {
+                                        Some((*id, serde_json::json!(key)))
+                                    }
+                                    Op::Preference(PreferenceOp::Set { value, .. }) => {
+                                        Some((*id, value.clone()))
+                                    }
+                                    _ => None,
+                                },
+                                _ => None,
+                            };
                             let _ = frames_tx.send(frame);
                             if let Some(id) = grid_id {
                                 write_line(
@@ -379,6 +438,17 @@ mod behavior {
                                     &HostFrame::Grid {
                                         id,
                                         grid: Some(GridSnapshot::default()),
+                                    },
+                                )
+                                .await;
+                            }
+                            if let Some((id, value)) = preference_reply {
+                                write_line(
+                                    &mut write,
+                                    &mut writer,
+                                    &HostFrame::Reply {
+                                        id,
+                                        result: FrameResult::Ok(Box::new(OpResult::Setting(value))),
                                     },
                                 )
                                 .await;
@@ -481,6 +551,268 @@ mod behavior {
         assert!(matches!(error, crate::ClientError::Timeout), "{error:?}");
     }
 
+    async fn wait_workspace(events: &mut crate::EventStream, generation: u64, delta: bool) {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if let Some(crate::ClientEvent::Workspace {
+                    generation: seen,
+                    delta: seen_delta,
+                }) = events.recv().await
+                    && seen == generation
+                    && seen_delta == delta
+                {
+                    return;
+                }
+            }
+        })
+        .await
+        .expect("workspace event");
+    }
+
+    #[tokio::test]
+    async fn workspace_events_update_thread_runtimes_and_queued_live() {
+        let host = spawn_host(Handshake::Okay {
+            host_id: None,
+            protocol: PROTOCOL_VERSION,
+        })
+        .await;
+        let client = connect(host.addr).await;
+        let mut events = client.events();
+        let thread = ThreadId("thr_live".into());
+        host.send(HostFrame::Event(HostEvent::WorkspaceChanged {
+            generation: 2,
+            projects: Vec::new(),
+            threads: Vec::new(),
+            environments: Vec::new(),
+            sections: Vec::new(),
+            saved_programs: Vec::new(),
+            thread_runtimes: BTreeMap::from([(
+                thread.clone(),
+                ThreadRuntime {
+                    busy: true,
+                    extras: vec![2],
+                    ..ThreadRuntime::default()
+                },
+            )]),
+            queued: BTreeMap::from([(
+                thread.clone(),
+                vec![QueuedMessage {
+                    id: 1,
+                    text: "waiting".into(),
+                    attachments: Vec::new(),
+                    origin: None,
+                }],
+            )]),
+        }));
+        wait_workspace(&mut events, 2, false).await;
+        let snapshot = client.snapshot();
+        assert!(snapshot.thread_runtimes[&thread].busy);
+        assert_eq!(snapshot.thread_runtimes[&thread].extras, vec![2]);
+        assert_eq!(snapshot.queued[&thread].len(), 1);
+
+        host.send(HostFrame::Event(HostEvent::WorkspaceDelta(
+            WorkspaceDelta {
+                generation: 3,
+                upserted_thread_runtimes: BTreeMap::from([(
+                    thread.clone(),
+                    ThreadRuntime {
+                        resting: true,
+                        ..ThreadRuntime::default()
+                    },
+                )]),
+                removed_queued: vec![thread.clone()],
+                ..WorkspaceDelta::default()
+            },
+        )));
+        wait_workspace(&mut events, 3, true).await;
+        let snapshot = client.snapshot();
+        assert!(snapshot.thread_runtimes[&thread].resting);
+        assert!(!snapshot.queued.contains_key(&thread));
+        client.close();
+    }
+
+    #[tokio::test]
+    async fn preference_changes_do_not_trigger_get_rpcs() {
+        let host = spawn_host(Handshake::Okay {
+            host_id: None,
+            protocol: PROTOCOL_VERSION,
+        })
+        .await;
+        let client = connect(host.addr).await;
+        let mut host = host;
+        let _initial_subscribe = host.next_frame().await;
+        let keys: Vec<String> = (0..31).map(|index| format!("pref-{index}")).collect();
+        for key in &keys {
+            let result = client
+                .dispatch(Op::Preference(PreferenceOp::Get { key: key.clone() }))
+                .await
+                .unwrap();
+            assert_eq!(result, OpResult::Setting(serde_json::json!(key)));
+            let frame = host.next_frame().await;
+            assert!(matches!(frame, ClientFrame::Dispatch { .. }));
+        }
+        let mut events = client.events();
+        host.send(HostFrame::Event(HostEvent::PreferenceChanged(
+            PreferenceDelta {
+                key: keys[0].clone(),
+                value: serde_json::json!("changed"),
+            },
+        )));
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if matches!(
+                    events.recv().await,
+                    Some(crate::ClientEvent::Preference { .. })
+                ) {
+                    return;
+                }
+            }
+        })
+        .await
+        .expect("preference event");
+        for (index, key) in keys.iter().enumerate() {
+            let result = client
+                .dispatch(Op::Preference(PreferenceOp::Get { key: key.clone() }))
+                .await
+                .unwrap();
+            let expected = if index == 0 {
+                serde_json::json!("changed")
+            } else {
+                serde_json::json!(key)
+            };
+            assert_eq!(result, OpResult::Setting(expected));
+        }
+        assert!(
+            host.frames.try_recv().is_err(),
+            "cached preference reads must not send RPCs"
+        );
+        client.close();
+    }
+
+    #[tokio::test]
+    async fn lagged_clears_cached_shared_preferences() {
+        let mut host = spawn_host(Handshake::Okay {
+            host_id: None,
+            protocol: PROTOCOL_VERSION,
+        })
+        .await;
+        let client = connect(host.addr).await;
+        let _initial_subscribe = host.next_frame().await;
+        let key = "notify".to_owned();
+        let get = || Op::Preference(PreferenceOp::Get { key: key.clone() });
+        assert_eq!(
+            client.dispatch(get()).await.unwrap(),
+            OpResult::Setting(serde_json::json!("notify"))
+        );
+        assert!(matches!(
+            host.next_frame().await,
+            ClientFrame::Dispatch { .. }
+        ));
+        assert_eq!(
+            client.dispatch(get()).await.unwrap(),
+            OpResult::Setting(serde_json::json!("notify"))
+        );
+        assert!(host.frames.try_recv().is_err(), "cached read sent an RPC");
+        let mut events = client.events();
+        host.send(HostFrame::Event(HostEvent::Lagged { skipped: 1 }));
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if matches!(
+                    events.recv().await,
+                    Some(crate::ClientEvent::Lagged { skipped: 1 })
+                ) {
+                    return;
+                }
+            }
+        })
+        .await
+        .expect("lagged event");
+        assert_eq!(
+            client.dispatch(get()).await.unwrap(),
+            OpResult::Setting(serde_json::json!("notify"))
+        );
+        assert!(
+            matches!(host.next_topic_frame().await, ClientFrame::Dispatch { .. }),
+            "lagged cache stayed stale"
+        );
+        client.close();
+    }
+
+    #[tokio::test]
+    async fn reconnect_clears_cached_shared_preferences() {
+        let mut host = spawn_host(Handshake::Okay {
+            host_id: None,
+            protocol: PROTOCOL_VERSION,
+        })
+        .await;
+        let client = connect(host.addr).await;
+        let _initial_subscribe = host.next_frame().await;
+        let key = "notify".to_owned();
+        let get = || Op::Preference(PreferenceOp::Get { key: key.clone() });
+        assert_eq!(
+            client.dispatch(get()).await.unwrap(),
+            OpResult::Setting(serde_json::json!("notify"))
+        );
+        assert!(matches!(
+            host.next_frame().await,
+            ClientFrame::Dispatch { .. }
+        ));
+        assert_eq!(
+            client.dispatch(get()).await.unwrap(),
+            OpResult::Setting(serde_json::json!("notify"))
+        );
+        assert!(host.frames.try_recv().is_err(), "cached read sent an RPC");
+        let mut events = client.events();
+        client.reconnect().unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if matches!(
+                    events.recv().await,
+                    Some(crate::ClientEvent::Connected { .. })
+                ) {
+                    return;
+                }
+            }
+        })
+        .await
+        .expect("reconnected event");
+        assert_eq!(
+            client.dispatch(get()).await.unwrap(),
+            OpResult::Setting(serde_json::json!("notify"))
+        );
+        assert!(
+            matches!(host.next_topic_frame().await, ClientFrame::Dispatch { .. }),
+            "reconnect kept the stale preference cache"
+        );
+        client.close();
+    }
+
+    #[tokio::test]
+    async fn device_local_preferences_are_never_cached() {
+        let mut host = spawn_host(Handshake::Okay {
+            host_id: None,
+            protocol: PROTOCOL_VERSION,
+        })
+        .await;
+        let client = connect(host.addr).await;
+        let _initial_subscribe = host.next_frame().await;
+        let key = "density".to_owned();
+        for _ in 0..2 {
+            assert_eq!(
+                client
+                    .dispatch(Op::Preference(PreferenceOp::Get { key: key.clone() }))
+                    .await
+                    .unwrap(),
+                OpResult::Setting(serde_json::json!("density"))
+            );
+            assert!(
+                matches!(host.next_frame().await, ClientFrame::Dispatch { .. }),
+                "device-local preference was cached"
+            );
+        }
+        client.close();
+    }
+
     #[tokio::test]
     async fn lagged_resubscribes_threads_and_terminals_and_requests_full_grids() {
         let mut host = spawn_host(Handshake::Okay {
@@ -531,10 +863,9 @@ mod behavior {
                 ClientFrame::Subscribe {
                     topics,
                     since_seq: None,
-                } if topics
-                    == vec![Topic::TerminalScreen {
-                        thread_id: thread.clone(),
-                    }] =>
+                } if topics.contains(&Topic::TerminalScreen {
+                    thread_id: thread.clone(),
+                }) =>
                 {
                     resubscribed_terminal = true;
                 }
@@ -789,7 +1120,9 @@ mod behavior {
                 }],
             },
         ];
-        state.grids.insert((thread.clone(), None), grid);
+        state
+            .grids
+            .insert((thread.clone(), None), CachedGrid::new(grid));
         let update = kg_protocol::GridUpdate {
             full: false,
             terminal: None,
@@ -835,7 +1168,9 @@ mod behavior {
         let mut grid = kg_protocol::CompactGrid::default();
         grid.meta.version = 10;
         grid.rows = vec![kg_protocol::CompactRow::default(); 2];
-        state.grids.insert((thread.clone(), None), grid);
+        state
+            .grids
+            .insert((thread.clone(), None), CachedGrid::new(grid));
         let update = kg_protocol::GridUpdate {
             full: false,
             terminal: None,

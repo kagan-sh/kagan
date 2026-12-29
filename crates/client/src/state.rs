@@ -1,15 +1,63 @@
-use std::collections::{BTreeMap, HashMap};
+use std::{
+    collections::{BTreeMap, HashMap},
+    sync::Arc,
+};
 
 use kg_domain::{
     Grid, HostProjection, PendingInteraction, QueuedMessage, Sidebar, Thread, ThreadId,
     ThreadIndicator,
 };
 use kg_protocol::{CompactGrid, GridSnapshot, GridUpdate, WorkspaceDelta, WorkspaceState};
+use serde_json::Value;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PrefsSnapshot {
+    values: BTreeMap<String, Value>,
+}
+
+impl PrefsSnapshot {
+    #[must_use]
+    pub fn get(&self, key: &str) -> Option<&Value> {
+        self.values.get(key)
+    }
+
+    pub fn set(&mut self, key: String, value: Value) {
+        self.values.insert(key, value);
+    }
+
+    pub fn clear(&mut self) {
+        self.values.clear();
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CachedGrid {
+    compact: CompactGrid,
+    grid: Arc<Grid>,
+}
+
+impl CachedGrid {
+    pub(crate) fn new(compact: CompactGrid) -> Self {
+        let grid = Arc::new(compact.to_grid());
+        Self { compact, grid }
+    }
+
+    fn rebuild(&mut self) {
+        self.grid = Arc::new(self.compact.to_grid());
+    }
+}
+
+impl Default for CachedGrid {
+    fn default() -> Self {
+        Self::new(CompactGrid::default())
+    }
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ClientState {
-    pub host: HostProjection,
-    pub grids: BTreeMap<(ThreadId, Option<u32>), CompactGrid>,
+    pub host: Arc<HostProjection>,
+    pub prefs: PrefsSnapshot,
+    pub(crate) grids: BTreeMap<(ThreadId, Option<u32>), CachedGrid>,
 }
 
 impl ClientState {
@@ -59,49 +107,74 @@ impl ClientState {
         thread_id: &ThreadId,
         terminal: Option<u32>,
     ) -> Option<&CompactGrid> {
-        self.grids.get(&(thread_id.clone(), terminal))
+        self.grids
+            .get(&(thread_id.clone(), terminal))
+            .map(|entry| &entry.compact)
+    }
+
+    #[must_use]
+    pub fn terminal_version(&self, thread_id: &ThreadId, terminal: Option<u32>) -> Option<u64> {
+        self.terminal_compact(thread_id, terminal)
+            .map(|grid| grid.meta.version)
+    }
+
+    #[must_use]
+    pub fn terminal_grid_arc(
+        &self,
+        thread_id: &ThreadId,
+        terminal: Option<u32>,
+    ) -> Option<Arc<Grid>> {
+        self.grids
+            .get(&(thread_id.clone(), terminal))
+            .map(|entry| Arc::clone(&entry.grid))
     }
 
     #[must_use]
     pub fn terminal_grid(&self, thread_id: &ThreadId, terminal: Option<u32>) -> Option<Grid> {
-        self.terminal_compact(thread_id, terminal)
-            .map(compact_to_grid)
+        self.terminal_grid_arc(thread_id, terminal)
+            .map(|grid| (*grid).clone())
     }
 
     pub(crate) fn apply_delta(&mut self, delta: &WorkspaceDelta) -> bool {
         if delta.generation < self.host.generation {
             return false;
         }
+        let host = Arc::make_mut(&mut self.host);
         let mut state = WorkspaceState {
-            generation: self.host.generation,
-            projects: std::mem::take(&mut self.host.projects),
-            environments: std::mem::take(&mut self.host.environments),
-            threads: std::mem::take(&mut self.host.threads),
-            sections: std::mem::take(&mut self.host.sections),
-            saved_programs: std::mem::take(&mut self.host.saved_programs),
+            generation: host.generation,
+            projects: std::mem::take(&mut host.projects),
+            environments: std::mem::take(&mut host.environments),
+            threads: std::mem::take(&mut host.threads),
+            sections: std::mem::take(&mut host.sections),
+            saved_programs: std::mem::take(&mut host.saved_programs),
+            thread_runtimes: std::mem::take(&mut host.thread_runtimes),
+            queued: std::mem::take(&mut host.queued),
         };
         delta.apply_delta(&mut state);
-        self.host.generation = state.generation;
-        self.host.projects = state.projects;
-        self.host.environments = state.environments;
-        self.host.threads = state.threads;
-        self.host.sections = state.sections;
-        self.host.saved_programs = state.saved_programs;
+        host.generation = state.generation;
+        host.projects = state.projects;
+        host.environments = state.environments;
+        host.threads = state.threads;
+        host.sections = state.sections;
+        host.saved_programs = state.saved_programs;
+        host.thread_runtimes = state.thread_runtimes;
+        host.queued = state.queued;
         true
     }
 
     pub(crate) fn apply_pending(&mut self, pending: Vec<PendingInteraction>) {
-        self.host.pending_interactions = pending
+        let host = Arc::make_mut(&mut self.host);
+        host.pending_interactions = pending
             .iter()
             .filter(|item| !item.thread_id.0.is_empty())
             .cloned()
             .collect();
-        self.host.standalone_approvals = pending
+        host.standalone_approvals = pending
             .iter()
             .filter(|item| item.thread_id.0.is_empty())
             .cloned()
             .collect();
-        self.host.pending = pending;
+        host.pending = pending;
     }
 
     pub(crate) fn apply_grid_snapshot(
@@ -113,7 +186,8 @@ impl ClientState {
         let mut grid = CompactGrid::from_snapshot(snapshot);
         grid.terminal = terminal;
         let version = grid.meta.version;
-        self.grids.insert((thread_id.clone(), terminal), grid);
+        self.grids
+            .insert((thread_id.clone(), terminal), CachedGrid::new(grid));
         version
     }
 
@@ -125,29 +199,32 @@ impl ClientState {
         let full = update.full;
         let key = (thread_id.clone(), terminal);
         if !full {
-            let Some(grid) = self.grids.get_mut(&key) else {
+            let Some(entry) = self.grids.get_mut(&key) else {
                 return GridApply::NeedFull {
                     thread_id,
                     terminal,
                 };
             };
-            if update.version < grid.meta.version {
+            if update.version < entry.compact.meta.version {
                 return GridApply::Ignored;
             }
-            grid.apply(update);
+            entry.compact.apply(update);
+            entry.rebuild();
             return GridApply::Applied {
                 thread_id,
                 terminal,
-                version: grid.meta.version,
+                version: entry.compact.meta.version,
                 full,
             };
         }
-        let grid = self.grids.entry(key).or_default();
-        grid.apply(update);
+        let entry = self.grids.entry(key).or_default();
+        entry.compact.apply(update);
+        entry.rebuild();
+        let version = entry.compact.meta.version;
         GridApply::Applied {
             thread_id,
             terminal,
-            version: grid.meta.version,
+            version,
             full,
         }
     }
@@ -166,8 +243,4 @@ pub(crate) enum GridApply {
         terminal: Option<u32>,
     },
     Ignored,
-}
-
-fn compact_to_grid(compact: &CompactGrid) -> Grid {
-    compact.to_grid()
 }

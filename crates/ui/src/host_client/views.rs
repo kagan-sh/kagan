@@ -65,7 +65,7 @@ impl HostClient {
             HostLink::InProcess(workspace) => workspace
                 .read(|workspace, _| workspace.thread_records())
                 .unwrap_or_default(),
-            HostLink::Remote(remote) => remote.client.snapshot().threads,
+            HostLink::Remote(remote) => remote.client.snapshot().threads.clone(),
         }
     }
 
@@ -83,7 +83,7 @@ impl HostClient {
                 cx.background_spawn(pending)
             }
             HostLink::Remote(remote) => {
-                Task::ready(Some(remote.client.snapshot().pending_interactions))
+                Task::ready(Some(remote.client.snapshot().pending_interactions.clone()))
             }
         }
     }
@@ -129,8 +129,9 @@ impl HostClient {
                 .client
                 .snapshot()
                 .projects
-                .into_iter()
-                .find(|project| &project.id == id),
+                .iter()
+                .find(|project| &project.id == id)
+                .cloned(),
         }
     }
 
@@ -149,8 +150,9 @@ impl HostClient {
                 .client
                 .snapshot()
                 .environments
-                .into_iter()
-                .find(|environment| &environment.id == id),
+                .iter()
+                .find(|environment| &environment.id == id)
+                .cloned(),
         }
     }
 
