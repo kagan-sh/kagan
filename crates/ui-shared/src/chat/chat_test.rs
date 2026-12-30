@@ -97,7 +97,7 @@ fn rail_marks_step_and_merge_dense_user_messages() {
 
     assert!(!rail::fits_width(None));
     assert!(!rail::fits_width(Some(760.)));
-    assert!(rail::fits_width(Some(920.)));
+    assert!(rail::fits_width(Some(840.)));
 }
 
 #[test]

@@ -34,9 +34,9 @@ pub mod chat {
     pub const SLOT_GAP: f32 = 6.;
     pub const BADGE_RADIUS: f32 = 4.;
 
-    pub const RAIL_INSET: f32 = 24.;
-    pub const RAIL_AIM: f32 = 20.;
-    pub const RAIL_BAND: f32 = 24.;
+    pub const RAIL_INSET: f32 = 22.;
+    pub const RAIL_AIM: f32 = 12.;
+    pub const RAIL_BAND: f32 = 20.;
     pub const RAIL_TICK: f32 = 6.;
     pub const RAIL_GAP: f32 = 8.;
     pub const RAIL_BAR: f32 = 8.;
