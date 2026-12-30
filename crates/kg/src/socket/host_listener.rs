@@ -176,7 +176,7 @@ pub(crate) fn serve_with_auth(
     host: Arc<dyn v1::Host>,
     auth: Arc<v1::HostAuth>,
 ) {
-    let _ = serve_with_timeout(listener, host, auth, HANDSHAKE_TIMEOUT, None);
+    serve_with_timeout(listener, host, auth, HANDSHAKE_TIMEOUT, None, None);
 }
 
 #[cfg(test)]
@@ -186,7 +186,7 @@ pub(crate) fn serve_with_auth_timeout(
     auth: Arc<v1::HostAuth>,
     timeout: std::time::Duration,
 ) {
-    let _ = serve_with_timeout(listener, host, auth, timeout, None);
+    serve_with_timeout(listener, host, auth, timeout, None, None);
 }
 
 pub(crate) struct ListenerHandle {
@@ -224,8 +224,8 @@ fn serve_with_timeout(
     auth: Arc<v1::HostAuth>,
     handshake_timeout: std::time::Duration,
     advertise: Option<String>,
-) -> watch::Sender<bool> {
-    let (stop_tx, mut stop_rx) = watch::channel(false);
+    mut stop_rx: Option<watch::Receiver<bool>>,
+) {
     let serving = Arc::new(AtomicUsize::new(0));
     let exposure = match listener.local_addr() {
         Ok(addr) => {
@@ -258,20 +258,29 @@ fn serve_with_timeout(
             }
         };
         loop {
-            let stream = tokio::select! {
-                changed = stop_rx.changed() => {
-                    if changed.is_err() || *stop_rx.borrow() {
-                        break;
+            let stream = match &mut stop_rx {
+                Some(rx) => tokio::select! {
+                    changed = rx.changed() => {
+                        if changed.is_err() || *rx.borrow() {
+                            break;
+                        }
+                        continue;
                     }
-                    continue;
-                }
-                accepted = listener.accept() => match accepted {
+                    accepted = listener.accept() => match accepted {
+                        Ok((stream, _)) => stream,
+                        Err(error) => {
+                            eprintln!("kg: host accept failed: {error}");
+                            continue;
+                        }
+                    }
+                },
+                None => match listener.accept().await {
                     Ok((stream, _)) => stream,
                     Err(error) => {
                         eprintln!("kg: host accept failed: {error}");
                         continue;
                     }
-                }
+                },
             };
             if !admit(&serving) {
                 drop(stream);
@@ -289,7 +298,6 @@ fn serve_with_timeout(
             });
         }
     });
-    stop_tx
 }
 
 async fn answer(
@@ -347,7 +355,14 @@ pub(crate) fn start_with_auth_advertise(
     };
     let listener = bind(&listen)?;
     let addr = listener.local_addr()?;
-    let _ = serve_with_timeout(listener, host, auth, HANDSHAKE_TIMEOUT, Some(advertise.0));
+    serve_with_timeout(
+        listener,
+        host,
+        auth,
+        HANDSHAKE_TIMEOUT,
+        Some(advertise.0),
+        None,
+    );
     Ok(addr)
 }
 
@@ -359,6 +374,14 @@ pub(crate) fn start_stoppable(
 ) -> io::Result<ListenerHandle> {
     let listener = bind(&listen)?;
     let addr = listener.local_addr()?;
-    let stop = serve_with_timeout(listener, host, auth, HANDSHAKE_TIMEOUT, advertise);
+    let (stop, stop_rx) = watch::channel(false);
+    serve_with_timeout(
+        listener,
+        host,
+        auth,
+        HANDSHAKE_TIMEOUT,
+        advertise,
+        Some(stop_rx),
+    );
     Ok(ListenerHandle { addr, stop })
 }

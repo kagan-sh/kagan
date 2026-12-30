@@ -113,7 +113,6 @@ pub(crate) async fn accept(
                     },
                 )
                 .await?;
-                return Ok(());
             }
             _ => {
                 return refuse(&mut transport.outgoing, "expected a client hello".into()).await;
@@ -658,6 +657,9 @@ async fn person_answer(
     if !allow_person_action(session, auth, host, id, check).await {
         return;
     }
+    if !claim_if_present(session, id, receipt.as_ref()) {
+        return;
+    }
     let host = Arc::clone(host);
     spawn_reply(session, id, move || match target {
         AnswerTarget::Thread {
@@ -693,6 +695,9 @@ async fn cancel_question(
         action: "cancel",
     };
     if !allow_person_action(session, auth, host, id, check).await {
+        return;
+    }
+    if !claim_if_present(session, id, receipt.as_ref()) {
         return;
     }
     let host = Arc::clone(host);
@@ -756,19 +761,26 @@ async fn approve_setup(
             return;
         }
     }
-    if let Some(receipt) = &receipt
-        && !session.claim_receipt(&receipt.signature)
-    {
-        let _ = session.send(&error_reply(
-            id,
-            OpError::Invalid("the approval receipt was already used".into()),
-        ));
+    if !claim_if_present(session, id, receipt.as_ref()) {
         return;
     }
     let host = Arc::clone(host);
     spawn_reply(session, id, move || {
         host.approve_setup(project_id, hash, run)
     });
+}
+
+fn claim_if_present(session: &Session, id: u64, receipt: Option<&ApprovalReceipt>) -> bool {
+    if let Some(receipt) = receipt
+        && !session.claim_receipt(&receipt.signature)
+    {
+        let _ = session.send(&error_reply(
+            id,
+            OpError::Invalid("the approval receipt was already used".into()),
+        ));
+        return false;
+    }
+    true
 }
 
 async fn allow_person_action(
@@ -781,20 +793,8 @@ async fn allow_person_action(
     if !allow_person(session, id) {
         return false;
     }
-    let receipt_sig = check.receipt.map(|receipt| receipt.signature.clone());
     match check_receipt(session, auth, host, check).await {
-        Ok(()) => {
-            if let Some(sig) = receipt_sig
-                && !session.claim_receipt(&sig)
-            {
-                let _ = session.send(&error_reply(
-                    id,
-                    OpError::Invalid("approval receipt was already used".into()),
-                ));
-                return false;
-            }
-            true
-        }
+        Ok(()) => true,
         Err(error) => {
             let _ = session.send(&error_reply(id, error));
             false
