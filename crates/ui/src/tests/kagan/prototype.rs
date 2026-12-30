@@ -509,3 +509,31 @@ fn enter_on_open_shows_the_page_in_preview(cx: &mut TestAppContext) {
     press_key(cx, window, "enter");
     wait_until(cx, |cx| shows(cx, window, "preview-prototype"));
 }
+
+#[gpui::test]
+fn overlay_right_drawer_marks_center_prototypes_covered(cx: &mut TestAppContext) {
+    let (window, _id, _offset, _data) = show(cx, &message_text(PAGE));
+    cx.simulate_window_resize(window, gpui::size(px(860.), px(720.)));
+    cx.run_until_parked();
+    let covered = |cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            cx.try_global::<crate::kagan::chat::prototype::Prototypes>()
+                .is_some_and(crate::kagan::chat::prototype::Prototypes::center_covered)
+        })
+    };
+    assert!(!covered(cx), "no overlay drawer covers center initially");
+
+    click(cx, window, "right-sidebar-toggle");
+    wait_until(cx, |cx| shows(cx, window, "right-overlay-panel"));
+    assert!(
+        covered(cx),
+        "overlay right drawer must mark center prototypes covered"
+    );
+
+    click(cx, window, "right-sidebar-toggle");
+    wait_until(cx, |cx| !shows(cx, window, "right-overlay-panel"));
+    assert!(
+        !covered(cx),
+        "closing overlay right drawer restores center prototypes"
+    );
+}

@@ -328,7 +328,7 @@ fn listed(kagan: &Kagan, cx: &App) -> Vec<(String, bool)> {
     if let Some(page) = kagan.screen.page()
         && page.web.is_some()
     {
-        open.push((page.id.clone(), !full));
+        open.push((page.id.clone(), !full && !kagan.drawer_covers_center(cx)));
     }
     open
 }

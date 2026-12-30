@@ -32,6 +32,7 @@ pub struct Popup {
     on_position: Option<Box<dyn Fn(ResolvedPosition, Bounds<Pixels>)>>,
     trigger: AnyElement,
     content: Option<AnyElement>,
+    beyond_window: bool,
 }
 
 impl Popup {
@@ -47,6 +48,7 @@ impl Popup {
             on_position: None,
             trigger: trigger.into_any_element(),
             content: None,
+            beyond_window: true,
         }
     }
 
@@ -75,6 +77,11 @@ impl Popup {
 
     pub fn content(mut self, content: impl IntoElement) -> Self {
         self.content = Some(content.into_any_element());
+        self
+    }
+
+    pub fn beyond_window(mut self, beyond_window: bool) -> Self {
+        self.beyond_window = beyond_window;
         self
     }
 }
@@ -185,10 +192,13 @@ impl RenderOnce for Popup {
         } else {
             positioner
         };
-        root.child(
-            deferred(positioner.margin(WINDOW_MARGIN).occlude().child(content))
-                .with_priority(POPUP_PRIORITY)
-                .extend_beyond_window(cx),
-        )
+        let layer = deferred(positioner.margin(WINDOW_MARGIN).occlude().child(content))
+            .with_priority(POPUP_PRIORITY);
+        let layer = if self.beyond_window {
+            layer.extend_beyond_window(cx)
+        } else {
+            layer
+        };
+        root.child(layer)
     }
 }

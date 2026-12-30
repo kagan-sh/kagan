@@ -216,6 +216,7 @@ pub struct Popover {
     content: Option<ContentBuilder>,
     mouse_button: MouseButton,
     overlay_closable: bool,
+    beyond_window: bool,
     on_open_change: Option<OpenChangeHandler>,
 }
 
@@ -235,6 +236,7 @@ impl Popover {
             content: None,
             mouse_button: MouseButton::Left,
             overlay_closable: true,
+            beyond_window: true,
             on_open_change: None,
         }
     }
@@ -307,6 +309,11 @@ impl Popover {
         self
     }
 
+    pub fn beyond_window(mut self, beyond_window: bool) -> Self {
+        self.beyond_window = beyond_window;
+        self
+    }
+
     pub fn on_open_change(
         mut self,
         callback: impl Fn(&bool, &mut Window, &mut App) + 'static,
@@ -356,6 +363,7 @@ impl RenderOnce for Popover {
             .refine_style(&self.style)
             .anchor(self.anchor)
             .offset(self.offset)
+            .beyond_window(self.beyond_window)
             .when_some(self.boundary, |this, boundary| this.boundary(boundary))
             .when_some(self.on_position, |this, callback| {
                 this.on_position(callback)

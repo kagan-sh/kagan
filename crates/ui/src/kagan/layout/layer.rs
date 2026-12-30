@@ -94,6 +94,10 @@ impl Kagan {
         self.screen.drawn(Side::Right) && !self.panes.right && !self.in_settings()
     }
 
+    pub(in crate::kagan) fn drawer_covers_center(&self, cx: &App) -> bool {
+        matches!(self.drawer_placement(cx), Some(Placement::Over))
+    }
+
     // Where a page's waiting drawer is drawn, when it is drawn over the page at all.
     fn drawer_placement(&self, cx: &App) -> Option<Placement> {
         self.drawer_over_page().then(|| {
