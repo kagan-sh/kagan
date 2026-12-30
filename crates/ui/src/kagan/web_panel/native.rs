@@ -314,10 +314,16 @@ fn listed(kagan: &Kagan, cx: &App) -> Vec<(String, bool)> {
     {
         open.push((slot.id.clone(), left));
     }
-    if let Some(slot) = &kagan.slots.footer
-        && slot.web.is_some()
-    {
-        open.push((slot.id.clone(), left));
+    let open_footer = kagan
+        .slots
+        .footer
+        .as_ref()
+        .filter(|slot| slot.web.is_some())
+        .map(|slot| slot.id.as_str());
+    for panel in crate::kagan::surface::footer_panels(cx) {
+        let id = panel.surface_id();
+        let drawn = left && open_footer == Some(id.as_str());
+        open.push((id, drawn));
     }
     if let Some(page) = kagan.screen.page()
         && page.web.is_some()

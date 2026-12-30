@@ -324,7 +324,7 @@ impl Kagan {
         let id = match declared.placement {
             SurfacePlacement::Right => Some(declared.surface_id()),
             SurfacePlacement::Left => self.slots.tool.as_ref().map(|slot| slot.id.clone()),
-            SurfacePlacement::Footer => self.slots.footer.as_ref().map(|slot| slot.id.clone()),
+            SurfacePlacement::Footer => None,
             SurfacePlacement::Center => self.screen.page().map(|slot| slot.id.clone()),
         };
         if let Some(id) = id {

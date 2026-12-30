@@ -190,7 +190,7 @@ impl Declared {
         }
     }
 
-    fn surface_id(&self) -> String {
+    pub(in crate::kagan) fn surface_id(&self) -> String {
         crate::kagan::right::state::plugin_panel_id(&self.plugin, &self.id)
     }
 }

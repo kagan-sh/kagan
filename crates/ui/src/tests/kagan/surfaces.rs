@@ -85,3 +85,103 @@ pub(in crate::tests) fn open_surface(cx: &mut TestAppContext, plugin: &PluginId,
     });
     cx.foreground_executor().block_test(opened).unwrap();
 }
+
+#[gpui::test]
+fn replacement_panels_are_excluded_from_declared_surfaces(cx: &mut TestAppContext) {
+    let (_kagan, _window, _data) = super::plugins::open_with_plugins_then(cx, |data| {
+        let root = data.join("kanban");
+        std::fs::create_dir_all(root.join("ui")).unwrap();
+        std::fs::write(root.join("ui/board.html"), "<p>board</p>").unwrap();
+        std::fs::write(root.join("ui/list.html"), "<p>list</p>").unwrap();
+        let manifest = serde_json::json!({
+            "id": "dev.test.kanban",
+            "name": "Kanban",
+            "version": "0.1.0",
+            "kagan": ">=0.27.0",
+            "entry": "main.js",
+            "ui": {
+                "panels": [
+                    {
+                        "id": "board",
+                        "title": "Board",
+                        "web": "ui/board.html",
+                        "placement": "center"
+                    },
+                    {
+                        "id": "list",
+                        "title": "Ticket list",
+                        "web": "ui/list.html",
+                        "placement": "left",
+                        "replaces": "threads"
+                    }
+                ]
+            }
+        });
+        crate::tests::plugin::write_plugin(data, "kanban", &manifest, "");
+    });
+    let OpResult::Surfaces(surfaces) = run_op(cx, Op::Surface(kg_domain::SurfaceOp::List)) else {
+        panic!("expected surface list");
+    };
+    let ids: Vec<&str> = surfaces
+        .iter()
+        .filter(|surface| surface.plugin.0 == "dev.test.kanban")
+        .map(|surface| surface.id.as_str())
+        .collect();
+    assert_eq!(ids, ["board"]);
+}
+
+#[gpui::test]
+fn closing_a_footer_surface_keeps_its_web_page_warm(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = super::plugins::open_with_plugins_then(cx, |data| {
+        let root = data.join("usage");
+        std::fs::create_dir_all(root.join("ui")).unwrap();
+        std::fs::write(root.join("ui/index.html"), "<p>usage</p>").unwrap();
+        let manifest = serde_json::json!({
+            "id": "dev.test.usage",
+            "name": "Usage",
+            "version": "0.1.0",
+            "kagan": ">=0.27.0",
+            "entry": "main.js",
+            "ui": {
+                "panels": [
+                    {
+                        "id": "usage",
+                        "title": "Usage",
+                        "web": "ui/index.html",
+                        "placement": "footer"
+                    }
+                ]
+            }
+        });
+        crate::tests::plugin::write_plugin(data, "usage", &manifest, "");
+    });
+    cx.simulate_window_resize(window, size(px(1400.), px(900.)));
+    cx.run_until_parked();
+    let plugin = PluginId("dev.test.usage".into());
+    let slot_id = format!("panel-{}-usage", plugin.0);
+    open_surface(cx, &plugin, "usage");
+    wait_until(cx, |cx| shows(cx, window, "surface-footer-close"));
+    cx.update(|cx| {
+        crate::kagan::web_panel::testing_page(
+            &plugin,
+            "usage",
+            "ui/index.html",
+            &slot_id,
+            true,
+            cx,
+        );
+    });
+    assert!(cx.update(|cx| crate::kagan::web_panel::page_held(&slot_id, cx)));
+
+    click_through_driver(cx, window, "surface-footer-close", None).unwrap();
+    wait_until(cx, |cx| !shows(cx, window, "surface-footer-close"));
+    cx.update(|cx| {
+        kagan.update(cx, |kagan, cx| {
+            crate::kagan::web_panel::sync(kagan, cx);
+        });
+    });
+    assert!(
+        cx.update(|cx| crate::kagan::web_panel::page_held(&slot_id, cx)),
+        "closing a footer popover should hide rather than evict its web page"
+    );
+}

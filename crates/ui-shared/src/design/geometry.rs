@@ -104,7 +104,7 @@ pub mod pages {
     #[cfg(feature = "desktop")]
     pub const FOOTER_POPOVER_WIDTH: f32 = 268.;
     #[cfg(feature = "desktop")]
-    pub const FOOTER_POPOVER_HEIGHT: f32 = 236.;
+    pub const FOOTER_POPOVER_HEIGHT: f32 = 340.;
     pub const ASK_MENU_WIDTH: f32 = 360.;
     pub const SKILL_BODY_MAX_HEIGHT: f32 = 420.;
     const COMMAND_ROW_VERTICAL_INSET: f32 = 6.;
