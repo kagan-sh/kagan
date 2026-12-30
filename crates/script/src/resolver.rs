@@ -346,6 +346,7 @@ fn open_module(root: &Path, components: &[&str]) -> std::io::Result<fs::File> {
     use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
 
     let canonical = dunce::canonicalize(root)?;
+    let root_final = final_path(&open_no_follow(&canonical)?)?;
     let mut path = canonical.clone();
     for component in components {
         path.push(component);
@@ -365,7 +366,7 @@ fn open_module(root: &Path, components: &[&str]) -> std::io::Result<fs::File> {
         ));
     }
     let resolved = final_path(&file)?;
-    if !path_is_within(&canonical, &resolved) {
+    if !path_is_within(&root_final, &resolved) {
         return Err(std::io::Error::new(
             std::io::ErrorKind::PermissionDenied,
             "outside the plugin root",

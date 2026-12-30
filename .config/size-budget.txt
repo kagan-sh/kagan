@@ -11,7 +11,7 @@ crate phone 2333
 crate plugins 18252
 crate process 774
 crate protocol 2833
-crate script 3343
+crate script 3344
 crate store 3405
 crate terminal 3800
 crate test-macro 123
