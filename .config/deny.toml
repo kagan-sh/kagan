@@ -6,6 +6,14 @@ ignore = [
         id = "RUSTSEC-2026-0724",
         reason = "zbus 5.19.0 and 6.2.1 are Linux-only transitive deps (gpui-fast-linux, accesskit_unix, ashpd, secret-service); zbus 5.x has no fix and >=6.9.0 requires a newer Rust than 1.100.1. Kagan runs on the user session bus, not as a system-bus service.",
     },
+    {
+        id = "RUSTSEC-2026-0740",
+        reason = "zbus 5.19.0 and 6.2.1 are Linux-only transitive deps (gpui-fast-linux, accesskit_unix, ashpd, secret-service); zbus >=6.10.0 requires a newer Rust than 1.100.1. Kagan runs on the user session bus, not as a system-bus service.",
+    },
+    {
+        id = "RUSTSEC-2026-0741",
+        reason = "zvariant 5.15.1 is a Linux-only D-Bus transitive dep pulled in by zbus 5.x/atspi/oo7; Kagan runs on the user session bus, not as a system-bus service.",
+    },
 ]
 
 [licenses]
