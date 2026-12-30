@@ -98,8 +98,8 @@ A thread is one program running in one environment, with a status (`pending`, `i
 
 ### `SendIfIdle`
 
-- **Allowed when**: the thread exists and the text is not empty and at most 1 MiB; a terminal thread must be running or resting, and an ACP thread's agent must be running.
-- **Changes**: checks busy or idle and any queue insertion under one workspace state lock, so no other send can slip between them. An idle thread sends the text like `Send` (and on ACP opens the next turn); a busy ACP thread with `queue_if_busy` appends the message to its 32-deep persisted chat queue; any other busy thread changes nothing. `ok` is never a wait: a queued message returns at once.
+- **Allowed when**: the thread exists and the text is not empty and at most 1 MiB; a terminal thread must be running or resting, and an ACP thread's agent must be running or the thread must be resting so it wakes.
+- **Changes**: checks busy or idle and any queue insertion under one workspace state lock, so no other send can slip between them. An idle or resting thread sends the text like `Send` (waking a resting thread and on ACP opening the next turn); a busy ACP thread with `queue_if_busy` appends the message to its 32-deep persisted chat queue; any other busy thread changes nothing. `ok` is never a wait: a queued message returns at once.
 - **Shows**: `{ sent, queued, reason? }`: `{ sent: true, queued: false }` when sent, `{ sent: false, queued: true }` when queued, and `{ sent: false, queued: false, reason: "busy" }` when refused as busy.
 - **Refused when**: a missing thread — `not-found` [op/]. Empty or over-cap text, a stopped or exited thread, or an ACP agent that is not running — `invalid`. A full 32-message ACP queue — `failed`, naming the limit.
 
@@ -773,7 +773,7 @@ A plugin surface is a left tool, a center page, a right tab, or a sidebar footer
 ### `Open`, `Close`
 
 - **Allowed when**: `Open` names a declared panel; `Close` names an open one.
-- **Changes**: `Open` shows the surface at its placement and delivers props to the plugin once it is drawn; opening the same view again keeps it. `Close` closes a left tool, a center page, or a right tab, and replacing an open center page or leaving it for a thread or another center closes that page too (Settings puts it aside and Close restores it). Closing a plugin's web panel sends `panel.closed` with `data: { panelId }` to the owning plugin when it subscribed to that event; the host emits it from the window and plugins stay GPUI-free. Sidebar open flags are written only after the frame that draws them.
+- **Changes**: `Open` shows the surface at its placement and delivers props to the plugin once it is drawn; opening the same view again keeps it. `Close` closes a left tool, a center page, or a right tab, and replacing an open center page or left tool, or leaving a center page for a thread or another center, closes the replaced page too (Settings puts it aside and Close restores it). Closing or replacing a plugin's web panel sends `panel.closed` with `data: { panelId }` to the owning plugin when it subscribed to that event; the host emits it from the window and plugins stay GPUI-free. Sidebar open flags are written only after the frame that draws them.
 - **Shows**: done.
 - **Refused when**: a panel the plugin did not declare — `not-found` — or one that is not open, for `Close` — `invalid`; a change still waiting for its frame — `a surface change is already waiting for its frame` — `failed`; a target that never painted — `failed`, naming the body; no window — `failed`.
 

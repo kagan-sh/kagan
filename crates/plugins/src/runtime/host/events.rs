@@ -19,7 +19,7 @@ impl LastAssistant {
     fn record(&mut self, seq: u64, text: &str, message_id: Option<&str>) {
         let starts = match (&self.message_id, message_id) {
             (_, Some(id)) => self.message_id.as_deref() != Some(id),
-            (Some(_), None) => false,
+            (Some(_), None) => true,
             (None, None) => self.seq == 0,
         };
         if starts {
@@ -49,6 +49,7 @@ impl PluginHost {
     fn track_event(&mut self, event: &Event) -> Option<LastAssistant> {
         match &event.kind {
             EventKind::TurnStarted
+            | EventKind::Archived
             | EventKind::Deleted
             | EventKind::Message {
                 role: Role::User, ..
@@ -73,8 +74,7 @@ impl PluginHost {
         }
     }
 
-    fn event_payload(&mut self, event: &Event) -> Value {
-        let last = self.track_event(event);
+    fn event_payload(&mut self, event: &Event, last: Option<LastAssistant>) -> Value {
         let mut data = event_data(&event.kind);
         if let (Some(last), EventKind::TurnEnded { .. }) = (last, &event.kind)
             && !last.text.is_empty()
@@ -148,10 +148,14 @@ impl PluginHost {
         project_id: &ProjectId,
         cx: &mut HostCx,
     ) {
-        let data = self.event_payload(event);
+        let last = self
+            .has_event_subscriber("turn.ended")
+            .then(|| self.track_event(event))
+            .flatten();
         if !self.has_event_subscriber(event.kind.type_name()) {
             return;
         }
+        let data = self.event_payload(event, last);
         self.deliver_event(event, project_id, &data, cx);
     }
 }
@@ -176,5 +180,21 @@ mod tests {
         assert!(last.text.is_char_boundary(last.text.len()));
         assert!(last.text.chars().all(|ch| ch == 'é'));
         assert_eq!(last.seq, 4);
+    }
+
+    #[test]
+    fn an_unnamed_message_after_a_named_one_starts_a_new_message() {
+        let mut last = LastAssistant::default();
+        last.record(1, "named", Some("a"));
+        last.record(2, " next", None);
+        assert_eq!(
+            (last.text.as_str(), last.message_id.as_deref(), last.seq),
+            (" next", None, 2)
+        );
+        last.record(3, " more", None);
+        assert_eq!(
+            (last.text.as_str(), last.message_id.as_deref(), last.seq),
+            (" next more", None, 3)
+        );
     }
 }

@@ -255,6 +255,10 @@ impl Kagan {
                     .as_ref()
                     .is_some_and(|slot| reuse(slot, &declared, cx))
                 {
+                    if let Some(prev) = &self.slots.tool {
+                        #[cfg(feature = "desktop")]
+                        crate::kagan::web_panel::panel_closed(&prev.plugin, &prev.contribution, cx);
+                    }
                     self.slots.tool = Some(mount(&declared, false, window, cx, warm));
                 }
             }

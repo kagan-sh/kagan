@@ -1128,7 +1128,9 @@ import process from "process";
         json!([
             {"id": "board", "title": "Board", "web": "ui/index.html", "placement": "right"},
             {"id": "stage", "title": "Stage", "web": "ui/index.html", "placement": "center"},
-            {"id": "other", "title": "Other", "web": "ui/index.html", "placement": "center"}
+            {"id": "other", "title": "Other", "web": "ui/index.html", "placement": "center"},
+            {"id": "side-one", "title": "Side One", "web": "ui/index.html", "placement": "left"},
+            {"id": "side-two", "title": "Side Two", "web": "ui/index.html", "placement": "left"}
         ]),
         false,
     );
@@ -1195,6 +1197,29 @@ fn replacing_a_center_web_panel_emits_panel_closed(cx: &mut TestAppContext) {
         serde_json::from_str(&std::fs::read_to_string(&seen).unwrap()).unwrap();
     assert_eq!(event["type"], "panel.closed");
     assert_eq!(event["data"]["panelId"], "stage");
+}
+
+#[cfg(target_os = "macos")]
+#[gpui::test]
+fn replacing_a_left_web_panel_emits_panel_closed(cx: &mut TestAppContext) {
+    let (_kagan, window, _data, seen) = open_closed(cx);
+    open_surface(cx, CLOSED, "side-one").unwrap();
+    wait_until(cx, |cx| {
+        shows(cx, window, &web_panel_id(CLOSED, "side-one"))
+    });
+    open_surface(cx, CLOSED, "side-two").unwrap();
+    wait_until(cx, |cx| {
+        shows(cx, window, &web_panel_id(CLOSED, "side-two"))
+    });
+    wait_until(cx, |_| {
+        std::fs::read_to_string(&seen)
+            .unwrap_or_default()
+            .contains("\"side-one\"")
+    });
+    let event: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&seen).unwrap()).unwrap();
+    assert_eq!(event["type"], "panel.closed");
+    assert_eq!(event["data"]["panelId"], "side-one");
 }
 
 #[gpui::test]

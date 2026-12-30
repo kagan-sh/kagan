@@ -123,17 +123,11 @@ pub(crate) async fn send_if_idle(
 ) -> Result<OpResult> {
     check_text(text)?;
     if handle.link(id)? == kg_domain::Link::Acp {
-        if resting::is_resting(handle, id)? {
-            let result = prompt(handle, id, text, Vec::new(), origin).await?;
-            let queued = matches!(result, OpResult::Text(_));
-            return Ok(OpResult::SendIfIdle {
-                sent: !queued,
-                queued,
-                reason: None,
-            });
-        }
         let sends = handle.read_thread(id, |thread| thread.sends.clone())?;
         let order = sends.lock_owned().await;
+        if resting::is_resting(handle, id)? {
+            resting::wake(handle, id).await?;
+        }
         acp::check_prompt(handle, id, text, &[])?;
         match queue::enqueue_if_busy(handle, id, text.to_owned(), origin.clone(), queue_if_busy)? {
             queue::Enqueue::Busy => Ok(OpResult::SendIfIdle {

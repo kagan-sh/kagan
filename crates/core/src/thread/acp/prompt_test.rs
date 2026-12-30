@@ -429,7 +429,7 @@ async fn concurrent_send_if_idle_calls_leave_one_sent_and_one_queued(cx: &mut Te
         futures::join!(first, second)
     });
     drop_hold(&fixture.handle(), crate::workspace::Hold::Prompt);
-    let mut results = vec![one.unwrap(), two.unwrap()];
+    let results = vec![one.unwrap(), two.unwrap()];
     let sent = results
         .iter()
         .filter(|result| matches!(result, OpResult::SendIfIdle { sent: true, .. }))
@@ -439,7 +439,6 @@ async fn concurrent_send_if_idle_calls_leave_one_sent_and_one_queued(cx: &mut Te
         .filter(|result| matches!(result, OpResult::SendIfIdle { queued: true, .. }))
         .count();
     assert_eq!((sent, queued), (1, 1), "{results:?}");
-    results.sort_by_key(|result| matches!(result, OpResult::SendIfIdle { sent: true, .. }));
     let handle = fixture.handle();
     let store = kg_store::Store::open(fixture.sqlite()).unwrap();
     assert_eq!(user_messages(&store, &id).len(), 1);

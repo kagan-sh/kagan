@@ -9,8 +9,8 @@ use std::time::Duration;
 use super::TestContext as TestAppContext;
 use kg_core::Workspace;
 use kg_domain::{
-    Event, EventKind, Op, OpError, OpResult, PluginId, ProjectId, ThreadOp, ThreadStatus,
-    Timestamp, TurnOutcome,
+    Event, EventKind, Op, OpError, OpResult, PluginId, ProjectId, Role, ThreadId, ThreadOp,
+    ThreadStatus, Timestamp, TurnOutcome,
 };
 use serde_json::{Value, json};
 
@@ -575,6 +575,80 @@ fn turn_ended_carries_the_last_assistant_message_for_an_acp_thread() {
             "lastAssistantMessage": { "text": "Hello world", "seq": 2 }
         })
     );
+}
+
+fn tracked_agent_message(id: &ThreadId, seq: u64, text: &str) -> Event {
+    Event {
+        thread_id: id.clone(),
+        seq,
+        at: Timestamp(seq.cast_signed()),
+        kind: EventKind::Message {
+            role: Role::Agent,
+            text: text.into(),
+            message_id: Some("m1".into()),
+            origin: None,
+            attachments: Vec::new(),
+        },
+    }
+}
+
+#[test]
+fn archived_clears_tracked_assistant_text() {
+    TestAppContext::run(|cx| {
+        let plugin = event_plugin("dev.test.archived-track", &["thread.turn.ended"]);
+        open(cx, &[installed_at(plugin.path())]);
+        let host = cx.update(|cx| cx.global::<PluginHostGlobal>().0.clone());
+        let id = ThreadId("thr_tracked".into());
+        let project = ProjectId("prj_test".into());
+        host.update(cx, |host, cx| {
+            host.deliver_workspace_event(&tracked_agent_message(&id, 1, "hello"), &project, cx);
+        });
+        assert!(host.read_with(cx, |host, _| host.turn_assistant.contains_key(&id)));
+        let archived = Event {
+            thread_id: id.clone(),
+            seq: 2,
+            at: Timestamp(2),
+            kind: EventKind::Archived,
+        };
+        host.update(cx, |host, cx| {
+            host.deliver_workspace_event(&archived, &project, cx);
+        });
+        assert!(!host.read_with(cx, |host, _| host.turn_assistant.contains_key(&id)));
+    });
+}
+
+#[test]
+fn unload_clears_tracked_assistant_text_when_no_turn_ended_subscriber_remains() {
+    TestAppContext::run(|cx| {
+        let plugin = event_plugin("dev.test.track-unload", &["thread.turn.ended"]);
+        open(cx, &[installed_at(plugin.path())]);
+        let host = cx.update(|cx| cx.global::<PluginHostGlobal>().0.clone());
+        let id = ThreadId("thr_tracked".into());
+        let project = ProjectId("prj_test".into());
+        host.update(cx, |host, cx| {
+            host.deliver_workspace_event(&tracked_agent_message(&id, 1, "hello"), &project, cx);
+        });
+        assert!(host.read_with(cx, |host, _| host.turn_assistant.contains_key(&id)));
+        host.update(cx, |host, cx| {
+            host.unload(&PluginId("dev.test.track-unload".into()), cx);
+        });
+        assert!(host.read_with(cx, |host, _| host.turn_assistant.is_empty()));
+    });
+}
+
+#[test]
+fn messages_are_not_tracked_without_a_turn_ended_subscriber() {
+    TestAppContext::run(|cx| {
+        let plugin = event_plugin("dev.test.idle-track", &["thread.idle"]);
+        open(cx, &[installed_at(plugin.path())]);
+        let host = cx.update(|cx| cx.global::<PluginHostGlobal>().0.clone());
+        let id = ThreadId("thr_tracked".into());
+        let project = ProjectId("prj_test".into());
+        host.update(cx, |host, cx| {
+            host.deliver_workspace_event(&tracked_agent_message(&id, 1, "hello"), &project, cx);
+        });
+        assert!(host.read_with(cx, |host, _| host.turn_assistant.is_empty()));
+    });
 }
 
 #[test]
