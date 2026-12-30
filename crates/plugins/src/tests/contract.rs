@@ -516,10 +516,12 @@ fn the_threads_surface_answers_every_function() {
             "markRead",
             "metadata",
             "output",
+            "pendingInteractions",
             "project",
             "projects",
             "remove",
             "rename",
+            "reparent",
             "restoreEnvironment",
             "send",
             "setMetadata",
@@ -542,9 +544,11 @@ fn the_threads_surface_answers_every_function() {
             "list",
             "markRead",
             "metadata",
+            "pendingInteractions",
             "project",
             "projects",
             "rename",
+            "reparent",
             "setMetadata",
             "setPinned",
             "sidebar",
@@ -560,6 +564,8 @@ fn the_threads_surface_answers_every_function() {
         assert_eq!(threads["sidebar"]["value"]["indicators"], true);
         assert_eq!(threads["metadata"]["value"], json!({ "contract": true }));
         assert_eq!(threads["rename"]["value"]["title"], "Contract renamed");
+        assert_eq!(threads["reparent"]["value"]["parentThreadId"], Value::Null);
+        assert_eq!(threads["pendingInteractions"]["value"], json!([]));
         assert!(threads["events"]["value"].is_array(), "{threads}");
         assert_eq!(threads["waitEvent"]["value"]["type"], "idle");
         assert_eq!(threads["wait"]["value"], "exited");

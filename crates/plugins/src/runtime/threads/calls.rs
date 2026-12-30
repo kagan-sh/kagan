@@ -37,7 +37,7 @@ fn id(args: &HostArguments) -> Result<ThreadId, HostError> {
     Ok(ThreadId(args.string(0)?.to_owned()))
 }
 
-pub(super) const CALLS: [(&str, Build); 24] = [
+pub(super) const CALLS: [(&str, Build); 26] = [
     ("get", |a, _| Ok(thread(ThreadOp::Get { id: id(a)? }))),
     ("list", |a, _| {
         let ListOptions {
@@ -88,8 +88,17 @@ pub(super) const CALLS: [(&str, Build); 24] = [
             title: a.string(1)?.to_owned(),
         }))
     }),
+    ("reparent", |a, _| {
+        Ok(thread(ThreadOp::SetParent {
+            id: id(a)?,
+            parent_thread_id: optional::<Option<ThreadId>>(a, 1)?,
+        }))
+    }),
     ("markRead", |a, _| {
         Ok(thread(ThreadOp::MarkRead { id: id(a)? }))
+    }),
+    ("pendingInteractions", |a, _| {
+        Ok(thread(ThreadOp::Interactions { id: id(a)? }))
     }),
     ("metadata", |a, plugin| {
         Ok(thread(ThreadOp::Metadata {

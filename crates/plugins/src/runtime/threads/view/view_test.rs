@@ -1,4 +1,7 @@
-use kg_domain::{Thread, ThreadIndicator, ThreadMark, ThreadStatus, Timestamp};
+use kg_domain::{
+    InteractionOption, OpResult, PendingInteraction, PendingInteractionId, Thread, ThreadId,
+    ThreadIndicator, ThreadMark, ThreadStatus, Timestamp,
+};
 
 fn thread() -> Thread {
     serde_json::from_value(serde_json::json!({
@@ -92,4 +95,36 @@ fn sidebar_threads_carry_the_host_indicator_and_label_in_precedence_order() {
         assert_eq!(row["indicator"], *indicator);
         assert_eq!(row["indicatorLabel"], *label);
     }
+}
+
+#[test]
+fn pending_interactions_expose_only_id_title_and_options() {
+    let interaction = PendingInteraction {
+        id: PendingInteractionId("int_1".into()),
+        thread_id: ThreadId("thr_1".into()),
+        title: "Ship it?".into(),
+        options: vec![InteractionOption {
+            id: "yes".into(),
+            label: "Yes".into(),
+            description: Some("Take it".into()),
+            role: None,
+        }],
+        fields: Some(Vec::new()),
+        detail: None,
+        other: true,
+        created_at: Timestamp(7),
+    };
+    let shown = super::shown(OpResult::Interactions(vec![interaction])).unwrap();
+    assert_eq!(
+        shown,
+        serde_json::json!([{
+            "id": "int_1",
+            "title": "Ship it?",
+            "options": [{
+                "id": "yes",
+                "label": "Yes",
+                "description": "Take it",
+            }],
+        }])
+    );
 }
