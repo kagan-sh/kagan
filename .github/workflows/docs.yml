@@ -27,6 +27,15 @@ jobs:
           sudo mv mdbook /usr/local/bin/
       - name: Build the book
         run: mdbook build book
+      - name: Write the sitemap from the table of contents
+        run: |
+          {
+            echo '<?xml version="1.0" encoding="UTF-8"?>'
+            echo '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+            sed -nE 's|.*\]\((.+)\.md\).*|  <url><loc>https://docs.kagan.sh/\1.html</loc></url>|p' book/src/SUMMARY.md | sed 's|/index\.html<|/<|'
+            echo '</urlset>'
+          } > book/book/sitemap.xml
+          python3 -c 'import sys, xml.etree.ElementTree as e; sys.exit(not len(e.parse("book/book/sitemap.xml").getroot()))'
       - name: Test the book
         run: mdbook test book
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
