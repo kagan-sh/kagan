@@ -500,18 +500,8 @@ import process from "process";
 })();
 "#;
 
-#[test]
-fn turn_ended_carries_the_last_assistant_message_for_an_acp_thread() {
-    use kg_domain::{Link, Role};
-    let dir = real_script_plugin(
-        "dev.test.assistant",
-        &json!({ "events": ["thread.turn.ended"] }),
-        TURN_ENDED_SCRIPT,
-    );
-    let live = real_host_with_thread(&[installed_at(dir.path())]);
-    real_load(&live.host, "dev.test.assistant");
-    let id = kg_domain::ThreadId(THREAD.into());
-    let message = |seq, text: &str| Event {
+fn tracked_agent_message(id: &ThreadId, seq: u64, text: &str) -> Event {
+    Event {
         thread_id: id.clone(),
         seq,
         at: Timestamp(seq.cast_signed()),
@@ -522,10 +512,23 @@ fn turn_ended_carries_the_last_assistant_message_for_an_acp_thread() {
             origin: None,
             attachments: Vec::new(),
         },
-    };
+    }
+}
+
+#[test]
+fn turn_ended_carries_the_last_assistant_message_for_an_acp_thread() {
+    use kg_domain::Link;
+    let dir = real_script_plugin(
+        "dev.test.assistant",
+        &json!({ "events": ["thread.turn.ended"] }),
+        TURN_ENDED_SCRIPT,
+    );
+    let live = real_host_with_thread(&[installed_at(dir.path())]);
+    real_load(&live.host, "dev.test.assistant");
+    let id = ThreadId(THREAD.into());
     let events = [
-        message(1, "Hello "),
-        message(2, "world"),
+        tracked_agent_message(&id, 1, "Hello "),
+        tracked_agent_message(&id, 2, "world"),
         Event {
             thread_id: id.clone(),
             seq: 3,
@@ -575,21 +578,6 @@ fn turn_ended_carries_the_last_assistant_message_for_an_acp_thread() {
             "lastAssistantMessage": { "text": "Hello world", "seq": 2 }
         })
     );
-}
-
-fn tracked_agent_message(id: &ThreadId, seq: u64, text: &str) -> Event {
-    Event {
-        thread_id: id.clone(),
-        seq,
-        at: Timestamp(seq.cast_signed()),
-        kind: EventKind::Message {
-            role: Role::Agent,
-            text: text.into(),
-            message_id: Some("m1".into()),
-            origin: None,
-            attachments: Vec::new(),
-        },
-    }
 }
 
 #[test]
