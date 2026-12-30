@@ -177,7 +177,7 @@ impl Kagan {
                 url,
                 reply,
             } => {
-                let _ = reply.try_send(web_panel::load(plugin, panel, url.as_deref(), cx));
+                let _ = reply.try_send(web_panel::load(plugin, panel, url.as_deref(), self, cx));
             }
         }
     }

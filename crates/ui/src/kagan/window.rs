@@ -238,7 +238,7 @@ pub(crate) fn release_window(this: &mut Kagan, cx: &mut App) {
     this.slots.surface_hold = false;
     #[cfg(feature = "desktop")]
     {
-        super::web_panel::clear(cx);
+        super::web_panel::clear(this, cx);
         let id = crate::plugins::host_window(this.window.window_id());
         if let Some(host) = kg_plugins::HostUi::global(cx) {
             host.update(cx, |host, cx| host.remove_window(id, cx));

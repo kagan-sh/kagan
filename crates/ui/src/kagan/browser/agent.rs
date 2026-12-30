@@ -441,6 +441,7 @@ fn open_in_session(
         });
         page
     };
+    session.snapshots.remove(&id);
     Ok(page)
 }
 

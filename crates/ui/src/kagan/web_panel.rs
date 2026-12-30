@@ -20,7 +20,16 @@ pub(super) fn body(slot: &Slot, window: &mut Window, cx: &mut App) -> AnyElement
 pub(crate) use drive::{
     action as evaluate_action, has_page, panel_for_node, panels, snapshot as evaluate_snapshot,
 };
-pub(crate) use native::{clear, deliver, drop_plugin, forget, load, make_room, repaint, sync};
+pub(crate) use native::{clear, deliver, forget, load, make_room, repaint, sync};
+
+pub(crate) fn drop_plugin(plugin: &kg_domain::PluginId, cx: &mut App) {
+    native::drop_plugin(plugin, cx);
+    if let Some((_, kagan)) = crate::kagan::front(cx) {
+        kagan.update(cx, |kagan, _| {
+            kagan.panel_snapshots.retain(|(id, _), _| id != plugin);
+        });
+    }
+}
 
 #[cfg(test)]
 pub(crate) fn failed(slot: &str, cx: &App) -> Option<String> {

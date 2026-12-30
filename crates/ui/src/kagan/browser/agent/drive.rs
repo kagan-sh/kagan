@@ -220,9 +220,13 @@ impl Kagan {
         if let Some(session) = self.browser.sessions.get_mut(thread_id)
             && let Some(index) = session.tabs.index_of_page(page)
         {
-            let tab = &mut session.tabs.tabs_mut()[index];
-            tab.passkey_blocked = false;
-            tab.note = None;
+            let tab_id = session.tabs.tabs()[index].id;
+            {
+                let tab = &mut session.tabs.tabs_mut()[index];
+                tab.passkey_blocked = false;
+                tab.note = None;
+            }
+            session.snapshots.remove(&tab_id);
         }
     }
 
@@ -244,6 +248,7 @@ impl Kagan {
             if session.agent.take().is_none() {
                 return;
             }
+            session.snapshots.clear();
             session.tabs.active().url.clone()
         };
         if shown.as_ref() == thread_id {

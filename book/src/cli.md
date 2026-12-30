@@ -3938,7 +3938,7 @@ Arguments:
 
 Options:
       --diff
-          
+          Show only controls changed since the previous snapshot of this panel
 
   -h, --help
           Print help

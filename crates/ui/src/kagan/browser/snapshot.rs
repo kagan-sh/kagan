@@ -295,7 +295,7 @@ pub(crate) const SNAPSHOT: &str = r#"(() => {
         if (hint && hint !== nameFor(element)) { add(hint); break; }
         ancestor = ancestor.parentElement;
       }
-      return parts.join(" / ");
+      return clip(parts.join(" / "), LIMIT.context);
     };
     const controls = shown.map((element, index) => {
       const role = roleOf(element);
@@ -319,8 +319,9 @@ pub(crate) const SNAPSHOT: &str = r#"(() => {
     for (const element of shown) {
       const role = roleOf(element);
       if (role === "iframe" || role === "generic") continue;
+      if (element.children && element.children.length > 0) continue;
       const text = flat(element.innerText || element.textContent || "");
-      if (text && text === flat(nameOf(element))) redundant.add(element);
+      if (text && text === nameFor(element)) redundant.add(element);
     }
     const walkText = (node) => {
       if (!node) return "";

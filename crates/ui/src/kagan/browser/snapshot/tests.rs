@@ -304,6 +304,53 @@ fn snapshot_elides_redundant_leaf_text_and_keeps_refs() {
 }
 
 #[test]
+fn snapshot_keeps_container_copy_and_control_text_past_the_name_limit() {
+    let long = "x".repeat(130);
+    let (snapshot, _) = snapshot_dom(&format!(
+        r#"
+        document.body = makeNode("body", {{}}, [
+          makeNode("div", {{ "role": "main" }}, [
+            makeNode("p", {{}}, ["Important copy"]),
+            makeNode("button", {{}}, ["Save"]),
+          ]),
+          makeNode("button", {{}}, ["{long}"]),
+        ]);
+        "#
+    ));
+    let snapshot = parse_snapshot(&snapshot.to_string()).expect("a snapshot");
+    assert_eq!(snapshot.text, format!("Important copy {long}"));
+}
+
+#[test]
+fn snapshot_clips_repeated_control_context_to_the_context_limit() {
+    let heading = "H".repeat(70);
+    let label = "L".repeat(70);
+    let (snapshot, _) = snapshot_dom(&format!(
+        r#"
+        document.body = makeNode("body", {{}}, [
+          makeNode("section", {{ "aria-label": "{label}" }}, [
+            makeNode("h2", {{}}, ["{heading}"]),
+            makeNode("button", {{}}, ["Delete"]),
+          ]),
+          makeNode("section", {{ "aria-label": "{label}" }}, [
+            makeNode("h2", {{}}, ["{heading}"]),
+            makeNode("button", {{}}, ["Delete"]),
+          ]),
+        ]);
+        "#
+    ));
+    let snapshot = parse_snapshot(&snapshot.to_string()).expect("a snapshot");
+    let context = snapshot
+        .controls
+        .iter()
+        .find(|control| control.name == "Delete")
+        .and_then(|control| control.context.as_deref())
+        .expect("a repeated control has context");
+    assert_eq!(context.chars().count(), 81, "{context}");
+    assert!(context.ends_with('\u{2026}'), "{context}");
+}
+
+#[test]
 fn snapshot_attaches_ancestor_context_only_for_repeated_names() {
     let (snapshot, refs) = snapshot_dom(
         r#"

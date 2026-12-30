@@ -320,7 +320,9 @@ impl Kagan {
         Ok(expect_of(declared, false, None, None))
     }
 
-    fn drop_page(&self, declared: &Declared, cx: &mut Context<Self>) {
+    fn drop_page(&mut self, declared: &Declared, cx: &mut Context<Self>) {
+        self.panel_snapshots
+            .remove(&(declared.plugin.clone(), declared.id.clone()));
         let id = match declared.placement {
             SurfacePlacement::Right => Some(declared.surface_id()),
             SurfacePlacement::Left => self.slots.tool.as_ref().map(|slot| slot.id.clone()),

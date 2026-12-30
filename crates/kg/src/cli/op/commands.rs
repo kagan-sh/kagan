@@ -616,6 +616,7 @@ clap_enum! {
         Close { plugin: PluginId, id: String };
         /// Controls and text on a web panel's page, each control with a ref for the next command
         Snapshot {
+            /// Show only controls changed since the previous snapshot of this panel
             #[arg(long)]
             diff: bool,
             plugin: PluginId,
