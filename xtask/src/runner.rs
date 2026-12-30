@@ -327,7 +327,9 @@ mod tests {
         );
         assert_eq!(
             wrapped.program,
-            OsString::from("/home/dev/.bb/ms-build-slot.sh")
+            Path::new(home)
+                .join(".bb/ms-build-slot.sh")
+                .into_os_string()
         );
         assert_eq!(
             wrapped.args,
@@ -377,7 +379,10 @@ mod tests {
         )
         .unwrap()
         .unwrap();
-        assert_eq!(spec.program, OsString::from("/home/dev/bin/check"));
+        assert_eq!(
+            spec.program,
+            Path::new(home).join("bin/check").into_os_string()
+        );
         assert_eq!(
             spec.args,
             vec![
