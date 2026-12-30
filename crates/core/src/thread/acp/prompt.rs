@@ -127,7 +127,17 @@ pub(crate) async fn queued_prompt(
     send_message(handle, id, text, attachments, origin, OnBusy::Send).await
 }
 
-fn check_prompt(
+pub(crate) async fn prompt_idle_locked(
+    handle: &WorkspaceHandle,
+    id: &ThreadId,
+    text: &str,
+    origin: Option<MessageOrigin>,
+    _order: tokio::sync::OwnedMutexGuard<()>,
+) -> Result<OpResult> {
+    send_message(handle, id, text, Vec::new(), origin, OnBusy::Send).await
+}
+
+pub(crate) fn check_prompt(
     handle: &WorkspaceHandle,
     id: &ThreadId,
     text: &str,

@@ -192,17 +192,39 @@ fn start_failure(program: &Path, folder: &Path, error: &std::io::Error) -> Strin
 }
 
 pub(crate) async fn submit(handle: &WorkspaceHandle, id: &ThreadId, text: &str) -> Result<String> {
-    let (typed, written) = handle.update(|workspace, _cx| match workspace.shown(id) {
-        Some(Shown::Running(terminal)) => terminal.submit(text).map_err(|error| refused(&error)),
-        Some(Shown::Ended(_)) => Err(OpError::Invalid("the program has ended".into())),
-        None => {
-            let archived = WorkspaceCx::thread(workspace, id, |thread| {
-                thread.record().archived_at.is_some()
-            })
-            .unwrap_or(false);
-            Err(no_screen(id, archived))
+    submit_in(handle, id, text, false)
+        .await?
+        .ok_or_else(|| OpError::Invalid("the thread is busy".into()))
+}
+
+async fn submit_in(
+    handle: &WorkspaceHandle,
+    id: &ThreadId,
+    text: &str,
+    idle_only: bool,
+) -> Result<Option<String>> {
+    let Some((typed, written)) = handle.update(|workspace, _cx| {
+        if idle_only && super::send::busy(workspace, id) {
+            return Ok(None);
         }
-    })??;
+        match workspace.shown(id) {
+            Some(Shown::Running(terminal)) => terminal
+                .submit(text)
+                .map_err(|error| refused(&error))
+                .map(Some),
+            Some(Shown::Ended(_)) => Err(OpError::Invalid("the program has ended".into())),
+            None => {
+                let archived = WorkspaceCx::thread(workspace, id, |thread| {
+                    thread.record().archived_at.is_some()
+                })
+                .unwrap_or(false);
+                Err(no_screen(id, archived))
+            }
+        }
+    })??
+    else {
+        return Ok(None);
+    };
     // A blocking recv would pin a background worker and starve Stop and the DB.
     // Park on the executor timer; the writer must not wake GPUI tasks (the test scheduler forbids it).
     let runtime = handle.runtime()?;
@@ -223,16 +245,15 @@ pub(crate) async fn submit(handle: &WorkspaceHandle, id: &ThreadId, text: &str) 
         })
         .await
         .map_err(|error| OpError::Invalid(error.to_string()))?;
-    Ok(typed)
+    Ok(Some(typed))
 }
 
-pub(crate) async fn send(
+async fn finish_send(
     handle: &WorkspaceHandle,
     id: ThreadId,
-    text: &str,
+    typed: String,
     origin: Option<MessageOrigin>,
-) -> Result<OpResult> {
-    let typed = submit(handle, &id, text).await?;
+) -> Result<()> {
     handle.update(|workspace, cx| {
         let now = workspace.runtime.now();
         turn::note_submit(workspace, &id, now, cx);
@@ -249,7 +270,31 @@ pub(crate) async fn send(
             }],
         )
         .await?;
+    Ok(())
+}
+
+pub(crate) async fn send(
+    handle: &WorkspaceHandle,
+    id: ThreadId,
+    text: &str,
+    origin: Option<MessageOrigin>,
+) -> Result<OpResult> {
+    let typed = submit(handle, &id, text).await?;
+    finish_send(handle, id, typed, origin).await?;
     Ok(OpResult::Done)
+}
+
+pub(crate) async fn send_if_idle(
+    handle: &WorkspaceHandle,
+    id: ThreadId,
+    text: &str,
+    origin: Option<MessageOrigin>,
+) -> Result<Option<OpResult>> {
+    let Some(typed) = submit_in(handle, &id, text, true).await? else {
+        return Ok(None);
+    };
+    finish_send(handle, id, typed, origin).await?;
+    Ok(Some(OpResult::Done))
 }
 
 pub(crate) fn run(

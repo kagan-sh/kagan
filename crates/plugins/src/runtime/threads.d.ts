@@ -38,6 +38,8 @@ export function stop(id: string): Promise<void>;
 export function startAgain(id: string): Promise<Thread>;
 /** Types `text` into the running program and presses Enter. At most 1 MiB. */
 export function send(id: string, text: string): Promise<void>;
+/** Sends only while idle; a busy ACP thread may queue when `queueIfBusy` is true. */
+export function sendIfIdle(id: string, text: string, options?: { queueIfBusy?: boolean }): Promise<{ sent: boolean; queued: boolean; reason?: string }>;
 /** The program's kept scrollback as plain text, at most 256 KiB. */
 export function output(id: string): Promise<{ output: string }>;
 export function archive(id: string): Promise<void>;

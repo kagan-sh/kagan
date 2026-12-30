@@ -1018,6 +1018,46 @@ fn pending_interactions_reads_only_id_title_and_options() {
 }
 
 #[test]
+fn threads_send_if_idle_sends_to_an_idle_terminal_and_refuses_elsewhere() {
+    TestAppContext::run(|cx| {
+        cx.executor().allow_parking();
+        let plugin = forward_plugin(&threads_forward(), json!({ "areas": ["threads"] }));
+        open(cx, &[installed(plugin.path())]);
+        let started = running_shell(cx, "IfIdle");
+        let result = forward(
+            cx,
+            "threads",
+            "sendIfIdle",
+            &json!([started.0, "echo if-idle", {}]),
+        )
+        .unwrap();
+        assert_eq!(result, json!({ "sent": true, "queued": false }));
+        let events = forward(
+            cx,
+            "threads",
+            "events",
+            &json!([started.0, {"order": "desc", "limit": 8}]),
+        )
+        .unwrap();
+        let message = events
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|event| event["type"] == "message")
+            .expect("the sent message");
+        assert_eq!(message["data"]["text"], "echo if-idle");
+        let missing = forward(
+            cx,
+            "threads",
+            "sendIfIdle",
+            &json!(["thr_missing", "hello"]),
+        )
+        .unwrap_err();
+        assert!(missing.contains("not found"), "{missing}");
+    });
+}
+
+#[test]
 fn threads_send_stamps_its_plugin_id_and_ignores_forged_arguments() {
     TestAppContext::run(|cx| {
         cx.executor().allow_parking();

@@ -334,6 +334,36 @@ mod tests {
     }
 
     #[test]
+    fn send_if_idle_defaults_and_options() {
+        let bare = build("sendIfIdle", vec!["thr_1".into(), "hi".into()]);
+        assert!(
+            matches!(bare, kg_domain::Op::Thread(kg_domain::ThreadOp::SendIfIdle { id, text, queue_if_busy }) if id.0 == "thr_1" && text == "hi" && !queue_if_busy)
+        );
+        let queued = build(
+            "sendIfIdle",
+            vec!["thr_1".into(), "hi".into(), json!({ "queueIfBusy": true })],
+        );
+        assert!(
+            matches!(queued, kg_domain::Op::Thread(kg_domain::ThreadOp::SendIfIdle { id, queue_if_busy: true, .. }) if id.0 == "thr_1")
+        );
+        let null = build("sendIfIdle", vec!["thr_1".into(), "hi".into(), json!(null)]);
+        assert!(matches!(
+            null,
+            kg_domain::Op::Thread(kg_domain::ThreadOp::SendIfIdle {
+                queue_if_busy: false,
+                ..
+            })
+        ));
+        assert!(
+            try_build(
+                "sendIfIdle",
+                vec!["thr_1".into(), "hi".into(), json!({ "other": true })],
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
     fn reparent_sets_and_clears_the_parent() {
         let set = build("reparent", vec!["thr_1".into(), "thr_2".into()]);
         assert!(
