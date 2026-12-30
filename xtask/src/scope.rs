@@ -28,6 +28,7 @@ const CHECK_PY_FILES: &[&str] = &[
     ".config/design-baseline.txt",
     ".config/jscpd-baseline.txt",
     ".config/jscpd.json",
+    ".config/module-cycles-baseline.txt",
     ".config/size-budget.txt",
     ".config/typos.toml",
     "assets/THIRD-PARTY-NOTICES.txt",
@@ -70,6 +71,7 @@ pub(crate) struct WorkspaceGraph {
 pub(crate) enum ScriptTest {
     CheckSelftest,
     WincheckSelftest,
+    ReleaseNotesTest,
     PrePushTest,
     CommitMsgTest,
 }
@@ -256,6 +258,9 @@ fn record_selftest_triggers(path: &str, hooks: HookPlatform, scope: &mut Scope) 
     if path == "scripts/wincheck.py" || path.starts_with("scripts/wincheck-cases/") {
         scope.script_tests.insert(ScriptTest::WincheckSelftest);
     }
+    if path == "scripts/release-notes.py" {
+        scope.script_tests.insert(ScriptTest::ReleaseNotesTest);
+    }
     if hooks == HookPlatform::Unix {
         if PRE_PUSH_HOOK_FILES.contains(&path) {
             scope.script_tests.insert(ScriptTest::PrePushTest);
@@ -272,6 +277,7 @@ fn is_build_wide(path: &str) -> bool {
 
 fn is_covered_by_checks(path: &str, hooks: HookPlatform) -> bool {
     CHECK_PY_FILES.contains(&path)
+        || path == "scripts/release-notes.py"
         || path.starts_with(".config/ast-grep/")
         || path.starts_with("scripts/wincheck-cases/")
         || (hooks == HookPlatform::Unix
@@ -619,6 +625,34 @@ mod tests {
         );
         assert!(!ci_other.script_tests.contains(&ScriptTest::PrePushTest));
         assert_eq!(ci_other.uncovered_non_doc, set(&["scripts/ci-changes.sh"]));
+    }
+
+    #[test]
+    fn covers_module_cycles_baseline_and_release_notes_script() {
+        let dir = TempDir::new().unwrap();
+        let graph = parse_metadata(&sample_metadata()).unwrap();
+
+        for platform in [HookPlatform::Unix, HookPlatform::Other] {
+            let baseline = resolve_scope(
+                dir.path(),
+                &graph,
+                &set(&[".config/module-cycles-baseline.txt"]),
+                platform,
+            );
+            assert!(baseline.touched_crates.is_empty());
+            assert!(baseline.script_tests.is_empty());
+            assert!(baseline.uncovered_non_doc.is_empty());
+
+            let notes = resolve_scope(
+                dir.path(),
+                &graph,
+                &set(&["scripts/release-notes.py"]),
+                platform,
+            );
+            assert!(notes.touched_crates.is_empty());
+            assert!(notes.script_tests.contains(&ScriptTest::ReleaseNotesTest));
+            assert!(notes.uncovered_non_doc.is_empty());
+        }
     }
 
     #[test]

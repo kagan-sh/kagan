@@ -369,6 +369,15 @@ fn run_script_tests(
                     err,
                 )
             }),
+            ScriptTest::ReleaseNotesTest => state.run(|| {
+                runner::run_python(
+                    "release-notes.py unittest",
+                    &["scripts/release-notes.py", "--selftest"],
+                    opts,
+                    out,
+                    err,
+                )
+            }),
             ScriptTest::PrePushTest => {
                 let spec = runner::CommandSpec {
                     program: "sh".into(),
