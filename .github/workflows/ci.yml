@@ -72,7 +72,7 @@ jobs:
             if [ -n "$pr_head" ]; then
               pr_tree=$(gh api "repos/$GH_REPO/git/commits/$pr_head" --jq '.tree.sha // ""' 2>/dev/null || true)
               if [ "$pr_tree" = "$head_tree" ]; then
-                passed=$(gh api --paginate --slurp "repos/$GH_REPO/commits/$pr_head/check-runs?per_page=100" --jq '
+                passed=$(gh api --paginate --slurp "repos/$GH_REPO/commits/$pr_head/check-runs?per_page=100" 2>/dev/null | jq -r '
                   [.[].check_runs[]]
                   | map(select(.name == "linux" or .name == "macos" or .name == "windows"))
                   | group_by(.name)
