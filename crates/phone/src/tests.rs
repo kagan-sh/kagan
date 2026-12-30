@@ -234,6 +234,25 @@ fn phone_model_tracks_indicators_dedupes_events_and_searches_chat() {
 }
 
 #[test]
+fn phone_themes_cover_dark_and_light_modes() {
+    use crate::theme::{PhoneThemeId, PhoneThemeSource, ThemeChoice};
+    use kg_kit::component::ThemeMode;
+
+    for id in PhoneThemeId::ALL {
+        let dark = id.palette(ThemeMode::Dark);
+        let light = id.palette(ThemeMode::Light);
+        assert_ne!(dark.bg.rgb(), light.bg.rgb(), "{}", id.label());
+    }
+    let source = PhoneThemeSource::new(PhoneThemeId::Night, ThemeMode::Dark);
+    assert_eq!(source.current(), (PhoneThemeId::Night, ThemeMode::Dark));
+    source.set(
+        PhoneThemeId::Fjord,
+        ThemeChoice::Light.resolve(ThemeMode::Dark),
+    );
+    assert_eq!(source.current(), (PhoneThemeId::Fjord, ThemeMode::Light));
+}
+
+#[test]
 fn phone_model_latches_ctrl_soft_key_for_one_press() {
     let mut model = PhoneModel::new();
     assert_eq!(model.handle_soft_key(SoftKey::Ctrl, false), None);

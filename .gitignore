@@ -19,3 +19,4 @@ plugins/**/jsconfig.json
 /scorecard.png
 
 __pycache__/
+/phone/ios/KaganPhone.xcodeproj

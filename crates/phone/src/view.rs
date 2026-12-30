@@ -311,6 +311,8 @@ impl PhoneApp {
         let title: SharedString = match self.model.navigation.current() {
             Route::Pair => "Connect to host".into(),
             Route::Threads => "Threads".into(),
+            Route::Root(tab) => tab.label().into(),
+            Route::NewThread => "New thread".into(),
             Route::Thread { id, .. } => self
                 .model
                 .thread(id)
@@ -540,6 +542,11 @@ impl PhoneApp {
         let body = match tab {
             ThreadTab::Chat => self.render_chat(id, cx),
             ThreadTab::Terminal => self.render_terminal(id, cx),
+            ThreadTab::Changes => div()
+                .p(px(space(SpaceStep::Md, cx)))
+                .text_color(cx.theme().muted_foreground)
+                .child("Changes review")
+                .into_any_element(),
             ThreadTab::Approvals => Self::render_approvals(&pending, cx),
         };
         v_flex()
@@ -754,7 +761,7 @@ impl Render for PhoneApp {
             .or_else(|| self.model.connection.banner());
         let body = match self.model.navigation.current().clone() {
             Route::Pair => self.render_pair(cx),
-            Route::Threads => self.render_threads(cx),
+            Route::Threads | Route::Root(_) | Route::NewThread => self.render_threads(cx),
             Route::Thread { id, tab } => self.render_thread(&id, tab, cx),
         };
         v_flex()

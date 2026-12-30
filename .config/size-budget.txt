@@ -7,7 +7,7 @@ crate client 2470
 crate core 36124
 crate domain 6293
 crate kg 14627
-crate phone 1577
+crate phone 1918
 crate plugins 18248
 crate process 774
 crate protocol 2825

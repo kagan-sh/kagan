@@ -1,9 +1,29 @@
 use kg_domain::{Link, ThreadId};
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RootTab {
+    #[default]
+    Threads,
+    Approvals,
+    Host,
+}
+
+impl RootTab {
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Threads => "Threads",
+            Self::Approvals => "Approvals",
+            Self::Host => "Host",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ThreadTab {
     Chat,
     Terminal,
+    Changes,
     Approvals,
 }
 
@@ -21,6 +41,7 @@ impl ThreadTab {
         match self {
             Self::Chat => "Chat",
             Self::Terminal => "Terminal",
+            Self::Changes => "Changes",
             Self::Approvals => "Approvals",
         }
     }
@@ -30,6 +51,8 @@ impl ThreadTab {
 pub enum Route {
     Pair,
     Threads,
+    Root(RootTab),
+    NewThread,
     Thread { id: ThreadId, tab: ThreadTab },
 }
 

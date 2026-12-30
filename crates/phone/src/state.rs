@@ -13,7 +13,17 @@ use kg_ui_shared::terminal::touch::ScrollSteps;
 use kg_ui_shared::thread_list::{ListOptions, Row, RowSource, sidebar_rows};
 
 use crate::client::ConnectionState;
-use crate::navigation::{Navigation, Route, ThreadTab};
+use crate::navigation::{Navigation, RootTab, Route, ThreadTab};
+use crate::theme::{PhoneThemeId, ThemeChoice};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ThreadFilter {
+    #[default]
+    All,
+    NeedsYou,
+    Working,
+    Archived,
+}
 
 pub struct PhoneModel {
     pub connection: ConnectionState,
@@ -22,6 +32,9 @@ pub struct PhoneModel {
     pub closed_projects: BTreeSet<ProjectId>,
     pub closed_threads: BTreeSet<ThreadId>,
     pub list_options: ListOptions,
+    pub thread_filter: ThreadFilter,
+    pub theme_id: PhoneThemeId,
+    pub theme_choice: ThemeChoice,
     transcripts: BTreeMap<ThreadId, Transcript>,
     last_seqs: BTreeMap<ThreadId, u64>,
     pub search_open: bool,
@@ -56,6 +69,9 @@ impl Default for PhoneModel {
             closed_projects: BTreeSet::new(),
             closed_threads: BTreeSet::new(),
             list_options: ListOptions::default(),
+            thread_filter: ThreadFilter::All,
+            theme_id: PhoneThemeId::default(),
+            theme_choice: ThemeChoice::default(),
             transcripts: BTreeMap::new(),
             last_seqs: BTreeMap::new(),
             search_open: false,
@@ -89,8 +105,22 @@ impl PhoneModel {
     pub fn active_thread_id(&self) -> Option<&ThreadId> {
         match self.navigation.current() {
             Route::Thread { id, .. } => Some(id),
-            Route::Pair | Route::Threads => None,
+            Route::Pair | Route::Threads | Route::Root(_) | Route::NewThread => None,
         }
+    }
+
+    #[must_use]
+    pub fn active_root_tab(&self) -> Option<RootTab> {
+        match self.navigation.current() {
+            Route::Threads => Some(RootTab::Threads),
+            Route::Root(tab) => Some(*tab),
+            Route::Pair | Route::NewThread | Route::Thread { .. } => None,
+        }
+    }
+
+    pub fn set_theme(&mut self, id: PhoneThemeId, choice: ThemeChoice) {
+        self.theme_id = id;
+        self.theme_choice = choice;
     }
 
     #[must_use]
