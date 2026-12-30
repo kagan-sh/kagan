@@ -18,6 +18,9 @@ WHAT_HEADING = re.compile(r"^##\s+What\s*$", re.IGNORECASE)
 ANY_HEADING = re.compile(r"^#{1,6}\s+")
 HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 WHITESPACE = re.compile(r"\s+")
+MARKDOWN_IMAGE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
+HTML_IMAGE = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
+SCREENS_LINE = re.compile(r"^\s*Screens\s*:", re.IGNORECASE)
 
 NEW_TYPES = {"feat"}
 FIX_TYPES = {"fix", "perf", "revert"}
@@ -51,12 +54,20 @@ def what_section(body: str) -> str | None:
     for line in lines[start:]:
         if ANY_HEADING.match(line.strip()):
             break
-        collected.append(line)
-    text = one_line(" ".join(collected))
-    for bullet in ("- ", "* "):
-        if text.startswith(bullet):
-            text = text[len(bullet):].lstrip()
-            break
+        if SCREENS_LINE.match(line):
+            continue
+        cleaned = line.strip()
+        for bullet in ("- ", "* "):
+            if cleaned.startswith(bullet):
+                cleaned = cleaned[len(bullet):].lstrip()
+                break
+        cleaned = MARKDOWN_IMAGE.sub("", cleaned)
+        cleaned = HTML_IMAGE.sub("", cleaned)
+        if cleaned.strip():
+            collected.append(cleaned.strip())
+    text = HTML_IMAGE.sub("", " ".join(collected))
+    text = MARKDOWN_IMAGE.sub("", text)
+    text = one_line(text)
     return text or None
 
 
@@ -168,6 +179,87 @@ class Tests(unittest.TestCase):
     def test_what_strips_a_leading_bullet(self) -> None:
         self.assertEqual(what_section("## What\n\n- Adds a thing.\n"), "Adds a thing.")
         self.assertEqual(what_section("## What\n\n* Adds a thing.\n"), "Adds a thing.")
+        self.assertIsNone(
+            what_section(
+                "## What\n\n- ![after](https://github.com/user-attachments/assets/abc)\n"
+            )
+        )
+
+    def test_what_of_multiple_image_only_bullets_falls_back_to_subject(self) -> None:
+        body = (
+            "## What\n\n"
+            "- ![a](https://github.com/user-attachments/assets/a)\n"
+            "- ![b](https://github.com/user-attachments/assets/b)\n"
+        )
+        self.assertIsNone(what_section(body))
+        message = "feat(ui): add a card (#7)\n\n" + body
+        self.assertEqual(
+            notes_for_messages([message]),
+            [("new", "Add a card.")],
+        )
+
+    def test_what_strips_multiline_html_images(self) -> None:
+        body = (
+            "## What\n\n"
+            "Adds a centred card.\n\n"
+            "<img\n"
+            '  width="400"\n'
+            '  src="https://github.com/user-attachments/assets/def"\n'
+            ">\n"
+        )
+        self.assertEqual(what_section(body), "Adds a centred card.")
+        bullets = (
+            "## What\n\n"
+            "- <img\n"
+            '  width="400"\n'
+            '  src="https://github.com/user-attachments/assets/a"\n'
+            ">\n"
+            "- ![b](https://github.com/user-attachments/assets/b)\n"
+        )
+        self.assertIsNone(what_section(bullets))
+        self.assertEqual(
+            notes_for_messages(["feat(ui): add a card (#8)\n\n" + bullets]),
+            [("new", "Add a card.")],
+        )
+
+    def test_what_keeps_an_ordinary_markdown_link(self) -> None:
+        self.assertEqual(
+            what_section("## What\n\nSee [link](https://example.com).\n"),
+            "See [link](https://example.com).",
+        )
+
+    def test_what_strips_images_and_screens_lines(self) -> None:
+        body = (
+            "## What\n\n"
+            "Adds a centred card.\n\n"
+            "![after](https://github.com/user-attachments/assets/abc)\n"
+            '<img width="400" src="https://github.com/user-attachments/assets/def">\n'
+            "Screens: threads\n"
+            "\n## Why\n\nBecause.\n"
+        )
+        self.assertEqual(what_section(body), "Adds a centred card.")
+
+    def test_what_of_only_images_and_screens_falls_back_to_subject(self) -> None:
+        message = (
+            "feat(ui): add a card (#7)\n\n"
+            "## What\n\n"
+            "![after](https://github.com/user-attachments/assets/abc)\n"
+            '<img src="https://github.com/user-attachments/assets/def">\n'
+            "screens: threads\n"
+        )
+        self.assertEqual(
+            notes_for_messages([message]),
+            [("new", "Add a card.")],
+        )
+        bulleted = (
+            "feat(ui): add a card (#7)\n\n"
+            "## What\n\n"
+            "- ![after](https://github.com/user-attachments/assets/abc)\n"
+        )
+        self.assertEqual(
+            notes_for_messages([bulleted]),
+            [("new", "Add a card.")],
+        )
 
     def test_notes_are_grouped_into_new_and_fixes(self) -> None:
         entries = [

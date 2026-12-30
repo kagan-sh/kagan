@@ -12,7 +12,7 @@ One process per user holds the window, the database, and the plugin host. With n
 
 ## Crates
 
-Normal dependencies; `crate-boundaries` checks dev-dependencies separately too. `cargo metadata` is the check. `kg-domain`, `kg-process`, `kg-script`, `kg-webview`, `kg-kit` and `kg-test-macro` are leaves with no kagan edges.
+Normal dependencies; `crate-boundaries` checks dev-dependencies separately too. `cargo metadata` is the check. `kg-domain`, `kg-process`, `kg-script`, `kg-webview`, `kg-kit`, `kg-test-macro` and `xtask` are leaves with no kagan edges.
 
 ```text
 kg ──► kg-client, kg-core, kg-domain, kg-kit, kg-plugins, kg-process, kg-protocol, kg-ui
@@ -31,6 +31,7 @@ kg-terminal ──► kg-domain, kg-process
 kg-webview ──►
 kg-kit ──►
 kg-test-macro ──►
+xtask ──►
 ```
 
 `kg-ui`'s default `desktop` feature enables its optional `kg-plugins` and `kg-webview` dependencies and the shared crate's desktop registry; building it with `--no-default-features` compiles the window without those desktop stacks. `kg-domain`, `kg-store`, `kg-core`, `kg-protocol`, `kg-client`, `kg-ui-shared` and `kg-test-macro` declare `#![forbid(unsafe_code)]`; `kg-ui-shared` reaches only `kg-domain` and `kg-kit` (plus GPUI and pure utilities). `kg-ui` reaches a host through `HostClient`, backed by `kg-core`'s workspace in process or by `kg-client`'s Noise IK projection remotely.

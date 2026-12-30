@@ -14,6 +14,14 @@ fn main() {
         }
         return;
     }
+    if std::env::var_os("CI").is_none() && std::env::var_os("RUN_MACOS_GUI_TESTS").is_none() {
+        use std::io::Write as _;
+        let _ = writeln!(
+            std::io::stderr(),
+            "macos_webview_keys: skipped locally (set RUN_MACOS_GUI_TESTS=1 or CI=1 to open a real window)"
+        );
+        return;
+    }
     macos::run();
 }
 

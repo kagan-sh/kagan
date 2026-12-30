@@ -683,6 +683,231 @@ def mask_rust_pair(text):
     return "".join(comments), "".join(code)
 
 
+TEST_ITEM_WORDS = {
+    "async",
+    "auto",
+    "const",
+    "default",
+    "enum",
+    "extern",
+    "fn",
+    "impl",
+    "macro",
+    "macro_rules",
+    "mod",
+    "static",
+    "struct",
+    "trait",
+    "type",
+    "union",
+    "unsafe",
+    "use",
+}
+BLOCK_EXPR_WORDS = {"for", "loop", "match", "while"}
+RUST_WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+MACRO_BLOCK = re.compile(
+    r"(?:::)?(?:[A-Za-z_][A-Za-z0-9_]*::)*[A-Za-z_][A-Za-z0-9_]*\s*!\s*\{"
+)
+
+
+def _test_target_kind(code, start):
+    n = len(code)
+    i = start
+    while True:
+        while i < n and code[i].isspace():
+            i += 1
+        if code.startswith("pub", i) and (
+            i + 3 >= n or not (code[i + 3].isalnum() or code[i + 3] == "_")
+        ):
+            i += 3
+            j = i
+            while j < n and code[j].isspace():
+                j += 1
+            if j < n and code[j] == "(":
+                depth = 0
+                while j < n:
+                    if code[j] == "(":
+                        depth += 1
+                    elif code[j] == ")":
+                        depth -= 1
+                        if depth == 0:
+                            j += 1
+                            break
+                    j += 1
+                i = j
+            continue
+        break
+    while i < n and code[i].isspace():
+        i += 1
+    if i < n and code[i] == "{":
+        return "block"
+    if MACRO_BLOCK.match(code, i):
+        return "block"
+    match = RUST_WORD.match(code, i)
+    if not match:
+        return "list"
+    word = match.group(0)
+    if word == "if":
+        return "if"
+    if word in TEST_ITEM_WORDS:
+        return "item"
+    if word in BLOCK_EXPR_WORDS:
+        return "block"
+    return "list"
+
+
+def _generic_end(code, start):
+    n = len(code)
+    if start + 1 < n and code[start + 1] in "<=":
+        return None
+    prev = start - 1
+    while prev >= 0 and code[prev].isspace():
+        prev -= 1
+    turbofish = prev >= 1 and code[prev - 1 : prev + 1] == "::"
+    attached = start > 0 and (code[start - 1].isalnum() or code[start - 1] == "_")
+    qualified = prev < 0 or code[prev] in ":,=({[;" or (
+        prev >= 1 and code[prev - 1 : prev + 1] == "=>"
+    )
+    if not (turbofish or attached or qualified):
+        return None
+    depth = 1
+    paren = bracket = brace = 0
+    q = start + 1
+    while q < n:
+        ch = code[q]
+        if ch == "(":
+            paren += 1
+        elif ch == ")":
+            if paren == 0:
+                return None
+            paren -= 1
+        elif ch == "[":
+            bracket += 1
+        elif ch == "]":
+            if bracket == 0:
+                return None
+            bracket -= 1
+        elif ch == "{":
+            brace += 1
+        elif ch == "}":
+            if brace == 0:
+                return None
+            brace -= 1
+        elif paren == 0 and bracket == 0 and brace == 0:
+            pair = code[q : q + 2]
+            if pair == "->":
+                q += 2
+                continue
+            if pair in ("=>", "<<", "<=", "||", "==", "!=") or ch == ";":
+                return None
+            if ch == "<":
+                depth += 1
+            elif ch == ">":
+                depth -= 1
+                if depth == 0:
+                    after = q + 1
+                    while after < n and code[after].isspace():
+                        after += 1
+                    if turbofish:
+                        return q
+                    if qualified and not attached:
+                        return q if code[after : after + 2] == "::" else None
+                    if (
+                        after >= n
+                        or code[after] in ",;)]}>=+{."
+                        or code[after : after + 2] == "::"
+                    ):
+                        return q
+                    return None
+        q += 1
+    return None
+
+
+def _test_target_end(code, start, kind):
+    n = len(code)
+    paren = bracket = brace = 0
+    saw_arrow = False
+    p = start
+    while p < n:
+        char = code[p]
+        if char == "(":
+            paren += 1
+        elif char == ")":
+            if paren > 0:
+                paren -= 1
+            elif kind == "list" and bracket == 0 and brace == 0:
+                return p
+        elif char == "[":
+            bracket += 1
+        elif char == "]":
+            if bracket > 0:
+                bracket -= 1
+            elif kind == "list" and paren == 0 and brace == 0:
+                return p
+        elif (
+            char == "<"
+            and kind == "list"
+            and paren == 0
+            and bracket == 0
+            and brace == 0
+        ):
+            end = _generic_end(code, p)
+            if end is not None:
+                p = end + 1
+                continue
+        elif (
+            char == "="
+            and p + 1 < n
+            and code[p + 1] == ">"
+            and paren == 0
+            and bracket == 0
+            and brace == 0
+        ):
+            saw_arrow = True
+            p += 2
+            continue
+        elif char == "{":
+            if (
+                brace == 0
+                and paren == 0
+                and bracket == 0
+                and (kind != "list" or saw_arrow)
+            ):
+                depth = 0
+                q = p
+                while q < n:
+                    if code[q] == "{":
+                        depth += 1
+                    elif code[q] == "}":
+                        depth -= 1
+                        if depth == 0:
+                            break
+                    q += 1
+                end = min(q + 1, n)
+                if kind == "if":
+                    nxt = end
+                    while nxt < n and code[nxt].isspace():
+                        nxt += 1
+                    if code.startswith("else", nxt) and (
+                        nxt + 4 >= n
+                        or not (code[nxt + 4].isalnum() or code[nxt + 4] == "_")
+                    ):
+                        p = nxt + 4
+                        continue
+                return end
+            brace += 1
+        elif char == "}":
+            if brace > 0:
+                brace -= 1
+            elif paren == 0 and bracket == 0:
+                return p
+        elif char in ",;" and paren == 0 and bracket == 0 and brace == 0:
+            if char == ";" or kind == "list":
+                return p + 1
+        p += 1
+    return None
+
+
 def test_item_ranges(text):
     if "test" not in text:
         return []
@@ -748,28 +973,12 @@ def test_item_ranges(text):
                     item = m + 1
                     continue
             break
-        p = item
-        while p < n and code[p] not in "{;":
-            p += 1
-        if p < n and code[p] == ";":
-            ranges.append((i, p + 1))
-            i = p + 1
+        end = _test_target_end(code, item, _test_target_kind(code, item))
+        if end is None:
+            i = k + 1
             continue
-        if p < n and code[p] == "{":
-            depth = 0
-            q = p
-            while q < n:
-                if code[q] == "{":
-                    depth += 1
-                elif code[q] == "}":
-                    depth -= 1
-                    if depth == 0:
-                        break
-                q += 1
-            ranges.append((i, min(q + 1, n)))
-            i = q + 1
-            continue
-        i = k + 1
+        ranges.append((i, end))
+        i = max(end, k + 1)
     return ranges
 
 
@@ -1218,6 +1427,419 @@ def cmd_reachability(root, out, err):
     return 0
 
 
+CYCLE_BASELINE_REL = ".config/module-cycles-baseline.txt"
+RUST_CRATE_PATH = re.compile(
+    r"(?<![\w$])(?:crate|self|super)(?:::[A-Za-z_][A-Za-z0-9_]*)+"
+)
+PUB_IN = re.compile(r"\bpub\s*\(\s*in\s+[^)]+\)")
+
+
+def module_cycle_files(reader):
+    files = []
+    for path in reader.walk_files("crates", ".rs"):
+        parts = path.split("/")
+        if len(parts) < 4 or parts[0] != "crates" or parts[2] != "src":
+            continue
+        if not is_product_file(path, "crates"):
+            continue
+        if parts[-1] == "test_support.rs":
+            continue
+        files.append(path)
+    return sorted(files)
+
+
+def module_source_info(path, crate_paths):
+    parts = path.split("/")
+    crate = parts[1]
+    rel = parts[3:]
+    if rel[0] == "bin" and len(rel) >= 2:
+        if len(rel) == 2 and rel[1].endswith(".rs"):
+            root_dir = f"crates/{crate}/src/bin"
+            root_file = path
+            module = []
+        else:
+            name = rel[1]
+            root_dir = f"crates/{crate}/src/bin/{name}"
+            root_file = next(
+                (
+                    cand
+                    for cand in (
+                        f"{root_dir}/main.rs",
+                        f"crates/{crate}/src/bin/{name}.rs",
+                    )
+                    if cand in crate_paths
+                ),
+                path,
+            )
+            rest = rel[2:]
+            if rest and rest[-1] in ("main.rs", "mod.rs"):
+                module = rest[:-1]
+            elif rest:
+                module = rest[:-1] + [rest[-1][:-3]]
+            else:
+                module = []
+        return root_dir, module, root_file
+    root_dir = f"crates/{crate}/src"
+    if path == f"{root_dir}/main.rs":
+        root_file = path
+    elif f"{root_dir}/lib.rs" in crate_paths:
+        root_file = f"{root_dir}/lib.rs"
+    else:
+        root_file = f"{root_dir}/main.rs"
+    if rel[-1] in ("lib.rs", "main.rs", "mod.rs"):
+        module = rel[:-1]
+    else:
+        module = rel[:-1] + [rel[-1][:-3]]
+    return root_dir, module, root_file
+
+
+def resolve_module_path(parts, source, crate_paths, module=None):
+    parts = [part for part in parts if part and part not in ("as", "*")]
+    if not parts:
+        return None
+    base_module = source["module"] if module is None else module
+    head = parts[0]
+    if head == "crate":
+        base = []
+        rest = parts[1:]
+    elif head == "self":
+        base = list(base_module)
+        rest = parts[1:]
+    elif head == "super":
+        base = list(base_module)
+        rest = parts
+        while rest and rest[0] == "super":
+            if not base:
+                return None
+            base = base[:-1]
+            rest = rest[1:]
+    else:
+        return None
+    if any(segment == "super" for segment in rest):
+        return None
+    candidate = base + rest
+    root_dir = source["root_dir"]
+    for size in range(len(candidate), 0, -1):
+        folder = root_dir + "/" + "/".join(candidate[:size])
+        for file_path in (folder + ".rs", folder + "/mod.rs"):
+            if file_path in crate_paths:
+                return file_path
+    if len(candidate) <= 1:
+        root_file = source["root_file"]
+        if root_file in crate_paths:
+            return root_file
+    return None
+
+
+def split_top_level_commas(text):
+    parts = []
+    depth = 0
+    current = []
+    for char in text:
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+        if char == "," and depth == 0:
+            parts.append("".join(current))
+            current = []
+        else:
+            current.append(char)
+    parts.append("".join(current))
+    return parts
+
+
+def parse_use_tree(text):
+    text = text.strip()
+    if text.startswith("::"):
+        text = text[2:].strip()
+    if "{" in text:
+        brace = text.index("{")
+        prefix = text[:brace].strip()
+        if prefix.endswith("::"):
+            prefix = prefix[:-2]
+        end = text.rfind("}")
+        inner = text[brace + 1 : end] if end != -1 else text[brace + 1 :]
+        base = (
+            [segment.strip() for segment in prefix.split("::") if segment.strip()]
+            if prefix
+            else []
+        )
+        paths = []
+        for entry in split_top_level_commas(inner):
+            for sub in parse_use_tree(entry):
+                paths.append(base + sub)
+        return paths
+    text = re.split(r"\s+as\s+", text, maxsplit=1)[0].strip()
+    if text.endswith("::*"):
+        text = text[:-3]
+    if not text or text == "*":
+        return []
+    segments = [segment.strip() for segment in text.split("::") if segment.strip()]
+    return [segments] if segments else []
+
+
+INLINE_MOD = re.compile(r"(?<![\w$])mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{")
+
+
+def inline_module_ranges(code):
+    ranges = []
+    for match in INLINE_MOD.finditer(code):
+        open_at = match.end() - 1
+        depth = 0
+        end = open_at
+        while end < len(code):
+            char = code[end]
+            if char == "{":
+                depth += 1
+            elif char == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            end += 1
+        ranges.append((open_at, end, match.group(1)))
+    return ranges
+
+
+def module_edges(path, text, source, crate_paths):
+    code = PUB_IN.sub(
+        lambda match: blank_rust(match.group(0)),
+        mask_rust(strip_test_items(text)),
+    )
+    ranges = inline_module_ranges(code)
+
+    def module_at(position):
+        names = [
+            name
+            for open_at, end, name in ranges
+            if open_at < position < end
+        ]
+        return list(source["module"]) + names
+
+    targets = set()
+    for match in re.finditer(r"(?<![\w$])use\s+([^;]+);", code):
+        module = module_at(match.start())
+        for parts in parse_use_tree(match.group(1)):
+            target = resolve_module_path(parts, source, crate_paths, module)
+            if target and target != path:
+                targets.add(target)
+    for match in RUST_CRATE_PATH.finditer(code):
+        module = module_at(match.start())
+        parts = match.group(0).split("::")
+        target = resolve_module_path(parts, source, crate_paths, module)
+        if target and target != path:
+            targets.add(target)
+    return targets
+
+
+def strongly_connected(graph):
+    index = 0
+    indices = {}
+    low = {}
+    stack = []
+    on_stack = set()
+    components = []
+
+    def visit(node):
+        nonlocal index
+        indices[node] = low[node] = index
+        index += 1
+        stack.append(node)
+        on_stack.add(node)
+        for nxt in sorted(graph.get(node, ())):
+            if nxt not in indices:
+                visit(nxt)
+                low[node] = min(low[node], low[nxt])
+            elif nxt in on_stack:
+                low[node] = min(low[node], indices[nxt])
+        if low[node] == indices[node]:
+            component = []
+            while True:
+                item = stack.pop()
+                on_stack.remove(item)
+                component.append(item)
+                if item == node:
+                    break
+            components.append(sorted(component))
+
+    for node in sorted(graph):
+        if node not in indices:
+            visit(node)
+    return components
+
+
+def cycle_witness(component, graph):
+    members = set(component)
+    start = sorted(component)[0]
+    parent = {start: None}
+    distance = {start: 0}
+    queue = [start]
+    head = 0
+    while head < len(queue):
+        node = queue[head]
+        head += 1
+        for nxt in sorted(graph.get(node, ())):
+            if nxt not in members or nxt in parent:
+                continue
+            parent[nxt] = node
+            distance[nxt] = distance[node] + 1
+            queue.append(nxt)
+    closing = None
+    for node, dist in distance.items():
+        if node == start or start not in graph.get(node, ()):
+            continue
+        if closing is None or dist < distance[closing]:
+            closing = node
+    if closing is None:
+        return [start, start]
+    path = []
+    node = closing
+    while node is not None:
+        path.append(node)
+        node = parent[node]
+    path.reverse()
+    path.append(start)
+    return path
+
+
+def find_module_cycles(reader):
+    files = module_cycle_files(reader)
+    by_crate = {}
+    for path in files:
+        by_crate.setdefault(path.split("/")[1], []).append(path)
+    cycles = []
+    for crate in sorted(by_crate):
+        crate_paths = set(by_crate[crate])
+        sources = {}
+        graph = {}
+        for path in by_crate[crate]:
+            root_dir, module, root_file = module_source_info(path, crate_paths)
+            sources[path] = {
+                "root_dir": root_dir,
+                "module": module,
+                "root_file": root_file,
+            }
+            graph[path] = set()
+        for path in by_crate[crate]:
+            try:
+                text = reader.read_text(path)
+            except FileNotFoundError:
+                continue
+            graph[path] = module_edges(path, text, sources[path], crate_paths)
+        for component in strongly_connected(graph):
+            if len(component) < 2:
+                continue
+            key = f"{crate}:" + ",".join(component)
+            cycles.append((crate, component, graph, key))
+    return cycles
+
+
+def parse_cycle_baseline(text):
+    entries = set()
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        crate, separator, rest = line.partition(":")
+        if not separator or not crate:
+            continue
+        paths = frozenset(path for path in rest.split(",") if path)
+        entries.add((crate, paths))
+    return entries
+
+
+def cycle_baseline_key(crate, paths):
+    return f"{crate}:" + ",".join(sorted(paths))
+
+
+def cycle_baseline_sort_key(entry):
+    crate, paths = entry
+    return (crate, sorted(paths))
+
+
+def cycle_baseline_contains_subset(crate, paths, baseline):
+    return any(
+        entry_crate == crate and paths <= entry_paths
+        for entry_crate, entry_paths in baseline
+    )
+
+
+def relative_to_src(path, crate):
+    prefix = f"crates/{crate}/src/"
+    return path[len(prefix) :] if path.startswith(prefix) else path
+
+
+def cmd_module_cycles(root, out, err, base=None, write_baseline=False):
+    if base and not is_commit(root, base):
+        err.write(f"module-cycles: base {base} is not a commit\n")
+        return 1
+    reader = RepoReader(root, "tree")
+    cycles = find_module_cycles(reader)
+    baseline_path = root / CYCLE_BASELINE_REL
+    if write_baseline:
+        baseline_path.parent.mkdir(parents=True, exist_ok=True)
+        counts = Counter(crate for crate, _component, _graph, _key in cycles)
+        lines = [
+            "# Intra-crate module cycles: strongly connected components of product .rs files.",
+            "# Format: <crate>:<comma-separated sorted repo-relative paths>. May only go down.",
+            "# Regenerate after breaking a cycle: python3 -I scripts/check.py module-cycles --write-baseline",
+        ]
+        for _crate, _component, _graph, key in sorted(cycles, key=lambda item: item[3]):
+            lines.append(key)
+        baseline_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        summary = ", ".join(f"{crate} {counts[crate]}" for crate in sorted(counts))
+        out.write(
+            f"module-cycles: wrote {CYCLE_BASELINE_REL} with {len(cycles)} cycles"
+            + (f" ({summary})" if summary else "")
+            + "\n"
+        )
+        return 0
+    baseline_text = (
+        baseline_path.read_text(encoding="utf-8") if baseline_path.is_file() else ""
+    )
+    baseline = parse_cycle_baseline(baseline_text)
+    errors = []
+    current = {
+        (crate, frozenset(component))
+        for crate, component, _graph, _key in cycles
+    }
+    for crate, component, graph, key in cycles:
+        entry = (crate, frozenset(component))
+        if entry in baseline:
+            continue
+        if cycle_baseline_contains_subset(crate, entry[1], baseline):
+            continue
+        witness = cycle_witness(component, graph)
+        path = " -> ".join(relative_to_src(item, crate) for item in witness)
+        errors.append(
+            f"new cycle in crate {crate}: {path} ({key}); break the cycle instead of "
+            f"adding it to {CYCLE_BASELINE_REL}"
+        )
+    if base:
+        commit_reader = RepoReader(root, "commit", base)
+        if commit_reader.exists(CYCLE_BASELINE_REL):
+            base_baseline = parse_cycle_baseline(
+                commit_reader.read_text(CYCLE_BASELINE_REL)
+            )
+            for entry in sorted(baseline - base_baseline, key=cycle_baseline_sort_key):
+                crate, paths = entry
+                if cycle_baseline_contains_subset(crate, paths, base_baseline):
+                    continue
+                key = cycle_baseline_key(crate, paths)
+                errors.append(
+                    f"baseline gained {key}, above the base; module cycles may only go down"
+                )
+    for entry in sorted(baseline - current, key=cycle_baseline_sort_key):
+        key = cycle_baseline_key(*entry)
+        out.write(f"module-cycles: cycle {key} is gone; lower {CYCLE_BASELINE_REL}\n")
+    if errors:
+        for line in errors:
+            err.write(f"module-cycles: {line}\n")
+        return 1
+    out.write(f"module-cycles: {len(cycles)} cycles, within the baseline\n")
+    return 0
+
+
 def parse_comment_baseline(text):
     result = {}
     for raw in text.splitlines():
@@ -1645,8 +2267,24 @@ def cmd_size_budget(root, out, err, base=None):
     return 0
 
 
-def cmd_crate_boundaries(root, out, err):
+def cmd_crate_boundaries(root, out, err, metadata=None):
     gpui = frozenset({"gpui-fast", "kg-kit"})
+    tokio_forbidden = frozenset(
+        {
+            "kg-domain",
+            "kg-kit",
+            "kg-phone",
+            "kg-process",
+            "kg-script",
+            "kg-store",
+            "kg-terminal",
+            "kg-test-macro",
+            "kg-ui",
+            "kg-ui-shared",
+            "kg-webview",
+            "xtask",
+        }
+    )
     expected = {
         "kg": {"kg-client", "kg-core", "kg-domain", "kg-plugins", "kg-process", "kg-protocol", "kg-ui", "kg-kit"},
         "kg-client": {"kg-domain", "kg-protocol"},
@@ -1669,6 +2307,7 @@ def cmd_crate_boundaries(root, out, err):
         "kg-webview": set(),
         "kg-kit": set(),
         "kg-test-macro": set(),
+        "xtask": set(),
     }
     expected_dev = {
         "kg": {"kg-core", "kg-plugins", "kg-ui"},
@@ -1687,28 +2326,32 @@ def cmd_crate_boundaries(root, out, err):
         "kg-webview": set(),
         "kg-kit": set(),
         "kg-test-macro": set(),
+        "xtask": set(),
     }
     workspace = set(expected)
-    try:
-        p = subprocess.run(
-            ["cargo", "metadata", "--format-version", "1", "--locked"],
-            cwd=root,
-            capture_output=True,
-            text=True,
-        )
-    except FileNotFoundError as exc:
-        err.write(f"crate-boundaries: {exc}\n")
-        return 1
-    if p.returncode != 0:
-        if p.stderr:
-            err.write(p.stderr)
-        err.write("crate-boundaries: cargo metadata failed\n")
-        return 1
-    try:
-        meta = json.loads(p.stdout)
-    except json.JSONDecodeError as exc:
-        err.write(f"crate-boundaries: invalid cargo metadata: {exc}\n")
-        return 1
+    if metadata is None:
+        try:
+            p = subprocess.run(
+                ["cargo", "metadata", "--format-version", "1", "--locked"],
+                cwd=root,
+                capture_output=True,
+                text=True,
+            )
+        except FileNotFoundError as exc:
+            err.write(f"crate-boundaries: {exc}\n")
+            return 1
+        if p.returncode != 0:
+            if p.stderr:
+                err.write(p.stderr)
+            err.write("crate-boundaries: cargo metadata failed\n")
+            return 1
+        try:
+            meta = json.loads(p.stdout)
+        except json.JSONDecodeError as exc:
+            err.write(f"crate-boundaries: invalid cargo metadata: {exc}\n")
+            return 1
+    else:
+        meta = metadata
     packages = meta.get("packages", [])
     by_name = {}
     id_to_name = {}
@@ -1845,6 +2488,11 @@ def cmd_crate_boundaries(root, out, err):
             if dep_name == "rusqlite" and name not in {"kg-plugins", "kg-store"}:
                 errors.append(
                     f"only kg-store and kg-plugins may depend on {dep_name}; {name} does too"
+                )
+            if dep_name == "tokio" and name in tokio_forbidden:
+                errors.append(
+                    f"{name} must not depend on tokio (see docs/architecture.md); "
+                    "Runtime::Tokio lives in kg-core, kg-plugins, kg-client, kg-protocol and kg"
                 )
             if dep.get("kind") not in (None, "normal"):
                 continue
@@ -2208,6 +2856,210 @@ def cmd_behaviour(root, out, err, paths_text, title, body):
     return 1
 
 
+RUST_IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+RUST_ENUM = re.compile(r"\bpub\s+enum\s+([A-Za-z_][A-Za-z0-9_]*)\b[^{;]*\{")
+PREF_KEY = re.compile(
+    r"\bpub\s+const\s+([A-Z][A-Z0-9_]*)\s*:\s*&\s*str\s*=\s*\"([^\"]*)\"\s*;"
+)
+BEHAVIOUR_H2 = re.compile(r"^##\s+(.+?)\s*$")
+BEHAVIOUR_H3 = re.compile(r"^###\s+(.+?)\s*$")
+
+
+def enum_variants_in_body(body):
+    variants = []
+    i = 0
+    n = len(body)
+    while i < n:
+        char = body[i]
+        if char.isspace() or char in ",;":
+            i += 1
+            continue
+        if char == "#":
+            j = i + 1
+            while j < n and body[j] in "! \t\r\n":
+                j += 1
+            if j < n and body[j] == "[":
+                depth = 0
+                while j < n:
+                    if body[j] == "[":
+                        depth += 1
+                    elif body[j] == "]":
+                        depth -= 1
+                        if depth == 0:
+                            j += 1
+                            break
+                    j += 1
+                i = j
+                continue
+        match = RUST_IDENT.match(body, i)
+        if not match:
+            i += 1
+            continue
+        variants.append(match.group(0))
+        i = match.end()
+        depth = 0
+        while i < n:
+            ch = body[i]
+            if ch in "([{":
+                depth += 1
+            elif ch in ")]}":
+                depth = max(0, depth - 1)
+            elif ch in ",;" and depth == 0:
+                i += 1
+                break
+            i += 1
+    return variants
+
+
+def rust_op_variants(text):
+    code = mask_rust(strip_test_items(text))
+    result = {}
+    for match in RUST_ENUM.finditer(code):
+        name = match.group(1)
+        if not name.endswith("Op"):
+            continue
+        start = match.end() - 1
+        depth = 0
+        end = start
+        while end < len(code):
+            if code[end] == "{":
+                depth += 1
+            elif code[end] == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            end += 1
+        if end >= len(code):
+            continue
+        result.setdefault(name, set()).update(
+            enum_variants_in_body(code[start + 1 : end])
+        )
+    return result
+
+
+def op_variants(reader, directory):
+    variants = {}
+    for path in reader.walk_files(directory, ".rs"):
+        if not is_product_file(path, "crates"):
+            continue
+        try:
+            text = reader.read_text(path)
+        except FileNotFoundError:
+            continue
+        for enum_name, names in rust_op_variants(text).items():
+            for name in names:
+                variants[(enum_name, name)] = path
+    return variants
+
+
+def diff_variant_removals(previous, current, label):
+    removed = set(previous) - set(current)
+    return [
+        f"{label} {enum_name}.{variant} was removed from {previous[(enum_name, variant)]}"
+        for enum_name, variant in sorted(removed)
+    ]
+
+
+def preference_keys(reader, path):
+    if not reader.exists(path):
+        return {}
+    text = mask_rust(strip_test_items(reader.read_text(path)), keep_strings=True)
+    keys = {}
+    for match in PREF_KEY.finditer(text):
+        value = match.group(2)
+        if re.fullmatch(r"[a-z][a-z0-9-]*", value):
+            keys[value] = (match.group(1), path)
+    return keys
+
+
+def behaviour_headings(reader, path):
+    if not reader.exists(path):
+        return {}
+    headings = {}
+    section = ""
+    for line in reader.read_text(path).splitlines():
+        match = BEHAVIOUR_H2.match(line)
+        if match:
+            section = match.group(1).strip()
+            headings[("", section)] = line.strip()
+            continue
+        match = BEHAVIOUR_H3.match(line)
+        if match:
+            headings[(section, match.group(1).strip())] = line.strip()
+    return headings
+
+
+def removed_ux_items(root, base):
+    current = RepoReader(root, "tree")
+    previous = RepoReader(root, "commit", base)
+    items = []
+    items.extend(
+        diff_variant_removals(
+            op_variants(previous, "crates/domain/src"),
+            op_variants(current, "crates/domain/src"),
+            "Op variant",
+        )
+    )
+    items.extend(
+        diff_variant_removals(
+            op_variants(previous, "crates/kg/src/cli/op"),
+            op_variants(current, "crates/kg/src/cli/op"),
+            "CLI command variant",
+        )
+    )
+    prefs_path = "crates/domain/src/prefs.rs"
+    old_prefs = preference_keys(previous, prefs_path)
+    new_prefs = preference_keys(current, prefs_path)
+    for key in sorted(set(old_prefs) - set(new_prefs)):
+        name, path = old_prefs[key]
+        items.append(f"preference key {key!r} was removed from {path} (was {name})")
+    headings_path = "docs/behaviour.md"
+    old_headings = behaviour_headings(previous, headings_path)
+    new_headings = behaviour_headings(current, headings_path)
+    for section, heading in sorted(set(old_headings) - set(new_headings)):
+        if section:
+            items.append(
+                f"heading {heading!r} under section {section!r} was removed from {headings_path}"
+            )
+        else:
+            items.append(f"heading {heading!r} was removed from {headings_path}")
+    return items
+
+
+def removed_ux_base(root, ref):
+    if not is_commit(root, ref):
+        return None
+    merged = git(root, ["merge-base", ref, "HEAD"])
+    resolved = merged.stdout.strip() if merged.returncode == 0 else ""
+    if not resolved or not is_commit(root, resolved):
+        return None
+    return resolved
+
+
+def cmd_removed_ux(root, out, err, base=None):
+    if base is None:
+        base, rc = resolve_base(root, None, "removed-ux", err)
+        if rc:
+            return 2
+    elif not is_commit(root, base):
+        err.write(f"removed-ux: base {base} is not a commit\n")
+        return 2
+    resolved = removed_ux_base(root, base)
+    if resolved is None:
+        err.write(f"removed-ux: base {base} has no merge-base with HEAD\n")
+        return 2
+    items = removed_ux_items(root, resolved)
+    if not items:
+        err.write(
+            "removed-ux: no removed Op variants, CLI commands, preference keys, "
+            "or behaviour headings\n"
+        )
+        return 0
+    for item in items:
+        out.write(f"removed-ux: {item}\n")
+    return 1
+
+
 def embedded_image_urls(body):
     text = re.sub(r"```.*?```", "", body, flags=re.S)
     text = re.sub(r"`[^`\n]*`", "", text)
@@ -2226,7 +3078,7 @@ def is_github_attachment_url(url):
         parsed = urlparse(url)
     except ValueError:
         return False
-    if parsed.scheme != "https" or not parsed.hostname:
+    if parsed.scheme.lower() != "https" or not parsed.hostname:
         return False
     host = parsed.hostname.lower()
     if host == "github.com":
@@ -2239,7 +3091,23 @@ def is_github_attachment_url(url):
 
 
 def screenshot_key(url):
-    return url.split("#", 1)[0].split("?", 1)[0]
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return url.split("#", 1)[0].split("?", 1)[0]
+    if not parsed.scheme and not parsed.netloc:
+        return url.split("#", 1)[0].split("?", 1)[0]
+    host = (parsed.hostname or "").lower()
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    try:
+        port = parsed.port
+    except ValueError:
+        port = None
+    netloc = host + (f":{port}" if port is not None else "")
+    return parsed._replace(
+        scheme=parsed.scheme.lower(), netloc=netloc, query="", fragment=""
+    ).geturl()
 
 
 def has_embedded_screenshot(body):
@@ -2258,6 +3126,28 @@ def screenshot_in_git_log(root, url):
 def body_prose(body):
     text = re.sub(r"<img\b[^>]*>", "", body, flags=re.I)
     return re.sub(r"!\[[^\]]*\]\([^)]*\)", "", text)
+
+
+def section_text(body, title):
+    lines = body.splitlines()
+    start = None
+    for index, line in enumerate(lines):
+        if re.match(rf"^##\s+{re.escape(title)}\s*$", line.strip(), re.I):
+            start = index + 1
+            break
+    if start is None:
+        return ""
+    collected = []
+    for line in lines[start:]:
+        if re.match(r"^##\s+", line.strip()):
+            break
+        collected.append(line)
+    return "\n".join(collected)
+
+
+LOCAL_SKIP_EXCUSE = re.compile(
+    r"\b(unavailable|metal|locally|skipped|no mac|cannot run|workaround)\b", re.I
+)
 
 
 def cmd_pr_body(root, out, err, body_text, env):
@@ -2296,6 +3186,44 @@ def cmd_pr_body(root, out, err, body_text, env):
     for line in (raw.strip() for raw in want.splitlines()):
         if line and line not in body:
             errors.append(f"the body needs the line: {line}")
+    what_text = section_text(body, "What")
+    if re.search(r"(?im)^\s*Screens\s*:", what_text):
+        errors.append(
+            "keep Screens: lines in ## Notes or ## Test plan, not ## What: "
+            "release-notes.py extracts ## What into GitHub releases"
+        )
+    if embedded_image_urls(what_text):
+        errors.append(
+            "keep screenshots in ## Notes or ## Test plan, not ## What: "
+            "release-notes.py extracts ## What into GitHub releases"
+        )
+    seen_urls = {}
+    for url in embedded_image_urls(body):
+        key = screenshot_key(url)
+        if key in seen_urls:
+            errors.append(
+                f"duplicate screenshot URL in the PR body: {url}; attach each capture once"
+            )
+        else:
+            seen_urls[key] = url
+    removed_ux = env.get("REMOVED_UX", "").strip()
+    if removed_ux:
+        reasons = []
+        for line in lines:
+            match = re.match(r"^Removed-UX:\s*(.*?)\s*$", line, re.I)
+            if match:
+                reasons.append(match.group(1))
+        if not reasons:
+            errors.append(
+                "this PR removes user-facing surface ("
+                + "; ".join(removed_ux.splitlines())
+                + "); add a body line 'Removed-UX: <what was removed and its replacement or reason>'"
+            )
+        elif not any(len(reason) >= 10 for reason in reasons):
+            errors.append(
+                "the line 'Removed-UX: <what was removed and its replacement or reason>' "
+                "needs at least 10 characters after the colon"
+            )
     scene_dir = root / "scripts" / "smoke-scenes"
     scenes = (
         {p.stem for p in scene_dir.glob("*.sh")} - {"common"}
@@ -2304,9 +3232,25 @@ def cmd_pr_body(root, out, err, body_text, env):
     )
     if env.get("UI_CHANGED") == "1":
         screens = next((line for line in lines if re.match(r"^Screens:", line)), "")
-        none_match = re.match(r"^Screens:\s*none,\s*\S", screens)
-        if none_match:
-            pass
+        none_reason = None
+        none_ok = False
+        if screens:
+            none_match = re.match(r"^Screens:\s*none\s*(?:,(.*))?$", screens, re.I)
+            if none_match:
+                none_reason = (none_match.group(1) or "").strip()
+        if none_reason is not None:
+            if len(none_reason) < 15:
+                errors.append(
+                    "Screens: none needs a real reason after a comma of at least 15 characters"
+                )
+            elif LOCAL_SKIP_EXCUSE.search(none_reason):
+                errors.append(
+                    "Screens: none refuses a missing-toolchain or local-skip excuse "
+                    f"({none_reason!r}); a visual UI PR needs a real capture, not a "
+                    "local-environment skip excuse"
+                )
+            else:
+                none_ok = True
         elif not re.match(r"^Screens:\s*\S", screens):
             errors.append(
                 'a user-facing UI change needs a "Screens: <scene>" line from sh scripts/smoke.sh --scene'
@@ -2328,7 +3272,7 @@ def cmd_pr_body(root, out, err, body_text, env):
                     "browser and chat page pixels are skipped offscreen; say "
                     '"skipped" on the Screens line so a skipped proof is not counted as proven'
                 )
-        if not none_match:
+        if not none_ok:
             urls = embedded_image_urls(body)
             valid_urls = [url for url in urls if is_github_attachment_url(url)]
             if not urls or not valid_urls:
@@ -2851,6 +3795,7 @@ def cmd_all(root, out, err, no_jscpd=False, base_arg=None, body_file=None):
         add("reachability", lambda log: cmd_reachability(root, log, log))
         add("size-budget", lambda log: cmd_size_budget(root, log, log, base=base))
         add("crate-boundaries", lambda log: cmd_crate_boundaries(root, log, log))
+        add("module-cycles", lambda log: cmd_module_cycles(root, log, log, base=base))
         add("notices", lambda log: cmd_notices(root, log, log))
         add("view-colors", lambda log: cmd_view_colors(root, log, log, base=base))
         add("wincheck", lambda log: cmd_wincheck(root, log, log, ".", base))
@@ -2895,6 +3840,16 @@ def cmd_all(root, out, err, no_jscpd=False, base_arg=None, body_file=None):
             if path
         ):
             env["UI_CHANGED"] = "1"
+        env.pop("REMOVED_UX", None)
+        removed_base = removed_ux_base(root, base)
+        if removed_base is None:
+            err.write("ready: removed-ux base has no merge-base with HEAD\n")
+            return 1
+        removed_items = removed_ux_items(root, removed_base)
+        if removed_items:
+            env["REMOVED_UX"] = "\n".join(
+                f"removed-ux: {item}" for item in removed_items
+            )
         blog = io.StringIO()
         rc = cmd_pr_body(root, blog, blog, body_text, env)
         total += 1
@@ -2961,6 +3916,11 @@ def cmd_selftest(root, out, err):
     )
 
     shot = "https://github.com/user-attachments/assets/" + os.urandom(16).hex()
+    check(
+        "screenshot key lowercases scheme and host",
+        screenshot_key(f"HTTPS://GITHUB.COM/user-attachments/assets/AbC?x=1#f")
+        == "https://github.com/user-attachments/assets/AbC",
+    )
 
     def pr(body, env=None, root_override=None):
         o = io.StringIO()
@@ -3113,6 +4073,68 @@ def cmd_selftest(root, out, err):
         "## What\nChanged.\n\n## Why\nBecause.\n\n## Notes\nPlain body.\n", {}
     )
     check("pr-body non-ui without screenshot", rc == 0, log)
+    rc, log = pr("## What\nChanged.\nScreens: threads\n\n## Why\nBecause.\n")
+    check(
+        "pr-body rejects Screens in What",
+        rc == 1 and "## Notes or ## Test plan" in log,
+        log,
+    )
+    rc, log = pr(
+        f"## What\nChanged.\n\n![after]({shot})\n\n## Why\nBecause.\n"
+    )
+    check(
+        "pr-body rejects images in What",
+        rc == 1 and "## Notes or ## Test plan" in log,
+        log,
+    )
+    rc, log = pr(
+        f"## What\nChanged.\n\n## Why\nBecause.\n\n## Notes\n![a]({shot})\n![b]({shot}?v=2)\n"
+    )
+    check(
+        "pr-body rejects duplicate screenshot URL",
+        rc == 1 and "duplicate screenshot URL" in log and shot in log,
+        log,
+    )
+    rc, log = pr(
+        "## What\nChanged.\n\n## Why\nBecause.\n\n## Notes\n"
+        "Screens: none, metal unavailable locally\n",
+        {"UI_CHANGED": "1"},
+    )
+    check(
+        "pr-body screens none rejects skip excuse",
+        rc == 1 and "real capture" in log and "local-environment" in log,
+        log,
+    )
+    rc, log = pr(
+        "## What\nChanged.\n\n## Why\nBecause.\n\n## Notes\nScreens: none, too short\n",
+        {"UI_CHANGED": "1"},
+    )
+    check(
+        "pr-body screens none rejects short reason",
+        rc == 1 and "15 characters" in log,
+        log,
+    )
+    removed_env = {"REMOVED_UX": "removed-ux: Op variant Op.Drop was removed"}
+    rc, log = pr("## What\nChanged.\n\n## Why\nBecause.\n", removed_env)
+    check(
+        "pr-body removed-ux requires line",
+        rc == 1 and "Removed-UX:" in log,
+        log,
+    )
+    rc, log = pr(
+        "## What\nChanged.\n\n## Why\nBecause.\n\nRemoved-UX: gone\n",
+        removed_env,
+    )
+    check(
+        "pr-body removed-ux needs reason",
+        rc == 1 and "at least 10 characters" in log,
+        log,
+    )
+    rc, log = pr(
+        "## What\nChanged.\n\n## Why\nBecause.\n\nRemoved-UX: Drop is replaced by Archive\n",
+        removed_env,
+    )
+    check("pr-body removed-ux line", rc == 0, log)
 
     def uic(paths):
         o = io.StringIO()
@@ -3173,6 +4195,210 @@ def cmd_selftest(root, out, err):
         beh(["crates/core/src/lib.rs", "docs/behaviour.md"], "feat(scope): x", "")[0] == 0,
     )
     check("behaviour tests", beh(["crates/core/src/foo_test.rs"], "fix: x", "")[0] == 0)
+
+    with tempfile.TemporaryDirectory(prefix="check-selftest-removed-ux-") as tmp:
+        probe = Path(tmp)
+        domain_op = probe / "crates" / "domain" / "src" / "op"
+        cli_op = probe / "crates" / "kg" / "src" / "cli" / "op"
+        domain_op.mkdir(parents=True)
+        cli_op.mkdir(parents=True)
+        (probe / "docs").mkdir()
+        mod_text = "pub enum Op {\n    Keep,\n    Drop,\n}\n"
+        other_text = "pub enum OtherOp {\n    Alpha,\n    Keep,\n}\n"
+        helpers_text = "".join(f"pub fn helper_{i}() {{}}\n" for i in range(200))
+        cli_text = "pub enum Op {\n    Keep,\n    Drop,\n}\n"
+        prefs_text = (
+            'pub const KEEP_KEY: &str = "keep-key";\n'
+            'pub const DROP_KEY: &str = "drop-key";\n'
+        )
+        preview_text = "pub enum PreviewOp {\n    Keep,\n    DropPreview,\n}\n"
+        behaviour_text = (
+            "# Behaviour\n\n## Section\n\n### Keep\n\n### Drop\n\n"
+            "## Thread\n\n### Delete\n\n## Automation\n\n### Delete\n"
+        )
+        (domain_op / "mod.rs").write_text(mod_text, encoding="utf-8")
+        (domain_op / "other.rs").write_text(other_text, encoding="utf-8")
+        (domain_op / "helpers.rs").write_text(helpers_text, encoding="utf-8")
+        (cli_op / "mod.rs").write_text(cli_text, encoding="utf-8")
+        preview_path = probe / "crates" / "domain" / "src" / "preview.rs"
+        preview_path.write_text(preview_text, encoding="utf-8")
+        (probe / "crates" / "domain" / "src" / "prefs.rs").write_text(
+            prefs_text, encoding="utf-8"
+        )
+        (probe / "docs" / "behaviour.md").write_text(behaviour_text, encoding="utf-8")
+        git_fixture_commit(probe)
+
+        def removed():
+            o = io.StringIO()
+            e = io.StringIO()
+            rc = cmd_removed_ux(probe, o, e, "HEAD")
+            return rc, o.getvalue() + e.getvalue()
+
+        (domain_op / "mod.rs").write_text(
+            mod_text.replace("    Drop,\n", ""), encoding="utf-8"
+        )
+        rc, log = removed()
+        check(
+            "removed-ux detects Op variant removal",
+            rc == 1 and "Op.Drop" in log,
+            log,
+        )
+        (domain_op / "mod.rs").write_text(mod_text, encoding="utf-8")
+
+        (cli_op / "mod.rs").write_text(
+            cli_text.replace("    Drop,\n", ""), encoding="utf-8"
+        )
+        rc, log = removed()
+        check(
+            "removed-ux detects CLI variant removal",
+            rc == 1 and "CLI command variant Op.Drop" in log,
+            log,
+        )
+        (cli_op / "mod.rs").write_text(cli_text, encoding="utf-8")
+
+        (probe / "crates" / "domain" / "src" / "prefs.rs").write_text(
+            prefs_text.replace('pub const DROP_KEY: &str = "drop-key";\n', ""),
+            encoding="utf-8",
+        )
+        rc, log = removed()
+        check(
+            "removed-ux detects preference key removal",
+            rc == 1 and "preference key 'drop-key'" in log,
+            log,
+        )
+        preview_path.write_text(
+            preview_text.replace("    DropPreview,\n", ""), encoding="utf-8"
+        )
+        rc, log = removed()
+        check(
+            "removed-ux scans every file under crates/domain/src",
+            rc == 1 and "PreviewOp.DropPreview" in log,
+            log,
+        )
+        preview_path.write_text(preview_text, encoding="utf-8")
+
+        (probe / "crates" / "domain" / "src" / "prefs.rs").write_text(
+            prefs_text, encoding="utf-8"
+        )
+
+        (probe / "docs" / "behaviour.md").write_text(
+            behaviour_text.replace("### Drop\n", ""), encoding="utf-8"
+        )
+        rc, log = removed()
+        check(
+            "removed-ux detects behaviour heading removal",
+            rc == 1 and "heading 'Drop'" in log,
+            log,
+        )
+        (probe / "docs" / "behaviour.md").write_text(behaviour_text, encoding="utf-8")
+
+        (probe / "docs" / "behaviour.md").write_text(
+            behaviour_text.replace("## Automation\n\n### Delete\n", "## Automation\n"),
+            encoding="utf-8",
+        )
+        rc, log = removed()
+        check(
+            "removed-ux detects a duplicated ### heading by its ## section",
+            rc == 1 and "heading 'Delete'" in log and "Automation" in log,
+            log,
+        )
+        (probe / "docs" / "behaviour.md").write_text(behaviour_text, encoding="utf-8")
+
+        (domain_op / "other.rs").write_text(
+            "pub enum OtherOp {\n    Keep,\n}\n", encoding="utf-8"
+        )
+        (domain_op / "moved.rs").write_text(other_text, encoding="utf-8")
+        rc, log = removed()
+        check(
+            "removed-ux allows moving an enum between files",
+            rc == 0,
+            log,
+        )
+        (domain_op / "moved.rs").write_text(
+            "pub enum MovedOp {\n    Alpha,\n}\n", encoding="utf-8"
+        )
+        rc, log = removed()
+        check(
+            "removed-ux does not mask a removed variant behind another enum",
+            rc == 1 and "OtherOp.Alpha" in log,
+            log,
+        )
+        (domain_op / "moved.rs").unlink()
+        (domain_op / "other.rs").write_text(other_text, encoding="utf-8")
+
+        (domain_op / "helpers.rs").write_text(
+            "pub fn helper_0() {}\n", encoding="utf-8"
+        )
+        rc, log = removed()
+        check(
+            "removed-ux ignores pure helper deletion",
+            rc == 0,
+            log,
+        )
+
+    with tempfile.TemporaryDirectory(prefix="check-selftest-removed-ux-base-") as tmp:
+        probe = Path(tmp)
+        (probe / "docs").mkdir()
+        (probe / "crates" / "domain" / "src" / "op").mkdir(parents=True)
+        (probe / "docs" / "behaviour.md").write_text(
+            "# Behaviour\n\n## What\n\n### Keep\n", encoding="utf-8"
+        )
+        (probe / "crates" / "domain" / "src" / "op" / "mod.rs").write_text(
+            "pub enum Op {\n    Keep,\n}\n", encoding="utf-8"
+        )
+        git_fixture_commit(probe)
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_removed_ux(probe, o, e, "not-a-ref")
+        check(
+            "removed-ux invalid base exits 2",
+            rc == 2 and "not a commit" in e.getvalue(),
+            o.getvalue() + e.getvalue(),
+        )
+        env = os.environ.copy()
+        env.update(
+            {
+                "GIT_AUTHOR_NAME": "t",
+                "GIT_AUTHOR_EMAIL": "t@example.com",
+                "GIT_COMMITTER_NAME": "t",
+                "GIT_COMMITTER_EMAIL": "t@example.com",
+            }
+        )
+        subprocess.run(
+            ["git", "checkout", "-q", "-b", "upstream"],
+            cwd=probe,
+            check=True,
+            capture_output=True,
+            env=env,
+        )
+        (probe / "docs" / "behaviour.md").write_text(
+            "# Behaviour\n\n## What\n\n### Keep\n\n### Upstream\n", encoding="utf-8"
+        )
+        subprocess.run(
+            ["git", "add", "-A"], cwd=probe, check=True, capture_output=True, env=env
+        )
+        subprocess.run(
+            ["git", "commit", "-q", "-m", "upstream"],
+            cwd=probe,
+            check=True,
+            capture_output=True,
+            env=env,
+        )
+        subprocess.run(
+            ["git", "checkout", "-q", "main"],
+            cwd=probe,
+            check=True,
+            capture_output=True,
+            env=env,
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_removed_ux(probe, o, e, "upstream")
+        check(
+            "removed-ux compares against the merge-base with the base ref",
+            rc == 0,
+            o.getvalue() + e.getvalue(),
+        )
 
     with tempfile.TemporaryDirectory(prefix="check-selftest-notices-") as tmp:
         probe = Path(tmp)
@@ -3404,6 +4630,372 @@ def cmd_selftest(root, out, err):
         check(
             "size-budget base without budget file",
             rc == 0,
+            o.getvalue() + e.getvalue(),
+        )
+
+    with tempfile.TemporaryDirectory(prefix="check-selftest-cycles-") as tmp:
+        probe = Path(tmp)
+        src = probe / "crates" / "a" / "src"
+        src.mkdir(parents=True)
+        (probe / ".config").mkdir()
+        (src / "lib.rs").write_text("mod a;\nmod b;\n", encoding="utf-8")
+        (src / "a.rs").write_text(
+            "use crate::b::Thing;\npub struct Thing;\n", encoding="utf-8"
+        )
+        (src / "b.rs").write_text(
+            "use crate::a::Thing;\npub struct Thing;\n", encoding="utf-8"
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_module_cycles(probe, o, e)
+        check(
+            "module-cycles rejects new cycle with witness",
+            rc == 1 and "a.rs -> b.rs -> a.rs" in e.getvalue(),
+            o.getvalue() + e.getvalue(),
+        )
+        (src / "b.rs").write_text(
+            "#[cfg(test)]\nmod tests {\n"
+            "    use crate::a::Thing;\n"
+            "    fn t() { let _ = Thing; }\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_module_cycles(probe, o, e)
+        check(
+            "module-cycles ignores cfg(test) imports",
+            rc == 0,
+            o.getvalue() + e.getvalue(),
+        )
+        (src / "b.rs").write_text(
+            "use crate::a::Thing;\npub struct Thing;\n", encoding="utf-8"
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_module_cycles(probe, o, e, write_baseline=True)
+        o = io.StringIO()
+        e = io.StringIO()
+        rc2 = cmd_module_cycles(probe, o, e)
+        check(
+            "module-cycles accepts a tree matching its baseline",
+            rc == 0 and rc2 == 0,
+            o.getvalue() + e.getvalue(),
+        )
+        git_fixture_commit(probe)
+        baseline = probe / ".config" / "module-cycles-baseline.txt"
+        baseline.write_text(
+            baseline.read_text(encoding="utf-8")
+            + "a:crates/a/src/x.rs,crates/a/src/y.rs\n",
+            encoding="utf-8",
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_module_cycles(probe, o, e, base="HEAD")
+        check(
+            "module-cycles base ratchet rejects a raised baseline",
+            rc == 1 and "baseline gained" in e.getvalue(),
+            o.getvalue() + e.getvalue(),
+        )
+
+    with tempfile.TemporaryDirectory(prefix="check-selftest-cycles-shrink-") as tmp:
+        probe = Path(tmp)
+        src = probe / "crates" / "a" / "src"
+        src.mkdir(parents=True)
+        (probe / ".config").mkdir()
+        (src / "lib.rs").write_text("mod a;\nmod b;\nmod c;\n", encoding="utf-8")
+        (src / "a.rs").write_text(
+            "use crate::b::Thing;\npub struct Thing;\n", encoding="utf-8"
+        )
+        (src / "b.rs").write_text(
+            "use crate::c::Thing;\npub struct Thing;\n", encoding="utf-8"
+        )
+        (src / "c.rs").write_text(
+            "use crate::a::Thing;\npub struct Thing;\n", encoding="utf-8"
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_module_cycles(probe, o, e, write_baseline=True)
+        check(
+            "module-cycles writes a three-file SCC baseline",
+            rc == 0,
+            o.getvalue() + e.getvalue(),
+        )
+        git_fixture_commit(probe)
+        (src / "b.rs").write_text(
+            "use crate::a::Thing;\npub struct Thing;\n", encoding="utf-8"
+        )
+        (src / "c.rs").write_text("pub struct Thing;\n", encoding="utf-8")
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_module_cycles(probe, o, e, base="HEAD")
+        check(
+            "module-cycles accepts a shrunk SCC before lowering the baseline",
+            rc == 0 and "within the baseline" in o.getvalue(),
+            o.getvalue() + e.getvalue(),
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_module_cycles(probe, o, e, write_baseline=True)
+        check(
+            "module-cycles rewrites a shrunk SCC baseline",
+            rc == 0,
+            o.getvalue() + e.getvalue(),
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_module_cycles(probe, o, e, base="HEAD")
+        check(
+            "module-cycles accepts a shrunk SCC after lowering the baseline",
+            rc == 0,
+            o.getvalue() + e.getvalue(),
+        )
+        (src / "lib.rs").write_text(
+            "mod a;\nmod b;\nmod c;\nmod d;\n", encoding="utf-8"
+        )
+        (src / "d.rs").write_text(
+            "use crate::b::Thing;\npub struct Thing;\n", encoding="utf-8"
+        )
+        (src / "a.rs").write_text(
+            "use crate::d::Thing;\npub struct Thing;\n", encoding="utf-8"
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_module_cycles(probe, o, e, base="HEAD")
+        check(
+            "module-cycles rejects adding a file to a baselined SCC",
+            rc == 1 and "new cycle" in e.getvalue(),
+            o.getvalue() + e.getvalue(),
+        )
+
+    with tempfile.TemporaryDirectory(prefix="check-selftest-inline-mod-") as tmp:
+        probe = Path(tmp)
+        src = probe / "crates" / "a" / "src"
+        child_dir = src / "parent"
+        child_dir.mkdir(parents=True)
+        (src / "lib.rs").write_text("mod parent;\n", encoding="utf-8")
+        (src / "parent.rs").write_text(
+            "mod child;\nuse crate::parent::child::Thing;\npub struct Parent;\n",
+            encoding="utf-8",
+        )
+        (child_dir / "child.rs").write_text(
+            "pub struct Thing;\npub struct Local;\n"
+            "mod helper {\n    use super::Local;\n    pub fn at() { let _ = Local; }\n}\n",
+            encoding="utf-8",
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_module_cycles(probe, o, e)
+        check(
+            "inline mod super resolves to the child file, not its parent",
+            rc == 0,
+            o.getvalue() + e.getvalue(),
+        )
+
+    with tempfile.TemporaryDirectory(prefix="check-selftest-cfg-field-mod-") as tmp:
+        probe = Path(tmp)
+        src = probe / "crates" / "a" / "src"
+        src.mkdir(parents=True)
+        (src / "lib.rs").write_text(
+            "mod sibling;\n"
+            "mod a {\n"
+            "    struct Watch {\n"
+            "        #[cfg(test)]\n"
+            "        one: usize,\n"
+            '        #[cfg(any(test, feature = "test"))]\n'
+            "        two: usize,\n"
+            "    }\n"
+            "}\n"
+            "mod b {\n"
+            "    use super::sibling::Thing;\n"
+            "    pub fn f(_: Thing) {}\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        (src / "sibling.rs").write_text(
+            "use crate::Thing;\npub struct Thing;\n", encoding="utf-8"
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_module_cycles(probe, o, e)
+        check(
+            "cfg(test) struct fields do not swallow a sibling inline mod",
+            rc == 1 and "lib.rs -> sibling.rs -> lib.rs" in e.getvalue(),
+            o.getvalue() + e.getvalue(),
+        )
+
+    with tempfile.TemporaryDirectory(prefix="check-selftest-pub-in-") as tmp:
+        probe = Path(tmp)
+        src = probe / "crates" / "a" / "src"
+        src.mkdir(parents=True)
+        (src / "lib.rs").write_text("mod parent;\nmod leaf;\n", encoding="utf-8")
+        (src / "parent.rs").write_text(
+            "use crate::leaf::Thing;\npub struct Parent;\n", encoding="utf-8"
+        )
+        (src / "leaf.rs").write_text(
+            "pub(in crate::parent) struct Thing;\npub struct Leaf;\n",
+            encoding="utf-8",
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_module_cycles(probe, o, e)
+        check(
+            "pub(in crate::parent) does not create a dependency edge",
+            rc == 0,
+            o.getvalue() + e.getvalue(),
+        )
+
+    bare_block = (
+        "fn f(&mut self) {\n"
+        "    #[cfg(test)]\n"
+        "    {\n"
+        "        self.reads += 1;\n"
+        "    }\n"
+        "    let Some(grid) = next() else { return; };\n"
+        "}\n"
+    )
+    stripped_bare = strip_test_items(bare_block)
+    check(
+        "strip_test_items stops at the end of a bare cfg(test) block",
+        "self.reads" not in stripped_bare and "let Some(grid)" in stripped_bare,
+        stripped_bare,
+    )
+
+    tl_mid = (
+        "#[cfg(test)]\n"
+        "thread_local! {\n"
+        "    static X: Cell<usize> = const { Cell::new(0) };\n"
+        "}\n"
+        "pub fn kept() {}\n"
+    )
+    stripped_tl_mid = strip_test_items(tl_mid)
+    check(
+        "strip_test_items strips mid-file thread_local! without swallowing next item",
+        "thread_local" not in stripped_tl_mid and "pub fn kept() {}" in stripped_tl_mid,
+        stripped_tl_mid,
+    )
+
+    tl_eof = (
+        "pub fn kept() {}\n"
+        "#[cfg(test)]\n"
+        "thread_local! {\n"
+        "    static X: Cell<usize> = const { Cell::new(0) };\n"
+        "}\n"
+    )
+    stripped_tl_eof = strip_test_items(tl_eof)
+    check(
+        "strip_test_items strips thread_local! at EOF without semicolon",
+        bool(test_item_ranges(tl_eof))
+        and "thread_local" not in stripped_tl_eof
+        and "pub fn kept() {}" in stripped_tl_eof,
+        stripped_tl_eof,
+    )
+
+    nested_arrow = (
+        "let _ = S {\n"
+        "    #[cfg(test)]\n"
+        "    field: match x { Some(_) => 1, None => 2 } + Wrap { a: 3 }.a,\n"
+        "    kept: 1,\n"
+        "};\n"
+    )
+    stripped_arrow = strip_test_items(nested_arrow)
+    check(
+        "strip_test_items ignores nested match arrows inside a list item",
+        "field:" not in stripped_arrow
+        and ".a" not in stripped_arrow
+        and "kept: 1," in stripped_arrow,
+        stripped_arrow,
+    )
+
+    angle_cases = [
+        ("if a < b", "#[cfg(test)] if a < b { work(); }\nfn keep() {}\n", "work"),
+        ("const shift", "#[cfg(test)] const N: usize = 1 << 4;\nfn keep() {}\n", "1 << 4"),
+        ("let cmp", "#[cfg(test)] let flag = a < b;\nfn keep() {}\n", "flag"),
+        ("list cmp", "let _ = [#[cfg(test)] a < b, keep];\n", "a < b"),
+    ]
+    for label, source, needle in angle_cases:
+        stripped_case = strip_test_items(source)
+        check(
+            f"strip_test_items strips {label} cleanly",
+            bool(test_item_ranges(source))
+            and needle not in stripped_case
+            and "keep" in stripped_case,
+            stripped_case,
+        )
+
+    generic_field = (
+        "struct S {\n"
+        "    #[cfg(test)]\n"
+        "    field: HashMap<A, B>,\n"
+        "    kept: usize,\n"
+        "}\n"
+    )
+    stripped_field = strip_test_items(generic_field)
+    check(
+        "strip_test_items keeps generic struct field together until trailing comma",
+        "HashMap" not in stripped_field
+        and "B>," not in stripped_field
+        and "kept: usize," in stripped_field,
+        stripped_field,
+    )
+
+    generic_variant = (
+        "enum E {\n"
+        "    #[cfg(test)]\n"
+        "    Variant(HashMap<A, B>),\n"
+        "    Kept,\n"
+        "}\n"
+    )
+    stripped_variant = strip_test_items(generic_variant)
+    check(
+        "strip_test_items keeps generic enum variant together until trailing comma",
+        "HashMap" not in stripped_variant
+        and "B>)," not in stripped_variant
+        and "Kept," in stripped_variant,
+        stripped_variant,
+    )
+
+    if_else = (
+        "#[cfg(test)]\n"
+        "if cond { a(); } else if other { b(); } else { c(); }\n"
+        "#[cfg(not(test))]\n"
+        "{ prod(); }\n"
+    )
+    stripped_if_else = strip_test_items(if_else)
+    check(
+        "strip_test_items strips full cfg(test) if/else chain",
+        "a()" not in stripped_if_else
+        and "else" not in stripped_if_else
+        and "b()" not in stripped_if_else
+        and "c()" not in stripped_if_else
+        and "prod();" in stripped_if_else,
+        stripped_if_else,
+    )
+
+    with tempfile.TemporaryDirectory(prefix="check-selftest-inline-acp-") as tmp:
+        probe = Path(tmp)
+        src = probe / "crates" / "a" / "src"
+        acp = src / "acp"
+        acp.mkdir(parents=True)
+        (src / "lib.rs").write_text("mod acp;\n", encoding="utf-8")
+        (acp / "mod.rs").write_text(
+            "mod transport;\n"
+            "mod startup {\n    use super::transport::Progress;\n"
+            "    pub fn f() { let _ = Progress; }\n}\n"
+            "pub struct Entry;\n",
+            encoding="utf-8",
+        )
+        (acp / "transport.rs").write_text(
+            "use crate::acp::Entry;\npub struct Progress;\n",
+            encoding="utf-8",
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_module_cycles(probe, o, e)
+        check(
+            "inline mod super resolves a sibling module file",
+            rc == 1
+            and "acp/mod.rs -> acp/transport.rs -> acp/mod.rs" in e.getvalue(),
             o.getvalue() + e.getvalue(),
         )
 
@@ -3675,6 +5267,132 @@ def cmd_selftest(root, out, err):
             o.getvalue() + e.getvalue(),
         )
 
+    with tempfile.TemporaryDirectory(prefix="check-selftest-boundaries-") as tmp:
+        probe = Path(tmp)
+        (probe / "docs").mkdir()
+        (probe / "docs" / "architecture.md").write_text(
+            "```text\n"
+            "kg ──► kg-client, kg-core, kg-domain, kg-kit, kg-plugins, kg-process, kg-protocol, kg-ui\n"
+            "kg-client ──► kg-domain, kg-protocol\n"
+            "kg-ui ──► kg-client, kg-core, kg-domain, kg-kit, kg-plugins, kg-ui-shared, kg-webview\n"
+            "kg-phone ──► kg-client, kg-domain, kg-kit, kg-protocol, kg-ui-shared\n"
+            "kg-ui-shared ──► kg-domain, kg-kit\n"
+            "kg-plugins ──► kg-core, kg-domain, kg-process, kg-script\n"
+            "kg-script ──►\n"
+            "kg-protocol ──► kg-domain\n"
+            "kg-core ──► kg-domain, kg-process, kg-store, kg-terminal\n"
+            "kg-store ──► kg-domain\n"
+            "kg-domain ──►\n"
+            "kg-process ──►\n"
+            "kg-terminal ──► kg-domain, kg-process\n"
+            "kg-webview ──►\n"
+            "kg-kit ──►\n"
+            "kg-test-macro ──►\n"
+            "xtask ──►\n"
+            "```\n",
+            encoding="utf-8",
+        )
+        for crate in (
+            "domain",
+            "store",
+            "core",
+            "protocol",
+            "client",
+            "phone",
+            "ui-shared",
+            "test-macro",
+        ):
+            lib_path = probe / "crates" / crate / "src" / "lib.rs"
+            lib_path.parent.mkdir(parents=True, exist_ok=True)
+            lib_path.write_text("#![forbid(unsafe_code)]\n", encoding="utf-8")
+
+        def make_meta(extra_deps=None):
+            graph = {
+                "kg": (["kg-client", "kg-core", "kg-domain", "kg-kit", "kg-plugins", "kg-process", "kg-protocol", "kg-ui"], ["kg-core", "kg-plugins", "kg-ui"]),
+                "kg-client": (["kg-domain", "kg-protocol"], []),
+                "kg-ui": (["kg-client", "kg-core", "kg-domain", "kg-kit", "kg-plugins", "kg-ui-shared", "kg-webview"], ["kg-core", "kg-plugins", "kg-store", "kg-kit", "kg-ui-shared"]),
+                "kg-phone": (["kg-client", "kg-domain", "kg-kit", "kg-protocol", "kg-ui-shared"], []),
+                "kg-ui-shared": (["kg-domain", "kg-kit"], []),
+                "kg-plugins": (["kg-core", "kg-domain", "kg-process", "kg-script"], ["kg-core", "kg-store"]),
+                "kg-script": ([], []),
+                "kg-protocol": (["kg-domain"], []),
+                "kg-core": (["kg-domain", "kg-process", "kg-store", "kg-terminal"], ["kg-core", "kg-store", "kg-terminal", "kg-test-macro"]),
+                "kg-store": (["kg-domain"], []),
+                "kg-domain": ([], []),
+                "kg-process": ([], []),
+                "kg-terminal": (["kg-domain", "kg-process"], []),
+                "kg-webview": ([], []),
+                "kg-kit": ([], []),
+                "kg-test-macro": ([], []),
+                "xtask": ([], []),
+            }
+            extra_deps = extra_deps or {}
+            packages = []
+            for name, (norm, dev) in graph.items():
+                deps = [{"name": d, "kind": None} for d in norm]
+                deps.extend({"name": d, "kind": "dev"} for d in dev)
+                deps.extend(extra_deps.get(name, []))
+                packages.append(
+                    {
+                        "id": name,
+                        "name": name,
+                        "dependencies": deps,
+                        "features": (
+                            {
+                                "default": ["desktop"],
+                                "desktop": ["dep:kg-plugins", "dep:kg-webview", "kg-ui-shared/desktop"],
+                            }
+                            if name == "kg-ui"
+                            else {}
+                        ),
+                    }
+                )
+                if name == "kg-ui":
+                    for dep in packages[-1]["dependencies"]:
+                        if dep["kind"] is None and dep["name"] in ("kg-plugins", "kg-webview"):
+                            dep["optional"] = True
+            return {"packages": packages, "resolve": {"nodes": []}}
+
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_crate_boundaries(probe, o, e, metadata=make_meta())
+        check("crate-boundaries clean fixture", rc == 0, o.getvalue() + e.getvalue())
+
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_crate_boundaries(
+            probe, o, e, metadata=make_meta({"kg-domain": [{"name": "tokio", "kind": None}]})
+        )
+        check(
+            "crate-boundaries rejects normal tokio dep on kg-domain",
+            rc == 1
+            and "kg-domain must not depend on tokio" in e.getvalue()
+            and "docs/architecture.md" in e.getvalue(),
+            o.getvalue() + e.getvalue(),
+        )
+
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_crate_boundaries(
+            probe, o, e, metadata=make_meta({"kg-store": [{"name": "tokio", "kind": "dev"}]})
+        )
+        check(
+            "crate-boundaries rejects dev tokio dep on kg-store",
+            rc == 1 and "kg-store must not depend on tokio" in e.getvalue(),
+            o.getvalue() + e.getvalue(),
+        )
+
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_crate_boundaries(
+            probe, o, e, metadata=make_meta({"xtask": [{"name": "tokio", "kind": None}]})
+        )
+        check(
+            "crate-boundaries rejects normal tokio dep on xtask",
+            rc == 1 and "xtask must not depend on tokio" in e.getvalue(),
+            o.getvalue() + e.getvalue(),
+        )
+
     if not ok:
         err.write("check.py: selftest failed\n")
         return 1
@@ -3719,6 +5437,11 @@ def build_parser():
     p = sub.add_parser("nextest", help="check nextest filters name existing tests")
     p = sub.add_parser("deny", help="run cargo deny checks")
     p = sub.add_parser("shear", help="run cargo shear")
+    p = sub.add_parser("module-cycles", help="check intra-crate module cycles")
+    p.add_argument("--base")
+    p.add_argument("--write-baseline", action="store_true")
+    p = sub.add_parser("removed-ux", help="list removed Op variants, CLI commands, preference keys and headings")
+    p.add_argument("--base")
     p = sub.add_parser("crate-boundaries", help="check the workspace crate graph")
     p = sub.add_parser("notices", help="check third-party notices match Cargo.lock")
     p = sub.add_parser("view-colors", help="check views use design tokens")
@@ -3773,6 +5496,10 @@ def main(argv=None):
         return cmd_size_budget(root, out, err, args.base)
     if command == "crate-boundaries":
         return cmd_crate_boundaries(root, out, err)
+    if command == "module-cycles":
+        return cmd_module_cycles(root, out, err, args.base, args.write_baseline)
+    if command == "removed-ux":
+        return cmd_removed_ux(root, out, err, args.base)
     if command == "reachability":
         return cmd_reachability(root, out, err)
     if command == "ast-rules":

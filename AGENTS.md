@@ -26,6 +26,7 @@ be held on one page and debugged without an agent.
 | `kg` | CLI parser, sockets, host service commands, MCP bridge | `kg` binary |
 | `kg-kit` | Vendored GPUI kit subset (`vendor/kit`) | base, components, icons |
 | `kg-test-macro` | Dev-only `#[kg_test]` attribute for `kg-core` async tests | proc-macro |
+| `xtask` | Single verification entry point wrapping `scripts/check.py`, scoping and receipts | `cargo verify` |
 
 The authoritative crate graph is the diagram in `docs/architecture.md`, checked against
 `scripts/check.py crate-boundaries`.
@@ -50,11 +51,15 @@ The authoritative crate graph is the diagram in `docs/architecture.md`, checked 
    comments; names come from `docs/CONTEXT.md`. A `fix:` carries a regression test that fails without
    the fix; a behaviour change updates `docs/behaviour.md`.
 
+## Visual UI & motion changes
+- Never declare a visual or motion PR ready on unit tests and static review alone. Render the real `kg --offscreen` binary with an isolated `KG_DATA_DIR`, capture screenshots of the actual affected states (for example collapsed and expanded, dark and light, active and settled), and visually verify them against the approved mockup before opening or merging the PR.
+- Before writing a UI implementation brief, trace the exact live rendering path in the real app so every visible element is targeted accurately.
+- Carry every signature visual detail from an approved mockup into an explicit item-by-item checklist (glyph anatomy, trough-to-peak contrast, rail nodes/connectors, live versus settled states) so details are never dropped in translation.
+
 ## Verify
-Rust 1.100.1 is pinned in `rust-toolchain.toml`. `cargo t` is pinned nextest and runs sealed through
-`scripts/test-seal.sh`; plain `cargo test` is not the gate. Before pushing, run one command:
-```sh
-python3 -I scripts/check.py all --base origin/main && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo clippy --workspace --lib --bins --locked -- -D warnings && cargo t --workspace --locked
-```
-Also run `python3 -I scripts/check.py --selftest` after changing scripts or rules. Commit messages and
-pull requests never name an AI tool. Before a pull request, read `docs/REVIEW.md`.
+Rust 1.100.1 is pinned in `rust-toolchain.toml`. `cargo t` is pinned sealed nextest
+(`scripts/test-seal.sh`; plain `cargo test` is not the gate). `cargo verify` is the single
+verification entry point for humans, agents, and CI. Run `cargo verify skill` once for modes,
+flags, quiet-on-green output, receipts, exit codes, and `KAGAN_CARGO_WRAPPER` / `KAGAN_VERIFY_EXTRA`.
+Also run `python3 -I scripts/check.py --selftest` after changing scripts or rules. Commit messages
+and pull requests never name an AI tool; read `docs/REVIEW.md` before a PR.

@@ -45,6 +45,18 @@ jobs:
           if git diff --name-only --diff-filter=d "origin/${BASE_REF}...HEAD" | python3 -I scripts/check.py ui-changed; then
             export UI_CHANGED=1
           fi
+          if removed=$(python3 -I scripts/check.py removed-ux --base "origin/$BASE_REF"); then
+            removed_rc=0
+          else
+            removed_rc=$?
+          fi
+          if [ "$removed_rc" -ge 2 ] || { [ "$removed_rc" -eq 1 ] && [ -z "$removed" ]; }; then
+            echo "::error::removed-ux could not compare origin/$BASE_REF with HEAD (exit $removed_rc)"
+            exit "$removed_rc"
+          fi
+          if [ "$removed_rc" -eq 1 ]; then
+            export REMOVED_UX="$removed"
+          fi
           printf '%s' "$BODY" | SIZE_COST="$cost" python3 -I scripts/check.py pr-body
       - name: Say a behaviour change in docs/behaviour.md
         if: github.event.pull_request.user.login != 'dependabot[bot]'
