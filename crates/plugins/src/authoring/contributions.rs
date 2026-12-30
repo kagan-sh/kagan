@@ -57,8 +57,9 @@ pub struct PanelContribution {
     pub follows: Option<Follows>,
     #[serde(default, rename = "store")]
     _store: bool,
-    #[serde(default, rename = "replaces")]
-    _replaces: Option<String>,
+    /// Legacy replacement target, kept so older manifests load without showing as standalone tools.
+    #[serde(default)]
+    pub replaces: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -162,5 +163,7 @@ mod tests {
         .unwrap();
         contributions.check().unwrap();
         assert_eq!(contributions.panels.len(), 2);
+        assert_eq!(contributions.panels[0].replaces, None);
+        assert_eq!(contributions.panels[1].replaces.as_deref(), Some("threads"));
     }
 }

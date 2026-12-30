@@ -8,14 +8,14 @@ crate core 36124
 crate domain 6293
 crate kg 14627
 crate phone 1577
-crate plugins 18245
+crate plugins 18248
 crate process 774
 crate protocol 2825
 crate script 3343
 crate store 3405
 crate terminal 3800
 crate test-macro 123
-crate ui 76623
+crate ui 76630
 crate ui-shared 14219
 crate webview 7171
 max_impl Kagan 57
