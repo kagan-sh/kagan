@@ -158,7 +158,7 @@ fn closing_a_footer_surface_keeps_its_web_page_warm(cx: &mut TestAppContext) {
     cx.simulate_window_resize(window, size(px(1400.), px(900.)));
     cx.run_until_parked();
     let plugin = PluginId("dev.test.usage".into());
-    let slot_id = crate::kagan::right::state::plugin_panel_id(&plugin, "usage");
+    let slot_id = format!("panel-{}-usage", plugin.0);
     open_surface(cx, &plugin, "usage");
     cx.update(|cx| {
         crate::kagan::web_panel::testing_page(
@@ -180,8 +180,9 @@ fn closing_a_footer_surface_keeps_its_web_page_warm(cx: &mut TestAppContext) {
         }),
     );
     cx.update(|cx| {
-        let kagan = kagan.read(cx);
-        crate::kagan::web_panel::sync(kagan, cx);
+        kagan.update(cx, |kagan, cx| {
+            crate::kagan::web_panel::sync(kagan, cx);
+        });
     });
     assert!(
         cx.update(|cx| crate::kagan::web_panel::has_page(&plugin, "usage", cx)),
