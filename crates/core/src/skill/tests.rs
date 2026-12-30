@@ -333,6 +333,94 @@ fn a_skill_reads_its_frontmatter_and_body() {
     assert_eq!(body, "Body");
 }
 
+const VERIFY_KAGAN: &str = include_str!("../../../../.kagan/skills/verify-kagan/SKILL.md");
+
+const VERIFY_KAGAN_FEATURES: &[(&str, &str)] = &[
+    (
+        "README.md",
+        include_str!("../../../../.kagan/skills/verify-kagan/references/features/README.md"),
+    ),
+    (
+        "threads.md",
+        include_str!("../../../../.kagan/skills/verify-kagan/references/features/threads.md"),
+    ),
+    (
+        "chat.md",
+        include_str!("../../../../.kagan/skills/verify-kagan/references/features/chat.md"),
+    ),
+    (
+        "terminal.md",
+        include_str!("../../../../.kagan/skills/verify-kagan/references/features/terminal.md"),
+    ),
+    (
+        "browser-tab.md",
+        include_str!("../../../../.kagan/skills/verify-kagan/references/features/browser-tab.md"),
+    ),
+    (
+        "diff-review.md",
+        include_str!("../../../../.kagan/skills/verify-kagan/references/features/diff-review.md"),
+    ),
+    (
+        "plugins-and-webviews.md",
+        include_str!(
+            "../../../../.kagan/skills/verify-kagan/references/features/plugins-and-webviews.md"
+        ),
+    ),
+    (
+        "command-palette.md",
+        include_str!(
+            "../../../../.kagan/skills/verify-kagan/references/features/command-palette.md"
+        ),
+    ),
+    (
+        "automations.md",
+        include_str!("../../../../.kagan/skills/verify-kagan/references/features/automations.md"),
+    ),
+    (
+        "settings-and-themes.md",
+        include_str!(
+            "../../../../.kagan/skills/verify-kagan/references/features/settings-and-themes.md"
+        ),
+    ),
+    (
+        "multi-surface-journeys.md",
+        include_str!(
+            "../../../../.kagan/skills/verify-kagan/references/features/multi-surface-journeys.md"
+        ),
+    ),
+];
+
+#[test]
+fn the_verify_kagan_project_skill_parses_with_its_manual_invocation_flag() {
+    let (skill, body) = super::parse_skill("verify-kagan", VERIFY_KAGAN, SkillSource::User, None)
+        .expect("verify-kagan parses");
+    assert_eq!(skill.name, "verify-kagan");
+    assert!(!skill.description.trim().is_empty());
+    assert!(VERIFY_KAGAN.contains("\ndisable-model-invocation: true\n"));
+    assert!(body.contains("Doctor preflight"), "body: {body}");
+}
+
+#[test]
+fn verify_kagan_feature_references_keep_the_four_heading_shape() {
+    let headings = [
+        "## Sub-features",
+        "## How to get to it (user POV)",
+        "## Driving it with kg ui / kg browser",
+        "## Gotchas",
+    ];
+    for &(name, text) in VERIFY_KAGAN_FEATURES {
+        if name == "README.md" {
+            assert!(text.contains("threads.md"), "{name} lists features");
+            continue;
+        }
+        let found: Vec<&str> = text
+            .lines()
+            .filter(|line| line.starts_with("## "))
+            .collect();
+        assert_eq!(found, headings, "{name}");
+    }
+}
+
 #[test]
 fn a_skill_refuses_a_mismatched_name_or_missing_frontmatter() {
     assert!(super::parse_skill("other", SKILL, SkillSource::User, None).is_err());
