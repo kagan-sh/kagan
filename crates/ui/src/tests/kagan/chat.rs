@@ -10961,3 +10961,92 @@ fn file_link_menu_copies_the_path(cx: &mut TestAppContext) {
     let copied = cx.read_from_clipboard().and_then(|item| item.text());
     assert_eq!(copied.as_deref(), Some(path.display().to_string().as_str()));
 }
+
+#[gpui::test]
+fn chat_rail_jumps_on_click_and_alt_arrows_step_prompts(cx: &mut TestAppContext) {
+    let mut events = Vec::new();
+    for turn in 0..8 {
+        events.push(EventKind::Message {
+            role: Role::User,
+            text: format!("Prompt number {turn}"),
+            message_id: None,
+            attachments: Vec::new(),
+            origin: None,
+        });
+        events.push(EventKind::Message {
+            role: Role::Agent,
+            text: format!("Reply number {turn}\n\n{}", "detail line\n".repeat(12)),
+            message_id: None,
+            attachments: Vec::new(),
+            origin: None,
+        });
+    }
+    let (kagan, window, _data) = show_chat_with(cx, events);
+    wait_until(cx, |cx| shows(cx, window, "chat-rail"));
+    assert!(shows(cx, window, "chat-rail-tick-1"));
+
+    click(cx, window, "chat-rail-tick-1");
+    wait_until(cx, |cx| {
+        let (_, top, _) = chat_view(cx, &kagan).read_with(cx, ChatView::scroller_state);
+        top == 0
+    });
+
+    press_key(cx, window, "alt-down");
+    wait_until(cx, |cx| {
+        let (_, top, _) = chat_view(cx, &kagan).read_with(cx, ChatView::scroller_state);
+        top == 2
+    });
+
+    press_key(cx, window, "alt-up");
+    wait_until(cx, |cx| {
+        let (_, top, _) = chat_view(cx, &kagan).read_with(cx, ChatView::scroller_state);
+        top == 0
+    });
+}
+
+#[gpui::test]
+fn cmd_f_searches_entire_thread_history_including_older_pages(cx: &mut TestAppContext) {
+    let mut events = Vec::with_capacity(230);
+    events.push(EventKind::Message {
+        role: Role::User,
+        text: "ancient_unique_needle_from_page_one".into(),
+        message_id: None,
+        attachments: Vec::new(),
+        origin: None,
+    });
+    for turn in 1..115 {
+        events.push(EventKind::Message {
+            role: Role::User,
+            text: format!("turn {turn} question"),
+            message_id: None,
+            attachments: Vec::new(),
+            origin: None,
+        });
+        events.push(EventKind::Message {
+            role: Role::Agent,
+            text: format!("turn {turn} answer"),
+            message_id: None,
+            attachments: Vec::new(),
+            origin: None,
+        });
+    }
+    let (kagan, window, _data) = show_chat_with(cx, events);
+    wait_until(cx, |cx| {
+        let (count, _, _) = chat_view(cx, &kagan).read_with(cx, ChatView::scroller_state);
+        count > 0 && count < 229
+    });
+
+    cx.simulate_keystrokes(window, &chord("FindInChat"));
+    wait_until(cx, |cx| shows(cx, window, "chat-search-bar"));
+    cx.simulate_input(window, "ancient_unique_needle_from_page_one");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "chat-search-count").as_deref() == Some("1 of 1")
+    });
+    wait_until(cx, |cx| {
+        let (_, top, _) = chat_view(cx, &kagan).read_with(cx, ChatView::scroller_state);
+        top == 0
+    });
+
+    press_key(cx, window, "escape");
+    wait_until(cx, |cx| !shows(cx, window, "chat-search-bar"));
+}

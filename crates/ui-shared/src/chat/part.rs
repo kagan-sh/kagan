@@ -735,6 +735,14 @@ impl Transcript {
         self.open.insert(key, !open);
         Some(top)
     }
+    pub fn reveal(&mut self, key: RowKey) -> Option<usize> {
+        let top = self.place(key)?;
+        if self.open.get(&key).copied() == Some(true) {
+            return None;
+        }
+        self.open.insert(key, true);
+        Some(top)
+    }
     fn place(&self, key: RowKey) -> Option<usize> {
         fn holds(rows: &[Rc<Row>], key: RowKey) -> bool {
             rows.iter().any(|row| {

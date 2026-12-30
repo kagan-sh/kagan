@@ -70,6 +70,9 @@ impl ChatView {
                 }
                 this.read_children(cx);
                 this.sync(cx);
+                if this.search.is_some() && this.older_waits() {
+                    this.load_all_history(cx);
+                }
             });
         }));
     }
@@ -122,6 +125,62 @@ impl ChatView {
                     this.prepend_page(&page.events, held, anchor, cx);
                 } else {
                     this.replace_boundary_page(page.events, held, anchor, cx);
+                }
+            });
+        }));
+    }
+    pub(super) fn load_all_history(&mut self, cx: &mut Context<Self>) {
+        let Some(first) = self.oldest_seq else {
+            return;
+        };
+        if !self.older_waits() {
+            return;
+        }
+        let read = read_log(
+            &self.thread,
+            Log {
+                after: None,
+                before: Some(first),
+                limit: None,
+                order: Order::Asc,
+                kind: None,
+                all: true,
+            },
+            cx,
+        );
+        self.older_task = Some(cx.spawn(async move |this, cx| {
+            let read = events_of(read.await);
+            _ = this.update(cx, |this, cx| {
+                this.older_task = None;
+                let Ok(events) = read else {
+                    this.pages = Pages::Held {
+                        above: Above::Failed,
+                    };
+                    cx.notify();
+                    return;
+                };
+                this.pages = Pages::Held { above: Above::End };
+                if !events.is_empty() {
+                    this.turn_starts.extend(
+                        events
+                            .iter()
+                            .filter(|event| matches!(event.kind, EventKind::TurnStarted))
+                            .map(|event| event.seq),
+                    );
+                    let anchor = this.scroller.read(cx).logical_scroll_top();
+                    let held = this.transcript.rows.get(anchor.item_ix).map(|row| row.id);
+                    if this.boundary_events.is_empty() {
+                        this.prepend_page(&events, held, anchor, cx);
+                    } else {
+                        this.replace_boundary_page(events, held, anchor, cx);
+                    }
+                }
+                if this.search.is_some() {
+                    let jump = this
+                        .search
+                        .as_ref()
+                        .is_some_and(|search| search.current.is_none());
+                    this.refresh_search(jump, cx);
                 }
             });
         }));
@@ -353,9 +412,10 @@ impl ChatView {
 struct Log {
     after: Option<u64>,
     before: Option<u64>,
-    limit: u32,
+    limit: Option<u32>,
     order: Order,
     kind: Option<&'static str>,
+    all: bool,
 }
 fn read_page(
     thread: &ThreadId,
@@ -367,9 +427,10 @@ fn read_page(
         Log {
             after: None,
             before,
-            limit: EVENTS_PAGE,
+            limit: Some(EVENTS_PAGE),
             order: Order::Desc,
             kind: None,
+            all: false,
         },
         cx,
     );
@@ -426,9 +487,10 @@ fn read_page(
                 Log {
                     after: Some(start.saturating_sub(1)),
                     before: Some(oldest_seq),
-                    limit: EVENTS_PAGE_MAX,
+                    limit: Some(EVENTS_PAGE_MAX),
                     order: Order::Asc,
                     kind: None,
+                    all: false,
                 },
                 cx,
             )
@@ -456,9 +518,10 @@ fn read_offered(
         Log {
             after: None,
             before: None,
-            limit: 1,
+            limit: Some(1),
             order: Order::Desc,
             kind: Some(kind),
+            all: false,
         },
         cx,
     )
@@ -485,9 +548,10 @@ fn turn_start(
         Log {
             after: None,
             before: Some(before),
-            limit: 1,
+            limit: Some(1),
             order: Order::Desc,
             kind: Some("turn.started"),
+            all: false,
         },
         cx,
     );
@@ -499,10 +563,10 @@ fn read_log(thread: &ThreadId, log: Log, cx: &mut App) -> gpui::Task<Result<OpRe
             id: thread.clone(),
             after_seq: log.after,
             before_seq: log.before,
-            limit: Some(log.limit),
+            limit: log.limit,
             order: Some(log.order),
             kind: log.kind.map(str::to_owned),
-            all: false,
+            all: log.all,
         }),
         cx,
     )

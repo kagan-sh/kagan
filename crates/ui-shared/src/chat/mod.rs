@@ -4,6 +4,8 @@ pub mod host;
 pub mod kind;
 pub mod message;
 pub mod part;
+pub mod rail;
+pub mod search;
 pub mod work;
 pub mod ids {
     const PARTS: u32 = 1 << 20;

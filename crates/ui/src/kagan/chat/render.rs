@@ -1,7 +1,10 @@
 use super::{CONTEXT, composer};
 use crate::design::geometry::chat::TRANSCRIPT_ROW_INSET;
 use crate::design::{IconButton, SpaceStep, fixed, space};
-use crate::kagan::actions::{CancelTurn, ContinueInNewThread, EditMessage, SendChat};
+use crate::kagan::actions::{
+    CancelTurn, ContinueInNewThread, EditMessage, FindInChat, NextChatMatch, NextPrompt,
+    PrevChatMatch, PrevPrompt, SendChat,
+};
 use crate::kagan::attention;
 use crate::kagan::chat::view::{ChatView, Place};
 use crate::kagan::controls::reported;
@@ -18,7 +21,7 @@ use kg_kit::component::ActiveTheme as _;
 use kg_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
 use kg_kit::component::scroll::Scrollbar;
 use kg_kit::component::v_flex;
-use kg_ui_shared::chat::work;
+use kg_ui_shared::chat::{rail, search as chat_search, work};
 impl Render for ChatView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.render_with(None, window, cx)
@@ -50,6 +53,26 @@ impl ChatView {
                 .thread(&self.thread, cx)
                 .map_or_else(|| self.thread.0.clone(), |thread| thread.title)
         });
+        let search_bar = self.search.as_ref().map(|search| {
+            let loading = self.older_task.is_some() || self.pages == super::view::Pages::Waiting;
+            let state = search.bar_state(loading, cx);
+            let prev = cx.weak_entity();
+            let next = cx.weak_entity();
+            let close = cx.weak_entity();
+            chat_search::render_bar(
+                state,
+                move |_, cx| {
+                    _ = prev.update(cx, |this, cx| this.step_search(rail::Step::Previous, cx));
+                },
+                move |_, cx| {
+                    _ = next.update(cx, |this, cx| this.step_search(rail::Step::Next, cx));
+                },
+                move |window, cx| {
+                    _ = close.update(cx, |this, cx| this.close_search(window, cx));
+                },
+                cx,
+            )
+        });
         let root = v_flex()
             .size_full()
             .min_h_0()
@@ -61,6 +84,19 @@ impl ChatView {
                     window,
                     cx,
                 );
+            }))
+            .on_action(cx.listener(|this, _: &FindInChat, window, cx| this.open_search(window, cx)))
+            .on_action(cx.listener(|this, _: &NextChatMatch, _, cx| {
+                this.step_search(rail::Step::Next, cx);
+            }))
+            .on_action(cx.listener(|this, _: &PrevChatMatch, _, cx| {
+                this.step_search(rail::Step::Previous, cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &NextPrompt, _, cx| this.step_prompt(rail::Step::Next, cx)),
+            )
+            .on_action(cx.listener(|this, _: &PrevPrompt, _, cx| {
+                this.step_prompt(rail::Step::Previous, cx);
             }))
             .on_action(
                 cx.listener(|this, _: &EditMessage, window, cx| this.edit_message(window, cx)),
@@ -81,6 +117,7 @@ impl ChatView {
                         .child(title),
                 )
             })
+            .when_some(search_bar, gpui::ParentElement::child)
             .child(body)
             .child(below);
         crate::ui_observe::frame_scope(root, &self.frame_bounds).into_any_element()
@@ -118,6 +155,7 @@ impl ChatView {
                 .pb(px(space(SpaceStep::Sm, cx))),
         )
         .with_bottom_fade(cx.theme().background);
+        let rail_view = (!empty).then(|| self.rail_view(top.item_ix, cx)).flatten();
         v_flex()
             .id("chat-transcript")
             .ui_container()
@@ -176,9 +214,33 @@ impl ChatView {
                     }),
             )
             .when(cut, |root| root.child(top_fade(cx)))
+            .when_some(rail_view, gpui::ParentElement::child)
             .when(away, |root| {
                 root.child(jump_to_latest(scroller.clone(), window, cx))
             })
+    }
+    fn rail_view(&self, top_index: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !rail::fits_width(self.row_width) {
+            return None;
+        }
+        let height = self.track_height?;
+        let marks = rail::user_marks(&self.transcript.rows);
+        let active = rail::active_mark(&marks, top_index);
+        let jump = cx.weak_entity();
+        rail::render(
+            &marks,
+            self.transcript.rows.len(),
+            active,
+            height,
+            move |index, window, cx| {
+                _ = jump.update(cx, |this, cx| {
+                    this.scroll_to_row(index, cx);
+                    let focus = this.prompt.read(cx).focus_handle(cx);
+                    window.focus(&focus, cx);
+                });
+            },
+            cx,
+        )
     }
     pub(super) fn compact(tokens: u64) -> String {
         if tokens >= 1_000_000 {
@@ -292,17 +354,26 @@ fn row_at(
             this.busy(cx) && index + 1 == this.transcript.rows.len()
         })
         .unwrap_or(false);
+    let matched = weak
+        .read_with(cx, |this, _| this.matched_row() == Some(row.id))
+        .unwrap_or(false);
     column()
         .pb(px(gap))
-        .child(work::row_element(
-            &row,
-            open,
-            live,
-            0.,
-            &super::host::ChatHostRef(weak.clone()),
-            window,
-            cx,
-        ))
+        .child(
+            div()
+                .when(matched, |el| {
+                    el.rounded(cx.theme().radius).bg(cx.theme().list_active)
+                })
+                .child(work::row_element(
+                    &row,
+                    open,
+                    live,
+                    0.,
+                    &super::host::ChatHostRef(weak.clone()),
+                    window,
+                    cx,
+                )),
+        )
         .into_any_element()
 }
 fn column() -> gpui::Div {

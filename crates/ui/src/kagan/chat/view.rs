@@ -88,6 +88,7 @@ pub(crate) struct ChatView {
     pub(super) project_focus: Option<FocusHandle>,
     pub(super) cards: gpui::Entity<Cards>,
     pub(super) asking: bool,
+    pub(super) search: Option<super::search::ChatSearch>,
     pub(super) load_task: Option<gpui::Task<()>>,
     pub(super) _events: Subscription,
     pub(super) _prompt: Subscription,

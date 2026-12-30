@@ -26,6 +26,7 @@ pub(crate) mod prototype;
 mod queue;
 mod refs;
 mod render;
+mod search;
 mod state;
 mod thread_option;
 pub(crate) mod view;

@@ -212,6 +212,7 @@ impl ChatView {
             project_focus: None,
             cards,
             asking: false,
+            search: None,
             load_task: None,
             _events: events,
             _prompt: prompt_watch,
@@ -351,9 +352,106 @@ impl ChatView {
             }
         }
         self.tick(cx);
+        if self.search.is_some() {
+            self.refresh_search(false, cx);
+        }
         if self.visible {
             cx.notify();
         }
+    }
+    pub(super) fn scroll_to_row(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.frame.scroller_quiet = false;
+        self.scroller
+            .update(cx, |state, cx| state.scroll_to_item(index, cx));
+        cx.notify();
+    }
+    pub(super) fn step_prompt(
+        &mut self,
+        step: kg_ui_shared::chat::rail::Step,
+        cx: &mut Context<Self>,
+    ) {
+        let marks = kg_ui_shared::chat::rail::user_marks(&self.transcript.rows);
+        let top = self.scroller.read(cx).logical_scroll_top().item_ix;
+        if let Some(index) = kg_ui_shared::chat::rail::step_mark(&marks, top, step) {
+            self.scroll_to_row(index, cx);
+        }
+    }
+    pub(super) fn open_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.search.is_none() {
+            self.search = Some(super::search::ChatSearch::new(window, cx));
+        }
+        if let Some(search) = &self.search {
+            search.focus(window, cx);
+        }
+        if self.older_waits() {
+            self.load_all_history(cx);
+        }
+        self.refresh_search(false, cx);
+    }
+    pub(super) fn close_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.search.take().is_none() {
+            return;
+        }
+        let focus = self.prompt.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+    pub(super) fn schedule_search(&mut self, cx: &mut Context<Self>) {
+        let immediate = self
+            .search
+            .as_mut()
+            .is_some_and(|search| search.schedule(cx));
+        if immediate {
+            self.refresh_search(false, cx);
+        }
+    }
+    pub(super) fn refresh_search(&mut self, jump: bool, cx: &mut Context<Self>) {
+        let matched = self
+            .search
+            .as_mut()
+            .and_then(|search| search.refresh(&self.transcript.rows, cx));
+        if jump && let Some(matched) = matched {
+            self.jump_to_match(&matched, cx);
+        } else {
+            cx.notify();
+        }
+    }
+    pub(super) fn step_search(
+        &mut self,
+        step: kg_ui_shared::chat::rail::Step,
+        cx: &mut Context<Self>,
+    ) {
+        if self
+            .search
+            .as_ref()
+            .is_some_and(super::search::ChatSearch::has_pending_debounce)
+        {
+            self.refresh_search(true, cx);
+            return;
+        }
+        let matched = self.search.as_mut().and_then(|search| search.step(step));
+        if let Some(matched) = matched {
+            self.jump_to_match(&matched, cx);
+        } else {
+            cx.notify();
+        }
+    }
+    pub(super) fn matched_row(&self) -> Option<u64> {
+        self.search
+            .as_ref()
+            .and_then(super::search::ChatSearch::matched_row_id)
+    }
+    fn jump_to_match(
+        &mut self,
+        matched: &kg_ui_shared::chat::search::ChatMatch,
+        cx: &mut Context<Self>,
+    ) {
+        for &key in &matched.expand {
+            if let Some(top) = self.transcript.reveal(key) {
+                self.row_changed(top, cx);
+            }
+        }
+        self.scroll_to_row(matched.row_index, cx);
     }
     fn sync_message_focus(&mut self, cx: &mut Context<Self>) {
         let keys: BTreeSet<u64> = self.transcript.messages().map(|(key, _)| key).collect();

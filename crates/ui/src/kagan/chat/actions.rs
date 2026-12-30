@@ -280,6 +280,10 @@ impl ChatView {
 
     // Escape cancels this chat's reply; with none to cancel it goes on, so a page behind it closes.
     pub(super) fn cancel_turn(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.search.is_some() {
+            self.close_search(window, cx);
+            return;
+        }
         if self.pending_mode_switch.is_some() {
             self.cancel_pending_mode(window, cx);
             return;

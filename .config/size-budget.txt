@@ -4,7 +4,7 @@
 allow_expect 57
 vendor_ceiling 42236
 crate client 2438
-crate core 36119
+crate core 36124
 crate domain 6293
 crate kg 14627
 crate plugins 18245
@@ -14,8 +14,8 @@ crate script 3343
 crate store 3405
 crate terminal 3800
 crate test-macro 123
-crate ui 76244
-crate ui-shared 13651
+crate ui 76623
+crate ui-shared 14219
 crate webview 7171
 max_impl Kagan 57
 max_impl ChatView 18
