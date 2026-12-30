@@ -321,6 +321,7 @@ impl Kagan {
     }
 
     fn drop_page(&mut self, declared: &Declared, cx: &mut Context<Self>) {
+        #[cfg(feature = "desktop")]
         self.panel_snapshots
             .remove(&(declared.plugin.clone(), declared.id.clone()));
         let id = match declared.placement {
