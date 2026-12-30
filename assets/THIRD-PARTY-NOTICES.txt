@@ -1,5 +1,5 @@
 Third-party notices for the kg binary.
-cargo-lock 8a268184600eb9e1f0355825aa2d6af0ac4ef7ce7b78075ae5f43a633799d281
+cargo-lock b730b6b046bfd6d6129bc1b165c6ebafb0d580666c2b2a5307839d767eb3ef96
 
 kagan itself is Apache-2.0. See LICENSE.
 
@@ -2395,6 +2395,7 @@ windows-result 0.4.1
 windows-strings 0.5.1
 windows-sys 0.101.0
 windows-sys 0.48.0
+windows-sys 0.52.0
 windows-sys 0.59.0
 windows-sys 0.60.2
 windows-sys 0.61.2
@@ -14610,14 +14611,14 @@ THE SOFTWARE.
 
 ================================================================================
 MIT
-zbus 5.19.0
+zbus 5.19.2
 zbus 6.2.1
-zbus_macros 5.19.0
+zbus_macros 5.19.2
 zbus_macros 6.2.1
 zbus_names 4.3.5
 zbus_utils 6.1.0
 zbus_xml 5.2.1
-zvariant 5.15.1
+zvariant 5.15.2
 zvariant_derive 5.15.1
 
 Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
@@ -15414,7 +15415,7 @@ x11 2.21.0
 zbus-lockstep-macros 0.5.2
 zbus-lockstep 0.5.2
 zmij 1.0.23
-zvariant_utils 4.2.0
+zvariant_utils 4.2.1
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
