@@ -689,11 +689,14 @@ fn a_surface_snapshot_diff_uses_the_previous_panel_snapshot(cx: &mut TestAppCont
     let Ok(OpResult::SurfaceSnapshot(diff)) = snapshot(true) else {
         panic!("a diff snapshot");
     };
-    assert_eq!(diff.controls.len(), 1);
-    assert_eq!(diff.controls[0].ref_id, 2);
-    assert_eq!(diff.controls[0].value.as_deref(), Some("changed"));
+    let only = diff.controls.as_slice();
+    assert_eq!(only.len(), 1);
+    assert_eq!(
+        (only[0].ref_id, only[0].value.as_deref()),
+        (2, Some("changed"))
+    );
     assert!(
-        diff.text.contains("... 11 unchanged controls"),
+        diff.text.starts_with("... 11 unchanged controls"),
         "{}",
         diff.text
     );
