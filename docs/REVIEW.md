@@ -50,6 +50,11 @@ Three noes mean it belongs in a plugin. A yes means it may belong in core, with 
 - A change to `kg-core`, `kg-domain`, or `kg-store` code in any PR type needs `docs/behaviour.md` or
   a body line `Behaviour: unchanged, <at least 10 characters of real reason>`.
   `python3 -I scripts/check.py behaviour` checks it; `pr-title.yml` runs it for every PR.
+- Removing a user-facing surface — an `Op` variant, a CLI command variant, a preference key, or a
+  `##`/`###` heading in `docs/behaviour.md` — needs a body line
+  `Removed-UX: <what was removed and its replacement or reason>` with at least 10 characters after
+  the colon. `python3 -I scripts/check.py removed-ux --base origin/main` detects the removals and
+  `pr-body` checks the line; `pr-title.yml` runs both.
 
 ## Screenshots and `Screens:`
 
@@ -67,8 +72,14 @@ Three noes mean it belongs in a plugin. A yes means it may belong in core, with 
   `https://github.com/user-attachments/...`, `user-images.githubusercontent.com`,
   `private-user-images.githubusercontent.com`, and `objects.githubusercontent.com`. Local paths,
   `file://`, fenced/backticked examples, and other hosts are refused.
+- Keep `Screens:` lines and embedded images out of `## What`: `release-notes.py` extracts `## What`
+  into GitHub releases. Put them in `## Notes` or `## Test plan`.
+- `Screens: none, <reason>` needs a real reason of at least 15 characters and refuses
+  missing-toolchain or local-skip excuses (`unavailable`, `metal`, `locally`, `skipped`, `no mac`,
+  `cannot run`, `workaround`); a visual UI PR needs a real capture.
 - Attach a fresh capture. A screenshot URL already appearing in `git log` (messages or added/removed
-  file content) is refused, so a copied old screenshot cannot stand in for a new proof.
+  file content) is refused, so a copied old screenshot cannot stand in for a new proof. The same
+  normalized URL (ignoring query and fragment) may not appear twice in one PR body.
 - Embedded images do not count toward the 1200-character prose limit. The check is
   `python3 -I scripts/check.py pr-body` with `UI_CHANGED=1`.
 

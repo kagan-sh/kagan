@@ -237,6 +237,15 @@ jobs:
       - run: cargo shear
       - name: Crate boundaries
         run: python3 -I scripts/check.py crate-boundaries
+      - name: Module cycles
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ -n "$BASE_REF" ]; then
+            python3 -I scripts/check.py module-cycles --base "origin/$BASE_REF"
+          else
+            python3 -I scripts/check.py module-cycles
+          fi
       - id: ast-grep
         name: Comment check version
         run: echo "version=$(tr -d '[:space:]' < scripts/ast-grep-version)" >> "$GITHUB_OUTPUT"
