@@ -161,8 +161,48 @@ cleanup() {
 }
 trap cleanup EXIT
 
+failure_context() {
+  step=${1:-"browser check failed"}
+  file=$tmp/failure-context.md
+  {
+    printf '# Failure context\n\n## Failing step\n\n%s\n\n## Last kg ui snapshot\n\n' "$step"
+    if "$binary" ui snapshot --json >"$tmp/failure-snapshot.json" 2>"$tmp/failure-snapshot.err"; then
+      cat "$tmp/failure-snapshot.json"
+    elif [ -f "$snapshot" ]; then
+      cat "$snapshot"
+    else
+      printf '(unavailable: %s)\n' "$(tr '\n' ' ' <"$tmp/failure-snapshot.err" 2>/dev/null || true)"
+    fi
+    printf '\n## kg browser console\n\n'
+    browser_thread=${thread:-${KG_THREAD_ID:-}}
+    if [ -n "$browser_thread" ]; then
+      if KG_THREAD_ID=$browser_thread "$binary" --json browser console >"$tmp/failure-console.txt" 2>"$tmp/failure-console.err"; then
+        cat "$tmp/failure-console.txt"
+      else
+        printf '(unavailable: %s)\n' "$(tr '\n' ' ' <"$tmp/failure-console.err" 2>/dev/null || true)"
+      fi
+    else
+      printf '(no browser thread recorded)\n'
+    fi
+    printf '\n## Screenshots\n\n'
+    shots=0
+    for shot in "$tmp"/*.png; do
+      [ -f "$shot" ] || continue
+      printf -- '- %s\n' "$shot"
+      shots=1
+    done
+    [ "$shots" -ne 0 ] || printf '(none)\n'
+    printf '\n## App log\n\n'
+    if [ -f "$log" ]; then tail -80 "$log"; else printf '(none)\n'; fi
+    printf '\n## HTTP log\n\n'
+    if [ -f "$tmp/http.log" ]; then tail -40 "$tmp/http.log"; else printf '(none)\n'; fi
+  } >"$file" 2>/dev/null || true
+  printf 'browser: failure context %s\n' "$file" >&2
+}
+
 fail() {
   echo "browser: $1" >&2
+  failure_context "$1"
   echo "browser: kept $tmp" >&2
   if [ -f "$log" ]; then
     tail -40 "$log" >&2

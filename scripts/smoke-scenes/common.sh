@@ -121,3 +121,53 @@ wait_pixels() {
   echo "smoke: SKIPPED: $1 pixels were not proven: offscreen screenshots render only the GPUI scene and omit native webviews (webview pixel capture is tracked separately)" >&2
   [ -z "${SMOKE_SKIPPED_FILE:-}" ] || printf '%s\n' "$1" >>"$SMOKE_SKIPPED_FILE"
 }
+
+failure_context() {
+  step=${1:-"scene exited non-zero"}
+  file=$tmp/failure-context.md
+  mkdir -p "$tmp" 2>/dev/null || true
+  {
+    printf '# Failure context\n\n## Failing step\n\n%s\n\n## Last kg ui snapshot\n\n' "$step"
+    if "$binary" ui snapshot --json >"$tmp/failure-snapshot.json" 2>"$tmp/failure-snapshot.err"; then
+      cat "$tmp/failure-snapshot.json"
+    elif [ -f "$tmp/scene-snapshot.json" ]; then
+      cat "$tmp/scene-snapshot.json"
+    else
+      printf '(unavailable: %s)\n' "$(tr '\n' ' ' <"$tmp/failure-snapshot.err" 2>/dev/null || true)"
+    fi
+    printf '\n## kg browser console\n\n'
+    browser_thread=${thread:-${KG_THREAD_ID:-}}
+    if [ -n "$browser_thread" ]; then
+      if KG_THREAD_ID=$browser_thread "$binary" --json browser console >"$tmp/failure-console.txt" 2>"$tmp/failure-console.err"; then
+        cat "$tmp/failure-console.txt"
+      else
+        printf '(unavailable: %s)\n' "$(tr '\n' ' ' <"$tmp/failure-console.err" 2>/dev/null || true)"
+      fi
+    else
+      printf '(no browser thread recorded)\n'
+    fi
+    printf '\n## Screenshots\n\n'
+    shots=0
+    for shot in "$tmp"/*.png; do
+      [ -f "$shot" ] || continue
+      printf -- '- %s\n' "$shot"
+      shots=1
+    done
+    [ "$shots" -ne 0 ] || printf '(none)\n'
+    printf '\n## App log\n\n'
+    app_log=${log:-$tmp/app.log}
+    if [ -f "$app_log" ]; then tail -80 "$app_log"; else printf '(none)\n'; fi
+    printf '\n## HTTP log\n\n'
+    http_logs=0
+    for http_log in "$tmp"/http.log "$tmp"/*/http.log; do
+      [ -f "$http_log" ] || continue
+      printf '### %s\n' "$http_log"
+      tail -40 "$http_log"
+      http_logs=1
+    done
+    [ "$http_logs" -ne 0 ] || printf '(none)\n'
+  } >"$file" 2>/dev/null || true
+  printf 'smoke: failure context %s\n' "$file" >&2
+}
+
+trap 'status=$?; [ "$status" -eq 0 ] || failure_context "scene exited with status $status"' EXIT

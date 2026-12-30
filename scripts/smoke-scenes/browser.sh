@@ -20,7 +20,9 @@ port=47831
 "$py" -m http.server "$port" --bind 127.0.0.1 --directory "$site" >"$tmp/scene-browser/http.log" 2>&1 &
 http=$!
 cleanup() {
+  status=$?
   kill "$http" 2>/dev/null || true
+  [ "$status" -eq 0 ] || failure_context "browser scene exited with status $status"
 }
 trap cleanup EXIT
 
