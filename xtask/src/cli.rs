@@ -6,7 +6,7 @@ pub(crate) const DEFAULT_BASE: &str = "origin/main";
 
 pub(crate) const USAGE: &str = "\
 Usage:
-  cargo verify [hook|fast|review|ci] [--base <ref>] [--keep-going]
+  cargo verify [hook|fast|review|ci] [--base <ref>] [--keep-going] [--verbose] [--measure] [--fix]
   cargo verify [review|ci] --check-receipt [--base <ref>]
 
 Modes:
@@ -18,6 +18,9 @@ Modes:
 Flags:
   --base <ref>     Base commit/ref for merge-base diffing (default: origin/main)
   --keep-going     Continue compiling after a step fails
+  --verbose        Stream output for all steps instead of quiet-on-green buffering
+  --measure        Print per-step status and duration table
+  --fix            Run `cargo fmt` before checks in fast mode (refused in review/ci or when CI is set)
   --check-receipt  Validate verify-receipt.json against clean tree, HEAD, and base
   -h, --help       Show this help text
 
@@ -41,6 +44,18 @@ pub(crate) enum Mode {
     Fast,
     Review,
     Ci,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OutputMode {
+    Quiet,
+    Verbose,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FixMode {
+    CheckOnly,
+    Format,
 }
 
 impl Mode {
@@ -85,6 +100,9 @@ pub(crate) struct RunConfig {
     pub mode: Mode,
     pub base: String,
     pub keep_going: bool,
+    pub output: OutputMode,
+    pub measure: bool,
+    pub fix: FixMode,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -98,6 +116,30 @@ pub(crate) enum Action {
     Help,
     Run(RunConfig),
     CheckReceipt(ReceiptCheckConfig),
+}
+
+struct ParsedFlags {
+    mode: Option<Mode>,
+    base: String,
+    keep_going: bool,
+    check_receipt: bool,
+    output: OutputMode,
+    measure: bool,
+    fix: FixMode,
+}
+
+impl Default for ParsedFlags {
+    fn default() -> Self {
+        Self {
+            mode: None,
+            base: DEFAULT_BASE.to_string(),
+            keep_going: false,
+            check_receipt: false,
+            output: OutputMode::Quiet,
+            measure: false,
+            fix: FixMode::CheckOnly,
+        }
+    }
 }
 
 pub(crate) fn parse_args<I, S>(args: I) -> Result<Action, String>
@@ -120,10 +162,7 @@ where
 }
 
 fn parse_verify(mut iter: impl Iterator<Item = OsString>) -> Result<Action, String> {
-    let mut mode: Option<Mode> = None;
-    let mut base = DEFAULT_BASE.to_string();
-    let mut keep_going = false;
-    let mut check_receipt = false;
+    let mut flags = ParsedFlags::default();
 
     while let Some(raw) = iter.next() {
         let arg = raw
@@ -131,11 +170,25 @@ fn parse_verify(mut iter: impl Iterator<Item = OsString>) -> Result<Action, Stri
             .map_err(|_| "arguments must be valid UTF-8".to_string())?;
         if arg == "-h" || arg == "--help" {
             return Ok(Action::Help);
-        } else if arg == "--keep-going" {
-            keep_going = true;
-        } else if arg == "--check-receipt" {
-            check_receipt = true;
-        } else if arg == "--base" {
+        }
+        apply_verify_arg(&arg, &mut iter, &mut flags)?;
+    }
+
+    finalize_action(flags)
+}
+
+fn apply_verify_arg(
+    arg: &str,
+    iter: &mut impl Iterator<Item = OsString>,
+    flags: &mut ParsedFlags,
+) -> Result<(), String> {
+    match arg {
+        "--keep-going" => flags.keep_going = true,
+        "--check-receipt" => flags.check_receipt = true,
+        "--verbose" => flags.output = OutputMode::Verbose,
+        "--measure" => flags.measure = true,
+        "--fix" => flags.fix = FixMode::Format,
+        "--base" => {
             let next = iter
                 .next()
                 .ok_or_else(|| "--base requires a ref argument".to_string())?
@@ -144,41 +197,61 @@ fn parse_verify(mut iter: impl Iterator<Item = OsString>) -> Result<Action, Stri
             if next.is_empty() {
                 return Err("--base ref must not be empty".to_string());
             }
-            base = next;
-        } else if let Some(value) = arg.strip_prefix("--base=") {
-            if value.is_empty() {
-                return Err("--base ref must not be empty".to_string());
-            }
-            base = value.to_string();
-        } else if arg.starts_with('-') {
-            return Err(format!("unknown option: {arg}"));
-        } else {
-            let parsed = Mode::from_str(&arg)?;
-            if mode.replace(parsed).is_some() {
-                return Err(format!("duplicate mode: {arg}"));
+            flags.base = next;
+        }
+        _ => {
+            if let Some(value) = arg.strip_prefix("--base=") {
+                if value.is_empty() {
+                    return Err("--base ref must not be empty".to_string());
+                }
+                flags.base = value.to_string();
+            } else if arg.starts_with('-') {
+                return Err(format!("unknown option: {arg}"));
+            } else {
+                let parsed = Mode::from_str(arg)?;
+                if flags.mode.replace(parsed).is_some() {
+                    return Err(format!("duplicate mode: {arg}"));
+                }
             }
         }
     }
+    Ok(())
+}
 
-    if check_receipt {
-        if keep_going {
+fn finalize_action(flags: ParsedFlags) -> Result<Action, String> {
+    if flags.check_receipt {
+        if flags.keep_going {
             return Err("--check-receipt cannot be combined with --keep-going".to_string());
         }
-        if let Some(m) = mode
-            && !m.writes_receipt()
+        if flags.fix == FixMode::Format {
+            return Err("--check-receipt cannot be combined with --fix".to_string());
+        }
+        if flags.measure {
+            return Err("--check-receipt cannot be combined with --measure".to_string());
+        }
+        if let Some(mode) = flags.mode
+            && !mode.writes_receipt()
         {
             return Err("--check-receipt only validates review or ci receipts".to_string());
         }
         return Ok(Action::CheckReceipt(ReceiptCheckConfig {
-            base,
-            expected_mode: mode,
+            base: flags.base,
+            expected_mode: flags.mode,
         }));
     }
 
+    let mode = flags.mode.unwrap_or(Mode::Fast);
+    if flags.fix == FixMode::Format && mode != Mode::Fast {
+        return Err(format!("--fix is only allowed in fast mode, not {mode}"));
+    }
+
     Ok(Action::Run(RunConfig {
-        mode: mode.unwrap_or(Mode::Fast),
-        base,
-        keep_going,
+        mode,
+        base: flags.base,
+        keep_going: flags.keep_going,
+        output: flags.output,
+        measure: flags.measure,
+        fix: flags.fix,
     }))
 }
 
@@ -190,6 +263,17 @@ mod tests {
         parse_args(args.iter().copied())
     }
 
+    fn run_cfg(mode: Mode, base: &str) -> RunConfig {
+        RunConfig {
+            mode,
+            base: base.to_string(),
+            keep_going: false,
+            output: OutputMode::Quiet,
+            measure: false,
+            fix: FixMode::CheckOnly,
+        }
+    }
+
     #[test]
     fn parses_defaults_modes_and_flags() {
         assert_eq!(parse(&[]), Ok(Action::Help));
@@ -197,11 +281,7 @@ mod tests {
         assert_eq!(parse(&["verify", "--help"]), Ok(Action::Help));
         assert_eq!(
             parse(&["verify"]),
-            Ok(Action::Run(RunConfig {
-                mode: Mode::Fast,
-                base: DEFAULT_BASE.to_string(),
-                keep_going: false,
-            }))
+            Ok(Action::Run(run_cfg(Mode::Fast, DEFAULT_BASE)))
         );
         for (raw, want) in [
             ("hook", Mode::Hook),
@@ -211,27 +291,30 @@ mod tests {
         ] {
             assert_eq!(
                 parse(&["verify", raw]),
-                Ok(Action::Run(RunConfig {
-                    mode: want,
-                    base: DEFAULT_BASE.to_string(),
-                    keep_going: false,
-                }))
+                Ok(Action::Run(run_cfg(want, DEFAULT_BASE)))
             );
         }
         assert_eq!(
             parse(&["verify", "--keep-going", "--base", "main", "review"]),
             Ok(Action::Run(RunConfig {
-                mode: Mode::Review,
-                base: "main".to_string(),
                 keep_going: true,
+                ..run_cfg(Mode::Review, "main")
             }))
         );
         assert_eq!(
-            parse(&["verify", "ci", "--base=HEAD~1"]),
+            parse(&["verify", "--verbose", "--measure", "--fix"]),
             Ok(Action::Run(RunConfig {
-                mode: Mode::Ci,
-                base: "HEAD~1".to_string(),
-                keep_going: false,
+                output: OutputMode::Verbose,
+                measure: true,
+                fix: FixMode::Format,
+                ..run_cfg(Mode::Fast, DEFAULT_BASE)
+            }))
+        );
+        assert_eq!(
+            parse(&["verify", "fast", "--fix", "--base=HEAD~1"]),
+            Ok(Action::Run(RunConfig {
+                fix: FixMode::Format,
+                ..run_cfg(Mode::Fast, "HEAD~1")
             }))
         );
     }
@@ -259,7 +342,12 @@ mod tests {
             &["verify", "--base"][..],
             &["verify", "--base="][..],
             &["verify", "--unknown"][..],
+            &["verify", "hook", "--fix"][..],
+            &["verify", "review", "--fix"][..],
+            &["verify", "ci", "--fix"][..],
             &["verify", "--check-receipt", "--keep-going"][..],
+            &["verify", "--check-receipt", "--fix"][..],
+            &["verify", "--check-receipt", "--measure"][..],
             &["verify", "fast", "--check-receipt"][..],
             &["verify", "hook", "--check-receipt"][..],
         ] {

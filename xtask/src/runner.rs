@@ -1,13 +1,28 @@
+use crate::cli::OutputMode;
 use crate::git::GIT_HOOK_ENV;
 use std::ffi::{OsStr, OsString};
 use std::io::{ErrorKind, Write};
 use std::path::Path;
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CommandSpec {
     pub program: OsString,
     pub args: Vec<OsString>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct RunOptions<'a> {
+    pub cwd: &'a Path,
+    pub output: OutputMode,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct StepOutcome {
+    pub label: String,
+    pub passed: bool,
+    pub duration: Duration,
 }
 
 fn expand_tilde(raw: &str, home: Option<&OsStr>) -> OsString {
@@ -58,6 +73,31 @@ pub(crate) fn parse_extra_command(
         program: expand_tilde(first, home),
         args: rest.iter().map(OsString::from).collect(),
     }))
+}
+
+pub(crate) fn format_command(spec: &CommandSpec) -> String {
+    std::iter::once(spec.program.as_os_str())
+        .chain(spec.args.iter().map(OsString::as_os_str))
+        .map(quote_arg)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn quote_arg(arg: &OsStr) -> String {
+    let text = arg.to_string_lossy();
+    let is_safe = !text.is_empty()
+        && text.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric()
+                || matches!(
+                    byte,
+                    b'_' | b'.' | b'/' | b':' | b'=' | b'+' | b'-' | b'@' | b'~'
+                )
+        });
+    if is_safe {
+        text.into_owned()
+    } else {
+        format!("'{}'", text.replace('\'', "'\\''"))
+    }
 }
 
 fn split_words(raw: &str) -> Result<Vec<String>, String> {
@@ -127,25 +167,88 @@ fn read_double_quoted(
     Err("unterminated double quote in KAGAN_VERIFY_EXTRA".to_string())
 }
 
-pub(crate) fn run_command(
+fn write_failure_header(label: &str, spec: &CommandSpec, err: &mut impl Write) {
+    let _ = writeln!(err, "FAIL {label}");
+    let _ = writeln!(err, "  cmd: {}", format_command(spec));
+}
+
+fn write_captured_stream(bytes: &[u8], err: &mut impl Write) {
+    if bytes.is_empty() {
+        return;
+    }
+    let _ = err.write_all(bytes);
+    if !bytes.ends_with(b"\n") {
+        let _ = writeln!(err);
+    }
+}
+
+fn execute_spec(
     label: &str,
     spec: &CommandSpec,
-    cwd: &Path,
+    opts: &RunOptions<'_>,
     out: &mut impl Write,
     err: &mut impl Write,
-) -> bool {
-    let _ = writeln!(out, "==> {label}");
-    let _ = out.flush();
+) -> Result<StepOutcome, std::io::Error> {
+    let started = Instant::now();
     let mut cmd = Command::new(&spec.program);
-    cmd.args(&spec.args).current_dir(cwd);
+    cmd.args(&spec.args).current_dir(opts.cwd);
     for key in GIT_HOOK_ENV {
         cmd.env_remove(key);
     }
-    match cmd.status() {
-        Ok(status) => status.success(),
+
+    match opts.output {
+        OutputMode::Verbose => {
+            let _ = writeln!(out, "==> {label}");
+            let _ = out.flush();
+            let status = cmd.status()?;
+            let passed = status.success();
+            if !passed {
+                write_failure_header(label, spec, err);
+            }
+            Ok(StepOutcome {
+                label: label.to_string(),
+                passed,
+                duration: started.elapsed(),
+            })
+        }
+        OutputMode::Quiet => {
+            let output = cmd.output()?;
+            let passed = output.status.success();
+            if passed {
+                let _ = writeln!(out, "ok   {label}");
+                let _ = out.flush();
+            } else {
+                write_failure_header(label, spec, err);
+                write_captured_stream(&output.stdout, err);
+                write_captured_stream(&output.stderr, err);
+            }
+            Ok(StepOutcome {
+                label: label.to_string(),
+                passed,
+                duration: started.elapsed(),
+            })
+        }
+    }
+}
+
+pub(crate) fn run_command(
+    label: &str,
+    spec: &CommandSpec,
+    opts: &RunOptions<'_>,
+    out: &mut impl Write,
+    err: &mut impl Write,
+) -> StepOutcome {
+    let started = Instant::now();
+    match execute_spec(label, spec, opts, out, err) {
+        Ok(outcome) => outcome,
         Err(spawn_err) => {
+            write_failure_header(label, spec, err);
             let _ = writeln!(err, "verify: failed to run {label}: {spawn_err}");
-            false
+            StepOutcome {
+                label: label.to_string(),
+                passed: false,
+                duration: started.elapsed(),
+            }
         }
     }
 }
@@ -153,34 +256,45 @@ pub(crate) fn run_command(
 pub(crate) fn run_python(
     label: &str,
     script_args: &[&str],
-    cwd: &Path,
+    opts: &RunOptions<'_>,
     out: &mut impl Write,
     err: &mut impl Write,
-) -> bool {
-    let _ = writeln!(out, "==> {label}");
-    let _ = out.flush();
+) -> StepOutcome {
+    let started = Instant::now();
     let candidates: &[&str] = if cfg!(windows) {
         &["python3", "python"]
     } else {
         &["python3"]
     };
     for interpreter in candidates {
-        let mut cmd = Command::new(interpreter);
-        cmd.arg("-I").args(script_args).current_dir(cwd);
-        for key in GIT_HOOK_ENV {
-            cmd.env_remove(key);
-        }
-        match cmd.status() {
-            Ok(status) => return status.success(),
+        let mut args = Vec::with_capacity(script_args.len() + 1);
+        args.push(OsString::from("-I"));
+        args.extend(script_args.iter().map(OsString::from));
+        let spec = CommandSpec {
+            program: OsString::from(interpreter),
+            args,
+        };
+        match execute_spec(label, &spec, opts, out, err) {
+            Ok(outcome) => return outcome,
             Err(spawn_err) if spawn_err.kind() == ErrorKind::NotFound => {}
             Err(spawn_err) => {
+                write_failure_header(label, &spec, err);
                 let _ = writeln!(err, "verify: failed to run {label}: {spawn_err}");
-                return false;
+                return StepOutcome {
+                    label: label.to_string(),
+                    passed: false,
+                    duration: started.elapsed(),
+                };
             }
         }
     }
+    let _ = writeln!(err, "FAIL {label}");
     let _ = writeln!(err, "verify: failed to find python3 for {label}");
-    false
+    StepOutcome {
+        label: label.to_string(),
+        passed: false,
+        duration: started.elapsed(),
+    }
 }
 
 #[cfg(test)]
@@ -230,6 +344,23 @@ mod tests {
     }
 
     #[test]
+    fn formats_command_with_safe_shell_quoting() {
+        let spec = CommandSpec {
+            program: OsString::from("/opt/my tools/run"),
+            args: vec![
+                OsString::from("--flag=a+b"),
+                OsString::from("it's ok"),
+                OsString::from(""),
+                OsString::from("$HOME;id"),
+            ],
+        };
+        assert_eq!(
+            format_command(&spec),
+            "'/opt/my tools/run' --flag=a+b 'it'\\''s ok' '' '$HOME;id'"
+        );
+    }
+
+    #[test]
     fn parses_extra_command_without_shell_expansion() {
         let home = OsStr::new("/home/dev");
         assert_eq!(parse_extra_command("   ", Some(home)), Ok(None));
@@ -255,32 +386,59 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn run_command_invokes_wrapper_directly_on_unix() {
+    fn buffers_passing_output_and_dumps_header_and_logs_on_failure() {
         use std::fs;
         use std::os::unix::fs::PermissionsExt;
         use tempfile::TempDir;
 
         let dir = TempDir::new().unwrap();
-        let wrapper = dir.path().join("wrap.sh");
-        fs::write(
-            &wrapper,
-            "#!/bin/sh\n[ \"$1\" = \"cargo\" ] && [ \"$2\" = \"--version\" ]\n",
-        )
-        .unwrap();
-        let mut perms = fs::metadata(&wrapper).unwrap().permissions();
-        perms.set_mode(0o755);
-        fs::set_permissions(&wrapper, perms).unwrap();
+        let make_script = |name: &str, body: &str| {
+            let path = dir.path().join(name);
+            fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+            let mut perms = fs::metadata(&path).unwrap().permissions();
+            perms.set_mode(0o755);
+            fs::set_permissions(&path, perms).unwrap();
+            path
+        };
 
-        let spec = cargo_command(Some(wrapper.as_os_str()), None, &["--version"]);
-        let mut out = Vec::new();
-        let mut err = Vec::new();
-        assert!(run_command(
-            "wrapped smoke",
-            &spec,
-            dir.path(),
-            &mut out,
-            &mut err
-        ));
+        let ok_script = make_script("ok.sh", "echo noisy-out\necho noisy-err >&2");
+        let fail_script = make_script("fail.sh", "printf 'boom-out'\necho boom-err >&2\nexit 7");
+        let quiet = RunOptions {
+            cwd: dir.path(),
+            output: OutputMode::Quiet,
+        };
+        let verbose = RunOptions {
+            cwd: dir.path(),
+            output: OutputMode::Verbose,
+        };
+
+        let ok_spec = cargo_command(Some(ok_script.as_os_str()), None, &["--version"]);
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let outcome = run_command("quiet pass", &ok_spec, &quiet, &mut out, &mut err);
+        assert!(outcome.passed);
+        assert_eq!(String::from_utf8(out).unwrap(), "ok   quiet pass\n");
         assert!(err.is_empty());
+
+        let fail_spec = CommandSpec {
+            program: fail_script.into_os_string(),
+            args: vec![OsString::from("arg with space")],
+        };
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let outcome = run_command("quiet fail", &fail_spec, &quiet, &mut out, &mut err);
+        assert!(!outcome.passed);
+        assert!(out.is_empty());
+        let err_text = String::from_utf8(err).unwrap();
+        assert!(err_text.contains("FAIL quiet fail\n"));
+        assert!(err_text.contains(&format!("  cmd: {}\n", format_command(&fail_spec))));
+        assert!(err_text.contains("boom-out\n"));
+        assert!(err_text.contains("boom-err\n"));
+
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let outcome = run_command("verbose fail", &fail_spec, &verbose, &mut out, &mut err);
+        assert!(!outcome.passed);
+        assert_eq!(String::from_utf8(out).unwrap(), "==> verbose fail\n");
+        let err_text = String::from_utf8(err).unwrap();
+        assert!(err_text.contains("FAIL verbose fail\n"));
+        assert!(err_text.contains(&format!("  cmd: {}\n", format_command(&fail_spec))));
     }
 }

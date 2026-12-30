@@ -61,7 +61,7 @@ Rust 1.100.1 is pinned in `rust-toolchain.toml`. `cargo t` is pinned nextest and
 `scripts/test-seal.sh`; plain `cargo test` is not the gate. Use `cargo verify` as the single entry
 point for humans, agents, and CI:
 ```sh
-cargo verify [hook|fast|review|ci] [--base <ref>] [--keep-going]
+cargo verify [hook|fast|review|ci] [--base <ref>] [--keep-going] [--verbose] [--measure] [--fix]
 cargo verify [review|ci] --check-receipt [--base <ref>]
 ```
 - `hook`: runs `python3 -I scripts/check.py all --no-jscpd --base <merge-base>` with no compiling (matches `.githooks/pre-push`).
@@ -69,6 +69,7 @@ cargo verify [review|ci] --check-receipt [--base <ref>]
 - `review`: `fast` plus reverse-dependent clippy, optional `KAGAN_VERIFY_EXTRA` (run without a shell), and writes `verify-receipt.json` in `git rev-parse --git-dir` when the tree is clean (overwriting stale `PASSED` receipts on failure/incomplete).
 - `ci`: `scripts/check.py all --base <merge-base>` plus full workspace clippy and `cargo t --workspace --locked --no-fail-fast`, writing `verify-receipt.json` when clean.
 - `--check-receipt` requires a clean tree and a `PASSED` receipt matching the current 40-hex `HEAD` and `merge-base(<ref>, HEAD)`.
+- Output is quiet-on-green by default (compact `ok` lines; failing steps print the step name, exact command, and full captured stdout/stderr). `--verbose` streams all step output, `--measure` prints a per-step status and duration table, and `--fix` runs `cargo fmt` before checks in `fast` mode locally (refused in `review`/`ci` and whenever `CI` is set).
 - Exit codes: `0` (`PASSED`), `1` (`FAILED`), `3` (`INCOMPLETE`, when executed steps passed but uncovered non-doc files remain). Honest `NOT RUN` lines list skipped checks and other platforms.
 - Optional `KAGAN_CARGO_WRAPPER` prefixes compiling `cargo` invocations run by `cargo verify`. Never wrap both outer `cargo verify` and inner `KAGAN_CARGO_WRAPPER` with a non-reentrant lock: run `KAGAN_CARGO_WRAPPER=<wrapper> cargo verify ...` or invoke the compiled `xtask` binary directly.
 Also run `python3 -I scripts/check.py --selftest` after changing scripts or rules. Commit messages and

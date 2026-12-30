@@ -1,19 +1,70 @@
-use crate::cli::{Mode, ReceiptCheckConfig, RunConfig};
+use crate::cli::{FixMode, Mode, ReceiptCheckConfig, RunConfig};
 use crate::git;
 use crate::receipt::{self, Receipt, Status, WorktreeState};
-use crate::runner;
+use crate::runner::{self, RunOptions, StepOutcome};
 use crate::scope::{self, HookPlatform, Scope, ScriptTest, WorkspaceGraph};
 use std::collections::BTreeSet;
 use std::env;
+use std::ffi::OsStr;
 use std::fmt::Write as _;
 use std::io::Write;
-use std::path::Path;
+use std::time::Duration;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Summary {
     pub mode: Mode,
     pub status: Status,
     pub not_run: Vec<String>,
+}
+
+pub(crate) fn validate_fix_mode(
+    mode: Mode,
+    fix: FixMode,
+    ci_env: Option<&OsStr>,
+) -> Result<(), String> {
+    if fix == FixMode::CheckOnly {
+        return Ok(());
+    }
+    if mode != Mode::Fast {
+        return Err(format!("--fix is only allowed in fast mode, not {mode}"));
+    }
+    if ci_env.is_some_and(|value| !value.is_empty()) {
+        return Err("--fix is refused when CI is set".to_string());
+    }
+    Ok(())
+}
+
+pub(crate) fn format_measure_table(steps: &[StepOutcome]) -> String {
+    if steps.is_empty() {
+        return String::new();
+    }
+    let width = steps
+        .iter()
+        .map(|step| step.label.len())
+        .max()
+        .unwrap_or(0)
+        .clamp(16, 48);
+    let mut out = String::new();
+    let _ = writeln!(out, "{:<width$}  {:6}  {:>8}", "Step", "Status", "Duration");
+    let mut total = Duration::ZERO;
+    for step in steps {
+        total += step.duration;
+        let status = if step.passed { "ok" } else { "FAIL" };
+        let _ = writeln!(
+            out,
+            "{:<width$}  {status:6}  {:>7.2}s",
+            step.label,
+            step.duration.as_secs_f64()
+        );
+    }
+    let _ = writeln!(
+        out,
+        "{:<width$}  {:6}  {:>7.2}s",
+        "total",
+        "",
+        total.as_secs_f64()
+    );
+    out
 }
 
 pub(crate) fn compute_status(any_failed: bool, has_uncovered_non_doc: bool) -> Status {
@@ -124,13 +175,18 @@ pub(crate) fn execute(
     out: &mut impl Write,
     err: &mut impl Write,
 ) -> Result<Status, String> {
+    validate_fix_mode(config.mode, config.fix, env::var_os("CI").as_deref())?;
     let cwd = env::current_dir().map_err(|e| format!("cannot determine cwd: {e}"))?;
     let root = git::repo_root(&cwd)?;
     let merge_base = git::resolve_merge_base(&root, &config.base)?;
     let worktree = git::worktree_state(&root)?;
+    let opts = RunOptions {
+        cwd: &root,
+        output: config.output,
+    };
 
     if config.mode == Mode::Hook {
-        let passed = runner::run_python(
+        let outcome = runner::run_python(
             "check.py all --no-jscpd",
             &[
                 "scripts/check.py",
@@ -139,11 +195,14 @@ pub(crate) fn execute(
                 "--base",
                 &merge_base,
             ],
-            &root,
+            &opts,
             out,
             err,
         );
-        let status = compute_status(!passed, false);
+        let status = compute_status(!outcome.passed, false);
+        if config.measure {
+            let _ = write!(out, "{}", format_measure_table(&[outcome]));
+        }
         let summary = Summary {
             mode: Mode::Hook,
             status,
@@ -157,25 +216,28 @@ pub(crate) fn execute(
     let changed = git::changed_files(&root, &merge_base)?;
     let graph = scope::load_workspace_graph(&root)?;
     let scope = scope::resolve_scope(&root, &graph, &changed, HookPlatform::current());
-    let mut state = RunState {
-        keep_going: config.keep_going,
-        any_failed: false,
-        skipped_after_failure: false,
-    };
+    let mut state = RunState::new(config.keep_going);
 
+    if config.fix == FixMode::Format {
+        let fmt_spec = runner::CommandSpec {
+            program: "cargo".into(),
+            args: vec!["fmt".into()],
+        };
+        state.run(|| runner::run_command("cargo fmt", &fmt_spec, &opts, out, err));
+    }
     state.run(|| {
         runner::run_python(
             "check.py all",
             &["scripts/check.py", "all", "--base", &merge_base],
-            &root,
+            &opts,
             out,
             err,
         )
     });
-    run_script_tests(&root, &scope, &mut state, out, err);
-    run_cargo_steps(config.mode, &root, &graph, &scope, &mut state, out, err);
+    run_script_tests(&scope, &opts, &mut state, out, err);
+    run_cargo_steps(config.mode, &graph, &scope, &opts, &mut state, out, err);
     if config.mode == Mode::Review {
-        run_extra_hook(&root, &mut state, out, err);
+        run_extra_hook(&opts, &mut state, out, err);
     }
 
     let status = compute_status(state.any_failed, !scope.uncovered_non_doc.is_empty());
@@ -190,6 +252,9 @@ pub(crate) fn execute(
                 status: status.as_str().to_string(),
             },
         )?;
+    }
+    if config.measure {
+        let _ = write!(out, "{}", format_measure_table(&state.steps));
     }
     let summary = Summary {
         mode: config.mode,
@@ -210,23 +275,35 @@ struct RunState {
     keep_going: bool,
     any_failed: bool,
     skipped_after_failure: bool,
+    steps: Vec<StepOutcome>,
 }
 
 impl RunState {
-    fn run(&mut self, step: impl FnOnce() -> bool) {
+    fn new(keep_going: bool) -> Self {
+        Self {
+            keep_going,
+            any_failed: false,
+            skipped_after_failure: false,
+            steps: Vec::new(),
+        }
+    }
+
+    fn run(&mut self, step: impl FnOnce() -> StepOutcome) {
         if self.any_failed && !self.keep_going {
             self.skipped_after_failure = true;
             return;
         }
-        if !step() {
+        let outcome = step();
+        if !outcome.passed {
             self.any_failed = true;
         }
+        self.steps.push(outcome);
     }
 }
 
 fn run_script_tests(
-    root: &Path,
     scope: &Scope,
+    opts: &RunOptions<'_>,
     state: &mut RunState,
     out: &mut impl Write,
     err: &mut impl Write,
@@ -237,7 +314,7 @@ fn run_script_tests(
                 runner::run_python(
                     "check.py --selftest",
                     &["scripts/check.py", "--selftest"],
-                    root,
+                    opts,
                     out,
                     err,
                 )
@@ -246,7 +323,7 @@ fn run_script_tests(
                 runner::run_python(
                     "wincheck.py --selftest",
                     &["scripts/wincheck.py", "--selftest"],
-                    root,
+                    opts,
                     out,
                     err,
                 )
@@ -256,14 +333,14 @@ fn run_script_tests(
                     program: "sh".into(),
                     args: vec![".githooks/pre-push-test".into()],
                 };
-                state.run(|| runner::run_command("pre-push-test", &spec, root, out, err));
+                state.run(|| runner::run_command("pre-push-test", &spec, opts, out, err));
             }
             ScriptTest::CommitMsgTest => {
                 let spec = runner::CommandSpec {
                     program: "sh".into(),
                     args: vec![".githooks/commit-msg-test".into()],
                 };
-                state.run(|| runner::run_command("commit-msg-test", &spec, root, out, err));
+                state.run(|| runner::run_command("commit-msg-test", &spec, opts, out, err));
             }
         }
     }
@@ -280,9 +357,9 @@ fn package_args(crates: &BTreeSet<String>) -> Vec<String> {
 
 fn run_cargo_steps(
     mode: Mode,
-    root: &Path,
     graph: &WorkspaceGraph,
     scope: &Scope,
+    opts: &RunOptions<'_>,
     state: &mut RunState,
     out: &mut impl Write,
     err: &mut impl Write,
@@ -346,7 +423,7 @@ fn run_cargo_steps(
     ] {
         let refs: Vec<&str> = args.iter().map(String::as_str).collect();
         let spec = runner::cargo_command(wrapper.as_deref(), home.as_deref(), &refs);
-        state.run(|| runner::run_command(label, &spec, root, out, err));
+        state.run(|| runner::run_command(label, &spec, opts, out, err));
     }
 }
 
@@ -358,14 +435,24 @@ fn build_args(prefix: &[&str], targets: &[String], suffix: &[&str]) -> Vec<Strin
     args
 }
 
-fn run_extra_hook(root: &Path, state: &mut RunState, out: &mut impl Write, err: &mut impl Write) {
+fn run_extra_hook(
+    opts: &RunOptions<'_>,
+    state: &mut RunState,
+    out: &mut impl Write,
+    err: &mut impl Write,
+) {
     let Some(raw) = env::var_os("KAGAN_VERIFY_EXTRA") else {
         return;
     };
     let Some(text) = raw.to_str() else {
         state.run(|| {
+            let _ = writeln!(err, "FAIL KAGAN_VERIFY_EXTRA");
             let _ = writeln!(err, "verify: KAGAN_VERIFY_EXTRA must be valid UTF-8");
-            false
+            StepOutcome {
+                label: "KAGAN_VERIFY_EXTRA".to_string(),
+                passed: false,
+                duration: Duration::ZERO,
+            }
         });
         return;
     };
@@ -375,13 +462,18 @@ fn run_extra_hook(root: &Path, state: &mut RunState, out: &mut impl Write, err: 
         Ok(None) => return,
         Err(message) => {
             state.run(|| {
+                let _ = writeln!(err, "FAIL KAGAN_VERIFY_EXTRA");
                 let _ = writeln!(err, "verify: {message}");
-                false
+                StepOutcome {
+                    label: "KAGAN_VERIFY_EXTRA".to_string(),
+                    passed: false,
+                    duration: Duration::ZERO,
+                }
             });
             return;
         }
     };
-    state.run(|| runner::run_command("KAGAN_VERIFY_EXTRA", &parsed, root, out, err));
+    state.run(|| runner::run_command("KAGAN_VERIFY_EXTRA", &parsed, opts, out, err));
 }
 
 #[cfg(test)]
@@ -390,6 +482,56 @@ mod tests {
 
     fn set(items: &[&str]) -> BTreeSet<String> {
         items.iter().map(|s| (*s).to_string()).collect()
+    }
+
+    #[test]
+    fn validates_fix_mode_against_mode_and_ci_env() {
+        for mode in [Mode::Hook, Mode::Fast, Mode::Review, Mode::Ci] {
+            assert_eq!(
+                validate_fix_mode(mode, FixMode::CheckOnly, Some(OsStr::new("1"))),
+                Ok(())
+            );
+        }
+        assert_eq!(validate_fix_mode(Mode::Fast, FixMode::Format, None), Ok(()));
+        assert_eq!(
+            validate_fix_mode(Mode::Fast, FixMode::Format, Some(OsStr::new(""))),
+            Ok(())
+        );
+        for mode in [Mode::Hook, Mode::Review, Mode::Ci] {
+            assert!(validate_fix_mode(mode, FixMode::Format, None).is_err());
+        }
+        for ci in ["1", "true"] {
+            assert!(
+                validate_fix_mode(Mode::Fast, FixMode::Format, Some(OsStr::new(ci))).is_err(),
+                "expected refusal when CI={ci}"
+            );
+        }
+    }
+
+    #[test]
+    fn formats_measure_table_with_status_and_total() {
+        assert_eq!(format_measure_table(&[]), "");
+        let table = format_measure_table(&[
+            StepOutcome {
+                label: "cargo fmt".to_string(),
+                passed: true,
+                duration: Duration::from_millis(250),
+            },
+            StepOutcome {
+                label: "check.py all".to_string(),
+                passed: false,
+                duration: Duration::from_millis(1500),
+            },
+        ]);
+        assert!(table.contains("Step"));
+        assert!(table.contains("cargo fmt"));
+        assert!(table.contains("ok"));
+        assert!(table.contains("0.25s"));
+        assert!(table.contains("check.py all"));
+        assert!(table.contains("FAIL"));
+        assert!(table.contains("1.50s"));
+        assert!(table.contains("total"));
+        assert!(table.contains("1.75s"));
     }
 
     #[test]
@@ -449,6 +591,9 @@ mod tests {
             hook.iter()
                 .any(|line| line.contains("hook mode skips compiling"))
         );
-        assert!(hook.iter().any(|line| !line.contains("macos and windows") && line.contains("macos and linux")));
+        assert!(
+            hook.iter()
+                .any(|line| !line.contains("macos and windows") && line.contains("macos and linux"))
+        );
     }
 }
