@@ -26,6 +26,7 @@ be held on one page and debugged without an agent.
 | `kg` | CLI parser, sockets, host service commands, MCP bridge | `kg` binary |
 | `kg-kit` | Vendored GPUI kit subset (`vendor/kit`) | base, components, icons |
 | `kg-test-macro` | Dev-only `#[kg_test]` attribute for `kg-core` async tests | proc-macro |
+| `xtask` | Single verification entry point wrapping `scripts/check.py`, scoping and receipts | `cargo verify` |
 
 The authoritative crate graph is the diagram in `docs/architecture.md`, checked against
 `scripts/check.py crate-boundaries`.
@@ -50,11 +51,25 @@ The authoritative crate graph is the diagram in `docs/architecture.md`, checked 
    comments; names come from `docs/CONTEXT.md`. A `fix:` carries a regression test that fails without
    the fix; a behaviour change updates `docs/behaviour.md`.
 
+## Visual UI & motion changes
+- Never declare a visual or motion PR ready on unit tests and static review alone. Render the real `kg --offscreen` binary with an isolated `KG_DATA_DIR`, capture screenshots of the actual affected states (for example collapsed and expanded, dark and light, active and settled), and visually verify them against the approved mockup before opening or merging the PR.
+- Before writing a UI implementation brief, trace the exact live rendering path in the real app so every visible element is targeted accurately.
+- Carry every signature visual detail from an approved mockup into an explicit item-by-item checklist (glyph anatomy, trough-to-peak contrast, rail nodes/connectors, live versus settled states) so details are never dropped in translation.
+
 ## Verify
 Rust 1.100.1 is pinned in `rust-toolchain.toml`. `cargo t` is pinned nextest and runs sealed through
-`scripts/test-seal.sh`; plain `cargo test` is not the gate. Before pushing, run one command:
+`scripts/test-seal.sh`; plain `cargo test` is not the gate. Use `cargo verify` as the single entry
+point for humans, agents, and CI:
 ```sh
-python3 -I scripts/check.py all --base origin/main && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo clippy --workspace --lib --bins --locked -- -D warnings && cargo t --workspace --locked
+cargo verify [hook|fast|review|ci] [--base <ref>] [--keep-going]
+cargo verify [review|ci] --check-receipt [--base <ref>]
 ```
+- `hook`: runs `python3 -I scripts/check.py all --no-jscpd --base <merge-base>` with no compiling (matches `.githooks/pre-push`).
+- `fast` (default): runs `scripts/check.py all --base <merge-base>` plus clippy (`--all-targets` and default targets) and `cargo t` on touched crates (including string path references and build-wide files).
+- `review`: `fast` plus reverse-dependent clippy, optional `KAGAN_VERIFY_EXTRA` (run without a shell), and writes `verify-receipt.json` in `git rev-parse --git-dir` when the tree is clean (overwriting stale `PASSED` receipts on failure/incomplete).
+- `ci`: `scripts/check.py all --base <merge-base>` plus full workspace clippy and `cargo t --workspace --locked --no-fail-fast`, writing `verify-receipt.json` when clean.
+- `--check-receipt` requires a clean tree and a `PASSED` receipt matching the current 40-hex `HEAD` and `merge-base(<ref>, HEAD)`.
+- Exit codes: `0` (`PASSED`), `1` (`FAILED`), `3` (`INCOMPLETE`, when executed steps passed but uncovered non-doc files remain). Honest `NOT RUN` lines list skipped checks and other platforms.
+- Optional `KAGAN_CARGO_WRAPPER` prefixes compiling `cargo` invocations run by `cargo verify`. Never wrap both outer `cargo verify` and inner `KAGAN_CARGO_WRAPPER` with a non-reentrant lock: run `KAGAN_CARGO_WRAPPER=<wrapper> cargo verify ...` or invoke the compiled `xtask` binary directly.
 Also run `python3 -I scripts/check.py --selftest` after changing scripts or rules. Commit messages and
 pull requests never name an AI tool. Before a pull request, read `docs/REVIEW.md`.
