@@ -57,7 +57,7 @@ fn reader(dir: &std::path::Path, name: &str, out: &std::path::Path) -> String {
     )
 }
 
-fn wait_for_file(path: &std::path::Path, want: &str, cx: &mut TestAppContext) -> String {
+async fn wait_for_file(path: &std::path::Path, want: &str, cx: &mut TestAppContext) -> String {
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
     loop {
         cx.run_until_parked();
@@ -70,8 +70,8 @@ fn wait_for_file(path: &std::path::Path, want: &str, cx: &mut TestAppContext) ->
             "{} never held {want:?}: {text:?}",
             path.display()
         );
-        cx.executor().advance_clock(Duration::from_millis(20));
-        std::thread::sleep(Duration::from_millis(10));
+        let pause = cx.executor().timer(Duration::from_millis(10));
+        pause.await;
     }
 }
 
@@ -133,7 +133,7 @@ async fn stuck_send_with(
     let ready = fixture.dir.path().join("ready");
     let stuck = never_reads(&fixture, name, &ready);
     let (id, _reap) = started(&fixture, &stuck, cx).await;
-    let _ = wait_for_file(&ready, "ready", cx);
+    let _ = wait_for_file(&ready, "ready", cx).await;
     let (other, _other_reap) = started(&fixture, program(), cx).await;
     let pending = dispatch_send(&id, &"x".repeat(256 * 1024), cx);
     wait_until_send_blocks(&id, cx).await;
@@ -248,7 +248,7 @@ async fn text_wakes_a_resting_terminal_once_in_order(cx: &mut TestAppContext) {
     let (first, second) = futures::future::join(first, second).await;
     first.unwrap();
     second.unwrap();
-    let lines = wait_for_file(&out, "second", cx);
+    let lines = wait_for_file(&out, "second", cx).await;
     assert_eq!(lines, "first\nsecond\n");
     assert_eq!(started_count(&kinds_of(&id, cx).await), 2);
     let sent: Vec<String> = sent_text(&events(&id, cx).await)
@@ -363,7 +363,7 @@ async fn wake_shown_then_send_waits_for_bracketed_paste(cx: &mut TestAppContext)
     let fixture = crash_restart(fixture, cx).await;
     assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
     let waking = cx.update(|cx| Workspace::wake_shown(&id, cx));
-    let _ = wait_for_file(&ready, "started", cx);
+    let _ = wait_for_file(&ready, "started", cx).await;
     let sending = dispatch_send(&id, "first\nsecond", cx);
     drive(&sending, cx);
     sending.await.unwrap();
@@ -398,7 +398,7 @@ async fn stopping_during_the_ready_wait_fails_the_send(cx: &mut TestAppContext) 
     let fixture = crash_restart(fixture, cx).await;
     assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
     let sending = dispatch_send(&id, "typed", cx);
-    let _ = wait_for_file(&ready, "started", cx);
+    let _ = wait_for_file(&ready, "started", cx).await;
     wait_for_status(&id, ThreadStatus::Active, cx).await;
     cx.run_until_parked();
     stop(&id, cx).await;
@@ -506,7 +506,7 @@ async fn two_wakes_start_one_program(cx: &mut TestAppContext) {
     let (first, second) = futures::future::join(first, second).await;
     first.unwrap();
     second.unwrap();
-    let lines = wait_for_file(&out, "two", cx);
+    let lines = wait_for_file(&out, "two", cx).await;
     assert_eq!(lines, "one\ntwo\n");
     assert_eq!(started_count(&kinds_of(&id, cx).await), 2);
     stop_and_wait(&id, cx).await;
@@ -579,7 +579,7 @@ async fn a_resting_terminal_parent_receives_a_child_notice(cx: &mut TestAppConte
     assert_eq!(thread(&parent, cx).await.status, ThreadStatus::Idle);
     assert_eq!(started_count(&kinds_of(&parent, cx).await), 1);
     finish_child(&child, &gate, cx).await;
-    let lines = wait_for_file(&out, &child.to_string(), cx);
+    let lines = wait_for_file(&out, &child.to_string(), cx).await;
     assert_eq!(lines.lines().count(), 1, "{lines:?}");
     assert!(lines.starts_with("[kagan] child"), "{lines:?}");
     assert!(lines.contains("exited with code 0"), "{lines:?}");
@@ -620,7 +620,7 @@ async fn a_send_wakes_a_resting_terminal_after_its_startup_output_settles(cx: &m
     }
     assert!(sending.is_ready(), "the wake waited for the ready deadline");
     sending.await.unwrap();
-    let lines = wait_for_file(&out, "one", cx);
+    let lines = wait_for_file(&out, "one", cx).await;
     assert_eq!(lines, "one\n");
     stop_and_wait(&id, cx).await;
     drop(fixture);
@@ -962,7 +962,7 @@ async fn start_again_beside_a_wake_starts_one_program_and_keeps_the_text(cx: &mu
     first.unwrap();
     let refused = second.unwrap_err();
     assert!(refused.to_string().contains("still running"), "{refused}");
-    let lines = wait_for_file(&out, "one", cx);
+    let lines = wait_for_file(&out, "one", cx).await;
     assert_eq!(lines, "one\n");
     assert_eq!(started_count(&kinds_of(&id, cx).await), 2);
     stop_and_wait(&id, cx).await;
@@ -992,7 +992,7 @@ async fn a_stuck_send_that_woke_a_resting_thread_does_not_freeze_mark_read_or_st
     let (release, _entered) =
         super::acp::hold_step(&fixture, crate::workspace::Hold::EventSaved, cx);
     let pending = dispatch_send(&id, &"x".repeat(256 * 1024), cx);
-    let _ = wait_for_file(&ready, "ready", cx);
+    let _ = wait_for_file(&ready, "ready", cx).await;
     super::acp::drop_step(&fixture, crate::workspace::Hold::EventSaved, cx);
     let _ = release.try_send(());
     wait_for_status(&id, ThreadStatus::Active, cx).await;

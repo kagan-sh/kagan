@@ -18,11 +18,12 @@ use crate::PluginHostGlobal;
 use crate::source;
 
 use super::{
-    ID, IDLE_PLUGIN, QUIET_PLUGIN, THREAD, answer_standalone, answered, check_plugin,
+    ID, IDLE_PLUGIN, QUIET_PLUGIN, THREAD, answer_standalone, answered, call, check_plugin,
     downloads_forwarding, emit_events, event_plugin, event_script, event_script_for, forward,
-    forwarded, forwarding, install, installed_at, job_seen, loaded_plugin, open, plugin_disable,
-    plugin_loaded, plugin_op, real_host, real_load, real_probe, real_script_plugin, run, run_op,
-    sample_manifest, sleep_command, standalone_approval, thread, write_plugin,
+    forward_plugin, forwarded, forwarding, install, installed_at, job_seen, loaded_plugin, open,
+    open_kept, plugin_disable, plugin_loaded, plugin_op, plugin_record, real_host, real_load,
+    real_probe, real_script_plugin, run, run_op, sample_manifest, sleep_command,
+    standalone_approval, thread, write_plugin,
 };
 
 #[test]
@@ -809,4 +810,229 @@ fn events_reach_a_plugin_in_order_on_the_real_runtime() {
     assert_eq!(seen.len(), 300);
     let swapped = seen.windows(2).filter(|pair| pair[0] > pair[1]).count();
     assert_eq!(swapped, 0, "events arrived out of order");
+}
+
+const SMOKE: &str = r#"
+import * as jobs from "kagan/jobs";
+import * as panel from "kagan/panel";
+import * as host from "kagan/host";
+import * as fs from "fs/promises";
+import * as hostProcess from "kagan/process";
+import * as downloads from "kagan/downloads";
+import * as sidecar from "kagan/sidecar";
+import * as threads from "kagan/threads";
+import * as database from "kagan/database";
+import * as browser from "kagan/browser";
+import * as programs from "kagan/programs";
+import consoleDefault from "console";
+import cryptoDefault, { randomBytes, createHash, randomUUID, getRandomValues } from "crypto";
+import osDefault, { platform as osPlatform, arch as osArch, EOL, homedir, tmpdir } from "os";
+import processDefault, { env, platform as processPlatform, arch as processArch, dataDir } from "process";
+
+const exported = [
+  ["jobs", jobs, ["next", "reply", "fail"]],
+  ["panel", panel, ["post", "load"]],
+  ["host", host, ["pluginId", "log", "settings", "context", "theme", "threadOnScreen", "onContextChanged", "openThread", "openNewThread", "openPanel", "openUrl", "toast", "pasteIntoThread", "writeClipboardPng", "setStatus", "setCommandState", "setCommandTitle"]],
+  ["fs", fs, ["readFile", "writeFile", "mkdir", "readdir", "stat", "unlink", "rename", "exists"]],
+  ["process", hostProcess, ["run"]],
+  ["downloads", downloads, ["download"]],
+  ["sidecar", sidecar, ["status", "start", "stop", "changed"]],
+  ["threads", threads, ["sidebar", "output", "get", "list", "stop", "startAgain", "send", "archive", "unarchive", "remove", "setPinned", "rename", "markRead", "metadata", "setMetadata", "events", "waitEvent", "wait", "ask", "projects", "project", "environment", "restoreEnvironment", "spawn", "changes", "diff"]],
+  ["database", database, ["migrate", "query", "run", "transaction"]],
+  ["browser", browser, ["open", "status", "snapshot", "goto", "back", "forward", "reload", "click", "fill", "type", "press", "select", "scroll", "close"]],
+  ["programs", programs, ["list", "save", "remove"]],
+];
+for (const [label, module, names] of exported) {
+  if (typeof module !== "object") throw new Error(`${label} did not load`);
+  for (const name of names) {
+    if (typeof module[name] !== "function") throw new Error(`${label}.${name} is missing`);
+  }
+}
+for (const name of ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "queueMicrotask", "encodeURIComponent", "decodeURIComponent", "TextEncoder", "TextDecoder"]) {
+  if (typeof globalThis[name] !== "function") throw new Error(`missing global ${name}`);
+}
+if (consoleDefault !== globalThis.console || cryptoDefault !== globalThis.crypto || processDefault !== globalThis.process) {
+  throw new Error("built-in modules do not match their globals");
+}
+for (const name of ["debug", "log", "info", "warn", "error"]) {
+  if (typeof consoleDefault[name] !== "function") throw new Error(`missing console.${name}`);
+}
+const encodedBytes = new TextEncoder().encode("hé");
+const decodedText = new TextDecoder("utf-8", { fatal: true }).decode(encodedBytes);
+const target = new Uint8Array(4);
+const encodedInto = new TextEncoder().encodeInto("hé", target);
+let fatalRejected = false;
+try { new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array([0xff])); } catch (_) { fatalRejected = true; }
+const sha256 = createHash("sha256").update("abc").digest("hex");
+const uuid = randomUUID();
+const filled = new Uint8Array(16);
+const filledSame = getRandomValues(filled) === filled;
+const random = randomBytes(8);
+const randomHex = random.toString("hex");
+if (randomHex.length !== 16 || ![...randomHex].every((ch) => "0123456789abcdef".includes(ch))) {
+  throw new Error("crypto.randomBytes hex");
+}
+if (!processDefault.dataDir || processDefault.dataDir !== dataDir) throw new Error("process.dataDir");
+if (osPlatform() !== processPlatform || osArch() !== processArch || EOL !== osDefault.EOL || !homedir() || !tmpdir() || randomBytes(2).length !== 2) {
+  throw new Error("built-in module exports");
+}
+const uri = decodeURIComponent(encodeURIComponent("a b/é?"));
+const report = {
+  modules: exported.length,
+  encoded: Array.from(encodedBytes),
+  decoded: decodedText,
+  encodeInto: [encodedInto.read, encodedInto.written],
+  fatalRejected,
+  sha256,
+  uuidLength: uuid.length,
+  randomLength: random.length,
+  filledSame,
+  uri,
+  processPlatform,
+  processArch,
+  envKeys: Object.keys(env).length,
+  osPlatform: osDefault.platform(),
+  osArch: osDefault.arch(),
+  osEol: osDefault.EOL,
+};
+(async () => {
+  for (;;) {
+    const job = await jobs.next();
+    if (job.kind === "tool" && job.name === "probe") {
+      const microtasks = ["sync"];
+      await new Promise((resolve) => {
+        queueMicrotask(() => {
+          microtasks.push("microtask");
+          resolve();
+        });
+      });
+      jobs.reply(job.id, { text: JSON.stringify({ ...report, microtasks: microtasks.join(",") }) });
+    } else {
+      jobs.reply(job.id, null);
+    }
+  }
+})();
+"#;
+
+struct SmokeFixture {
+    _smoke: tempfile::TempDir,
+    _legacy: tempfile::TempDir,
+    data: tempfile::TempDir,
+    data_dir: std::path::PathBuf,
+    plugins: Vec<kg_domain::Plugin>,
+}
+
+fn smoke_fixture() -> SmokeFixture {
+    let powers = json!({
+        "clipboard": { "write": true },
+        "areas": ["threads", "database", "process", "browser", "programs"],
+        "fetch": [{ "host": "http://127.0.0.1:47321", "methods": ["GET"] }],
+        "downloads": [{ "host": "example.test", "maxBytes": 1024 }],
+        "sidecar": [{ "program": "sidecar.sh", "ports": [47321] }]
+    });
+    let smoke = forward_plugin(SMOKE, powers);
+    let data = tempfile::tempdir().unwrap();
+    let data_dir = dunce::canonicalize(data.path()).unwrap();
+    let sidecar = kg_core::plugin_data_dir(&data_dir, &PluginId(ID.into())).join("sidecar.sh");
+    std::fs::create_dir_all(sidecar.parent().unwrap()).unwrap();
+    std::fs::write(&sidecar, "#!/bin/sh\nexit 0\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&sidecar, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let manifest = crate::manifest::read(smoke.path(), &data_dir).unwrap();
+    let approved = serde_json::to_value(crate::manifest::Grant::of(&manifest)).unwrap();
+    let smoke_record = plugin_record(smoke.path(), manifest.id, approved);
+    let legacy = tempfile::tempdir().unwrap();
+    let legacy_record = legacy_record(legacy.path());
+    SmokeFixture {
+        _smoke: smoke,
+        _legacy: legacy,
+        data,
+        data_dir,
+        plugins: vec![smoke_record, legacy_record],
+    }
+}
+
+fn legacy_record(root: &std::path::Path) -> kg_domain::Plugin {
+    let mut declared = sample_manifest();
+    declared["id"] = json!("dev.test.legacy");
+    declared["powers"] = json!({
+        "clipboard": { "read": true, "write": true },
+        "areas": ["threads", "chat"]
+    });
+    declared["ui"] = json!({
+        "panels": [{
+            "id": "board",
+            "title": "Board",
+            "web": "ui/board.html",
+            "placement": "left",
+            "store": true,
+            "replaces": "threads"
+        }]
+    });
+    declared["tools"] = json!([{
+        "name": "legacy_probe",
+        "description": "Boot a legacy approval",
+        "input": "schemas/any.json",
+        "scope": "all"
+    }]);
+    write_plugin(root, &declared);
+    std::fs::write(
+        root.join("main.js"),
+        "import { next, reply } from \"kagan/jobs\";\n\
+         (async () => { const job = await next(); reply(job.id, { text: \"legacy-booted\" }); })();\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(root.join("ui")).unwrap();
+    std::fs::write(root.join("ui/board.html"), "<p>board</p>").unwrap();
+    let mut record = installed_at(root);
+    record.approved["powers"]["clipboard"]["read"] = json!(true);
+    record
+}
+
+fn tool_text(cx: &mut TestAppContext, name: &str, input: Value) -> String {
+    let reply = call(cx, name, input).unwrap();
+    let OpResult::ToolReply { text, is_error } = reply else {
+        panic!("not a tool reply");
+    };
+    assert!(!is_error, "{text}");
+    text
+}
+
+#[test]
+fn live_quickjs_runtime_loads_every_module_and_legacy_approval() {
+    TestAppContext::run(|cx| {
+        let SmokeFixture {
+            _smoke,
+            _legacy,
+            data,
+            data_dir,
+            plugins,
+        } = smoke_fixture();
+        open_kept(cx, &data_dir, data, &plugins);
+        let report: Value = serde_json::from_str(&tool_text(cx, "probe", json!({}))).unwrap();
+        let expected = json!({
+            "modules": 11,
+            "encoded": [104, 195, 169],
+            "decoded": "hé",
+            "encodeInto": [2, 3],
+            "fatalRejected": true,
+            "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            "uuidLength": 36,
+            "randomLength": 8,
+            "filledSame": true,
+            "uri": "a b/é?",
+            "processPlatform": std::env::consts::OS,
+            "processArch": std::env::consts::ARCH,
+            "envKeys": 0,
+            "osPlatform": std::env::consts::OS,
+            "osArch": std::env::consts::ARCH,
+            "osEol": if cfg!(windows) { "\r\n" } else { "\n" },
+            "microtasks": "sync,microtask",
+        });
+        assert_eq!(report, expected);
+        assert_eq!(tool_text(cx, "legacy_probe", json!({})), "legacy-booted");
+    });
 }
