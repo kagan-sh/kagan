@@ -137,7 +137,7 @@ impl Script {
     /// # Errors
     /// When the root or entry source is refused.
     pub fn read_source(root: &Path, entry: &str) -> Result<Loaded, ScriptError> {
-        let root = root.canonicalize().map_err(|_| ScriptError::Module {
+        let root = dunce::canonicalize(root).map_err(|_| ScriptError::Module {
             specifier: entry.to_owned(),
         })?;
         if !root.is_dir() {

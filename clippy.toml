@@ -3,6 +3,17 @@ allow-unwrap-in-tests = true
 too-many-lines-threshold = 100
 too-many-arguments-threshold = 7
 cognitive-complexity-threshold = 25
+await-holding-invalid-types = [
+    { path = "tokio::sync::MutexGuard", reason = "Do not hold a tokio lock across an await point", allow-invalid = true },
+    { path = "tokio::sync::RwLockReadGuard", reason = "Do not hold a tokio lock across an await point", allow-invalid = true },
+    { path = "tokio::sync::RwLockWriteGuard", reason = "Do not hold a tokio lock across an await point", allow-invalid = true },
+]
 disallowed-types = [
-    { path = "std::process::Command", reason = "spawn programs through kg-process so every child has a timeout, output cap and owned tree" },
+    { path = "std::process::Command", reason = "Spawn programs through kg-process so every child has a timeout, output cap and owned tree; only the host spawns programs" },
+]
+disallowed-methods = [
+    { path = "std::fs::canonicalize", reason = "Resolve paths with dunce::canonicalize so Windows paths work" },
+    { path = "std::path::Path::canonicalize", reason = "Resolve paths with dunce::canonicalize so Windows paths work" },
+    { path = "std::env::home_dir", reason = "Read HOME or USERPROFILE explicitly instead of the deprecated std::env::home_dir" },
+    { path = "serde_json::from_reader", reason = "Parse JSON from bytes with serde_json::from_slice", allow-invalid = true },
 ]

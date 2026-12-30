@@ -61,7 +61,7 @@ fn documented_first_run_commands_run() {
     let value: serde_json::Value = serde_json::from_slice(&status.stdout).unwrap();
     assert_eq!(
         value["status"]["dataDir"],
-        std::fs::canonicalize(&data)
+        dunce::canonicalize(&data)
             .unwrap()
             .to_string_lossy()
             .as_ref()
@@ -153,7 +153,7 @@ fn the_app_keeps_its_data_in_home_kagan_without_kg_data_dir() {
     let kagan = home.path().join(".kagan");
     assert_eq!(
         value["status"]["dataDir"],
-        std::fs::canonicalize(&kagan)
+        dunce::canonicalize(&kagan)
             .unwrap()
             .to_string_lossy()
             .as_ref()

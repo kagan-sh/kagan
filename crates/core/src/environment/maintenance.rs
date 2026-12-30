@@ -253,7 +253,7 @@ fn registered(project: &Path, folder: &Path) -> bool {
 }
 
 fn canonical(path: &Path) -> PathBuf {
-    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+    dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 // A record that outlives its folder fails remove while list still names it; prune drops it.
