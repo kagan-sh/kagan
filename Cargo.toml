@@ -102,16 +102,16 @@ disallowed_types = "deny"
 cargo-nextest = { version = "=0.9.151", locked = true }
 
 [patch.crates-io]
-gpui-fast-windows = { git = "https://github.com/kagan-sh/gpui-fast", rev = "d602ae845e774d2e1c694d925e175dd4ab17cc63" }
+gpui-fast-windows = { git = "https://github.com/kagan-sh/gpui-fast", rev = "6bb7a278e7db9b05031e68bd97e515b57f9252ff" }
 # GPUI Fast: one rev for every gpui-fast crate kagan patches (the scheduler comes from crates.io). It is kagan's Windows pin plus the offscreen feature.
-gpui-fast = { git = "https://github.com/kagan-sh/gpui-fast", rev = "d602ae845e774d2e1c694d925e175dd4ab17cc63" }
-gpui-fast-apple = { git = "https://github.com/kagan-sh/gpui-fast", rev = "d602ae845e774d2e1c694d925e175dd4ab17cc63" }
-gpui-fast-macos = { git = "https://github.com/kagan-sh/gpui-fast", rev = "d602ae845e774d2e1c694d925e175dd4ab17cc63" }
-gpui-fast-platform = { git = "https://github.com/kagan-sh/gpui-fast", rev = "d602ae845e774d2e1c694d925e175dd4ab17cc63" }
-gpui-fast-linux = { git = "https://github.com/kagan-sh/gpui-fast", rev = "d602ae845e774d2e1c694d925e175dd4ab17cc63" }
-gpui-fast-wgpu = { git = "https://github.com/kagan-sh/gpui-fast", rev = "d602ae845e774d2e1c694d925e175dd4ab17cc63" }
-gpui-fast-web = { git = "https://github.com/kagan-sh/gpui-fast", rev = "d602ae845e774d2e1c694d925e175dd4ab17cc63" }
-gpui-fast-macros = { git = "https://github.com/kagan-sh/gpui-fast", rev = "d602ae845e774d2e1c694d925e175dd4ab17cc63" }
+gpui-fast = { git = "https://github.com/kagan-sh/gpui-fast", rev = "6bb7a278e7db9b05031e68bd97e515b57f9252ff" }
+gpui-fast-apple = { git = "https://github.com/kagan-sh/gpui-fast", rev = "6bb7a278e7db9b05031e68bd97e515b57f9252ff" }
+gpui-fast-macos = { git = "https://github.com/kagan-sh/gpui-fast", rev = "6bb7a278e7db9b05031e68bd97e515b57f9252ff" }
+gpui-fast-platform = { git = "https://github.com/kagan-sh/gpui-fast", rev = "6bb7a278e7db9b05031e68bd97e515b57f9252ff" }
+gpui-fast-linux = { git = "https://github.com/kagan-sh/gpui-fast", rev = "6bb7a278e7db9b05031e68bd97e515b57f9252ff" }
+gpui-fast-wgpu = { git = "https://github.com/kagan-sh/gpui-fast", rev = "6bb7a278e7db9b05031e68bd97e515b57f9252ff" }
+gpui-fast-web = { git = "https://github.com/kagan-sh/gpui-fast", rev = "6bb7a278e7db9b05031e68bd97e515b57f9252ff" }
+gpui-fast-macros = { git = "https://github.com/kagan-sh/gpui-fast", rev = "6bb7a278e7db9b05031e68bd97e515b57f9252ff" }
 
 # Line tables keep panic locations. Full debug info dominates link time and the target directory.
 # unpacked skips dsymutil on macOS. Cargo ignores this value on MSVC, which only supports packed.

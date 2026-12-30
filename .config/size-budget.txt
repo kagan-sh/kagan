@@ -7,7 +7,7 @@ crate client 2470
 crate core 36124
 crate domain 6293
 crate kg 14627
-crate phone 1918
+crate phone 2208
 crate plugins 18248
 crate process 774
 crate protocol 2825
@@ -15,8 +15,8 @@ crate script 3343
 crate store 3405
 crate terminal 3800
 crate test-macro 123
-crate ui 76675
-crate ui-shared 14219
+crate ui 76620
+crate ui-shared 14278
 crate webview 7171
 max_impl Kagan 57
 max_impl ChatView 18

@@ -1,5 +1,5 @@
 Third-party notices for the kg binary.
-cargo-lock 4ed5caad91b8ba154e1646feebcf9e7f27a19dfc3b40fa270ecdc307c85ef3ab
+cargo-lock 5b91989e4e7f936ccffd02b171b07ea183dfa9a3f0be9c6eda04e74172c2db52
 
 kagan itself is Apache-2.0. See LICENSE.
 
@@ -2395,7 +2395,6 @@ windows-result 0.4.1
 windows-strings 0.5.1
 windows-sys 0.101.0
 windows-sys 0.48.0
-windows-sys 0.52.0
 windows-sys 0.59.0
 windows-sys 0.60.2
 windows-sys 0.61.2

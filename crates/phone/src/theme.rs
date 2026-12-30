@@ -1,9 +1,9 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gpui::{App, FontFallbacks};
+use gpui::{App, FontFallbacks, SharedString, px};
 use kg_domain::{Color, Look, Palette};
-use kg_kit::component::ThemeMode;
+use kg_kit::component::{Theme, ThemeMode};
 use kg_ui_shared::theme::ThemeSource;
 use kg_ui_shared::theme::palette::{FJORD_DARK, FJORD_LIGHT};
 
@@ -84,6 +84,27 @@ impl PhoneThemeSource {
     pub fn current(&self) -> (PhoneThemeId, ThemeMode) {
         self.state.get()
     }
+
+    pub fn install(&self, cx: &mut App) {
+        kg_ui_shared::theme::install(cx, Rc::new(self.clone()));
+        let (id, mode) = self.state.get();
+        Theme::install(cx, build_kit_theme(id, mode));
+    }
+
+    pub fn apply(&self, id: PhoneThemeId, mode: ThemeMode, cx: &mut App) {
+        self.state.set((id, mode));
+        Theme::install(cx, build_kit_theme(id, mode));
+        cx.refresh_windows();
+    }
+}
+
+fn build_kit_theme(id: PhoneThemeId, mode: ThemeMode) -> Theme {
+    let mut theme = kg_ui_shared::theme::colors::kit_theme(&id.palette(mode), mode);
+    theme.font_family = SharedString::from("Inter");
+    theme.mono_font_family = SharedString::from("JetBrains Mono");
+    theme.font_size = px(15.0);
+    theme.mono_font_size = px(13.0);
+    theme
 }
 
 impl ThemeSource for PhoneThemeSource {
