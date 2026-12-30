@@ -1645,8 +1645,23 @@ def cmd_size_budget(root, out, err, base=None):
     return 0
 
 
-def cmd_crate_boundaries(root, out, err):
+def cmd_crate_boundaries(root, out, err, metadata=None):
     gpui = frozenset({"gpui-fast", "kg-kit"})
+    tokio_forbidden = frozenset(
+        {
+            "kg-domain",
+            "kg-kit",
+            "kg-phone",
+            "kg-process",
+            "kg-script",
+            "kg-store",
+            "kg-terminal",
+            "kg-test-macro",
+            "kg-ui",
+            "kg-ui-shared",
+            "kg-webview",
+        }
+    )
     expected = {
         "kg": {"kg-client", "kg-core", "kg-domain", "kg-plugins", "kg-process", "kg-protocol", "kg-ui", "kg-kit"},
         "kg-client": {"kg-domain", "kg-protocol"},
@@ -1689,26 +1704,29 @@ def cmd_crate_boundaries(root, out, err):
         "kg-test-macro": set(),
     }
     workspace = set(expected)
-    try:
-        p = subprocess.run(
-            ["cargo", "metadata", "--format-version", "1", "--locked"],
-            cwd=root,
-            capture_output=True,
-            text=True,
-        )
-    except FileNotFoundError as exc:
-        err.write(f"crate-boundaries: {exc}\n")
-        return 1
-    if p.returncode != 0:
-        if p.stderr:
-            err.write(p.stderr)
-        err.write("crate-boundaries: cargo metadata failed\n")
-        return 1
-    try:
-        meta = json.loads(p.stdout)
-    except json.JSONDecodeError as exc:
-        err.write(f"crate-boundaries: invalid cargo metadata: {exc}\n")
-        return 1
+    if metadata is None:
+        try:
+            p = subprocess.run(
+                ["cargo", "metadata", "--format-version", "1", "--locked"],
+                cwd=root,
+                capture_output=True,
+                text=True,
+            )
+        except FileNotFoundError as exc:
+            err.write(f"crate-boundaries: {exc}\n")
+            return 1
+        if p.returncode != 0:
+            if p.stderr:
+                err.write(p.stderr)
+            err.write("crate-boundaries: cargo metadata failed\n")
+            return 1
+        try:
+            meta = json.loads(p.stdout)
+        except json.JSONDecodeError as exc:
+            err.write(f"crate-boundaries: invalid cargo metadata: {exc}\n")
+            return 1
+    else:
+        meta = metadata
     packages = meta.get("packages", [])
     by_name = {}
     id_to_name = {}
@@ -1845,6 +1863,11 @@ def cmd_crate_boundaries(root, out, err):
             if dep_name == "rusqlite" and name not in {"kg-plugins", "kg-store"}:
                 errors.append(
                     f"only kg-store and kg-plugins may depend on {dep_name}; {name} does too"
+                )
+            if dep_name == "tokio" and name in tokio_forbidden:
+                errors.append(
+                    f"{name} must not depend on tokio (see docs/architecture.md); "
+                    "Runtime::Tokio lives in kg-core, kg-plugins, kg-client, kg-protocol and kg"
                 )
             if dep.get("kind") not in (None, "normal"):
                 continue
@@ -3672,6 +3695,119 @@ def cmd_selftest(root, out, err):
         check(
             "jscpd base ratchet rejects raised baseline",
             rc == 1 and "above the base of 1" in e.getvalue(),
+            o.getvalue() + e.getvalue(),
+        )
+
+    with tempfile.TemporaryDirectory(prefix="check-selftest-boundaries-") as tmp:
+        probe = Path(tmp)
+        (probe / "docs").mkdir()
+        (probe / "docs" / "architecture.md").write_text(
+            "```text\n"
+            "kg ──► kg-client, kg-core, kg-domain, kg-kit, kg-plugins, kg-process, kg-protocol, kg-ui\n"
+            "kg-client ──► kg-domain, kg-protocol\n"
+            "kg-ui ──► kg-client, kg-core, kg-domain, kg-kit, kg-plugins, kg-ui-shared, kg-webview\n"
+            "kg-phone ──► kg-client, kg-domain, kg-kit, kg-protocol, kg-ui-shared\n"
+            "kg-ui-shared ──► kg-domain, kg-kit\n"
+            "kg-plugins ──► kg-core, kg-domain, kg-process, kg-script\n"
+            "kg-script ──►\n"
+            "kg-protocol ──► kg-domain\n"
+            "kg-core ──► kg-domain, kg-process, kg-store, kg-terminal\n"
+            "kg-store ──► kg-domain\n"
+            "kg-domain ──►\n"
+            "kg-process ──►\n"
+            "kg-terminal ──► kg-domain, kg-process\n"
+            "kg-webview ──►\n"
+            "kg-kit ──►\n"
+            "kg-test-macro ──►\n"
+            "```\n",
+            encoding="utf-8",
+        )
+        for crate in (
+            "domain",
+            "store",
+            "core",
+            "protocol",
+            "client",
+            "phone",
+            "ui-shared",
+            "test-macro",
+        ):
+            lib_path = probe / "crates" / crate / "src" / "lib.rs"
+            lib_path.parent.mkdir(parents=True, exist_ok=True)
+            lib_path.write_text("#![forbid(unsafe_code)]\n", encoding="utf-8")
+
+        def make_meta(extra_deps=None):
+            graph = {
+                "kg": (["kg-client", "kg-core", "kg-domain", "kg-kit", "kg-plugins", "kg-process", "kg-protocol", "kg-ui"], ["kg-core", "kg-plugins", "kg-ui"]),
+                "kg-client": (["kg-domain", "kg-protocol"], []),
+                "kg-ui": (["kg-client", "kg-core", "kg-domain", "kg-kit", "kg-plugins", "kg-ui-shared", "kg-webview"], ["kg-core", "kg-plugins", "kg-store", "kg-kit", "kg-ui-shared"]),
+                "kg-phone": (["kg-client", "kg-domain", "kg-kit", "kg-protocol", "kg-ui-shared"], []),
+                "kg-ui-shared": (["kg-domain", "kg-kit"], []),
+                "kg-plugins": (["kg-core", "kg-domain", "kg-process", "kg-script"], ["kg-core", "kg-store"]),
+                "kg-script": ([], []),
+                "kg-protocol": (["kg-domain"], []),
+                "kg-core": (["kg-domain", "kg-process", "kg-store", "kg-terminal"], ["kg-core", "kg-store", "kg-terminal", "kg-test-macro"]),
+                "kg-store": (["kg-domain"], []),
+                "kg-domain": ([], []),
+                "kg-process": ([], []),
+                "kg-terminal": (["kg-domain", "kg-process"], []),
+                "kg-webview": ([], []),
+                "kg-kit": ([], []),
+                "kg-test-macro": ([], []),
+            }
+            extra_deps = extra_deps or {}
+            packages = []
+            for name, (norm, dev) in graph.items():
+                deps = [{"name": d, "kind": None} for d in norm]
+                deps.extend({"name": d, "kind": "dev"} for d in dev)
+                deps.extend(extra_deps.get(name, []))
+                packages.append(
+                    {
+                        "id": name,
+                        "name": name,
+                        "dependencies": deps,
+                        "features": (
+                            {
+                                "default": ["desktop"],
+                                "desktop": ["dep:kg-plugins", "dep:kg-webview", "kg-ui-shared/desktop"],
+                            }
+                            if name == "kg-ui"
+                            else {}
+                        ),
+                    }
+                )
+                if name == "kg-ui":
+                    for dep in packages[-1]["dependencies"]:
+                        if dep["kind"] is None and dep["name"] in ("kg-plugins", "kg-webview"):
+                            dep["optional"] = True
+            return {"packages": packages, "resolve": {"nodes": []}}
+
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_crate_boundaries(probe, o, e, metadata=make_meta())
+        check("crate-boundaries clean fixture", rc == 0, o.getvalue() + e.getvalue())
+
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_crate_boundaries(
+            probe, o, e, metadata=make_meta({"kg-domain": [{"name": "tokio", "kind": None}]})
+        )
+        check(
+            "crate-boundaries rejects normal tokio dep on kg-domain",
+            rc == 1
+            and "kg-domain must not depend on tokio" in e.getvalue()
+            and "docs/architecture.md" in e.getvalue(),
+            o.getvalue() + e.getvalue(),
+        )
+
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_crate_boundaries(
+            probe, o, e, metadata=make_meta({"kg-store": [{"name": "tokio", "kind": "dev"}]})
+        )
+        check(
+            "crate-boundaries rejects dev tokio dep on kg-store",
+            rc == 1 and "kg-store must not depend on tokio" in e.getvalue(),
             o.getvalue() + e.getvalue(),
         )
 
