@@ -1,0 +1,19 @@
+[package]
+name = "kg-phone"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kg-client.workspace = true
+kg-domain.workspace = true
+kg-kit.workspace = true
+kg-protocol.workspace = true
+kg-ui-shared.workspace = true
+gpui-fast.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true
