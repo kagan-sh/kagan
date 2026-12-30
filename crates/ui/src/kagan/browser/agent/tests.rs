@@ -569,36 +569,37 @@ fn wait_ends_when_the_page_is_closed_or_taken_back_mid_wait(cx: &mut TestAppCont
     assert_eq!(answer.unwrap(), Err(OpError::NotFound(ENDED.into())));
 }
 
+fn snapshot_reply(url: &str, controls: &[(&str, &str, Option<&str>)], text: &str) -> String {
+    let controls: Vec<serde_json::Value> = controls
+        .iter()
+        .enumerate()
+        .map(|(index, (role, name, value))| {
+            serde_json::json!({
+                "ref": index + 1,
+                "role": role,
+                "name": name,
+                "value": value,
+                "focused": false,
+                "disabled": false,
+                "checked": null,
+            })
+        })
+        .collect();
+    serde_json::json!({
+        "ok": true,
+        "url": url,
+        "title": "",
+        "controls": controls,
+        "text": text,
+        "truncated": false,
+    })
+    .to_string()
+}
+
 #[gpui::test]
 fn snapshot_diff_uses_the_previous_tab_snapshot_and_resets_on_url_change(cx: &mut TestAppContext) {
     let (kagan, _window, owner) = harness(cx);
     fake_page_session(cx, &kagan, &owner);
-    let reply = |url: &str, controls: &[(&str, &str, Option<&str>)], text: &str| {
-        let controls: Vec<serde_json::Value> = controls
-            .iter()
-            .enumerate()
-            .map(|(index, (role, name, value))| {
-                serde_json::json!({
-                    "ref": index + 1,
-                    "role": role,
-                    "name": name,
-                    "value": value,
-                    "focused": false,
-                    "disabled": false,
-                    "checked": null,
-                })
-            })
-            .collect();
-        serde_json::json!({
-            "ok": true,
-            "url": url,
-            "title": "",
-            "controls": controls,
-            "text": text,
-            "truncated": false,
-        })
-        .to_string()
-    };
     let controls: Vec<(&str, &str, Option<&str>)> = (1..=12)
         .map(|index| {
             (
@@ -613,9 +614,13 @@ fn snapshot_diff_uses_the_previous_tab_snapshot_and_resets_on_url_change(cx: &mu
     let replies = Rc::new(RefCell::new(Vec::new()));
     {
         let mut queue = replies.borrow_mut();
-        queue.push(reply("https://example.test/", &controls, "same"));
-        queue.push(reply("https://example.test/", &changed, "same"));
-        queue.push(reply("https://example.test/next", &controls, "same"));
+        queue.push(snapshot_reply("https://example.test/", &controls, "same"));
+        queue.push(snapshot_reply("https://example.test/", &changed, "same"));
+        queue.push(snapshot_reply(
+            "https://example.test/next",
+            &controls,
+            "same",
+        ));
     }
     let queue = replies.clone();
     fake_page_eval(&owner, move |script, _| {
@@ -633,7 +638,7 @@ fn snapshot_diff_uses_the_previous_tab_snapshot_and_resets_on_url_change(cx: &mu
     assert_eq!(
         dispatch(cx, snap(false)),
         Ok(OpResult::BrowserSnapshot(
-            crate::kagan::browser::snapshot::parse_snapshot(&reply(
+            crate::kagan::browser::snapshot::parse_snapshot(&snapshot_reply(
                 "https://example.test/",
                 &controls,
                 "same"
@@ -660,28 +665,12 @@ fn snapshot_diff_uses_the_previous_tab_snapshot_and_resets_on_url_change(cx: &mu
 }
 
 fn repeated_controls_reply(url: &str, text: &str) -> String {
-    let controls: Vec<serde_json::Value> = (1..=12)
-        .map(|index| {
-            serde_json::json!({
-                "ref": index,
-                "role": "button",
-                "name": format!("Item {index}"),
-                "value": null,
-                "focused": false,
-                "disabled": false,
-                "checked": null,
-            })
-        })
+    let names: Vec<String> = (1..=12).map(|index| format!("Item {index}")).collect();
+    let controls: Vec<(&str, &str, Option<&str>)> = names
+        .iter()
+        .map(|name| ("button", name.as_str(), None))
         .collect();
-    serde_json::json!({
-        "ok": true,
-        "url": url,
-        "title": "",
-        "controls": controls,
-        "text": text,
-        "truncated": false,
-    })
-    .to_string()
+    snapshot_reply(url, &controls, text)
 }
 
 #[gpui::test]
