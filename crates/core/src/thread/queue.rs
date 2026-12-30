@@ -202,7 +202,7 @@ pub(crate) fn enqueue_if_busy(
         ));
     }
     handle.update(|workspace, _| {
-        if !super::send::busy(workspace, id) {
+        if !workspace.thread_busy(id) {
             return Ok(Enqueue::Idle);
         }
         if !queue_if_busy {

@@ -365,6 +365,22 @@ fn thread_events_need_the_threads_area() {
 }
 
 #[test]
+fn adding_event_subscriptions_does_not_need_approval_again() {
+    let plugin = plugin_dir();
+    let mut value = sample_manifest();
+    value["powers"]["areas"] = json!(["threads"]);
+    value["events"] = json!(["thread.idle"]);
+    write_plugin(plugin.path(), &value);
+    let base = Grant::of(&read_manifest(plugin.path()).unwrap());
+    value["events"] = json!(["thread.idle", "thread.usage", "panel.closed"]);
+    write_plugin(plugin.path(), &value);
+    let grown = Grant::of(&read_manifest(plugin.path()).unwrap());
+    assert_eq!(grown, base);
+    assert!(grown.within(&base));
+    assert!(base.within(&grown));
+}
+
+#[test]
 fn local_fetch_hosts_are_checked() {
     let dir = plugin_dir();
     let rejected = |host: &str, expected: &str| {

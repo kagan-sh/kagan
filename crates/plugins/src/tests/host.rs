@@ -25,6 +25,23 @@ fn threads_forward() -> String {
     forward_script("import * as threads from \"kagan/threads\";", "threads")
 }
 
+fn sent_message(cx: &mut TestAppContext, id: &str) -> Value {
+    let events = forward(
+        cx,
+        "threads",
+        "events",
+        &json!([id, {"order": "desc", "limit": 8}]),
+    )
+    .unwrap();
+    events
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|event| event["type"] == "message")
+        .expect("the sent message")
+        .clone()
+}
+
 fn watch_echo(cx: &mut TestAppContext) -> kg_core::RuntimeTask<Result<OpResult, OpError>> {
     cx.update(|cx| {
         Workspace::dispatch(
@@ -1032,19 +1049,7 @@ fn threads_send_if_idle_sends_to_an_idle_terminal_and_refuses_elsewhere() {
         )
         .unwrap();
         assert_eq!(result, json!({ "sent": true, "queued": false }));
-        let events = forward(
-            cx,
-            "threads",
-            "events",
-            &json!([started.0, {"order": "desc", "limit": 8}]),
-        )
-        .unwrap();
-        let message = events
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|event| event["type"] == "message")
-            .expect("the sent message");
+        let message = sent_message(cx, &started.0);
         assert_eq!(message["data"]["text"], "echo if-idle");
         let missing = forward(
             cx,
@@ -1075,19 +1080,7 @@ fn threads_send_stamps_its_plugin_id_and_ignores_forged_arguments() {
             ]),
         )
         .unwrap();
-        let events = forward(
-            cx,
-            "threads",
-            "events",
-            &json!([started.0, {"order": "desc", "limit": 8}]),
-        )
-        .unwrap();
-        let message = events
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|event| event["type"] == "message")
-            .expect("the sent message");
+        let message = sent_message(cx, &started.0);
         assert_eq!(
             message["data"]["origin"],
             json!({"kind": "plugin", "pluginId": ID, "userGesture": false})

@@ -100,16 +100,6 @@ fn check_text(text: &str) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn busy(workspace: &crate::Workspace, id: &ThreadId) -> bool {
-    workspace
-        .thread(id)
-        .is_some_and(|thread| thread.busy() || thread.turn.open())
-        || workspace
-            .runs
-            .get(id)
-            .is_some_and(|run| run.queue.draining())
-}
-
 pub(crate) async fn type_text(
     handle: &WorkspaceHandle,
     id: &ThreadId,

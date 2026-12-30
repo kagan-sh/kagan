@@ -204,7 +204,7 @@ async fn submit_in(
     idle_only: bool,
 ) -> Result<Option<String>> {
     let Some((typed, written)) = handle.update(|workspace, _cx| {
-        if idle_only && super::send::busy(workspace, id) {
+        if idle_only && workspace.thread_busy(id) {
             return Ok(None);
         }
         match workspace.shown(id) {
