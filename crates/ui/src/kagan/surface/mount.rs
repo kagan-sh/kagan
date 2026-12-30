@@ -252,7 +252,9 @@ pub(in crate::kagan) fn footer_region(
     cx: &mut Context<Kagan>,
 ) -> Option<AnyElement> {
     kagan.slots.footer.as_ref().map(|slot| {
-        div()
+        let plugin = slot.plugin.clone();
+        let id = slot.contribution.clone();
+        v_flex()
             .id("surface-footer")
             .w(px(crate::design::geometry::pages::FOOTER_POPOVER_WIDTH))
             .h(px(crate::design::geometry::pages::FOOTER_POPOVER_HEIGHT))
@@ -262,7 +264,50 @@ pub(in crate::kagan) fn footer_region(
             .border_color(cx.theme().border)
             .bg(cx.theme().popover)
             .shadow(crate::design::popover::elevation(cx))
-            .child(slot_body(slot, window, cx))
+            .child(
+                h_flex()
+                    .id("surface-footer-head")
+                    .flex_shrink_0()
+                    .h(px(crate::theme::fixed::BAR_HEIGHT))
+                    .px(px(space(SpaceStep::Sm, cx)))
+                    .items_center()
+                    .justify_between()
+                    .border_b_1()
+                    .border_color(cx.theme().border)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .type_caption(cx)
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(cx.theme().foreground)
+                            .text_ellipsis()
+                            .child(slot.title.clone()),
+                    )
+                    .child(crate::kagan::controls::reported(
+                        "surface-footer-close",
+                        Facts::button("Close"),
+                        crate::design::IconButton::new(
+                            "surface-footer-close-button",
+                            kg_kit::icons::IconName::Close,
+                            "Close",
+                        )
+                        .on_click(cx.listener(
+                            move |this, _, window, cx| {
+                                crate::kagan::surface::ops::run_surface(
+                                    this,
+                                    kg_domain::SurfaceOp::Close {
+                                        plugin: plugin.clone(),
+                                        id: id.clone(),
+                                    },
+                                    window,
+                                    cx,
+                                );
+                            },
+                        )),
+                    )),
+            )
+            .child(div().flex_1().min_h_0().child(slot_body(slot, window, cx)))
             .into_any_element()
     })
 }

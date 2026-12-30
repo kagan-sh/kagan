@@ -160,6 +160,7 @@ fn closing_a_footer_surface_keeps_its_web_page_warm(cx: &mut TestAppContext) {
     let plugin = PluginId("dev.test.usage".into());
     let slot_id = format!("panel-{}-usage", plugin.0);
     open_surface(cx, &plugin, "usage");
+    wait_until(cx, |cx| shows(cx, window, "surface-footer-close"));
     cx.update(|cx| {
         crate::kagan::web_panel::testing_page(
             &plugin,
@@ -170,22 +171,17 @@ fn closing_a_footer_surface_keeps_its_web_page_warm(cx: &mut TestAppContext) {
             cx,
         );
     });
-    assert!(cx.update(|cx| crate::kagan::web_panel::has_page(&plugin, "usage", cx)));
+    assert!(cx.update(|cx| crate::kagan::web_panel::page_held(&slot_id, cx)));
 
-    run_op(
-        cx,
-        Op::Surface(kg_domain::SurfaceOp::Close {
-            plugin: plugin.clone(),
-            id: "usage".into(),
-        }),
-    );
+    click_through_driver(cx, window, "surface-footer-close", None).unwrap();
+    wait_until(cx, |cx| !shows(cx, window, "surface-footer-close"));
     cx.update(|cx| {
         kagan.update(cx, |kagan, cx| {
             crate::kagan::web_panel::sync(kagan, cx);
         });
     });
     assert!(
-        cx.update(|cx| crate::kagan::web_panel::has_page(&plugin, "usage", cx)),
+        cx.update(|cx| crate::kagan::web_panel::page_held(&slot_id, cx)),
         "closing a footer popover should hide rather than evict its web page"
     );
 }
