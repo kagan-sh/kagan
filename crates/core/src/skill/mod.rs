@@ -435,6 +435,8 @@ pub fn parse_skill(
     struct Header {
         name: String,
         description: String,
+        #[serde(default, rename = "disable-model-invocation")]
+        disable_model_invocation: bool,
         #[serde(default, rename = "argument-hint")]
         argument_hint: Option<String>,
     }
@@ -474,6 +476,7 @@ pub fn parse_skill(
         Skill {
             name: header.name,
             description: header.description,
+            disable_model_invocation: header.disable_model_invocation,
             hint,
             source,
             path,

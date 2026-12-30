@@ -36,6 +36,7 @@ impl Catalog {
         lines.extend(
             self.skills
                 .values()
+                .filter(|loaded| !loaded.skill.disable_model_invocation)
                 .map(|loaded| format!("- {}: {}", loaded.skill.name, loaded.skill.description)),
         );
         lines.extend(
