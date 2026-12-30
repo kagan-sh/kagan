@@ -558,6 +558,7 @@ fn a_kg_ui_snapshot_lists_a_web_panels_controls_with_refs(cx: &mut TestAppContex
         Op::Surface(SurfaceOp::Snapshot {
             plugin: PluginId(WEB_PANEL.into()),
             id: "board".into(),
+            diff: false,
         }),
     )
     .unwrap() else {
@@ -657,6 +658,48 @@ fn a_kg_ui_page_drag_is_refused_while_a_native_drag_is_held(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+fn a_surface_snapshot_diff_uses_the_previous_panel_snapshot(cx: &mut TestAppContext) {
+    use crate::kagan::web_panel::FakeControl;
+
+    let controls: Vec<FakeControl> = (1..=12)
+        .map(|index| FakeControl::new("button", &format!("Item {index} padding padding")))
+        .collect();
+    let (page, _window, _data) = open_board(cx, controls);
+    let plugin = PluginId(WEB_PANEL.into());
+    let mut snapshot = |diff| {
+        let plugin = plugin.clone();
+        run(
+            cx,
+            Op::Surface(SurfaceOp::Snapshot {
+                plugin,
+                id: "board".into(),
+                diff,
+            }),
+        )
+    };
+    let Ok(OpResult::SurfaceSnapshot(full)) = snapshot(false) else {
+        panic!("a full snapshot");
+    };
+    assert_eq!(full.controls.len(), 12);
+    let mut changed: Vec<FakeControl> = (1..=12)
+        .map(|index| FakeControl::new("button", &format!("Item {index} padding padding")))
+        .collect();
+    changed[1] = FakeControl::new("button", "Item 2 padding padding").value("changed");
+    page.controls(changed);
+    let Ok(OpResult::SurfaceSnapshot(diff)) = snapshot(true) else {
+        panic!("a diff snapshot");
+    };
+    assert_eq!(diff.controls.len(), 1);
+    assert_eq!(diff.controls[0].ref_id, 2);
+    assert_eq!(diff.controls[0].value.as_deref(), Some("changed"));
+    assert!(
+        diff.text.contains("... 11 unchanged controls"),
+        "{}",
+        diff.text
+    );
+}
+
+#[gpui::test]
 fn a_normal_window_refuses_page_actions_but_reads_the_snapshot(cx: &mut TestAppContext) {
     use crate::kagan::web_panel::FakeControl;
 
@@ -681,6 +724,7 @@ fn a_normal_window_refuses_page_actions_but_reads_the_snapshot(cx: &mut TestAppC
         Op::Surface(SurfaceOp::Snapshot {
             plugin: plugin.clone(),
             id: "board".into(),
+            diff: false,
         }),
     );
     assert!(
@@ -797,6 +841,7 @@ fn a_surface_cannot_reach_another_plugins_panel(cx: &mut TestAppContext) {
         Op::Surface(SurfaceOp::Snapshot {
             plugin: other.clone(),
             id: "board".into(),
+            diff: false,
         }),
     );
     assert!(

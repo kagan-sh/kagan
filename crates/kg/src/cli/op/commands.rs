@@ -615,7 +615,12 @@ clap_enum! {
         /// Close a left tool, a center page, or a right tab
         Close { plugin: PluginId, id: String };
         /// Controls and text on a web panel's page, each control with a ref for the next command
-        Snapshot { plugin: PluginId, id: String };
+        Snapshot {
+            #[arg(long)]
+            diff: bool,
+            plugin: PluginId,
+            id: String,
+        };
         /// Click the control with this ref
         Click {
             plugin: PluginId,

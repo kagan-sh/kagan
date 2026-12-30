@@ -221,7 +221,8 @@ fn one_page_action_serves_the_browser_and_a_surface() {
     assert!(
         SurfaceOp::Snapshot {
             plugin: plugin.clone(),
-            id: id.clone()
+            id: id.clone(),
+            diff: false,
         }
         .act()
         .is_some_and(|act| act.action.is_none())

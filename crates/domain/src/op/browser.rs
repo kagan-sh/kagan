@@ -31,6 +31,8 @@ pub enum BrowserOp {
         thread_id: ThreadId,
     },
     Snapshot {
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        diff: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tab: Option<u32>,
         thread_id: ThreadId,
@@ -307,6 +309,9 @@ pub struct BrowserControl {
     pub ref_id: u32,
     pub role: String,
     pub name: String,
+    /// Landmark or heading context when the name repeats on the page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<String>,
     /// Never a password's value.
     pub value: Option<String>,
     pub focused: bool,

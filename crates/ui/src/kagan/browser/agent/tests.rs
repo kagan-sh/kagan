@@ -323,6 +323,7 @@ fn another_threads_open_and_snapshot_do_not_conflict_with_a_drive(cx: &mut TestA
             dispatch(
                 cx,
                 BrowserOp::Snapshot {
+                    diff: false,
                     tab: None,
                     thread_id: id.clone()
                 }
@@ -566,6 +567,96 @@ fn wait_ends_when_the_page_is_closed_or_taken_back_mid_wait(cx: &mut TestAppCont
         answer.is_some()
     });
     assert_eq!(answer.unwrap(), Err(OpError::NotFound(ENDED.into())));
+}
+
+#[gpui::test]
+fn snapshot_diff_uses_the_previous_tab_snapshot_and_resets_on_url_change(cx: &mut TestAppContext) {
+    let (kagan, _window, owner) = harness(cx);
+    fake_page_session(cx, &kagan, &owner);
+    let reply = |url: &str, controls: &[(&str, &str, Option<&str>)], text: &str| {
+        let controls: Vec<serde_json::Value> = controls
+            .iter()
+            .enumerate()
+            .map(|(index, (role, name, value))| {
+                serde_json::json!({
+                    "ref": index + 1,
+                    "role": role,
+                    "name": name,
+                    "value": value,
+                    "focused": false,
+                    "disabled": false,
+                    "checked": null,
+                })
+            })
+            .collect();
+        serde_json::json!({
+            "ok": true,
+            "url": url,
+            "title": "",
+            "controls": controls,
+            "text": text,
+            "truncated": false,
+        })
+        .to_string()
+    };
+    let controls: Vec<(&str, &str, Option<&str>)> = (1..=12)
+        .map(|index| {
+            (
+                "button",
+                Box::leak(format!("Item {index}").into_boxed_str()) as &str,
+                None,
+            )
+        })
+        .collect();
+    let mut changed = controls.clone();
+    changed[1].2 = Some("changed");
+    let replies = Rc::new(RefCell::new(Vec::new()));
+    {
+        let mut queue = replies.borrow_mut();
+        queue.push(reply("https://example.test/", &controls, "same"));
+        queue.push(reply("https://example.test/", &changed, "same"));
+        queue.push(reply("https://example.test/next", &controls, "same"));
+    }
+    let queue = replies.clone();
+    fake_page_eval(&owner, move |script, _| {
+        if script.contains("refs.push(element)") {
+            Ok(queue.borrow_mut().remove(0))
+        } else {
+            Ok(READY.into())
+        }
+    });
+    let snap = |diff| BrowserOp::Snapshot {
+        diff,
+        tab: None,
+        thread_id: owner.clone(),
+    };
+    assert_eq!(
+        dispatch(cx, snap(false)),
+        Ok(OpResult::BrowserSnapshot(
+            crate::kagan::browser::snapshot::parse_snapshot(&reply(
+                "https://example.test/",
+                &controls,
+                "same"
+            ))
+            .expect("full snapshot")
+        ))
+    );
+    let Ok(OpResult::BrowserSnapshot(diff)) = dispatch(cx, snap(true)) else {
+        panic!("a diff snapshot");
+    };
+    assert_eq!(diff.controls.len(), 1);
+    assert_eq!(diff.controls[0].ref_id, 2);
+    assert_eq!(diff.controls[0].value.as_deref(), Some("changed"));
+    assert!(
+        diff.text.contains("... 11 unchanged controls"),
+        "{}",
+        diff.text
+    );
+    let Ok(OpResult::BrowserSnapshot(full)) = dispatch(cx, snap(true)) else {
+        panic!("a full snapshot on URL change");
+    };
+    assert_eq!(full.controls.len(), 12);
+    assert_eq!(full.text, "same");
 }
 
 #[gpui::test]

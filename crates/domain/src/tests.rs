@@ -1158,6 +1158,40 @@ fn an_update_status_survives_the_socket() {
 }
 
 #[test]
+fn snapshot_diff_flags_keep_the_old_wire_shape_when_unset() {
+    for old in [
+        json!({"browser":{"snapshot":{"threadId":"thr_1"}}}),
+        json!({"surface":{"snapshot":{"plugin":"dev.test","id":"board"}}}),
+    ] {
+        let op: Op = serde_json::from_value(old.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&op).unwrap(), old, "{op:?}");
+    }
+    let browser: Op =
+        serde_json::from_value(json!({"browser":{"snapshot":{"diff":true,"threadId":"thr_1"}}}))
+            .unwrap();
+    assert_eq!(
+        browser,
+        Op::Browser(crate::BrowserOp::Snapshot {
+            diff: true,
+            tab: None,
+            thread_id: ThreadId("thr_1".into()),
+        })
+    );
+    let surface: Op = serde_json::from_value(
+        json!({"surface":{"snapshot":{"diff":true,"plugin":"dev.test","id":"board"}}}),
+    )
+    .unwrap();
+    assert_eq!(
+        surface,
+        Op::Surface(crate::SurfaceOp::Snapshot {
+            diff: true,
+            plugin: PluginId("dev.test".into()),
+            id: "board".into(),
+        })
+    );
+}
+
+#[test]
 fn terminal_ops_keep_their_exact_json() {
     let wires = [
         r#"{"input":{"id":"thr_1","text":"ls"}}"#,

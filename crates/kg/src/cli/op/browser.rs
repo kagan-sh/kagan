@@ -21,6 +21,9 @@ pub enum BrowserOp {
     },
     /// Controls and text on the page, each control with a ref for the next command
     Snapshot {
+        /// Show only controls changed since the previous snapshot of this page
+        #[arg(long)]
+        diff: bool,
         #[arg(long, value_name = "ID")]
         tab: Option<u32>,
         #[arg(env = "KG_THREAD_ID")]
@@ -215,7 +218,7 @@ forward_enum! {
     BrowserOp => kg_domain::BrowserOp {
         Open { url, tab, thread_id };
         Status { tab, thread_id };
-        Snapshot { tab, thread_id };
+        Snapshot { diff, tab, thread_id };
         Goto { url, tab, thread_id };
         Back { tab, thread_id };
         Forward { tab, thread_id };

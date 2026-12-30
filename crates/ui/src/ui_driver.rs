@@ -382,7 +382,7 @@ fn merge_pages(
                 disabled: Some(control.disabled),
                 selected: control.checked,
                 visible,
-                hint: None,
+                hint: control.context,
             });
         }
     }

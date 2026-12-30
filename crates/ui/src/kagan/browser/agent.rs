@@ -8,7 +8,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use gpui::{AnyWindowHandle, AppContext as _, AsyncApp, Context, Entity, Window};
 use kg_domain::{BrowserOp, BrowserView, OpError, OpResult, ThreadId};
 
-use super::snapshot::{INFO, SNAPSHOT, parse_info, parse_snapshot};
+use super::snapshot::{INFO, SNAPSHOT, incremental, parse_info, parse_snapshot};
 use crate::kagan::browser::state::{Agent, ThreadBrowser};
 
 mod drive;
@@ -29,9 +29,11 @@ pub(crate) async fn run(op: BrowserOp, cx: &mut AsyncApp) -> Result<OpResult, Op
             thread_id,
         } => open(&kagan, handle, &thread_id, tab, &url, cx).await,
         BrowserOp::Status { tab, thread_id } => status(&kagan, handle, &thread_id, tab, cx).await,
-        BrowserOp::Snapshot { tab, thread_id } => {
-            snapshot(&kagan, handle, &thread_id, tab, cx).await
-        }
+        BrowserOp::Snapshot {
+            diff,
+            tab,
+            thread_id,
+        } => snapshot(&kagan, handle, &thread_id, tab, diff, cx).await,
         BrowserOp::Goto {
             url,
             tab,
@@ -114,21 +116,56 @@ async fn info_view(
     })?
 }
 
+async fn evaluate_snapshot(
+    thread_id: &ThreadId,
+    page: &Entity<WebPage>,
+    handle: AnyWindowHandle,
+    cx: &mut AsyncApp,
+) -> Result<String, OpError> {
+    #[cfg(test)]
+    if let Some(reply) = tests::run_fake_page_eval(thread_id, SNAPSHOT, WAIT) {
+        return reply;
+    }
+    #[cfg(not(test))]
+    let _ = thread_id;
+    crate::kagan::browser::evaluate::evaluate(page, SNAPSHOT, handle, WAIT, cx).await
+}
+
 async fn snapshot(
     kagan: &Entity<Kagan>,
     handle: AnyWindowHandle,
     thread_id: &ThreadId,
     tab: Option<u32>,
+    diff: bool,
     cx: &mut AsyncApp,
 ) -> Result<OpResult, OpError> {
     let page = require_page(kagan, handle, thread_id, tab, cx)?;
-    let text = crate::kagan::browser::evaluate::evaluate(&page, SNAPSHOT, handle, WAIT, cx).await?;
+    let text = evaluate_snapshot(thread_id, &page, handle, cx).await?;
     let snapshot = parse_snapshot(&text)?;
-    on_window(kagan, handle, cx, |kagan, _, cx| {
+    let answer = on_window(kagan, handle, cx, |kagan, _, cx| {
+        let answer = {
+            let session = kagan
+                .browser
+                .sessions
+                .get_mut(thread_id)
+                .ok_or_else(|| OpError::NotFound(ENDED.into()))?;
+            let tab_id = session
+                .tabs
+                .tab_id_for_page(&page)
+                .ok_or_else(|| OpError::NotFound(ENDED.into()))?;
+            let previous = session.snapshots.get(&tab_id);
+            let answer = if diff {
+                incremental(previous, &snapshot)
+            } else {
+                snapshot.clone()
+            };
+            session.snapshots.insert(tab_id, snapshot.clone());
+            answer
+        };
         kagan.touch(thread_id, &page, cx)?;
-        Ok::<(), OpError>(())
+        Ok::<_, OpError>(answer)
     })??;
-    Ok(OpResult::BrowserSnapshot(snapshot))
+    Ok(OpResult::BrowserSnapshot(answer))
 }
 
 async fn goto(

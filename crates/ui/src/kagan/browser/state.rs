@@ -1,7 +1,7 @@
 use crate::kagan::browser::tab::BrowserTabs;
 use gpui::{Entity, FocusHandle, Subscription};
 use gpui::{Pixels, Point};
-use kg_domain::ThreadId;
+use kg_domain::{BrowserSnapshot, ThreadId};
 use kg_kit::component::{input::InputState, menu::PopupMenu};
 use std::{collections::HashMap, time::Instant};
 
@@ -15,6 +15,7 @@ pub(in crate::kagan) struct Agent {
 pub(in crate::kagan) struct ThreadBrowser {
     pub(in crate::kagan) tabs: BrowserTabs,
     pub(in crate::kagan) agent: Option<Agent>,
+    pub(in crate::kagan) snapshots: HashMap<u32, BrowserSnapshot>,
     pub(in crate::kagan) follow: u64,
 }
 

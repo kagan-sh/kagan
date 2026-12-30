@@ -22,6 +22,7 @@ pub(crate) const CALLS: [(&str, Build); 14] = [
     }),
     ("snapshot", |a| {
         Ok(BrowserOp::Snapshot {
+            diff: false,
             thread_id: thread_id(a)?,
             tab: None,
         })
