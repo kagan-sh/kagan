@@ -22,3 +22,5 @@ mod pipe_eof;
 mod plugin_feedback;
 #[path = "integration/release_profile.rs"]
 mod release_profile;
+#[path = "integration/scripts.rs"]
+mod scripts;
