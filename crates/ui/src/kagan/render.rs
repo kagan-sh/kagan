@@ -418,7 +418,6 @@ impl Kagan {
             .relative()
             .size_full()
             .min_w_0()
-            .overflow_hidden()
             .when_some(self.note.clone(), |main, note| {
                 main.child(
                     h_flex()
