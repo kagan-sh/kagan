@@ -1877,9 +1877,8 @@ fn os_thread_count() -> usize {
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-#[derive(Clone)]
 struct SessionGate {
-    ready: Arc<tokio::sync::Barrier>,
+    ready: tokio::sync::oneshot::Sender<()>,
     release: tokio::sync::watch::Receiver<bool>,
 }
 
@@ -1895,9 +1894,9 @@ fn twenty_concurrent_socket_sessions_add_at_most_one_os_thread() {
             .await
             .expect("warmup session");
     }));
-    let pool = Arc::new(std::sync::Barrier::new(20));
+    let pool = Arc::new(std::sync::Barrier::new(8));
     let mut workers = Vec::new();
-    for _ in 0..20 {
+    for _ in 0..8 {
         let pool = Arc::clone(&pool);
         workers.push(runtime.spawn_blocking(move || {
             pool.wait();
@@ -1912,23 +1911,23 @@ fn twenty_concurrent_socket_sessions_add_at_most_one_os_thread() {
     let before = os_thread_count();
     let clients = token.clone();
     futures::executor::block_on(runtime.spawn(async move {
-        let ready = Arc::new(tokio::sync::Barrier::new(21));
         let (release, released) = tokio::sync::watch::channel(false);
-        let gate = SessionGate {
-            ready: Arc::clone(&ready),
-            release: released,
-        };
         let mut tasks = Vec::new();
         for _ in 0..20 {
             let token = clients.clone();
-            let gate = gate.clone();
+            let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
+            let gate = SessionGate {
+                ready: ready_tx,
+                release: released.clone(),
+            };
             tasks.push(tokio::spawn(async move {
-                connect_noise_session(addr, &token, Some(&gate)).await
+                connect_noise_session(addr, &token, Some(gate)).await
             }));
+            tokio::time::timeout(std::time::Duration::from_secs(10), ready_rx)
+                .await
+                .expect("session became ready")
+                .expect("session signalled ready");
         }
-        tokio::time::timeout(std::time::Duration::from_secs(10), ready.wait())
-            .await
-            .expect("all 20 sessions became ready");
         let after = os_thread_count();
         let threads_ok = after <= before.saturating_add(1);
         let _ = release.send(true);
@@ -1946,7 +1945,7 @@ fn twenty_concurrent_socket_sessions_add_at_most_one_os_thread() {
 async fn connect_noise_session(
     addr: std::net::SocketAddr,
     token: &str,
-    gate: Option<&SessionGate>,
+    gate: Option<SessionGate>,
 ) -> std::io::Result<()> {
     let mut stream = tokio::net::TcpStream::connect(addr).await?;
     stream.set_nodelay(true)?;
@@ -1981,8 +1980,8 @@ async fn connect_noise_session(
     let _hello: ServerHello = kg_protocol::decode_line(&line)
         .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error.to_string()))?;
     if let Some(gate) = gate {
-        gate.ready.wait().await;
-        let mut release = gate.release.clone();
+        let _ = gate.ready.send(());
+        let mut release = gate.release;
         while !*release.borrow() {
             if release.changed().await.is_err() {
                 break;
