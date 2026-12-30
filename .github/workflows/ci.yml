@@ -248,14 +248,16 @@ jobs:
         run: python3 -I scripts/check.py crate-boundaries
       - name: Clippy config sync
         run: python3 -I scripts/check.py clippy-sync
-      - id: actionlint
-        name: Actionlint version
-        run: echo "version=$(tr -d '[:space:]' < scripts/actionlint-version)" >> "$GITHUB_OUTPUT"
-      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
-        with:
-          tool: actionlint@${{ steps.actionlint.outputs.version }}
       - name: Workflow lint
-        run: actionlint .github/workflows/*.yml
+        run: |
+          set -euo pipefail
+          v=$(tr -d '[:space:]' < scripts/actionlint-version)
+          tmp=$(mktemp -d)
+          trap 'rm -rf -- "${tmp:?}"' EXIT
+          curl -fsSL "https://github.com/rhysd/actionlint/releases/download/v${v}/actionlint_${v}_linux_amd64.tar.gz" -o "$tmp/actionlint.tar.gz"
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $tmp/actionlint.tar.gz" | sha256sum -c -
+          tar -xzf "$tmp/actionlint.tar.gz" -C "$tmp" actionlint
+          "$tmp/actionlint" .github/workflows/*.yml
       - name: Module cycles
         env:
           BASE_REF: ${{ github.base_ref }}
