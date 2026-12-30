@@ -57,13 +57,13 @@ fi
 if [ "$1" = metadata ]; then
   cat <<'JSON'
 {"packages":[
-{"id":"kg","name":"kg","dependencies":[{"name":"kg-client","kind":null},{"name":"kg-core","kind":null},{"name":"kg-domain","kind":null},{"name":"kg-plugins","kind":null},{"name":"kg-process","kind":null},{"name":"kg-protocol","kind":null},{"name":"kg-ui","kind":null},{"name":"kg-kit","kind":null},{"name":"kg-client","kind":"dev"},{"name":"kg-core","kind":"dev"},{"name":"kg-plugins","kind":"dev"},{"name":"kg-ui","kind":"dev"}]},
+{"id":"kg","name":"kg","dependencies":[{"name":"kg-client","kind":null},{"name":"kg-core","kind":null},{"name":"kg-domain","kind":null},{"name":"kg-plugins","kind":null},{"name":"kg-process","kind":null},{"name":"kg-protocol","kind":null},{"name":"kg-ui","kind":null},{"name":"kg-kit","kind":null},{"name":"kg-core","kind":"dev"},{"name":"kg-plugins","kind":"dev"},{"name":"kg-ui","kind":"dev"}]},
 {"id":"kg-client","name":"kg-client","dependencies":[{"name":"kg-domain","kind":null},{"name":"kg-protocol","kind":null}]},
 {"id":"kg-ui","name":"kg-ui","features":{"default":["desktop"],"desktop":["dep:kg-plugins","dep:kg-webview","kg-ui-shared/desktop"]},"dependencies":[{"name":"kg-client","kind":null},{"name":"kg-core","kind":null},{"name":"kg-domain","kind":null},{"name":"kg-plugins","kind":null,"optional":true},{"name":"kg-webview","kind":null,"optional":true},{"name":"kg-ui-shared","kind":null},{"name":"kg-kit","kind":null},{"name":"kg-core","kind":"dev"},{"name":"kg-plugins","kind":"dev"},{"name":"kg-store","kind":"dev"},{"name":"kg-kit","kind":"dev"},{"name":"kg-ui-shared","kind":"dev"}]},
 {"id":"kg-ui-shared","name":"kg-ui-shared","dependencies":[{"name":"kg-domain","kind":null},{"name":"kg-kit","kind":null}]},
 {"id":"kg-plugins","name":"kg-plugins","dependencies":[{"name":"kg-core","kind":null},{"name":"kg-domain","kind":null},{"name":"kg-process","kind":null},{"name":"kg-script","kind":null},{"name":"kg-core","kind":"dev"},{"name":"kg-store","kind":"dev"}]},
 {"id":"kg-script","name":"kg-script","dependencies":[]},
-{"id":"kg-core","name":"kg-core","dependencies":[{"name":"kg-domain","kind":null},{"name":"kg-process","kind":null},{"name":"kg-store","kind":null},{"name":"kg-terminal","kind":null},{"name":"kg-store","kind":"dev"},{"name":"kg-terminal","kind":"dev"},{"name":"kg-test-macro","kind":"dev"}]},
+{"id":"kg-core","name":"kg-core","dependencies":[{"name":"kg-domain","kind":null},{"name":"kg-process","kind":null},{"name":"kg-store","kind":null},{"name":"kg-terminal","kind":null},{"name":"kg-core","kind":"dev"},{"name":"kg-store","kind":"dev"},{"name":"kg-terminal","kind":"dev"},{"name":"kg-test-macro","kind":"dev"}]},
 {"id":"kg-store","name":"kg-store","dependencies":[{"name":"kg-domain","kind":null}]},
 {"id":"kg-domain","name":"kg-domain","dependencies":[]},
 {"id":"kg-process","name":"kg-process","dependencies":[]},

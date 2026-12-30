@@ -1,8 +1,8 @@
 use super::{Fixture, op};
-use crate::PluginRequest;
-use crate::tests::test_support::TestAppContext;
-use crate::tests::test_support::kg_test;
+use kg_core::PluginRequest;
+use kg_core::test_support::TestAppContext;
 use kg_domain::{Op, OpError, OpResult, PluginCommand, PluginId, Skill, SkillOp};
+use kg_test_macro::kg_test;
 use std::path::Path;
 
 #[cfg(unix)]
@@ -64,7 +64,7 @@ async fn plugin_commands_become_a_generated_skill(cx: &mut TestAppContext) {
             .all(|skill| skill.name != "kg-plugin-commands")
     );
     fixture.workspace.update(cx, |workspace, _| {
-        workspace.plugins = Some(std::sync::Arc::new(|request: PluginRequest| {
+        workspace.set_plugin_host(std::sync::Arc::new(|request: PluginRequest| {
             let result = match request {
                 PluginRequest::Commands => OpResult::PluginCommands(vec![PluginCommand {
                     plugin: PluginId("dev.test.probe".into()),
@@ -328,7 +328,7 @@ async fn open_asks_the_window_for_the_skills_page(cx: &mut TestAppContext) {
     let _asks = {
         let asked = asked.clone();
         fixture.workspace.handle().subscribe(move |event| {
-            if matches!(event, crate::WorkspaceEvent::Skills) {
+            if matches!(event, kg_core::WorkspaceEvent::Skills) {
                 asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             }
         })

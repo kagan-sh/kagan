@@ -225,8 +225,9 @@ def items(lines):
             m = USE.match(buf)
             if m:
                 local = re.match(r"^\s*pub\((?:crate|super|in [^)]*)\)", text) is not None
+                public = re.match(r"^\s*pub\b", text) is not None
                 out.append({"kind": "use", "names": use_names(m.group(1)), "cfg": cfg, "start": j, "end": k,
-                            "local": local})
+                            "local": local, "pub": public})
                 for line in lines[i : k + 1]:
                     depth += line.count("{") - line.count("}")
                     if depth < 0 and unbalanced is None:
@@ -298,6 +299,8 @@ def used(name, text):
 
 def any_use(name, text):
     """A use of `name` anywhere in the crate; a method is called as `x.name(`, so a dot counts."""
+    if name[:1].isupper():
+        return re.search(r"(?<!\w)" + re.escape(name) + r"\b", text) is not None
     return re.search(r"(?<!\w)" + re.escape(name) + r"\s*(?:\(|::|!|<)", text) is not None
 
 
@@ -375,7 +378,7 @@ def check(path, label=None):
             if used(nm, body):
                 out.append(f"{label}:{it['start'] + 1}: ungated fn {it['names'][0]} uses {nm}, gated cfg(unix) ({kind}) at line {at}")
     for it in found:
-        if it["kind"] != "use" or it["cfg"]:
+        if it["kind"] != "use" or it["cfg"] or it.get("pub"):
             continue
         for nm in it["names"]:
             users = [f for f in index.get(nm, ()) if used(nm, f["text"])]
