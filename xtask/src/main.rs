@@ -1,0 +1,44 @@
+#![forbid(unsafe_code)]
+
+mod cli;
+mod git;
+mod receipt;
+mod runner;
+mod scope;
+mod verify;
+
+use std::env;
+use std::io::{self, Write};
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    let mut out = io::stdout().lock();
+    let mut err = io::stderr().lock();
+    let action = match cli::parse_args(env::args_os().skip(1)) {
+        Ok(action) => action,
+        Err(message) => {
+            let _ = writeln!(err, "xtask: {message}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match action {
+        cli::Action::Help => {
+            let _ = write!(out, "{}", cli::USAGE);
+            ExitCode::SUCCESS
+        }
+        cli::Action::CheckReceipt(config) => match verify::check_receipt(&config, &mut out) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(message) => {
+                let _ = writeln!(err, "verify: {message}");
+                ExitCode::FAILURE
+            }
+        },
+        cli::Action::Run(config) => match verify::execute(&config, &mut out, &mut err) {
+            Ok(status) => ExitCode::from(status.exit_code()),
+            Err(message) => {
+                let _ = writeln!(err, "verify: {message}");
+                ExitCode::FAILURE
+            }
+        },
+    }
+}

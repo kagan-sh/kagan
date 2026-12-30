@@ -1660,6 +1660,7 @@ def cmd_crate_boundaries(root, out, err, metadata=None):
             "kg-ui",
             "kg-ui-shared",
             "kg-webview",
+            "xtask",
         }
     )
     expected = {
@@ -1684,6 +1685,7 @@ def cmd_crate_boundaries(root, out, err, metadata=None):
         "kg-webview": set(),
         "kg-kit": set(),
         "kg-test-macro": set(),
+        "xtask": set(),
     }
     expected_dev = {
         "kg": {"kg-core", "kg-plugins", "kg-ui"},
@@ -1702,6 +1704,7 @@ def cmd_crate_boundaries(root, out, err, metadata=None):
         "kg-webview": set(),
         "kg-kit": set(),
         "kg-test-macro": set(),
+        "xtask": set(),
     }
     workspace = set(expected)
     if metadata is None:
@@ -3719,6 +3722,7 @@ def cmd_selftest(root, out, err):
             "kg-webview ──►\n"
             "kg-kit ──►\n"
             "kg-test-macro ──►\n"
+            "xtask ──►\n"
             "```\n",
             encoding="utf-8",
         )
@@ -3754,6 +3758,7 @@ def cmd_selftest(root, out, err):
                 "kg-webview": ([], []),
                 "kg-kit": ([], []),
                 "kg-test-macro": ([], []),
+                "xtask": ([], []),
             }
             extra_deps = extra_deps or {}
             packages = []
@@ -3808,6 +3813,17 @@ def cmd_selftest(root, out, err):
         check(
             "crate-boundaries rejects dev tokio dep on kg-store",
             rc == 1 and "kg-store must not depend on tokio" in e.getvalue(),
+            o.getvalue() + e.getvalue(),
+        )
+
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_crate_boundaries(
+            probe, o, e, metadata=make_meta({"xtask": [{"name": "tokio", "kind": None}]})
+        )
+        check(
+            "crate-boundaries rejects normal tokio dep on xtask",
+            rc == 1 and "xtask must not depend on tokio" in e.getvalue(),
             o.getvalue() + e.getvalue(),
         )
 

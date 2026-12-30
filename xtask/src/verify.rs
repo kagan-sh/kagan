@@ -1,0 +1,454 @@
+use crate::cli::{Mode, ReceiptCheckConfig, RunConfig};
+use crate::git;
+use crate::receipt::{self, Receipt, Status, WorktreeState};
+use crate::runner;
+use crate::scope::{self, HookPlatform, Scope, ScriptTest, WorkspaceGraph};
+use std::collections::BTreeSet;
+use std::env;
+use std::fmt::Write as _;
+use std::io::Write;
+use std::path::Path;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Summary {
+    pub mode: Mode,
+    pub status: Status,
+    pub not_run: Vec<String>,
+}
+
+pub(crate) fn compute_status(any_failed: bool, has_uncovered_non_doc: bool) -> Status {
+    if any_failed {
+        Status::Failed
+    } else if has_uncovered_non_doc {
+        Status::Incomplete
+    } else {
+        Status::Passed
+    }
+}
+
+pub(crate) fn build_not_run(
+    mode: Mode,
+    scope: Option<&Scope>,
+    worktree: WorktreeState,
+    host_os: &str,
+    skipped_after_failure: bool,
+) -> Vec<String> {
+    let mut items = Vec::new();
+    match host_os {
+        "macos" => items.push("windows and linux builds/tests (running on macos)".to_string()),
+        "linux" => items.push("macos and windows builds/tests (running on linux)".to_string()),
+        "windows" => items.push("macos and linux builds/tests (running on windows)".to_string()),
+        other => items.push(format!("cross-platform builds/tests (running on {other})")),
+    }
+    items.push("mutants (CI only)".to_string());
+    if mode == Mode::Hook {
+        items.push("jscpd (--no-jscpd)".to_string());
+        items.push("clippy and tests (hook mode skips compiling)".to_string());
+    }
+    if let Some(scope) = scope {
+        if mode == Mode::Fast && !scope.dependents.is_empty() {
+            items.push(format!(
+                "dependents' clippy ({})",
+                join_set(&scope.dependents)
+            ));
+            items.push(format!(
+                "dependents' tests ({})",
+                join_set(&scope.dependents)
+            ));
+        } else if mode == Mode::Review && !scope.dependents.is_empty() {
+            items.push(format!(
+                "dependents' tests ({})",
+                join_set(&scope.dependents)
+            ));
+        }
+        if mode.writes_receipt() && worktree == WorktreeState::Dirty {
+            items.push("verify-receipt.json (working tree is dirty)".to_string());
+        }
+        if !scope.uncovered_non_doc.is_empty() {
+            items.push(format!(
+                "uncovered non-doc files ({})",
+                join_set(&scope.uncovered_non_doc)
+            ));
+        }
+    }
+    if skipped_after_failure {
+        items.push("remaining steps after earlier failure (rerun with --keep-going)".to_string());
+    }
+    items
+}
+
+pub(crate) fn format_summary(summary: &Summary) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "verify {}: {}", summary.mode, summary.status.as_str());
+    for line in &summary.not_run {
+        let _ = writeln!(out, "NOT RUN: {line}");
+    }
+    out
+}
+
+fn join_set(values: &BTreeSet<String>) -> String {
+    values
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+pub(crate) fn check_receipt(
+    config: &ReceiptCheckConfig,
+    out: &mut impl Write,
+) -> Result<(), String> {
+    let cwd = env::current_dir().map_err(|err| format!("cannot determine cwd: {err}"))?;
+    let root = git::repo_root(&cwd)?;
+    let git_dir = git::git_dir(&root)?;
+    let base_sha = git::resolve_merge_base(&root, &config.base)?;
+    let head_sha = git::resolve_head(&root)?;
+    let worktree = git::worktree_state(&root)?;
+    let receipt = receipt::verify_receipt(
+        &git_dir,
+        worktree,
+        &base_sha,
+        &head_sha,
+        config.expected_mode,
+    )?;
+    let _ = writeln!(
+        out,
+        "verify receipt ok: mode={} status={} head={} base={}",
+        receipt.mode, receipt.status, receipt.head_sha, receipt.base_sha
+    );
+    Ok(())
+}
+
+pub(crate) fn execute(
+    config: &RunConfig,
+    out: &mut impl Write,
+    err: &mut impl Write,
+) -> Result<Status, String> {
+    let cwd = env::current_dir().map_err(|e| format!("cannot determine cwd: {e}"))?;
+    let root = git::repo_root(&cwd)?;
+    let merge_base = git::resolve_merge_base(&root, &config.base)?;
+    let worktree = git::worktree_state(&root)?;
+
+    if config.mode == Mode::Hook {
+        let passed = runner::run_python(
+            "check.py all --no-jscpd",
+            &[
+                "scripts/check.py",
+                "all",
+                "--no-jscpd",
+                "--base",
+                &merge_base,
+            ],
+            &root,
+            out,
+            err,
+        );
+        let status = compute_status(!passed, false);
+        let summary = Summary {
+            mode: Mode::Hook,
+            status,
+            not_run: build_not_run(Mode::Hook, None, worktree, env::consts::OS, false),
+        };
+        let _ = write!(out, "{}", format_summary(&summary));
+        return Ok(status);
+    }
+
+    let head_sha = git::resolve_head(&root)?;
+    let changed = git::changed_files(&root, &merge_base)?;
+    let graph = scope::load_workspace_graph(&root)?;
+    let scope = scope::resolve_scope(&root, &graph, &changed, HookPlatform::current());
+    let mut state = RunState {
+        keep_going: config.keep_going,
+        any_failed: false,
+        skipped_after_failure: false,
+    };
+
+    state.run(|| {
+        runner::run_python(
+            "check.py all",
+            &["scripts/check.py", "all", "--base", &merge_base],
+            &root,
+            out,
+            err,
+        )
+    });
+    run_script_tests(&root, &scope, &mut state, out, err);
+    run_cargo_steps(config.mode, &root, &graph, &scope, &mut state, out, err);
+    if config.mode == Mode::Review {
+        run_extra_hook(&root, &mut state, out, err);
+    }
+
+    let status = compute_status(state.any_failed, !scope.uncovered_non_doc.is_empty());
+    if config.mode.writes_receipt() && worktree == WorktreeState::Clean {
+        let git_dir = git::git_dir(&root)?;
+        receipt::write_receipt(
+            &git_dir,
+            &Receipt {
+                base_sha: merge_base,
+                head_sha,
+                mode: config.mode.as_str().to_string(),
+                status: status.as_str().to_string(),
+            },
+        )?;
+    }
+    let summary = Summary {
+        mode: config.mode,
+        status,
+        not_run: build_not_run(
+            config.mode,
+            Some(&scope),
+            worktree,
+            env::consts::OS,
+            state.skipped_after_failure,
+        ),
+    };
+    let _ = write!(out, "{}", format_summary(&summary));
+    Ok(status)
+}
+
+struct RunState {
+    keep_going: bool,
+    any_failed: bool,
+    skipped_after_failure: bool,
+}
+
+impl RunState {
+    fn run(&mut self, step: impl FnOnce() -> bool) {
+        if self.any_failed && !self.keep_going {
+            self.skipped_after_failure = true;
+            return;
+        }
+        if !step() {
+            self.any_failed = true;
+        }
+    }
+}
+
+fn run_script_tests(
+    root: &Path,
+    scope: &Scope,
+    state: &mut RunState,
+    out: &mut impl Write,
+    err: &mut impl Write,
+) {
+    for test in &scope.script_tests {
+        match test {
+            ScriptTest::CheckSelftest => state.run(|| {
+                runner::run_python(
+                    "check.py --selftest",
+                    &["scripts/check.py", "--selftest"],
+                    root,
+                    out,
+                    err,
+                )
+            }),
+            ScriptTest::WincheckSelftest => state.run(|| {
+                runner::run_python(
+                    "wincheck.py --selftest",
+                    &["scripts/wincheck.py", "--selftest"],
+                    root,
+                    out,
+                    err,
+                )
+            }),
+            ScriptTest::PrePushTest => {
+                let spec = runner::CommandSpec {
+                    program: "sh".into(),
+                    args: vec![".githooks/pre-push-test".into()],
+                };
+                state.run(|| runner::run_command("pre-push-test", &spec, root, out, err));
+            }
+            ScriptTest::CommitMsgTest => {
+                let spec = runner::CommandSpec {
+                    program: "sh".into(),
+                    args: vec![".githooks/commit-msg-test".into()],
+                };
+                state.run(|| runner::run_command("commit-msg-test", &spec, root, out, err));
+            }
+        }
+    }
+}
+
+fn package_args(crates: &BTreeSet<String>) -> Vec<String> {
+    let mut args = Vec::with_capacity(crates.len() * 2);
+    for name in crates {
+        args.push("-p".to_string());
+        args.push(name.clone());
+    }
+    args
+}
+
+fn run_cargo_steps(
+    mode: Mode,
+    root: &Path,
+    graph: &WorkspaceGraph,
+    scope: &Scope,
+    state: &mut RunState,
+    out: &mut impl Write,
+    err: &mut impl Write,
+) {
+    let wrapper = env::var_os("KAGAN_CARGO_WRAPPER");
+    let home = env::var_os("HOME").or_else(|| env::var_os("USERPROFILE"));
+
+    let (clippy_targets, test_targets, no_tests_pass) = match mode {
+        Mode::Ci => (
+            vec!["--workspace".to_string()],
+            vec!["--workspace".to_string()],
+            false,
+        ),
+        Mode::Fast | Mode::Review => {
+            if scope.touched_crates.is_empty() {
+                let _ = writeln!(out, "skip clippy and tests (no crates touched)");
+                return;
+            }
+            let test_args = if scope.build_wide {
+                vec!["--workspace".to_string()]
+            } else {
+                package_args(&scope.touched_crates)
+            };
+            let clippy_args = if mode == Mode::Review {
+                let mut all_clippy = scope.touched_crates.clone();
+                all_clippy.extend(scope.dependents.iter().cloned());
+                if scope.build_wide || all_clippy.len() == graph.crates.len() {
+                    vec!["--workspace".to_string()]
+                } else {
+                    package_args(&all_clippy)
+                }
+            } else {
+                test_args.clone()
+            };
+            (clippy_args, test_args, true)
+        }
+        Mode::Hook => return,
+    };
+
+    let clippy_all = build_args(
+        &["clippy"],
+        &clippy_targets,
+        &["--all-targets", "--locked", "--", "-D", "warnings"],
+    );
+    let clippy_default = build_args(
+        &["clippy"],
+        &clippy_targets,
+        &["--locked", "--", "-D", "warnings"],
+    );
+    let test_tail: &[&str] = if no_tests_pass {
+        &["--locked", "--no-fail-fast", "--no-tests=pass"]
+    } else {
+        &["--locked", "--no-fail-fast"]
+    };
+    let nextest = build_args(&["t"], &test_targets, test_tail);
+
+    for (label, args) in [
+        ("cargo clippy --all-targets", clippy_all),
+        ("cargo clippy", clippy_default),
+        ("cargo t", nextest),
+    ] {
+        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        let spec = runner::cargo_command(wrapper.as_deref(), home.as_deref(), &refs);
+        state.run(|| runner::run_command(label, &spec, root, out, err));
+    }
+}
+
+fn build_args(prefix: &[&str], targets: &[String], suffix: &[&str]) -> Vec<String> {
+    let mut args = Vec::with_capacity(prefix.len() + targets.len() + suffix.len());
+    args.extend(prefix.iter().map(|s| (*s).to_string()));
+    args.extend(targets.iter().cloned());
+    args.extend(suffix.iter().map(|s| (*s).to_string()));
+    args
+}
+
+fn run_extra_hook(root: &Path, state: &mut RunState, out: &mut impl Write, err: &mut impl Write) {
+    let Some(raw) = env::var_os("KAGAN_VERIFY_EXTRA") else {
+        return;
+    };
+    let Some(text) = raw.to_str() else {
+        state.run(|| {
+            let _ = writeln!(err, "verify: KAGAN_VERIFY_EXTRA must be valid UTF-8");
+            false
+        });
+        return;
+    };
+    let home = env::var_os("HOME").or_else(|| env::var_os("USERPROFILE"));
+    let parsed = match runner::parse_extra_command(text, home.as_deref()) {
+        Ok(Some(spec)) => spec,
+        Ok(None) => return,
+        Err(message) => {
+            state.run(|| {
+                let _ = writeln!(err, "verify: {message}");
+                false
+            });
+            return;
+        }
+    };
+    state.run(|| runner::run_command("KAGAN_VERIFY_EXTRA", &parsed, root, out, err));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn set(items: &[&str]) -> BTreeSet<String> {
+        items.iter().map(|s| (*s).to_string()).collect()
+    }
+
+    #[test]
+    fn maps_outcomes_to_statuses_and_exit_codes() {
+        assert_eq!(compute_status(false, false), Status::Passed);
+        assert_eq!(Status::Passed.exit_code(), 0);
+        assert_eq!(compute_status(true, false), Status::Failed);
+        assert_eq!(compute_status(true, true), Status::Failed);
+        assert_eq!(Status::Failed.exit_code(), 1);
+        assert_eq!(compute_status(false, true), Status::Incomplete);
+        assert_eq!(Status::Incomplete.exit_code(), 3);
+    }
+
+    #[test]
+    fn formats_not_run_lines_honestly_per_mode() {
+        let scope = Scope {
+            dependents: set(&["kg", "kg-ui"]),
+            uncovered_non_doc: set(&["scripts/custom.sh"]),
+            ..Scope::default()
+        };
+        let fast = format_summary(&Summary {
+            mode: Mode::Fast,
+            status: Status::Incomplete,
+            not_run: build_not_run(
+                Mode::Fast,
+                Some(&scope),
+                WorktreeState::Clean,
+                "macos",
+                false,
+            ),
+        });
+        assert!(fast.contains("verify fast: INCOMPLETE"));
+        assert!(fast.contains("NOT RUN: windows and linux builds/tests (running on macos)"));
+        assert!(fast.contains("NOT RUN: dependents' clippy (kg, kg-ui)"));
+        assert!(fast.contains("NOT RUN: dependents' tests (kg, kg-ui)"));
+        assert!(fast.contains("NOT RUN: uncovered non-doc files (scripts/custom.sh)"));
+
+        let review = format_summary(&Summary {
+            mode: Mode::Review,
+            status: Status::Passed,
+            not_run: build_not_run(
+                Mode::Review,
+                Some(&scope),
+                WorktreeState::Dirty,
+                "linux",
+                true,
+            ),
+        });
+        assert!(!review.contains("dependents' clippy"));
+        assert!(review.contains("NOT RUN: dependents' tests (kg, kg-ui)"));
+        assert!(review.contains("NOT RUN: verify-receipt.json (working tree is dirty)"));
+        assert!(review.contains("NOT RUN: remaining steps after earlier failure"));
+
+        let hook = build_not_run(Mode::Hook, None, WorktreeState::Clean, "windows", false);
+        assert!(hook.iter().any(|line| line.contains("jscpd")));
+        assert!(
+            hook.iter()
+                .any(|line| line.contains("hook mode skips compiling"))
+        );
+        assert!(hook.iter().any(|line| !line.contains("macos and windows") && line.contains("macos and linux")));
+    }
+}
