@@ -57,14 +57,14 @@ def what_section(body: str) -> str | None:
         if SCREENS_LINE.match(line):
             continue
         collected.append(line)
-    text = " ".join(collected)
-    text = MARKDOWN_IMAGE.sub("", text)
-    text = HTML_IMAGE.sub("", text)
-    text = one_line(text)
+    text = " ".join(collected).strip()
     for bullet in ("- ", "* "):
         if text.startswith(bullet):
             text = text[len(bullet):].lstrip()
             break
+    text = MARKDOWN_IMAGE.sub("", text)
+    text = HTML_IMAGE.sub("", text)
+    text = one_line(text)
     return text or None
 
 
@@ -176,6 +176,17 @@ class Tests(unittest.TestCase):
     def test_what_strips_a_leading_bullet(self) -> None:
         self.assertEqual(what_section("## What\n\n- Adds a thing.\n"), "Adds a thing.")
         self.assertEqual(what_section("## What\n\n* Adds a thing.\n"), "Adds a thing.")
+        self.assertIsNone(
+            what_section(
+                "## What\n\n- ![after](https://github.com/user-attachments/assets/abc)\n"
+            )
+        )
+
+    def test_what_keeps_an_ordinary_markdown_link(self) -> None:
+        self.assertEqual(
+            what_section("## What\n\nSee [link](https://example.com).\n"),
+            "See [link](https://example.com).",
+        )
 
     def test_what_strips_images_and_screens_lines(self) -> None:
         body = (
@@ -198,6 +209,15 @@ class Tests(unittest.TestCase):
         )
         self.assertEqual(
             notes_for_messages([message]),
+            [("new", "Add a card.")],
+        )
+        bulleted = (
+            "feat(ui): add a card (#7)\n\n"
+            "## What\n\n"
+            "- ![after](https://github.com/user-attachments/assets/abc)\n"
+        )
+        self.assertEqual(
+            notes_for_messages([bulleted]),
             [("new", "Add a card.")],
         )
 

@@ -1283,19 +1283,20 @@ def module_source_info(path, crate_paths):
     return root_dir, module, root_file
 
 
-def resolve_module_path(parts, source, crate_paths):
+def resolve_module_path(parts, source, crate_paths, module=None):
     parts = [part for part in parts if part and part not in ("as", "*")]
     if not parts:
         return None
+    base_module = source["module"] if module is None else module
     head = parts[0]
     if head == "crate":
         base = []
         rest = parts[1:]
     elif head == "self":
-        base = list(source["module"])
+        base = list(base_module)
         rest = parts[1:]
     elif head == "super":
-        base = list(source["module"])
+        base = list(base_module)
         rest = parts
         while rest and rest[0] == "super":
             if not base:
@@ -1368,17 +1369,51 @@ def parse_use_tree(text):
     return [segments] if segments else []
 
 
+INLINE_MOD = re.compile(r"(?<![\w$])mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{")
+
+
+def inline_module_ranges(code):
+    ranges = []
+    for match in INLINE_MOD.finditer(code):
+        open_at = match.end() - 1
+        depth = 0
+        end = open_at
+        while end < len(code):
+            char = code[end]
+            if char == "{":
+                depth += 1
+            elif char == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            end += 1
+        ranges.append((open_at, end, match.group(1)))
+    return ranges
+
+
 def module_edges(path, text, source, crate_paths):
     code = mask_rust(strip_test_items(text))
+    ranges = inline_module_ranges(code)
+
+    def module_at(position):
+        names = [
+            name
+            for open_at, end, name in ranges
+            if open_at < position < end
+        ]
+        return list(source["module"]) + names
+
     targets = set()
     for match in re.finditer(r"(?<![\w$])use\s+([^;]+);", code):
+        module = module_at(match.start())
         for parts in parse_use_tree(match.group(1)):
-            target = resolve_module_path(parts, source, crate_paths)
+            target = resolve_module_path(parts, source, crate_paths, module)
             if target and target != path:
                 targets.add(target)
     for match in RUST_CRATE_PATH.finditer(code):
+        module = module_at(match.start())
         parts = match.group(0).split("::")
-        target = resolve_module_path(parts, source, crate_paths)
+        target = resolve_module_path(parts, source, crate_paths, module)
         if target and target != path:
             targets.add(target)
     return targets
@@ -1423,27 +1458,35 @@ def strongly_connected(graph):
 def cycle_witness(component, graph):
     members = set(component)
     start = sorted(component)[0]
-    path = [start]
-    seen = {start}
-
-    def visit(node):
+    parent = {start: None}
+    distance = {start: 0}
+    queue = [start]
+    head = 0
+    while head < len(queue):
+        node = queue[head]
+        head += 1
         for nxt in sorted(graph.get(node, ())):
-            if nxt not in members:
+            if nxt not in members or nxt in parent:
                 continue
-            if nxt == start:
-                return True
-            if nxt in seen:
-                continue
-            seen.add(nxt)
-            path.append(nxt)
-            if visit(nxt):
-                return True
-            path.pop()
-            seen.remove(nxt)
-        return False
-
-    visit(start)
-    return path + [start]
+            parent[nxt] = node
+            distance[nxt] = distance[node] + 1
+            queue.append(nxt)
+    closing = None
+    for node, dist in distance.items():
+        if node == start or start not in graph.get(node, ()):
+            continue
+        if closing is None or dist < distance[closing]:
+            closing = node
+    if closing is None:
+        return [start, start]
+    path = []
+    node = closing
+    while node is not None:
+        path.append(node)
+        node = parent[node]
+    path.reverse()
+    path.append(start)
+    return path
 
 
 def find_module_cycles(reader):
@@ -1473,18 +1516,39 @@ def find_module_cycles(reader):
         for component in strongly_connected(graph):
             if len(component) < 2:
                 continue
-            witness = cycle_witness(component, graph)
             key = f"{crate}:" + ",".join(component)
-            cycles.append((crate, component, witness, key))
+            cycles.append((crate, component, graph, key))
     return cycles
 
 
 def parse_cycle_baseline(text):
-    return {
-        line.strip()
-        for line in text.splitlines()
-        if line.strip() and not line.strip().startswith("#")
-    }
+    entries = set()
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        crate, separator, rest = line.partition(":")
+        if not separator or not crate:
+            continue
+        paths = frozenset(path for path in rest.split(",") if path)
+        entries.add((crate, paths))
+    return entries
+
+
+def cycle_baseline_key(crate, paths):
+    return f"{crate}:" + ",".join(sorted(paths))
+
+
+def cycle_baseline_sort_key(entry):
+    crate, paths = entry
+    return (crate, sorted(paths))
+
+
+def cycle_baseline_contains_subset(crate, paths, baseline):
+    return any(
+        entry_crate == crate and paths <= entry_paths
+        for entry_crate, entry_paths in baseline
+    )
 
 
 def relative_to_src(path, crate):
@@ -1501,13 +1565,13 @@ def cmd_module_cycles(root, out, err, base=None, write_baseline=False):
     baseline_path = root / CYCLE_BASELINE_REL
     if write_baseline:
         baseline_path.parent.mkdir(parents=True, exist_ok=True)
-        counts = Counter(crate for crate, _component, _witness, _key in cycles)
+        counts = Counter(crate for crate, _component, _graph, _key in cycles)
         lines = [
             "# Intra-crate module cycles: strongly connected components of product .rs files.",
             "# Format: <crate>:<comma-separated sorted repo-relative paths>. May only go down.",
             "# Regenerate after breaking a cycle: python3 -I scripts/check.py module-cycles --write-baseline",
         ]
-        for _crate, _component, _witness, key in sorted(cycles, key=lambda item: item[3]):
+        for _crate, _component, _graph, key in sorted(cycles, key=lambda item: item[3]):
             lines.append(key)
         baseline_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         summary = ", ".join(f"{crate} {counts[crate]}" for crate in sorted(counts))
@@ -1522,10 +1586,17 @@ def cmd_module_cycles(root, out, err, base=None, write_baseline=False):
     )
     baseline = parse_cycle_baseline(baseline_text)
     errors = []
-    current_keys = {key for _crate, _component, _witness, key in cycles}
-    for crate, _component, witness, key in cycles:
-        if key in baseline:
+    current = {
+        (crate, frozenset(component))
+        for crate, component, _graph, _key in cycles
+    }
+    for crate, component, graph, key in cycles:
+        entry = (crate, frozenset(component))
+        if entry in baseline:
             continue
+        if cycle_baseline_contains_subset(crate, entry[1], baseline):
+            continue
+        witness = cycle_witness(component, graph)
         path = " -> ".join(relative_to_src(item, crate) for item in witness)
         errors.append(
             f"new cycle in crate {crate}: {path} ({key}); break the cycle instead of "
@@ -1537,11 +1608,16 @@ def cmd_module_cycles(root, out, err, base=None, write_baseline=False):
             base_baseline = parse_cycle_baseline(
                 commit_reader.read_text(CYCLE_BASELINE_REL)
             )
-            for key in sorted(baseline - base_baseline):
+            for entry in sorted(baseline - base_baseline, key=cycle_baseline_sort_key):
+                crate, paths = entry
+                if cycle_baseline_contains_subset(crate, paths, base_baseline):
+                    continue
+                key = cycle_baseline_key(crate, paths)
                 errors.append(
                     f"baseline gained {key}, above the base; module cycles may only go down"
                 )
-    for key in sorted(baseline - current_keys):
+    for entry in sorted(baseline - current, key=cycle_baseline_sort_key):
+        key = cycle_baseline_key(*entry)
         out.write(f"module-cycles: cycle {key} is gone; lower {CYCLE_BASELINE_REL}\n")
     if errors:
         for line in errors:
@@ -2572,7 +2648,8 @@ RUST_ENUM = re.compile(r"\bpub\s+enum\s+([A-Za-z_][A-Za-z0-9_]*)\b[^{;]*\{")
 PREF_KEY = re.compile(
     r"\bpub\s+const\s+([A-Z][A-Z0-9_]*)\s*:\s*&\s*str\s*=\s*\"([^\"]*)\"\s*;"
 )
-BEHAVIOUR_HEADING = re.compile(r"^#{2,3}\s+(.+?)\s*$")
+BEHAVIOUR_H2 = re.compile(r"^##\s+(.+?)\s*$")
+BEHAVIOUR_H3 = re.compile(r"^###\s+(.+?)\s*$")
 
 
 def enum_variants_in_body(body):
@@ -2664,12 +2741,9 @@ def op_variants(reader, directory):
 
 def diff_variant_removals(previous, current, label):
     removed = set(previous) - set(current)
-    added = set(current) - set(previous)
-    moved = {variant for _, variant in added}
     return [
         f"{label} {enum_name}.{variant} was removed from {previous[(enum_name, variant)]}"
         for enum_name, variant in sorted(removed)
-        if variant not in moved
     ]
 
 
@@ -2689,10 +2763,16 @@ def behaviour_headings(reader, path):
     if not reader.exists(path):
         return {}
     headings = {}
+    section = ""
     for line in reader.read_text(path).splitlines():
-        match = BEHAVIOUR_HEADING.match(line)
+        match = BEHAVIOUR_H2.match(line)
         if match:
-            headings[match.group(1).strip()] = line.strip()
+            section = match.group(1).strip()
+            headings[("", section)] = line.strip()
+            continue
+        match = BEHAVIOUR_H3.match(line)
+        if match:
+            headings[(section, match.group(1).strip())] = line.strip()
     return headings
 
 
@@ -2702,8 +2782,8 @@ def removed_ux_items(root, base):
     items = []
     items.extend(
         diff_variant_removals(
-            op_variants(previous, "crates/domain/src/op"),
-            op_variants(current, "crates/domain/src/op"),
+            op_variants(previous, "crates/domain/src"),
+            op_variants(current, "crates/domain/src"),
             "Op variant",
         )
     )
@@ -2723,20 +2803,39 @@ def removed_ux_items(root, base):
     headings_path = "docs/behaviour.md"
     old_headings = behaviour_headings(previous, headings_path)
     new_headings = behaviour_headings(current, headings_path)
-    for heading in sorted(set(old_headings) - set(new_headings)):
-        items.append(f"heading {heading!r} was removed from {headings_path}")
+    for section, heading in sorted(set(old_headings) - set(new_headings)):
+        if section:
+            items.append(
+                f"heading {heading!r} under section {section!r} was removed from {headings_path}"
+            )
+        else:
+            items.append(f"heading {heading!r} was removed from {headings_path}")
     return items
+
+
+def removed_ux_base(root, ref):
+    if not is_commit(root, ref):
+        return None
+    merged = git(root, ["merge-base", ref, "HEAD"])
+    resolved = merged.stdout.strip() if merged.returncode == 0 else ""
+    if not resolved or not is_commit(root, resolved):
+        return None
+    return resolved
 
 
 def cmd_removed_ux(root, out, err, base=None):
     if base is None:
         base, rc = resolve_base(root, None, "removed-ux", err)
         if rc:
-            return rc
-    if not is_commit(root, base):
+            return 2
+    elif not is_commit(root, base):
         err.write(f"removed-ux: base {base} is not a commit\n")
-        return 1
-    items = removed_ux_items(root, base)
+        return 2
+    resolved = removed_ux_base(root, base)
+    if resolved is None:
+        err.write(f"removed-ux: base {base} has no merge-base with HEAD\n")
+        return 2
+    items = removed_ux_items(root, resolved)
     if not items:
         err.write(
             "removed-ux: no removed Op variants, CLI commands, preference keys, "
@@ -2766,7 +2865,7 @@ def is_github_attachment_url(url):
         parsed = urlparse(url)
     except ValueError:
         return False
-    if parsed.scheme != "https" or not parsed.hostname:
+    if parsed.scheme.lower() != "https" or not parsed.hostname:
         return False
     host = parsed.hostname.lower()
     if host == "github.com":
@@ -2779,7 +2878,23 @@ def is_github_attachment_url(url):
 
 
 def screenshot_key(url):
-    return url.split("#", 1)[0].split("?", 1)[0]
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return url.split("#", 1)[0].split("?", 1)[0]
+    if not parsed.scheme and not parsed.netloc:
+        return url.split("#", 1)[0].split("?", 1)[0]
+    host = (parsed.hostname or "").lower()
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    try:
+        port = parsed.port
+    except ValueError:
+        port = None
+    netloc = host + (f":{port}" if port is not None else "")
+    return parsed._replace(
+        scheme=parsed.scheme.lower(), netloc=netloc, query="", fragment=""
+    ).geturl()
 
 
 def has_embedded_screenshot(body):
@@ -3513,7 +3628,11 @@ def cmd_all(root, out, err, no_jscpd=False, base_arg=None, body_file=None):
         ):
             env["UI_CHANGED"] = "1"
         env.pop("REMOVED_UX", None)
-        removed_items = removed_ux_items(root, base)
+        removed_base = removed_ux_base(root, base)
+        if removed_base is None:
+            err.write("ready: removed-ux base has no merge-base with HEAD\n")
+            return 1
+        removed_items = removed_ux_items(root, removed_base)
         if removed_items:
             env["REMOVED_UX"] = "\n".join(
                 f"removed-ux: {item}" for item in removed_items
@@ -3584,6 +3703,11 @@ def cmd_selftest(root, out, err):
     )
 
     shot = "https://github.com/user-attachments/assets/" + os.urandom(16).hex()
+    check(
+        "screenshot key lowercases scheme and host",
+        screenshot_key(f"HTTPS://GITHUB.COM/user-attachments/assets/AbC?x=1#f")
+        == "https://github.com/user-attachments/assets/AbC",
+    )
 
     def pr(body, env=None, root_override=None):
         o = io.StringIO()
@@ -3874,11 +3998,17 @@ def cmd_selftest(root, out, err):
             'pub const KEEP_KEY: &str = "keep-key";\n'
             'pub const DROP_KEY: &str = "drop-key";\n'
         )
-        behaviour_text = "# Behaviour\n\n## Section\n\n### Keep\n\n### Drop\n"
+        preview_text = "pub enum PreviewOp {\n    Keep,\n    DropPreview,\n}\n"
+        behaviour_text = (
+            "# Behaviour\n\n## Section\n\n### Keep\n\n### Drop\n\n"
+            "## Thread\n\n### Delete\n\n## Automation\n\n### Delete\n"
+        )
         (domain_op / "mod.rs").write_text(mod_text, encoding="utf-8")
         (domain_op / "other.rs").write_text(other_text, encoding="utf-8")
         (domain_op / "helpers.rs").write_text(helpers_text, encoding="utf-8")
         (cli_op / "mod.rs").write_text(cli_text, encoding="utf-8")
+        preview_path = probe / "crates" / "domain" / "src" / "preview.rs"
+        preview_path.write_text(preview_text, encoding="utf-8")
         (probe / "crates" / "domain" / "src" / "prefs.rs").write_text(
             prefs_text, encoding="utf-8"
         )
@@ -3923,6 +4053,17 @@ def cmd_selftest(root, out, err):
             rc == 1 and "preference key 'drop-key'" in log,
             log,
         )
+        preview_path.write_text(
+            preview_text.replace("    DropPreview,\n", ""), encoding="utf-8"
+        )
+        rc, log = removed()
+        check(
+            "removed-ux scans every file under crates/domain/src",
+            rc == 1 and "PreviewOp.DropPreview" in log,
+            log,
+        )
+        preview_path.write_text(preview_text, encoding="utf-8")
+
         (probe / "crates" / "domain" / "src" / "prefs.rs").write_text(
             prefs_text, encoding="utf-8"
         )
@@ -3938,16 +4079,35 @@ def cmd_selftest(root, out, err):
         )
         (probe / "docs" / "behaviour.md").write_text(behaviour_text, encoding="utf-8")
 
+        (probe / "docs" / "behaviour.md").write_text(
+            behaviour_text.replace("## Automation\n\n### Delete\n", "## Automation\n"),
+            encoding="utf-8",
+        )
+        rc, log = removed()
+        check(
+            "removed-ux detects a duplicated ### heading by its ## section",
+            rc == 1 and "heading 'Delete'" in log and "Automation" in log,
+            log,
+        )
+        (probe / "docs" / "behaviour.md").write_text(behaviour_text, encoding="utf-8")
+
         (domain_op / "other.rs").write_text(
-            other_text.replace("    Alpha,\n", ""), encoding="utf-8"
+            "pub enum OtherOp {\n    Keep,\n}\n", encoding="utf-8"
+        )
+        (domain_op / "moved.rs").write_text(other_text, encoding="utf-8")
+        rc, log = removed()
+        check(
+            "removed-ux allows moving an enum between files",
+            rc == 0,
+            log,
         )
         (domain_op / "moved.rs").write_text(
             "pub enum MovedOp {\n    Alpha,\n}\n", encoding="utf-8"
         )
         rc, log = removed()
         check(
-            "removed-ux allows moving a variant between files",
-            rc == 0,
+            "removed-ux does not mask a removed variant behind another enum",
+            rc == 1 and "OtherOp.Alpha" in log,
             log,
         )
         (domain_op / "moved.rs").unlink()
@@ -3961,6 +4121,70 @@ def cmd_selftest(root, out, err):
             "removed-ux ignores pure helper deletion",
             rc == 0,
             log,
+        )
+
+    with tempfile.TemporaryDirectory(prefix="check-selftest-removed-ux-base-") as tmp:
+        probe = Path(tmp)
+        (probe / "docs").mkdir()
+        (probe / "crates" / "domain" / "src" / "op").mkdir(parents=True)
+        (probe / "docs" / "behaviour.md").write_text(
+            "# Behaviour\n\n## What\n\n### Keep\n", encoding="utf-8"
+        )
+        (probe / "crates" / "domain" / "src" / "op" / "mod.rs").write_text(
+            "pub enum Op {\n    Keep,\n}\n", encoding="utf-8"
+        )
+        git_fixture_commit(probe)
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_removed_ux(probe, o, e, "not-a-ref")
+        check(
+            "removed-ux invalid base exits 2",
+            rc == 2 and "not a commit" in e.getvalue(),
+            o.getvalue() + e.getvalue(),
+        )
+        env = os.environ.copy()
+        env.update(
+            {
+                "GIT_AUTHOR_NAME": "t",
+                "GIT_AUTHOR_EMAIL": "t@example.com",
+                "GIT_COMMITTER_NAME": "t",
+                "GIT_COMMITTER_EMAIL": "t@example.com",
+            }
+        )
+        subprocess.run(
+            ["git", "checkout", "-q", "-b", "upstream"],
+            cwd=probe,
+            check=True,
+            capture_output=True,
+            env=env,
+        )
+        (probe / "docs" / "behaviour.md").write_text(
+            "# Behaviour\n\n## What\n\n### Keep\n\n### Upstream\n", encoding="utf-8"
+        )
+        subprocess.run(
+            ["git", "add", "-A"], cwd=probe, check=True, capture_output=True, env=env
+        )
+        subprocess.run(
+            ["git", "commit", "-q", "-m", "upstream"],
+            cwd=probe,
+            check=True,
+            capture_output=True,
+            env=env,
+        )
+        subprocess.run(
+            ["git", "checkout", "-q", "main"],
+            cwd=probe,
+            check=True,
+            capture_output=True,
+            env=env,
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_removed_ux(probe, o, e, "upstream")
+        check(
+            "removed-ux compares against the merge-base with the base ref",
+            rc == 0,
+            o.getvalue() + e.getvalue(),
         )
 
     with tempfile.TemporaryDirectory(prefix="check-selftest-notices-") as tmp:
@@ -4258,6 +4482,127 @@ def cmd_selftest(root, out, err):
         check(
             "module-cycles base ratchet rejects a raised baseline",
             rc == 1 and "baseline gained" in e.getvalue(),
+            o.getvalue() + e.getvalue(),
+        )
+
+    with tempfile.TemporaryDirectory(prefix="check-selftest-cycles-shrink-") as tmp:
+        probe = Path(tmp)
+        src = probe / "crates" / "a" / "src"
+        src.mkdir(parents=True)
+        (probe / ".config").mkdir()
+        (src / "lib.rs").write_text("mod a;\nmod b;\nmod c;\n", encoding="utf-8")
+        (src / "a.rs").write_text(
+            "use crate::b::Thing;\npub struct Thing;\n", encoding="utf-8"
+        )
+        (src / "b.rs").write_text(
+            "use crate::c::Thing;\npub struct Thing;\n", encoding="utf-8"
+        )
+        (src / "c.rs").write_text(
+            "use crate::a::Thing;\npub struct Thing;\n", encoding="utf-8"
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_module_cycles(probe, o, e, write_baseline=True)
+        check(
+            "module-cycles writes a three-file SCC baseline",
+            rc == 0,
+            o.getvalue() + e.getvalue(),
+        )
+        git_fixture_commit(probe)
+        (src / "b.rs").write_text(
+            "use crate::a::Thing;\npub struct Thing;\n", encoding="utf-8"
+        )
+        (src / "c.rs").write_text("pub struct Thing;\n", encoding="utf-8")
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_module_cycles(probe, o, e, base="HEAD")
+        check(
+            "module-cycles accepts a shrunk SCC before lowering the baseline",
+            rc == 0 and "within the baseline" in o.getvalue(),
+            o.getvalue() + e.getvalue(),
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_module_cycles(probe, o, e, write_baseline=True)
+        check(
+            "module-cycles rewrites a shrunk SCC baseline",
+            rc == 0,
+            o.getvalue() + e.getvalue(),
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_module_cycles(probe, o, e, base="HEAD")
+        check(
+            "module-cycles accepts a shrunk SCC after lowering the baseline",
+            rc == 0,
+            o.getvalue() + e.getvalue(),
+        )
+        (src / "lib.rs").write_text(
+            "mod a;\nmod b;\nmod c;\nmod d;\n", encoding="utf-8"
+        )
+        (src / "d.rs").write_text(
+            "use crate::b::Thing;\npub struct Thing;\n", encoding="utf-8"
+        )
+        (src / "a.rs").write_text(
+            "use crate::d::Thing;\npub struct Thing;\n", encoding="utf-8"
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_module_cycles(probe, o, e, base="HEAD")
+        check(
+            "module-cycles rejects adding a file to a baselined SCC",
+            rc == 1 and "new cycle" in e.getvalue(),
+            o.getvalue() + e.getvalue(),
+        )
+
+    with tempfile.TemporaryDirectory(prefix="check-selftest-inline-mod-") as tmp:
+        probe = Path(tmp)
+        src = probe / "crates" / "a" / "src"
+        child_dir = src / "parent"
+        child_dir.mkdir(parents=True)
+        (src / "lib.rs").write_text("mod parent;\n", encoding="utf-8")
+        (src / "parent.rs").write_text(
+            "mod child;\nuse crate::parent::child::Thing;\npub struct Parent;\n",
+            encoding="utf-8",
+        )
+        (child_dir / "child.rs").write_text(
+            "pub struct Thing;\npub struct Local;\n"
+            "mod helper {\n    use super::Local;\n    pub fn at() { let _ = Local; }\n}\n",
+            encoding="utf-8",
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_module_cycles(probe, o, e)
+        check(
+            "inline mod super resolves to the child file, not its parent",
+            rc == 0,
+            o.getvalue() + e.getvalue(),
+        )
+
+    with tempfile.TemporaryDirectory(prefix="check-selftest-inline-acp-") as tmp:
+        probe = Path(tmp)
+        src = probe / "crates" / "a" / "src"
+        acp = src / "acp"
+        acp.mkdir(parents=True)
+        (src / "lib.rs").write_text("mod acp;\n", encoding="utf-8")
+        (acp / "mod.rs").write_text(
+            "mod transport;\n"
+            "mod startup {\n    use super::transport::Progress;\n"
+            "    pub fn f() { let _ = Progress; }\n}\n"
+            "pub struct Entry;\n",
+            encoding="utf-8",
+        )
+        (acp / "transport.rs").write_text(
+            "use crate::acp::Entry;\npub struct Progress;\n",
+            encoding="utf-8",
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_module_cycles(probe, o, e)
+        check(
+            "inline mod super resolves a sibling module file",
+            rc == 1
+            and "acp/mod.rs -> acp/transport.rs -> acp/mod.rs" in e.getvalue(),
             o.getvalue() + e.getvalue(),
         )
 

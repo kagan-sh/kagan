@@ -131,6 +131,8 @@ jobs:
         run: python3 -I scripts/check.py test-env
       - name: Check script selftest
         run: python3 -I scripts/check.py --selftest
+      - name: Release notes tests
+        run: python3 -m unittest scripts/release-notes.py
       - name: View colors
         env:
           BASE_REF: ${{ github.base_ref }}
