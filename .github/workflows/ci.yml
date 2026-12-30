@@ -64,9 +64,9 @@ jobs:
             *) files= ;;
           esac
           skip=false
-          if printf '%s\n' "$files" | sh scripts/ci-changes.sh | grep -qx skip; then
+          if [ "$(sh scripts/ci-changes.sh <<< "$files")" = skip ]; then
             skip=true
-          elif [ "$EVENT" = push ] && ! printf '%s\n' "$files" | grep -Eq '^(Cargo\.lock|rust-toolchain\.toml|\.github/workflows/ci\.yml)$'; then
+          elif [ "$EVENT" = push ] && ! grep -Eq '^(Cargo\.lock|rust-toolchain\.toml|\.github/workflows/ci\.yml)$' <<< "$files"; then
             head_tree=$(git rev-parse 'HEAD^{tree}')
             pr_head=$(gh api "repos/$GH_REPO/commits/$SHA/pulls" --jq '[.[] | select(.merged_at != null)][0].head.sha // ""' 2>/dev/null || true)
             if [ -n "$pr_head" ]; then
@@ -210,16 +210,23 @@ jobs:
           git config commit.gpgsign false
           git add -A
           git commit -q -m base
-          python3 -I scripts/check.py size-budget --base main | grep -qx 'size-budget: base 1, now 1 (+0)'
+          [ "$(python3 -I scripts/check.py size-budget --base main)" = 'size-budget: base 1, now 1 (+0)' ]
           printf 'fn b() {}\n' >> crates/a/src/lib.rs
           out=$(python3 -I scripts/check.py size-budget --base main)
-          printf '%s\n' "$out" | grep -qx 'size-budget: base 1, now 2 (+1)'
-          printf '%s\n' "$out" | grep -qx "Cost: product Rust went from main's 1 to 2 (+1)."
+          grep -qx 'size-budget: base 1, now 2 (+1)' <<< "$out"
+          grep -qx "Cost: product Rust went from main's 1 to 2 (+1)." <<< "$out"
           mkdir -p crates/a/tests
           printf 'fn t() {}\n' > crates/a/src/tests.rs
           printf 'fn t() {}\n' > crates/a/src/foo_test.rs
           printf 'fn t() {}\n' > crates/a/tests/helper.rs
-          python3 -I scripts/check.py size-budget --base main | grep -qx 'size-budget: base 1, now 2 (+1)'
+          [ "$(python3 -I scripts/check.py size-budget --base main)" = 'size-budget: base 1, now 2 (+1)' ]
+      - name: Clean worktree
+        run: |
+          status=$(git status --porcelain=v1 --untracked-files=normal --ignore-submodules=none)
+          if [ -n "$status" ]; then
+            printf '%s\n' "$status" >&2
+            exit 1
+          fi
   hygiene:
     needs: scope
     if: needs.scope.outputs.skip != 'true'
@@ -239,6 +246,16 @@ jobs:
       - run: cargo shear
       - name: Crate boundaries
         run: python3 -I scripts/check.py crate-boundaries
+      - name: Clippy config sync
+        run: python3 -I scripts/check.py clippy-sync
+      - id: actionlint
+        name: Actionlint version
+        run: echo "version=$(tr -d '[:space:]' < scripts/actionlint-version)" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: actionlint@${{ steps.actionlint.outputs.version }}
+      - name: Workflow lint
+        run: actionlint .github/workflows/*.yml
       - name: Module cycles
         env:
           BASE_REF: ${{ github.base_ref }}
@@ -330,6 +347,13 @@ jobs:
           if python3 -I scripts/check.py comments --base main; then echo "probe: a raised baseline passed"; exit 1; fi
           printf 'crates/a/src/lib.rs 1\ncrates/a/src/zero.rs 1\n' > .config/comment-baseline.txt
           if python3 -I scripts/check.py comments --base main; then echo "probe: an existing 0-comment file rose in the baseline"; exit 1; fi
+      - name: Clean worktree
+        run: |
+          status=$(git status --porcelain=v1 --untracked-files=normal --ignore-submodules=none)
+          if [ -n "$status" ]; then
+            printf '%s\n' "$status" >&2
+            exit 1
+          fi
 
   linux-clippy:
     needs: scope
@@ -421,7 +445,7 @@ jobs:
         run: >-
           cargo-nextest nextest run --archive-file nextest-archive.tar.zst --extract-to . --extract-overwrite
           --workspace-remap . --partition "hash:$SHARD/4" --profile ci
-          --failure-output=immediate --status-level=all
+          --failure-output=immediate-final --status-level=all
       - name: Browser page
         if: '!cancelled() && matrix.shard == 1'
         run: |
@@ -480,7 +504,7 @@ jobs:
       - name: Tests
         run: >-
           cargo nextest run --workspace --all-targets --locked --profile ci --test-threads 6
-          --failure-output=immediate --status-level=all
+          --failure-output=immediate-final --status-level=all
       - name: Browser page
         if: '!cancelled() && steps.build.outcome == ''success'''
         run: sh scripts/browser.sh
@@ -583,7 +607,7 @@ jobs:
         run: >-
           cargo-nextest nextest run --archive-file nextest-archive.tar.zst --extract-to . --extract-overwrite
           --workspace-remap . --partition "hash:$SHARD/4" --profile ci
-          --failure-output=immediate --status-level=all
+          --failure-output=immediate-final --status-level=all
 
   windows-clippy:
     needs: scope
