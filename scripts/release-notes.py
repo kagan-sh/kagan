@@ -65,7 +65,9 @@ def what_section(body: str) -> str | None:
         cleaned = HTML_IMAGE.sub("", cleaned)
         if cleaned.strip():
             collected.append(cleaned.strip())
-    text = one_line(" ".join(collected))
+    text = HTML_IMAGE.sub("", " ".join(collected))
+    text = MARKDOWN_IMAGE.sub("", text)
+    text = one_line(text)
     return text or None
 
 
@@ -193,6 +195,30 @@ class Tests(unittest.TestCase):
         message = "feat(ui): add a card (#7)\n\n" + body
         self.assertEqual(
             notes_for_messages([message]),
+            [("new", "Add a card.")],
+        )
+
+    def test_what_strips_multiline_html_images(self) -> None:
+        body = (
+            "## What\n\n"
+            "Adds a centred card.\n\n"
+            "<img\n"
+            '  width="400"\n'
+            '  src="https://github.com/user-attachments/assets/def"\n'
+            ">\n"
+        )
+        self.assertEqual(what_section(body), "Adds a centred card.")
+        bullets = (
+            "## What\n\n"
+            "- <img\n"
+            '  width="400"\n'
+            '  src="https://github.com/user-attachments/assets/a"\n'
+            ">\n"
+            "- ![b](https://github.com/user-attachments/assets/b)\n"
+        )
+        self.assertIsNone(what_section(bullets))
+        self.assertEqual(
+            notes_for_messages(["feat(ui): add a card (#8)\n\n" + bullets]),
             [("new", "Add a card.")],
         )
 

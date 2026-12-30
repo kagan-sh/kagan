@@ -703,8 +703,11 @@ TEST_ITEM_WORDS = {
     "unsafe",
     "use",
 }
-BLOCK_EXPR_WORDS = {"for", "if", "loop", "match", "while"}
+BLOCK_EXPR_WORDS = {"for", "loop", "match", "while"}
 RUST_WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+MACRO_BLOCK = re.compile(
+    r"(?:::)?(?:[A-Za-z_][A-Za-z0-9_]*::)*[A-Za-z_][A-Za-z0-9_]*\s*!\s*\{"
+)
 
 
 def _test_target_kind(code, start):
@@ -736,10 +739,16 @@ def _test_target_kind(code, start):
         break
     while i < n and code[i].isspace():
         i += 1
+    if i < n and code[i] == "{":
+        return "block"
+    if MACRO_BLOCK.match(code, i):
+        return "block"
     match = RUST_WORD.match(code, i)
     if not match:
         return "list"
     word = match.group(0)
+    if word == "if":
+        return "if"
     if word in TEST_ITEM_WORDS:
         return "item"
     if word in BLOCK_EXPR_WORDS:
@@ -747,9 +756,76 @@ def _test_target_kind(code, start):
     return "list"
 
 
+def _generic_end(code, start):
+    n = len(code)
+    if start + 1 < n and code[start + 1] in "<=":
+        return None
+    prev = start - 1
+    while prev >= 0 and code[prev].isspace():
+        prev -= 1
+    turbofish = prev >= 1 and code[prev - 1 : prev + 1] == "::"
+    attached = start > 0 and (code[start - 1].isalnum() or code[start - 1] == "_")
+    qualified = prev < 0 or code[prev] in ":,=({[;" or (
+        prev >= 1 and code[prev - 1 : prev + 1] == "=>"
+    )
+    if not (turbofish or attached or qualified):
+        return None
+    depth = 1
+    paren = bracket = brace = 0
+    q = start + 1
+    while q < n:
+        ch = code[q]
+        if ch == "(":
+            paren += 1
+        elif ch == ")":
+            if paren == 0:
+                return None
+            paren -= 1
+        elif ch == "[":
+            bracket += 1
+        elif ch == "]":
+            if bracket == 0:
+                return None
+            bracket -= 1
+        elif ch == "{":
+            brace += 1
+        elif ch == "}":
+            if brace == 0:
+                return None
+            brace -= 1
+        elif paren == 0 and bracket == 0 and brace == 0:
+            pair = code[q : q + 2]
+            if pair == "->":
+                q += 2
+                continue
+            if pair in ("=>", "<<", "<=", "||", "==", "!=") or ch == ";":
+                return None
+            if ch == "<":
+                depth += 1
+            elif ch == ">":
+                depth -= 1
+                if depth == 0:
+                    after = q + 1
+                    while after < n and code[after].isspace():
+                        after += 1
+                    if turbofish:
+                        return q
+                    if qualified and not attached:
+                        return q if code[after : after + 2] == "::" else None
+                    if (
+                        after >= n
+                        or code[after] in ",;)]}>=+{."
+                        or code[after : after + 2] == "::"
+                    ):
+                        return q
+                    return None
+        q += 1
+    return None
+
+
 def _test_target_end(code, start, kind):
     n = len(code)
-    paren = bracket = angle = brace = 0
+    paren = bracket = brace = 0
     saw_arrow = False
     p = start
     while p < n:
@@ -757,25 +833,44 @@ def _test_target_end(code, start, kind):
         if char == "(":
             paren += 1
         elif char == ")":
-            paren = max(0, paren - 1)
+            if paren > 0:
+                paren -= 1
+            elif kind == "list" and bracket == 0 and brace == 0:
+                return p
         elif char == "[":
             bracket += 1
         elif char == "]":
-            bracket = max(0, bracket - 1)
-        elif char == "<":
-            angle += 1
-        elif char == ">":
-            if p == 0 or code[p - 1] not in "=-":
-                angle = max(0, angle - 1)
-        elif char == "=" and p + 1 < n and code[p + 1] == ">":
+            if bracket > 0:
+                bracket -= 1
+            elif kind == "list" and paren == 0 and brace == 0:
+                return p
+        elif (
+            char == "<"
+            and kind == "list"
+            and paren == 0
+            and bracket == 0
+            and brace == 0
+        ):
+            end = _generic_end(code, p)
+            if end is not None:
+                p = end + 1
+                continue
+        elif (
+            char == "="
+            and p + 1 < n
+            and code[p + 1] == ">"
+            and paren == 0
+            and bracket == 0
+            and brace == 0
+        ):
             saw_arrow = True
-            angle = 0
+            p += 2
+            continue
         elif char == "{":
             if (
                 brace == 0
                 and paren == 0
                 and bracket == 0
-                and angle == 0
                 and (kind != "list" or saw_arrow)
             ):
                 depth = 0
@@ -788,20 +883,25 @@ def _test_target_end(code, start, kind):
                         if depth == 0:
                             break
                     q += 1
-                return min(q + 1, n)
+                end = min(q + 1, n)
+                if kind == "if":
+                    nxt = end
+                    while nxt < n and code[nxt].isspace():
+                        nxt += 1
+                    if code.startswith("else", nxt) and (
+                        nxt + 4 >= n
+                        or not (code[nxt + 4].isalnum() or code[nxt + 4] == "_")
+                    ):
+                        p = nxt + 4
+                        continue
+                return end
             brace += 1
         elif char == "}":
             if brace > 0:
                 brace -= 1
-            elif paren == 0 and bracket == 0 and angle == 0:
+            elif paren == 0 and bracket == 0:
                 return p
-        elif (
-            char in ",;"
-            and paren == 0
-            and bracket == 0
-            and angle == 0
-            and brace == 0
-        ):
+        elif char in ",;" and paren == 0 and bracket == 0 and brace == 0:
             if char == ";" or kind == "list":
                 return p + 1
         p += 1
@@ -1502,12 +1602,11 @@ def inline_module_ranges(code):
 
 
 def module_edges(path, text, source, crate_paths):
-    masked = mask_rust(text)
-    stripped = mask_rust(strip_test_items(text))
-    if len(stripped) != len(masked):
-        raise ValueError(f"strip_test_items changed offsets in {path}")
-    code = PUB_IN.sub(lambda match: blank_rust(match.group(0)), stripped)
-    ranges = inline_module_ranges(masked)
+    code = PUB_IN.sub(
+        lambda match: blank_rust(match.group(0)),
+        mask_rust(strip_test_items(text)),
+    )
+    ranges = inline_module_ranges(code)
 
     def module_at(position):
         names = [
@@ -4745,6 +4844,133 @@ def cmd_selftest(root, out, err):
             rc == 0,
             o.getvalue() + e.getvalue(),
         )
+
+    bare_block = (
+        "fn f(&mut self) {\n"
+        "    #[cfg(test)]\n"
+        "    {\n"
+        "        self.reads += 1;\n"
+        "    }\n"
+        "    let Some(grid) = next() else { return; };\n"
+        "}\n"
+    )
+    stripped_bare = strip_test_items(bare_block)
+    check(
+        "strip_test_items stops at the end of a bare cfg(test) block",
+        "self.reads" not in stripped_bare and "let Some(grid)" in stripped_bare,
+        stripped_bare,
+    )
+
+    tl_mid = (
+        "#[cfg(test)]\n"
+        "thread_local! {\n"
+        "    static X: Cell<usize> = const { Cell::new(0) };\n"
+        "}\n"
+        "pub fn kept() {}\n"
+    )
+    stripped_tl_mid = strip_test_items(tl_mid)
+    check(
+        "strip_test_items strips mid-file thread_local! without swallowing next item",
+        "thread_local" not in stripped_tl_mid and "pub fn kept() {}" in stripped_tl_mid,
+        stripped_tl_mid,
+    )
+
+    tl_eof = (
+        "pub fn kept() {}\n"
+        "#[cfg(test)]\n"
+        "thread_local! {\n"
+        "    static X: Cell<usize> = const { Cell::new(0) };\n"
+        "}\n"
+    )
+    stripped_tl_eof = strip_test_items(tl_eof)
+    check(
+        "strip_test_items strips thread_local! at EOF without semicolon",
+        bool(test_item_ranges(tl_eof))
+        and "thread_local" not in stripped_tl_eof
+        and "pub fn kept() {}" in stripped_tl_eof,
+        stripped_tl_eof,
+    )
+
+    nested_arrow = (
+        "let _ = S {\n"
+        "    #[cfg(test)]\n"
+        "    field: match x { Some(_) => 1, None => 2 } + Wrap { a: 3 }.a,\n"
+        "    kept: 1,\n"
+        "};\n"
+    )
+    stripped_arrow = strip_test_items(nested_arrow)
+    check(
+        "strip_test_items ignores nested match arrows inside a list item",
+        "field:" not in stripped_arrow
+        and ".a" not in stripped_arrow
+        and "kept: 1," in stripped_arrow,
+        stripped_arrow,
+    )
+
+    angle_cases = [
+        ("if a < b", "#[cfg(test)] if a < b { work(); }\nfn keep() {}\n", "work"),
+        ("const shift", "#[cfg(test)] const N: usize = 1 << 4;\nfn keep() {}\n", "1 << 4"),
+        ("let cmp", "#[cfg(test)] let flag = a < b;\nfn keep() {}\n", "flag"),
+        ("list cmp", "let _ = [#[cfg(test)] a < b, keep];\n", "a < b"),
+    ]
+    for label, source, needle in angle_cases:
+        stripped_case = strip_test_items(source)
+        check(
+            f"strip_test_items strips {label} cleanly",
+            bool(test_item_ranges(source))
+            and needle not in stripped_case
+            and "keep" in stripped_case,
+            stripped_case,
+        )
+
+    generic_field = (
+        "struct S {\n"
+        "    #[cfg(test)]\n"
+        "    field: HashMap<A, B>,\n"
+        "    kept: usize,\n"
+        "}\n"
+    )
+    stripped_field = strip_test_items(generic_field)
+    check(
+        "strip_test_items keeps generic struct field together until trailing comma",
+        "HashMap" not in stripped_field
+        and "B>," not in stripped_field
+        and "kept: usize," in stripped_field,
+        stripped_field,
+    )
+
+    generic_variant = (
+        "enum E {\n"
+        "    #[cfg(test)]\n"
+        "    Variant(HashMap<A, B>),\n"
+        "    Kept,\n"
+        "}\n"
+    )
+    stripped_variant = strip_test_items(generic_variant)
+    check(
+        "strip_test_items keeps generic enum variant together until trailing comma",
+        "HashMap" not in stripped_variant
+        and "B>)," not in stripped_variant
+        and "Kept," in stripped_variant,
+        stripped_variant,
+    )
+
+    if_else = (
+        "#[cfg(test)]\n"
+        "if cond { a(); } else if other { b(); } else { c(); }\n"
+        "#[cfg(not(test))]\n"
+        "{ prod(); }\n"
+    )
+    stripped_if_else = strip_test_items(if_else)
+    check(
+        "strip_test_items strips full cfg(test) if/else chain",
+        "a()" not in stripped_if_else
+        and "else" not in stripped_if_else
+        and "b()" not in stripped_if_else
+        and "c()" not in stripped_if_else
+        and "prod();" in stripped_if_else,
+        stripped_if_else,
+    )
 
     with tempfile.TemporaryDirectory(prefix="check-selftest-inline-acp-") as tmp:
         probe = Path(tmp)
