@@ -117,13 +117,31 @@ impl PluginHost {
         }
         let job = Job::Event {
             type_name: kind,
-            thread_id: &event.thread_id,
-            project_id,
+            thread_id: Some(&event.thread_id),
+            project_id: Some(project_id),
             data,
         };
         for plugin in plugins {
             post(self, &plugin, &job, cx);
         }
+    }
+
+    pub fn deliver_panel_closed(&mut self, plugin: &PluginId, panel: &str, cx: &mut HostCx) {
+        if !self
+            .active
+            .get(plugin)
+            .is_some_and(|active| active.subscribes("panel.closed"))
+        {
+            return;
+        }
+        let data = json!({ "panelId": panel });
+        let job = Job::Event {
+            type_name: "panel.closed",
+            thread_id: None,
+            project_id: None,
+            data: &data,
+        };
+        post(self, plugin, &job, cx);
     }
 
     pub(crate) fn deliver_workspace_event(

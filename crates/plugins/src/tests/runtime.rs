@@ -406,6 +406,48 @@ fn turn_events_reach_a_subscribed_plugin() {
 }
 
 #[test]
+fn panel_closed_reaches_only_the_owning_subscribed_plugin() {
+    TestAppContext::run(|cx| {
+        let owner = event_plugin("dev.test.panel-owner", &["panel.closed"]);
+        let other = event_plugin("dev.test.panel-other", &["panel.closed"]);
+        open(
+            cx,
+            &[installed_at(owner.path()), installed_at(other.path())],
+        );
+        let data = cx.read(|cx| Workspace::global(cx).read(cx).data_dir().to_owned());
+        let seen = data
+            .join("plugins")
+            .join("dev.test.panel-owner")
+            .join("data")
+            .join("seen.json");
+        let missed = data
+            .join("plugins")
+            .join("dev.test.panel-other")
+            .join("data")
+            .join("seen.json");
+        std::fs::write(owner.path().join("main.js"), event_script(&seen)).unwrap();
+        std::fs::write(other.path().join("main.js"), event_script(&missed)).unwrap();
+        let host = cx.update(|cx| cx.global::<PluginHostGlobal>().0.clone());
+        host.update(cx, |host, cx| {
+            host.deliver_panel_closed(&PluginId("dev.test.panel-owner".into()), "board", cx);
+        });
+        let event = job_seen(cx, &seen, "panel.closed");
+        assert_eq!(
+            event,
+            json!({
+                "kind": "event",
+                "type": "panel.closed",
+                "threadId": null,
+                "projectId": null,
+                "data": { "panelId": "board" }
+            })
+        );
+        cx.run_until_parked();
+        assert!(!missed.exists(), "a non-owner plugin received panel.closed");
+    });
+}
+
+#[test]
 fn usage_reaches_a_subscribed_plugin_as_structured_counts() {
     TestAppContext::run(|cx| {
         let plugin = event_plugin("dev.test.usage", &["thread.usage"]);

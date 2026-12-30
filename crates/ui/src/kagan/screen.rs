@@ -331,6 +331,13 @@ impl Kagan {
             Center::Work(Shown::Chat(next)) => Some(next.clone()),
             _ => None,
         };
+        #[cfg(feature = "desktop")]
+        if let Some(page) = self.screen.page() {
+            let kept = matches!(&center, Center::Page(next) if next.plugin == page.plugin && next.contribution == page.contribution);
+            if !kept {
+                crate::kagan::web_panel::panel_closed(&page.plugin, &page.contribution, cx);
+            }
+        }
         self.screen.open(center);
         if let Some(prev) = prev_chat
             && next_chat.as_ref().map(Entity::entity_id) != Some(prev.entity_id())

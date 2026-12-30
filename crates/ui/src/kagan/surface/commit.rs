@@ -294,6 +294,8 @@ impl Kagan {
             return Err(OpError::Invalid(format!("{} is not open", declared.id)));
         }
         self.drop_page(declared, cx);
+        #[cfg(feature = "desktop")]
+        crate::kagan::web_panel::panel_closed(&declared.plugin, &declared.id, cx);
         match declared.placement {
             SurfacePlacement::Right => {
                 let surface = declared.surface_id();

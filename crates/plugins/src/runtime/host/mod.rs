@@ -182,7 +182,7 @@ impl Active {
         self.manifest
             .events
             .iter()
-            .any(|sub| sub.strip_prefix("thread.") == Some(kind))
+            .any(|sub| sub.strip_prefix("thread.") == Some(kind) || sub == kind)
     }
 }
 pub(crate) struct Loading {
