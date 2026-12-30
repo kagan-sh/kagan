@@ -69,6 +69,11 @@ it, and Ctrl alone goes to the terminal program except the few chords the window
 | Cmd+. | Ctrl+. | Stop thread | The window |
 | Escape | Escape | Cancel the agent's reply | A chat |
 | Cmd+Enter | Ctrl+Enter | Send chat | A chat |
+| Cmd+F | Ctrl+F | Find in thread | A chat |
+| Cmd+G | Ctrl+G | Next match in thread | A chat |
+| Cmd+Shift+G | Ctrl+Shift+G | Previous match in thread | A chat |
+| Alt+Down | Alt+Down | Next prompt in thread | A chat |
+| Alt+Up | Alt+Up | Previous prompt in thread | A chat |
 | Cmd+Shift+Backspace | Ctrl+Shift+Backspace | Archive thread | The window |
 | Cmd+Shift+D | Ctrl+Shift+D | Pin or unpin thread | The window |
 | Cmd+Shift+M | Ctrl+Shift+M | Thread actions | The window |
