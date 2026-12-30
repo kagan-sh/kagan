@@ -3,17 +3,20 @@ use std::fmt;
 use std::str::FromStr;
 
 pub(crate) const DEFAULT_BASE: &str = "origin/main";
+pub(crate) const SKILL: &str = include_str!("../SKILL.md");
 
 pub(crate) const USAGE: &str = "\
 Usage:
   cargo verify [hook|fast|review|ci] [--base <ref>] [--keep-going] [--verbose] [--measure] [--fix]
   cargo verify [review|ci] --check-receipt [--base <ref>]
+  cargo verify skill
 
 Modes:
   hook     Run scripts/check.py all --no-jscpd --base <merge-base> (no compiling)
   fast     Default. Run check.py all plus clippy and tests on touched crates
   review   Fast plus reverse-dependent clippy, KAGAN_VERIFY_EXTRA, and receipt
   ci       Run check.py all plus full workspace clippy and tests (and receipt)
+  skill    Print the full cargo verify guide (xtask/SKILL.md)
 
 Flags:
   --base <ref>     Base commit/ref for merge-base diffing (default: origin/main)
@@ -114,6 +117,7 @@ pub(crate) struct ReceiptCheckConfig {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Action {
     Help,
+    Skill,
     Run(RunConfig),
     CheckReceipt(ReceiptCheckConfig),
 }
@@ -142,6 +146,11 @@ impl Default for ParsedFlags {
     }
 }
 
+fn decode_arg(raw: OsString) -> Result<String, String> {
+    raw.into_string()
+        .map_err(|_| "arguments must be valid UTF-8".to_string())
+}
+
 pub(crate) fn parse_args<I, S>(args: I) -> Result<Action, String>
 where
     I: IntoIterator<Item = S>,
@@ -151,9 +160,7 @@ where
     let Some(first) = iter.next() else {
         return Ok(Action::Help);
     };
-    let first = first
-        .into_string()
-        .map_err(|_| "arguments must be valid UTF-8".to_string())?;
+    let first = decode_arg(first)?;
     match first.as_str() {
         "-h" | "--help" => Ok(Action::Help),
         "verify" => parse_verify(iter),
@@ -164,10 +171,19 @@ where
 fn parse_verify(mut iter: impl Iterator<Item = OsString>) -> Result<Action, String> {
     let mut flags = ParsedFlags::default();
 
+    if let Some(raw) = iter.next() {
+        let first = decode_arg(raw)?;
+        if first == "-h" || first == "--help" {
+            return Ok(Action::Help);
+        }
+        if first == "skill" {
+            return parse_skill(iter);
+        }
+        apply_verify_arg(&first, &mut iter, &mut flags)?;
+    }
+
     while let Some(raw) = iter.next() {
-        let arg = raw
-            .into_string()
-            .map_err(|_| "arguments must be valid UTF-8".to_string())?;
+        let arg = decode_arg(raw)?;
         if arg == "-h" || arg == "--help" {
             return Ok(Action::Help);
         }
@@ -175,6 +191,25 @@ fn parse_verify(mut iter: impl Iterator<Item = OsString>) -> Result<Action, Stri
     }
 
     finalize_action(flags)
+}
+
+fn parse_skill(mut iter: impl Iterator<Item = OsString>) -> Result<Action, String> {
+    let Some(raw) = iter.next() else {
+        return Ok(Action::Skill);
+    };
+    let next = decode_arg(raw)?;
+    if next == "-h" || next == "--help" {
+        if let Some(extra) = iter.next() {
+            let extra = decode_arg(extra)?;
+            return Err(format!(
+                "unexpected argument after 'skill': {extra} (cargo verify skill takes no arguments)"
+            ));
+        }
+        return Ok(Action::Help);
+    }
+    Err(format!(
+        "unexpected argument after 'skill': {next} (cargo verify skill takes no arguments)"
+    ))
 }
 
 fn apply_verify_arg(
@@ -352,6 +387,48 @@ mod tests {
             &["verify", "hook", "--check-receipt"][..],
         ] {
             assert!(parse(bad).is_err(), "expected error for {bad:?}");
+        }
+    }
+
+    #[test]
+    fn parses_skill_and_rejects_trailing_args() {
+        assert_eq!(parse(&["verify", "skill"]), Ok(Action::Skill));
+        assert_eq!(parse(&["verify", "skill", "--help"]), Ok(Action::Help));
+        assert_eq!(parse(&["verify", "skill", "-h"]), Ok(Action::Help));
+        for bad in [
+            &["verify", "skill", "extra"][..],
+            &["verify", "skill", "--fix"][..],
+            &["verify", "skill", "fast"][..],
+            &["verify", "fast", "skill"][..],
+            &["verify", "skill", "--check-receipt"][..],
+            &["verify", "skill", "--help", "extra"][..],
+        ] {
+            assert!(parse(bad).is_err(), "expected error for {bad:?}");
+        }
+    }
+
+    #[test]
+    fn skill_doc_covers_modes_flags_exit_codes_and_env() {
+        for token in [
+            "cargo verify skill",
+            "hook",
+            "fast",
+            "review",
+            "ci",
+            "--base",
+            "--keep-going",
+            "--verbose",
+            "--measure",
+            "--fix",
+            "--check-receipt",
+            "Exit `0` (`PASSED`)",
+            "Exit `1` (`FAILED`)",
+            "Exit `3` (`INCOMPLETE`)",
+            "NOT RUN",
+            "KAGAN_CARGO_WRAPPER",
+            "KAGAN_VERIFY_EXTRA",
+        ] {
+            assert!(SKILL.contains(token), "SKILL.md missing {token:?}");
         }
     }
 }

@@ -26,6 +26,10 @@ fn main() -> ExitCode {
             let _ = write!(out, "{}", cli::USAGE);
             ExitCode::SUCCESS
         }
+        cli::Action::Skill => {
+            let _ = write!(out, "{}", cli::SKILL);
+            ExitCode::SUCCESS
+        }
         cli::Action::CheckReceipt(config) => match verify::check_receipt(&config, &mut out) {
             Ok(()) => ExitCode::SUCCESS,
             Err(message) => {
