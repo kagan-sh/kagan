@@ -1,16 +1,110 @@
-use kg_domain::{Event, PluginId, ProjectId};
+use kg_domain::{Event, EventKind, Link, PluginId, ProjectId, Role};
+use serde_json::{Value, json};
 
 use super::{HostCx, PluginHost};
 use crate::ask::post;
 use crate::event_data;
 use crate::jobs::Job;
 
+const ASSISTANT_CAP: usize = 64 * 1024;
+
+#[derive(Default)]
+pub(crate) struct LastAssistant {
+    text: String,
+    seq: u64,
+    message_id: Option<String>,
+}
+
+impl LastAssistant {
+    fn record(&mut self, seq: u64, text: &str, message_id: Option<&str>) {
+        let starts = match (&self.message_id, message_id) {
+            (_, Some(id)) => self.message_id.as_deref() != Some(id),
+            (Some(_), None) => false,
+            (None, None) => self.seq == 0,
+        };
+        if starts {
+            self.text.clear();
+            self.message_id = message_id.map(str::to_owned);
+        }
+        let room = ASSISTANT_CAP.saturating_sub(self.text.len());
+        let end = char_boundary(text, room);
+        self.text.push_str(&text[..end]);
+        self.seq = seq;
+    }
+}
+
+fn char_boundary(text: &str, limit: usize) -> usize {
+    let mut end = limit.min(text.len());
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    end
+}
+
 impl PluginHost {
     pub(crate) fn has_event_subscriber(&self, kind: &str) -> bool {
         self.active.values().any(|active| active.subscribes(kind))
     }
 
-    fn deliver_event(&mut self, event: &Event, project_id: &kg_domain::ProjectId, cx: &mut HostCx) {
+    fn track_event(&mut self, event: &Event) -> Option<LastAssistant> {
+        match &event.kind {
+            EventKind::TurnStarted | EventKind::Deleted => {
+                self.turn_assistant.remove(&event.thread_id);
+                None
+            }
+            EventKind::Message {
+                role: Role::User, ..
+            } => {
+                self.turn_assistant.remove(&event.thread_id);
+                None
+            }
+            EventKind::Message {
+                role: Role::Agent,
+                text,
+                message_id,
+                ..
+            } => {
+                self.turn_assistant
+                    .entry(event.thread_id.clone())
+                    .or_default()
+                    .record(event.seq, text, message_id.as_deref());
+                None
+            }
+            EventKind::TurnEnded { .. } => self.turn_assistant.remove(&event.thread_id),
+            _ => None,
+        }
+    }
+
+    fn event_payload(&mut self, event: &Event) -> Value {
+        let last = self.track_event(event);
+        let mut data = event_data(&event.kind);
+        if let (Some(last), EventKind::TurnEnded { .. }) = (last, &event.kind)
+            && !last.text.is_empty()
+            && self
+                .workspace
+                .read(|workspace, _| {
+                    workspace
+                        .thread(&event.thread_id)
+                        .is_some_and(|thread| thread.record().link == Link::Acp)
+                })
+                .unwrap_or(false)
+            && let Some(fields) = data.as_object_mut()
+        {
+            fields.insert(
+                "lastAssistantMessage".into(),
+                json!({ "text": last.text, "seq": last.seq }),
+            );
+        }
+        data
+    }
+
+    fn deliver_event(
+        &mut self,
+        event: &Event,
+        project_id: &ProjectId,
+        data: &Value,
+        cx: &mut HostCx,
+    ) {
         let kind = event.kind.type_name();
         let plugins: Vec<PluginId> = self
             .active
@@ -21,12 +115,11 @@ impl PluginHost {
         if plugins.is_empty() {
             return;
         }
-        let data = event_data(&event.kind);
         let job = Job::Event {
             type_name: kind,
             thread_id: &event.thread_id,
             project_id,
-            data: &data,
+            data,
         };
         for plugin in plugins {
             post(self, &plugin, &job, cx);
@@ -39,9 +132,33 @@ impl PluginHost {
         project_id: &ProjectId,
         cx: &mut HostCx,
     ) {
+        let data = self.event_payload(event);
         if !self.has_event_subscriber(event.kind.type_name()) {
             return;
         }
-        self.deliver_event(event, project_id, cx);
+        self.deliver_event(event, project_id, &data, cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::LastAssistant;
+
+    #[test]
+    fn assistant_text_keeps_the_last_named_message_and_caps_utf8_safely() {
+        let mut last = LastAssistant::default();
+        last.record(1, "first", Some("a"));
+        last.record(2, " second", Some("a"));
+        last.record(3, "other", Some("b"));
+        assert_eq!(
+            (last.text.as_str(), last.message_id.as_deref(), last.seq),
+            ("other", Some("b"), 3)
+        );
+        let wide = "é".repeat(40_000);
+        last.record(4, &wide, Some("c"));
+        assert!(last.text.len() <= 64 * 1024);
+        assert!(last.text.is_char_boundary(last.text.len()));
+        assert!(last.text.chars().all(|ch| ch == 'é'));
+        assert_eq!(last.seq, 4);
     }
 }

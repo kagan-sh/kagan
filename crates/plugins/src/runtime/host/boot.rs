@@ -83,6 +83,7 @@ fn new_host(
         started: false,
         started_waiters: Vec::new(),
         active: BTreeMap::new(),
+        turn_assistant: BTreeMap::new(),
         next_activation: 0,
         next_generation: 0,
         permits: BTreeMap::new(),
