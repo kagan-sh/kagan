@@ -466,7 +466,7 @@ fn usage_reaches_a_subscribed_plugin_as_structured_counts() {
                 Timestamp(2),
                 [EventKind::Usage {
                     used: 1234,
-                    size: 200000,
+                    size: 200_000,
                 }],
             )
             .unwrap();
@@ -479,7 +479,7 @@ fn usage_reaches_a_subscribed_plugin_as_structured_counts() {
                 "type": "usage",
                 "threadId": THREAD,
                 "projectId": "prj_test",
-                "data": { "used": 1234, "size": 200000 }
+                "data": { "used": 1234, "size": 200_000 }
             })
         );
     });
@@ -514,7 +514,7 @@ fn turn_ended_carries_the_last_assistant_message_for_an_acp_thread() {
     let message = |seq, text: &str| Event {
         thread_id: id.clone(),
         seq,
-        at: Timestamp(seq as i64),
+        at: Timestamp(seq.cast_signed()),
         kind: EventKind::Message {
             role: Role::Agent,
             text: text.into(),

@@ -48,11 +48,9 @@ impl PluginHost {
 
     fn track_event(&mut self, event: &Event) -> Option<LastAssistant> {
         match &event.kind {
-            EventKind::TurnStarted | EventKind::Deleted => {
-                self.turn_assistant.remove(&event.thread_id);
-                None
-            }
-            EventKind::Message {
+            EventKind::TurnStarted
+            | EventKind::Deleted
+            | EventKind::Message {
                 role: Role::User, ..
             } => {
                 self.turn_assistant.remove(&event.thread_id);
