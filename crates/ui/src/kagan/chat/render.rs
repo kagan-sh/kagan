@@ -232,8 +232,12 @@ impl ChatView {
             self.transcript.rows.len(),
             active,
             height,
-            move |index, _, cx| {
-                _ = jump.update(cx, |this, cx| this.scroll_to_row(index, cx));
+            move |index, window, cx| {
+                _ = jump.update(cx, |this, cx| {
+                    this.scroll_to_row(index, cx);
+                    let focus = this.prompt.read(cx).focus_handle(cx);
+                    window.focus(&focus, cx);
+                });
             },
             cx,
         )
