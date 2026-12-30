@@ -1,0 +1,87 @@
+use kg_client::{NoiseConfig, PairOutcome};
+use kg_protocol::{CryptoError, PairingUri, SigningKeypair, VerifyingPubkey};
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum PairingError {
+    #[error("pairing URI is empty")]
+    EmptyUri,
+    #[error("invalid pairing URI: {0}")]
+    InvalidUri(#[from] CryptoError),
+    #[error("pairing URI has no reachable endpoints")]
+    NoEndpoints,
+    #[error("device label cannot be empty")]
+    EmptyLabel,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeviceCredentials {
+    pub endpoint: String,
+    pub host_id: String,
+    pub host_pubkey: [u8; 32],
+    pub device_id: String,
+    pub device_seed: [u8; 32],
+}
+
+impl DeviceCredentials {
+    #[must_use]
+    pub fn from_pairing(uri: &PairingUri, outcome: &PairOutcome, device: &SigningKeypair) -> Self {
+        Self {
+            endpoint: outcome.endpoint.clone(),
+            host_id: outcome.host_id.clone(),
+            host_pubkey: *uri.host_id.as_pubkey_bytes(),
+            device_id: outcome.device_id.clone(),
+            device_seed: *device.seed(),
+        }
+    }
+
+    #[must_use]
+    pub fn noise_config(&self, client_name: impl Into<String>) -> NoiseConfig {
+        let device = SigningKeypair::from_seed(self.device_seed);
+        let host_key = VerifyingPubkey::from_bytes(self.host_pubkey);
+        let mut config = NoiseConfig::new(self.endpoint.clone(), device, host_key);
+        config.client_name = client_name.into();
+        config
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PairingRequest {
+    pub uri: PairingUri,
+    pub label: String,
+}
+
+impl PairingRequest {
+    /// Parses a pairing URI and validates the device label before redeeming.
+    ///
+    /// # Errors
+    /// Returns [`PairingError`] when the URI is empty, malformed, lacks endpoints,
+    /// or the device label is blank.
+    pub fn parse(raw_uri: &str, raw_label: &str) -> Result<Self, PairingError> {
+        let trimmed = raw_uri.trim();
+        if trimmed.is_empty() {
+            return Err(PairingError::EmptyUri);
+        }
+        let uri = PairingUri::parse(trimmed)?;
+        if uri.endpoints.is_empty() {
+            return Err(PairingError::NoEndpoints);
+        }
+        let label = raw_label.trim();
+        if label.is_empty() {
+            return Err(PairingError::EmptyLabel);
+        }
+        Ok(Self {
+            uri,
+            label: label.to_owned(),
+        })
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum PairingStatus {
+    #[default]
+    Idle,
+    Redeeming,
+    Paired(PairOutcome),
+    Failed(String),
+}

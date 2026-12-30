@@ -18,6 +18,7 @@ Normal dependencies; `crate-boundaries` checks dev-dependencies separately too. 
 kg ──► kg-client, kg-core, kg-domain, kg-kit, kg-plugins, kg-process, kg-protocol, kg-ui
 kg-client ──► kg-domain, kg-protocol
 kg-ui ──► kg-client, kg-core, kg-domain, kg-kit, kg-plugins, kg-ui-shared, kg-webview
+kg-phone ──► kg-client, kg-domain, kg-kit, kg-protocol, kg-ui-shared
 kg-ui-shared ──► kg-domain, kg-kit
 kg-plugins ──► kg-core, kg-domain, kg-process, kg-script
 kg-script ──►

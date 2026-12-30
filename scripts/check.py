@@ -1651,6 +1651,7 @@ def cmd_crate_boundaries(root, out, err):
         "kg": {"kg-client", "kg-core", "kg-domain", "kg-plugins", "kg-process", "kg-protocol", "kg-ui", "kg-kit"},
         "kg-client": {"kg-domain", "kg-protocol"},
         "kg-ui": {"kg-client", "kg-core", "kg-domain", "kg-kit", "kg-plugins", "kg-ui-shared", "kg-webview"},
+        "kg-phone": {"kg-client", "kg-domain", "kg-kit", "kg-protocol", "kg-ui-shared"},
         "kg-ui-shared": {"kg-domain", "kg-kit"},
         "kg-plugins": {
             "kg-core",
@@ -1673,6 +1674,7 @@ def cmd_crate_boundaries(root, out, err):
         "kg": {"kg-core", "kg-plugins", "kg-ui"},
         "kg-client": set(),
         "kg-ui": {"kg-core", "kg-plugins", "kg-store", "kg-kit", "kg-ui-shared"},
+        "kg-phone": set(),
         "kg-ui-shared": set(),
         "kg-plugins": {"kg-core", "kg-store"},
         "kg-script": set(),
@@ -1883,6 +1885,7 @@ def cmd_crate_boundaries(root, out, err):
         "kg-core",
         "kg-protocol",
         "kg-client",
+        "kg-phone",
         "kg-ui-shared",
         "kg-test-macro",
     ):

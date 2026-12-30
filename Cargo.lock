@@ -4180,6 +4180,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "kg-phone"
+version = "0.27.0"
+dependencies = [
+ "gpui-fast",
+ "kg-client",
+ "kg-domain",
+ "kg-kit",
+ "kg-protocol",
+ "kg-ui-shared",
+ "thiserror 2.0.24",
+]
+
+[[package]]
 name = "kg-plugins"
 version = "0.27.0"
 dependencies = [

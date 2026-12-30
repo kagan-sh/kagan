@@ -1,0 +1,250 @@
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use kg_domain::{
+    Event, EventKind, HostProjection, InteractionOption, Link, PendingInteraction,
+    PendingInteractionId, Project, ProjectId, ProjectKind, Role, Thread, ThreadId, ThreadIndicator,
+    ThreadMark, ThreadNotify, ThreadStatus, Timestamp, Visibility,
+};
+use kg_protocol::{DeviceScope, PairingUri, SigningKeypair};
+use kg_ui_shared::chat::rail::Step;
+use kg_ui_shared::terminal::soft_keys::SoftKey;
+
+use crate::navigation::{Navigation, Route, ThreadTab};
+use crate::pairing::{DeviceCredentials, PairingError, PairingRequest};
+use crate::state::PhoneModel;
+
+fn sample_projection() -> Arc<HostProjection> {
+    let project_id = ProjectId("prj_1".into());
+    let chat_id = ThreadId("thr_chat".into());
+    let term_id = ThreadId("thr_term".into());
+    let project = Project {
+        id: project_id.clone(),
+        name: "kagan".into(),
+        path: PathBuf::from("/tmp/kagan"),
+        kind: ProjectKind::Standard,
+        git_remote_url: None,
+        sort: 0,
+        program: None,
+    };
+    let chat = Thread {
+        id: chat_id.clone(),
+        project_id,
+        environment_id: None,
+        parent_thread_id: None,
+        lifecycle_owner_thread_id: None,
+        section_id: None,
+        title: "Chat thread".into(),
+        title_locked: false,
+        provider: "claude".into(),
+        link: Link::Acp,
+        status: ThreadStatus::Active,
+        visibility: Visibility::Visible,
+        quiet: false,
+        notify: ThreadNotify::Default,
+        pinned: false,
+        created_at: Timestamp(1),
+        updated_at: Timestamp(10),
+        last_read_at: Some(Timestamp(5)),
+        latest_attention_at: Timestamp(10),
+        mark: ThreadMark::default(),
+        archived_at: None,
+    };
+    let term = Thread {
+        id: term_id,
+        title: "Shell".into(),
+        link: Link::Terminal,
+        status: ThreadStatus::Idle,
+        last_read_at: Some(Timestamp(10)),
+        latest_attention_at: Timestamp(5),
+        ..chat.clone()
+    };
+    let pending = PendingInteraction {
+        id: PendingInteractionId("ask_1".into()),
+        thread_id: chat_id,
+        title: "Approve write?".into(),
+        options: vec![
+            InteractionOption {
+                id: "approve".into(),
+                label: "Approve".into(),
+                description: None,
+                role: None,
+            },
+            InteractionOption {
+                id: "cancel".into(),
+                label: "Cancel".into(),
+                description: None,
+                role: None,
+            },
+        ],
+        detail: None,
+        fields: None,
+        other: false,
+        created_at: Timestamp(11),
+    };
+    Arc::new(HostProjection {
+        generation: 1,
+        projects: vec![project],
+        threads: vec![chat, term],
+        pending_interactions: vec![pending],
+        ..HostProjection::default()
+    })
+}
+
+fn msg(seq: u64, role: Role, text: &str) -> Event {
+    Event {
+        seq,
+        thread_id: ThreadId("thr_chat".into()),
+        at: Timestamp(seq.cast_signed() * 1000),
+        kind: EventKind::Message {
+            role,
+            text: text.to_owned(),
+            message_id: None,
+            attachments: Vec::new(),
+            origin: None,
+        },
+    }
+}
+
+#[test]
+fn pairing_request_validates_uri_and_label_and_builds_credentials() {
+    assert!(matches!(
+        PairingRequest::parse("   ", "Phone"),
+        Err(PairingError::EmptyUri)
+    ));
+    assert!(matches!(
+        PairingRequest::parse("not-a-uri", "Phone"),
+        Err(PairingError::InvalidUri(_))
+    ));
+
+    let host = SigningKeypair::generate();
+    let uri = PairingUri {
+        host_id: host.verifying_key().host_id(),
+        endpoints: vec!["127.0.0.1:4242".into()],
+        ticket: "0123456789abcdef0123456789abcdef".into(),
+    };
+    let encoded = uri.encode();
+    assert!(matches!(
+        PairingRequest::parse(&encoded, "  "),
+        Err(PairingError::EmptyLabel)
+    ));
+    let parsed = PairingRequest::parse(&encoded, " iPhone ").unwrap();
+    assert_eq!(parsed.label, "iPhone");
+    assert_eq!(parsed.uri.endpoints, vec!["127.0.0.1:4242"]);
+
+    let device = SigningKeypair::generate();
+    let outcome = kg_client::PairOutcome {
+        host_id: uri.host_id.to_string(),
+        device_id: device.verifying_key().device_id().to_string(),
+        scope: DeviceScope::Owner,
+        endpoint: "127.0.0.1:4242".into(),
+    };
+    let creds = DeviceCredentials::from_pairing(&parsed.uri, &outcome, &device);
+    let config = creds.noise_config("kg-phone/test");
+    assert_eq!(config.endpoint, "127.0.0.1:4242");
+    assert_eq!(config.client_name, "kg-phone/test");
+}
+
+#[test]
+fn navigation_stack_and_tabs_push_switch_and_pop() {
+    let mut nav = Navigation::default();
+    assert_eq!(nav.current(), &Route::Pair);
+    assert!(!nav.can_go_back());
+
+    nav.replace_root(Route::Threads);
+    assert_eq!(nav.current(), &Route::Threads);
+    assert!(!nav.can_go_back());
+
+    let id = ThreadId("thr_1".into());
+    nav.push(Route::Thread {
+        id: id.clone(),
+        tab: ThreadTab::Chat,
+    });
+    assert!(nav.can_go_back());
+    assert!(nav.set_thread_tab(ThreadTab::Approvals));
+    assert_eq!(
+        nav.current(),
+        &Route::Thread {
+            id,
+            tab: ThreadTab::Approvals
+        }
+    );
+    assert!(nav.pop());
+    assert_eq!(nav.current(), &Route::Threads);
+}
+
+#[test]
+fn phone_model_tracks_indicators_dedupes_events_and_searches_chat() {
+    let mut model = PhoneModel::new();
+    model.apply_snapshot(sample_projection());
+    model.navigation.replace_root(Route::Threads);
+
+    let indicators = model.indicators();
+    assert_eq!(
+        indicators.get(&ThreadId("thr_chat".into())),
+        Some(&ThreadIndicator::Needs)
+    );
+    assert_eq!(
+        indicators.get(&ThreadId("thr_term".into())),
+        Some(&ThreadIndicator::Ended)
+    );
+    assert_eq!(model.visible_rows().len(), 3);
+
+    model.toggle_project(ProjectId("prj_1".into()));
+    assert_eq!(model.visible_rows().len(), 1);
+    model.toggle_project(ProjectId("prj_1".into()));
+
+    let chat_id = ThreadId("thr_chat".into());
+    model.open_thread(chat_id.clone());
+    assert_eq!(
+        model.navigation.current(),
+        &Route::Thread {
+            id: chat_id.clone(),
+            tab: ThreadTab::Chat
+        }
+    );
+
+    model.seed_events(
+        &chat_id,
+        &[
+            msg(1, Role::User, "Deploy alpha service"),
+            msg(2, Role::Agent, "Deployed ALPHA to staging"),
+        ],
+    );
+    assert!(!model.absorb_event(&chat_id, &msg(2, Role::Agent, "duplicate")));
+    assert!(model.absorb_event(&chat_id, &msg(3, Role::User, "Check beta")));
+
+    model.open_search();
+    let first = model.set_search_query("alpha".into()).unwrap();
+    assert_eq!(first.row_id, 1);
+    assert_eq!(model.search_matches().len(), 2);
+
+    let second = model.step_search(Step::Next).unwrap();
+    assert_eq!(second.row_id, 2);
+
+    let narrowed = model.set_search_query("alpha to".into()).unwrap();
+    assert_eq!(narrowed.row_id, 2);
+    assert_eq!(model.search_matches().len(), 1);
+
+    assert!(model.go_back());
+    assert!(!model.search_open);
+    assert_eq!(model.active_thread_id(), Some(&chat_id));
+    assert!(model.go_back());
+    assert_eq!(model.navigation.current(), &Route::Threads);
+}
+
+#[test]
+fn phone_model_latches_ctrl_soft_key_for_one_press() {
+    let mut model = PhoneModel::new();
+    assert_eq!(model.handle_soft_key(SoftKey::Ctrl, false), None);
+    assert!(model.ctrl_active);
+    assert_eq!(
+        model.handle_soft_key(SoftKey::Up, false).as_deref(),
+        Some("\x1b[1;5A")
+    );
+    assert!(!model.ctrl_active);
+    assert_eq!(
+        model.handle_soft_key(SoftKey::Esc, false).as_deref(),
+        Some("\x1b")
+    );
+}
