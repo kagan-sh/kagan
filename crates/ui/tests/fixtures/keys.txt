@@ -77,6 +77,7 @@ kagan::DismissToast
 kagan::Docs
 kagan::EditMessage
 kagan::EditSavedPrompt
+kagan::FindInChat
 kagan::FocusLatestToast
 kagan::FocusNextSection
 kagan::FocusPreviousSection
@@ -93,6 +94,8 @@ kagan::NewSavedPrompt
 kagan::NewTerminal
 kagan::NewTheme
 kagan::NewThread
+kagan::NextChatMatch
+kagan::NextPrompt
 kagan::NextTerminal
 kagan::NextThread
 kagan::NextThreadNeedingYou
@@ -104,6 +107,8 @@ kagan::OpenSettings
 kagan::OpenSkills
 kagan::OpenThemes
 kagan::PinSavedProgram
+kagan::PrevChatMatch
+kagan::PrevPrompt
 kagan::Preview
 kagan::PreviousTerminal
 kagan::PreviousThread
@@ -244,6 +249,7 @@ kagan::DeleteSavedProgram
 kagan::DeleteSavedPrompt
 kagan::EditMessage
 kagan::EditSavedPrompt
+kagan::FindInChat
 kagan::FocusNextSection
 kagan::FocusPreviousSection
 kagan::FocusSidebar
@@ -252,6 +258,8 @@ kagan::MoveThread
 kagan::NewSavedPrompt
 kagan::NewTerminal
 kagan::NewThread
+kagan::NextChatMatch
+kagan::NextPrompt
 kagan::NextTerminal
 kagan::NextThread
 kagan::NextThreadNeedingYou
@@ -262,6 +270,8 @@ kagan::OpenSavedPrompts
 kagan::OpenSettings
 kagan::OpenSkills
 kagan::PinSavedProgram
+kagan::PrevChatMatch
+kagan::PrevPrompt
 kagan::PreviousTerminal
 kagan::PreviousThread
 kagan::PreviousThreadNeedingYou
@@ -319,6 +329,7 @@ DeleteSavedProgram kagan::DeleteSavedProgram mac=secondary-alt-backspace windows
 DeleteSavedPrompt kagan::DeleteSavedPrompt mac=secondary-alt-backspace windows=ctrl-shift-k backspace linux=ctrl-shift-k backspace
 EditMessage kagan::EditMessage mac=secondary-alt-m windows=ctrl-shift-k m linux=ctrl-shift-k m
 EditSavedPrompt kagan::EditSavedPrompt mac=secondary-e windows=ctrl-shift-k e linux=ctrl-shift-k e
+FindInChat kagan::FindInChat mac=secondary-f windows=ctrl-f linux=ctrl-f
 FindInDiff review::FindInDiff mac=secondary-f windows=ctrl-f linux=ctrl-f
 FocusNextSection kagan::FocusNextSection mac=f6 windows=f6 linux=f6
 FocusPreviousSection kagan::FocusPreviousSection mac=shift-f6 windows=shift-f6 linux=shift-f6
@@ -329,8 +340,10 @@ NewSavedPrompt kagan::NewSavedPrompt mac=secondary-alt-n windows=ctrl-shift-k n 
 NewTerminal kagan::NewTerminal mac=secondary-t windows=ctrl-shift-t linux=ctrl-shift-t
 NewTheme kagan::NewTheme mac= windows= linux=
 NewThread kagan::NewThread mac=secondary-n windows=ctrl-shift-n linux=ctrl-shift-n
+NextChatMatch kagan::NextChatMatch mac=secondary-g windows=ctrl-g linux=ctrl-g
 NextHunk review::NextChange mac=alt-] windows=f8 linux=f8
 NextMatch review::NextMatch mac=secondary-g windows=ctrl-g linux=ctrl-g
+NextPrompt kagan::NextPrompt mac=alt-down windows=alt-down linux=alt-down
 NextTerminal kagan::NextTerminal mac=secondary-shift-] windows=ctrl-pagedown linux=ctrl-pagedown
 NextThread kagan::NextThread mac=ctrl-tab windows=ctrl-tab linux=ctrl-tab
 NextThreadNeedingYou kagan::NextThreadNeedingYou mac=secondary-shift-j windows=ctrl-shift-j linux=ctrl-shift-j
@@ -342,8 +355,10 @@ OpenSettings kagan::OpenSettings mac=secondary-, windows=ctrl-, linux=ctrl-,
 OpenSkills kagan::OpenSkills mac=secondary-alt-k windows=ctrl-shift-k k linux=ctrl-shift-k k
 OpenThemes kagan::OpenThemes mac= windows= linux=
 PinSavedProgram kagan::PinSavedProgram mac=secondary-d windows=ctrl-shift-k d linux=ctrl-shift-k d
+PrevChatMatch kagan::PrevChatMatch mac=secondary-shift-g windows=ctrl-shift-g linux=ctrl-shift-g
 PrevHunk review::PrevChange mac=alt-[ windows=shift-f8 linux=shift-f8
 PrevMatch review::PrevMatch mac=secondary-shift-g windows=ctrl-shift-g linux=ctrl-shift-g
+PrevPrompt kagan::PrevPrompt mac=alt-up windows=alt-up linux=alt-up
 PreviousTerminal kagan::PreviousTerminal mac=secondary-shift-[ windows=ctrl-pageup linux=ctrl-pageup
 PreviousThread kagan::PreviousThread mac=ctrl-shift-tab windows=ctrl-shift-tab linux=ctrl-shift-tab
 PreviousThreadNeedingYou kagan::PreviousThreadNeedingYou mac=secondary-shift-k windows=ctrl-shift-h linux=ctrl-shift-h

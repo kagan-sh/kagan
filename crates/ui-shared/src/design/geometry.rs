@@ -33,6 +33,14 @@ pub mod chat {
     pub const SLOT_PAD: f32 = 12.;
     pub const SLOT_GAP: f32 = 6.;
     pub const BADGE_RADIUS: f32 = 4.;
+
+    pub const RAIL_INSET: f32 = 24.;
+    pub const RAIL_AIM: f32 = 20.;
+    pub const RAIL_BAND: f32 = 24.;
+    pub const RAIL_TICK: f32 = 6.;
+    pub const RAIL_GAP: f32 = 8.;
+    pub const RAIL_BAR: f32 = 8.;
+    pub const SEARCH_BAR_INPUT_MAX: f32 = 320.;
 }
 
 pub mod composer {
