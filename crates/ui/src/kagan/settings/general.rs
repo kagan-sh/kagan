@@ -13,6 +13,91 @@ use crate::kagan::settings::row::set_flag;
 use crate::theme::{SpaceStep, TypeScale as _, space};
 use crate::ui_registry::Facts;
 
+pub(super) fn phone_companion_group(window: &mut Window, cx: &mut Context<Kagan>) -> Option<Group> {
+    let control = crate::phone_host::phone_host(cx)?;
+    let status = control.status();
+    let toggle_control = std::sync::Arc::clone(&control);
+    let note = if let Some(error) = &status.error {
+        error.clone()
+    } else if let Some(endpoint) = &status.endpoint {
+        format!(
+            "Direct Noise IK listener active on {endpoint}. Worktrees, SQLite, and plugins stay on this computer."
+        )
+    } else {
+        "Allow the Kagan phone companion app to connect directly over Noise IK without a cloud account.".to_owned()
+    };
+    let mut rows = vec![row(
+        "pair-phone-toggle",
+        "Pair phone",
+        &note,
+        switch(
+            "pair-phone-switch",
+            "Pair phone",
+            status.enabled,
+            window,
+            cx,
+            move |on, _, cx| {
+                let _ = toggle_control.set_enabled(on);
+                cx.refresh_windows();
+            },
+        ),
+    )];
+    if status.enabled {
+        let refresh_control = std::sync::Arc::clone(&control);
+        if let Some(uri) = status.pairing_uri.clone() {
+            let copy_uri = uri;
+            let confirm_control = std::sync::Arc::clone(&control);
+            let code_note = status.pairing_code.as_deref().map_or_else(
+                || "One-time pairing link for your phone.".to_owned(),
+                |code| format!("Code {code} · Paste in Kagan Phone, then click Approve."),
+            );
+            let actions = h_flex()
+                .gap(px(space(SpaceStep::Xs, cx)))
+                .child(
+                    design::Button::secondary("pair-phone-copy", "Copy link").on_click(
+                        move |_, _, cx| {
+                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                                copy_uri.clone(),
+                            ));
+                        },
+                    ),
+                )
+                .child(
+                    design::Button::primary("pair-phone-confirm", "Approve").on_click(
+                        move |_, _, cx| {
+                            let _ = confirm_control.confirm_pairing();
+                            cx.refresh_windows();
+                        },
+                    ),
+                )
+                .child(
+                    design::Button::secondary("pair-phone-rotate", "New link").on_click(
+                        move |_, _, cx| {
+                            let _ = refresh_control.refresh_pairing();
+                            cx.refresh_windows();
+                        },
+                    ),
+                )
+                .into_any_element();
+            rows.push(row("pair-phone-link", "Pairing link", &code_note, actions));
+        } else {
+            let actions = design::Button::primary("pair-phone-start", "Pair a phone")
+                .on_click(move |_, _, cx| {
+                    let _ = refresh_control.refresh_pairing();
+                    cx.refresh_windows();
+                })
+                .into_any_element();
+            rows.push(row(
+                "pair-phone-link",
+                "Pair a device",
+                "Generate a single-use encrypted pairing link. You still approve the device here.",
+                actions,
+            ));
+        }
+    }
+    Some(group("phone-companion", "Phone companion", rows))
+}
+
 pub(super) fn setup_guide_group(cx: &mut Context<Kagan>) -> Group {
     group(
         "setup-guide",

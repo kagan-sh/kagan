@@ -13,6 +13,7 @@ mod icon;
 mod local_socket;
 mod mcp;
 mod out;
+mod phone_host;
 #[cfg(windows)]
 mod pipe;
 mod preview;

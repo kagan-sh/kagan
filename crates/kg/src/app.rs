@@ -129,6 +129,7 @@ struct HostSetup {
     location: OsString,
     cli: PathBuf,
     incoming: Receiver<Request>,
+    phone_host: Arc<crate::phone_host::LivePhoneHost>,
 }
 
 struct SocketCleanup {
@@ -229,20 +230,25 @@ fn prepare(
             None => None,
         },
     };
-    if let Some(listen) = listen {
-        let addr = if let Some(advertise) = advertise {
-            socket::host_listener::start_with_auth_advertise(
-                listen,
-                Arc::clone(&host),
-                Arc::clone(&auth),
-                Some(advertise),
-            )
-        } else {
-            socket::host_listener::start_with_auth(listen, Arc::clone(&host), Arc::clone(&auth))
-        }
+    let initial_listener = if let Some(listen) = listen {
+        let advertise_str = advertise.map(|a| a.as_str().to_owned());
+        let handle = socket::host_listener::start_stoppable(
+            listen,
+            Arc::clone(&host),
+            Arc::clone(&auth),
+            advertise_str,
+        )
         .context("cannot start the host listener")?;
-        eprintln!("kg: host protocol listening on {addr}");
-    }
+        eprintln!("kg: host protocol listening on {}", handle.addr());
+        Some(handle)
+    } else {
+        None
+    };
+    let phone_host = Arc::new(crate::phone_host::LivePhoneHost::new(
+        Arc::clone(&host),
+        Arc::clone(&auth),
+        initial_listener,
+    ));
     socket::serve_host_with_auth(listener, host, Some(auth));
     let cli = std::env::current_exe()?;
     kg_process::warm_user_path();
@@ -252,6 +258,7 @@ fn prepare(
             location,
             cli,
             incoming,
+            phone_host,
         },
         cleanup,
         data_folder,
@@ -363,6 +370,7 @@ pub(crate) fn run_headless(
         location,
         cli,
         incoming,
+        phone_host: _,
     } = setup;
     let runtime = kg_core::tokio_runtime();
     let workspace = futures::executor::block_on(kg_core::open_workspace(
@@ -414,6 +422,7 @@ async fn run_session(
         location,
         cli,
         incoming,
+        phone_host,
     } = setup;
     let runtime = kg_core::tokio_runtime();
     let open_runtime = runtime.clone();
@@ -449,6 +458,7 @@ async fn run_session(
         kg_ui::HostClient::install_in_process(cx, workspace.clone());
         kg_ui::init(cx);
         kg_ui::install_updates(cx, std::sync::Arc::new(ui_updater));
+        kg_ui::install_phone_host(cx, phone_host);
         let subscription = subscribe_open(cx);
         cx.set_global(Opened {
             _subscription: subscription,

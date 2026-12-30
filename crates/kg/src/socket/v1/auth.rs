@@ -139,6 +139,14 @@ impl HostAuth {
         }
     }
 
+    pub(crate) fn clear_endpoints(&self) {
+        kg_process::lock(&self.endpoints).clear();
+    }
+
+    pub(crate) fn clear_pending_pairings(&self) {
+        kg_process::lock(&self.paired).clear_pending_pairings();
+    }
+
     pub(super) fn endpoints(&self) -> Vec<String> {
         kg_process::lock(&self.endpoints).clone()
     }

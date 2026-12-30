@@ -345,13 +345,15 @@ impl HostTrustStore {
         })
     }
 
+    pub(crate) fn clear_pending_pairings(&mut self) {
+        self.challenges.clear();
+        self.pending.clear();
+    }
+
     fn find_ticket(&self, ticket: &str) -> Option<(String, PendingTicket)> {
-        if let Some(pending) = self.challenges.get(ticket) {
-            return Some((ticket.to_owned(), pending.clone()));
-        }
         self.challenges
             .iter()
-            .find(|(_, pending)| constant_time_eq(pending.code.as_bytes(), ticket.as_bytes()))
+            .find(|(key, _)| constant_time_eq(key.as_bytes(), ticket.as_bytes()))
             .map(|(key, pending)| (key.clone(), pending.clone()))
     }
 

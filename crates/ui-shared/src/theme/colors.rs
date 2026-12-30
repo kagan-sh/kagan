@@ -6,9 +6,10 @@ use std::time::Duration;
 
 use gpui::{App, Hsla, IntoElement as _, ParentElement as _, Styled as _, div, px, rgb};
 use kg_domain::{Ansi, Color, Palette, TerminalColors};
-use kg_kit::component::{ActiveTheme as _, Icon};
+use kg_kit::component::{ActiveTheme as _, Icon, Theme, ThemeMode};
 use kg_kit::icons::IconName;
 
+use super::tokens::SCRIM_ALPHA;
 use super::{MARK_IDLE, palette, token_color, turning};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -168,4 +169,62 @@ pub fn ansi(colors: &TerminalColors, name: Ansi) -> Color {
         Ansi::BrightCyan => colors.bright_cyan,
         Ansi::BrightWhite => colors.bright_white,
     }
+}
+
+#[must_use]
+pub fn kit_theme(p: &Palette, mode: ThemeMode) -> Theme {
+    let ink = token_color(p.ink);
+    let surface = token_color(p.surface);
+    let raised = token_color(p.raised);
+    let line = token_color(p.line);
+    let bg = token_color(p.bg);
+    let mut theme = Theme::default();
+    theme.mode = mode;
+    theme.transparent = Hsla::transparent_black();
+    theme.overlay = bg.opacity(SCRIM_ALPHA);
+    theme.background = bg;
+    theme.foreground = ink;
+    theme.border = line;
+    theme.muted = surface;
+    theme.muted_foreground = token_color(p.muted);
+    theme.accent = raised;
+    theme.accent_foreground = ink;
+    theme.action = token_color(p.action.unwrap_or(p.ink));
+    theme.primary = ink;
+    theme.primary_foreground = token_color(p.primary_foreground);
+    theme.secondary = raised;
+    theme.secondary_foreground = ink;
+    theme.danger = token_color(p.failed);
+    theme.danger_foreground = bg;
+    theme.warning = token_color(p.needs);
+    theme.warning_foreground = bg;
+    theme.success = token_color(p.working);
+    theme.info = ink;
+    theme.popover = raised;
+    theme.popover_foreground = ink;
+    theme.list_hover = token_color(p.hover.unwrap_or(p.raised));
+    theme.list_active = raised;
+    theme.blue = token_color(p.working);
+    theme.list_highlight_foreground = theme.blue;
+    theme.sidebar = surface;
+    theme.sidebar_foreground = ink;
+    theme.sidebar_accent = raised;
+    theme.group_box = surface;
+    theme.selection = token_color(p.selection());
+    theme.input = token_color(p.input());
+    theme.ring = ink;
+    theme.caret = ink;
+    theme.link = ink;
+    theme.link_hover = ink;
+    theme.link_active = ink;
+    theme.scrollbar = surface;
+    theme.scrollbar_thumb = token_color(p.muted);
+    theme.scrollbar_thumb_hover = line;
+    theme.tab_bar_segmented = surface;
+    theme.table = bg;
+    theme.table_head = surface;
+    theme.table_head_foreground = ink;
+    theme.table_hover = raised;
+    theme.table_row_border = line;
+    theme
 }

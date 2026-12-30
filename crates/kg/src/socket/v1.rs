@@ -105,6 +105,7 @@ pub(crate) async fn accept(
                     auth,
                     PairRedeem {
                         id,
+                        exposure,
                         ticket: &ticket,
                         device_id: &device_id,
                         label: &label,
@@ -186,10 +187,20 @@ async fn serve(
 
 struct PairRedeem<'a> {
     id: u64,
+    exposure: Exposure,
     ticket: &'a str,
     device_id: &'a str,
     label: &'a str,
     signature: &'a str,
+}
+
+struct OwnedRedeem {
+    id: u64,
+    exposure: Exposure,
+    ticket: String,
+    device_id: String,
+    label: String,
+    signature: String,
 }
 
 async fn handle_pair_redeem(
@@ -201,14 +212,15 @@ async fn handle_pair_redeem(
     let noise = noise.copied();
     let auth = auth.cloned();
     let id = redeem.id;
-    let ticket = redeem.ticket.to_owned();
-    let device_id = redeem.device_id.to_owned();
-    let label = redeem.label.to_owned();
-    let signature = redeem.signature.to_owned();
-    let result = spawn_blocking(move || {
-        redeem_result(noise, auth, id, &ticket, &device_id, &label, &signature)
-    })
-    .await;
+    let owned = OwnedRedeem {
+        id,
+        exposure: redeem.exposure,
+        ticket: redeem.ticket.to_owned(),
+        device_id: redeem.device_id.to_owned(),
+        label: redeem.label.to_owned(),
+        signature: redeem.signature.to_owned(),
+    };
+    let result = spawn_blocking(move || redeem_result(noise, auth, &owned)).await;
     let frame = match result {
         Ok(frame) => frame,
         Err(message) => HostFrame::Reply {
@@ -222,11 +234,7 @@ async fn handle_pair_redeem(
 fn redeem_result(
     noise: Option<NoiseInfo>,
     auth: Option<Arc<HostAuth>>,
-    id: u64,
-    ticket: &str,
-    device_id: &str,
-    label: &str,
-    signature: &str,
+    redeem: &OwnedRedeem,
 ) -> Result<HostFrame, String> {
     let Some(auth) = auth else {
         return Err("pairing is not available on this host".into());
@@ -234,11 +242,30 @@ fn redeem_result(
     let Some(noise) = noise else {
         return Err("pairing tickets are redeemed only over an encrypted connection".into());
     };
+    if redeem.exposure == Exposure::Remote && !noise.ik {
+        return Err("pairing tickets require a noise ik connection".into());
+    }
+    let parsed_id = redeem
+        .device_id
+        .parse::<kg_protocol::DeviceId>()
+        .map_err(|_| "invalid paired device id".to_owned())?;
+    let expected_x25519 = kg_protocol::VerifyingPubkey::from_bytes(*parsed_id.as_pubkey_bytes())
+        .x25519_public_bytes()
+        .map_err(|error| error.to_string())?;
+    if noise.remote_static != Some(expected_x25519) {
+        return Err("pairing device key does not match the encrypted channel".into());
+    }
     let device = auth
-        .redeem_pairing(ticket, device_id, label, &noise.handshake_hash, signature)
+        .redeem_pairing(
+            &redeem.ticket,
+            &redeem.device_id,
+            &redeem.label,
+            &noise.handshake_hash,
+            &redeem.signature,
+        )
         .map_err(|error| error.to_string())?;
     Ok(HostFrame::PairRedeemed {
-        id,
+        id: redeem.id,
         host_id: auth.host_id().to_string(),
         device_id: device.id.to_string(),
         scope: device.scope,
@@ -381,12 +408,15 @@ async fn authorize_ui(
     let allowed = paired
         .as_ref()
         .is_none_or(|device| device.scope != DeviceScope::Viewer);
+    let permissions = if !allowed {
+        Permissions::NONE
+    } else if exposure == Exposure::Local {
+        Permissions::ALL
+    } else {
+        Permissions::ANSWER
+    };
     Ok(Some(Access {
-        permissions: if allowed {
-            Permissions::ALL
-        } else {
-            Permissions::NONE
-        },
+        permissions,
         peer: peer_from(paired.as_ref(), handshake_hash),
     }))
 }
@@ -627,6 +657,9 @@ async fn person_answer(
     if !allow_person_action(session, auth, host, id, check).await {
         return;
     }
+    if !claim_if_present(session, id, receipt.as_ref()) {
+        return;
+    }
     let host = Arc::clone(host);
     spawn_reply(session, id, move || match target {
         AnswerTarget::Thread {
@@ -662,6 +695,9 @@ async fn cancel_question(
         action: "cancel",
     };
     if !allow_person_action(session, auth, host, id, check).await {
+        return;
+    }
+    if !claim_if_present(session, id, receipt.as_ref()) {
         return;
     }
     let host = Arc::clone(host);
@@ -725,19 +761,26 @@ async fn approve_setup(
             return;
         }
     }
-    if let Some(receipt) = &receipt
-        && !session.claim_receipt(&receipt.signature)
-    {
-        let _ = session.send(&error_reply(
-            id,
-            OpError::Invalid("the approval receipt was already used".into()),
-        ));
+    if !claim_if_present(session, id, receipt.as_ref()) {
         return;
     }
     let host = Arc::clone(host);
     spawn_reply(session, id, move || {
         host.approve_setup(project_id, hash, run)
     });
+}
+
+fn claim_if_present(session: &Session, id: u64, receipt: Option<&ApprovalReceipt>) -> bool {
+    if let Some(receipt) = receipt
+        && !session.claim_receipt(&receipt.signature)
+    {
+        let _ = session.send(&error_reply(
+            id,
+            OpError::Invalid("the approval receipt was already used".into()),
+        ));
+        return false;
+    }
+    true
 }
 
 async fn allow_person_action(

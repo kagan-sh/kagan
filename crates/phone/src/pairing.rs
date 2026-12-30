@@ -1,6 +1,9 @@
+use std::fmt;
+
 use kg_client::{NoiseConfig, PairOutcome};
 use kg_protocol::{CryptoError, PairingUri, SigningKeypair, VerifyingPubkey};
 use thiserror::Error;
+use zeroize::Zeroizing;
 
 #[derive(Debug, Error)]
 pub enum PairingError {
@@ -14,13 +17,25 @@ pub enum PairingError {
     EmptyLabel,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct DeviceCredentials {
     pub endpoint: String,
     pub host_id: String,
     pub host_pubkey: [u8; 32],
     pub device_id: String,
-    pub device_seed: [u8; 32],
+    device_seed: Zeroizing<[u8; 32]>,
+}
+
+impl fmt::Debug for DeviceCredentials {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("DeviceCredentials")
+            .field("endpoint", &self.endpoint)
+            .field("host_id", &self.host_id)
+            .field("device_id", &self.device_id)
+            .field("device_seed", &"<redacted>")
+            .finish_non_exhaustive()
+    }
 }
 
 impl DeviceCredentials {
@@ -31,13 +46,13 @@ impl DeviceCredentials {
             host_id: outcome.host_id.clone(),
             host_pubkey: *uri.host_id.as_pubkey_bytes(),
             device_id: outcome.device_id.clone(),
-            device_seed: *device.seed(),
+            device_seed: Zeroizing::new(*device.seed()),
         }
     }
 
     #[must_use]
     pub fn noise_config(&self, client_name: impl Into<String>) -> NoiseConfig {
-        let device = SigningKeypair::from_seed(self.device_seed);
+        let device = SigningKeypair::from_seed(*self.device_seed);
         let host_key = VerifyingPubkey::from_bytes(self.host_pubkey);
         let mut config = NoiseConfig::new(self.endpoint.clone(), device, host_key);
         config.client_name = client_name.into();
