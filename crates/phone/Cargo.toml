@@ -13,7 +13,6 @@ kg-protocol.workspace = true
 kg-ui-shared.workspace = true
 gpui-fast.workspace = true
 thiserror.workspace = true
-tokio.workspace = true
 
 [lints]
 workspace = true
