@@ -278,6 +278,8 @@ fn is_build_wide(path: &str) -> bool {
 fn is_covered_by_checks(path: &str, hooks: HookPlatform) -> bool {
     CHECK_PY_FILES.contains(&path)
         || path == "scripts/release-notes.py"
+        || path == "scripts/actionlint-version"
+        || (path.starts_with(".github/workflows/") && path.ends_with(".yml"))
         || path.starts_with(".config/ast-grep/")
         || path.starts_with("scripts/wincheck-cases/")
         || (hooks == HookPlatform::Unix
@@ -633,6 +635,13 @@ mod tests {
         let graph = parse_metadata(&sample_metadata()).unwrap();
 
         for platform in [HookPlatform::Unix, HookPlatform::Other] {
+            let workflow = resolve_scope(
+                dir.path(),
+                &graph,
+                &set(&[".github/workflows/ci.yml", "scripts/actionlint-version"]),
+                platform,
+            );
+            assert!(workflow.uncovered_non_doc.is_empty());
             let baseline = resolve_scope(
                 dir.path(),
                 &graph,
