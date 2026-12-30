@@ -404,13 +404,21 @@ impl PairingUri {
                     ticket = Some(value.to_owned());
                 }
                 "e" if endpoints.is_none() => {
-                    endpoints = Some(
-                        value
-                            .split(',')
-                            .filter(|item| !item.is_empty())
-                            .map(str::to_owned)
-                            .collect(),
-                    );
+                    let parsed: Vec<String> = value
+                        .split(',')
+                        .filter(|item| !item.is_empty())
+                        .map(str::to_owned)
+                        .collect();
+                    if parsed.len() > 4
+                        || parsed.iter().any(|ep| {
+                            !ep.contains(':')
+                                || ep.len() > 255
+                                || ep.chars().any(|ch| ch.is_control() || ch.is_whitespace())
+                        })
+                    {
+                        return Err(CryptoError::InvalidPairingUri);
+                    }
+                    endpoints = Some(parsed);
                 }
                 _ => return Err(CryptoError::InvalidPairingUri),
             }

@@ -1,11 +1,12 @@
 use std::{
     fmt, io,
-    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener},
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, UdpSocket},
     str::FromStr,
     sync::{Arc, atomic::AtomicUsize},
 };
 
 use kg_protocol::{SigningKeypair, accept_noise_async};
+use tokio::sync::watch;
 
 #[cfg(test)]
 use std::path::PathBuf;
@@ -169,12 +170,13 @@ pub(crate) fn serve_loopback_with_auth_timeout(
     serve_with_auth_timeout(listener, host, auth, timeout);
 }
 
+#[cfg(test)]
 pub(crate) fn serve_with_auth(
     listener: TcpListener,
     host: Arc<dyn v1::Host>,
     auth: Arc<v1::HostAuth>,
 ) {
-    serve_with_timeout(listener, host, auth, HANDSHAKE_TIMEOUT, None);
+    let _ = serve_with_timeout(listener, host, auth, HANDSHAKE_TIMEOUT, None);
 }
 
 #[cfg(test)]
@@ -184,7 +186,36 @@ pub(crate) fn serve_with_auth_timeout(
     auth: Arc<v1::HostAuth>,
     timeout: std::time::Duration,
 ) {
-    serve_with_timeout(listener, host, auth, timeout, None);
+    let _ = serve_with_timeout(listener, host, auth, timeout, None);
+}
+
+pub(crate) struct ListenerHandle {
+    addr: SocketAddr,
+    stop: watch::Sender<bool>,
+}
+
+impl ListenerHandle {
+    pub(crate) const fn addr(&self) -> SocketAddr {
+        self.addr
+    }
+
+    pub(crate) fn stop(&self) {
+        let _ = self.stop.send_replace(true);
+    }
+}
+
+pub(crate) fn detect_lan_ipv4() -> Ipv4Addr {
+    UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))
+        .and_then(|socket| {
+            socket.connect((Ipv4Addr::new(1, 1, 1, 1), 80))?;
+            socket.local_addr()
+        })
+        .ok()
+        .and_then(|addr| match addr.ip() {
+            IpAddr::V4(ip) if !ip.is_unspecified() => Some(ip),
+            _ => None,
+        })
+        .unwrap_or(Ipv4Addr::LOCALHOST)
 }
 
 fn serve_with_timeout(
@@ -193,7 +224,8 @@ fn serve_with_timeout(
     auth: Arc<v1::HostAuth>,
     handshake_timeout: std::time::Duration,
     advertise: Option<String>,
-) {
+) -> watch::Sender<bool> {
+    let (stop_tx, mut stop_rx) = watch::channel(false);
     let serving = Arc::new(AtomicUsize::new(0));
     let exposure = match listener.local_addr() {
         Ok(addr) => {
@@ -226,11 +258,19 @@ fn serve_with_timeout(
             }
         };
         loop {
-            let stream = match listener.accept().await {
-                Ok((stream, _)) => stream,
-                Err(error) => {
-                    eprintln!("kg: host accept failed: {error}");
+            let stream = tokio::select! {
+                changed = stop_rx.changed() => {
+                    if changed.is_err() || *stop_rx.borrow() {
+                        break;
+                    }
                     continue;
+                }
+                accepted = listener.accept() => match accepted {
+                    Ok((stream, _)) => stream,
+                    Err(error) => {
+                        eprintln!("kg: host accept failed: {error}");
+                        continue;
+                    }
                 }
             };
             if !admit(&serving) {
@@ -249,6 +289,7 @@ fn serve_with_timeout(
             });
         }
     });
+    stop_tx
 }
 
 async fn answer(
@@ -282,6 +323,7 @@ async fn accept_noise(
     Ok(v1::Transport::noise(stream, session, ik))
 }
 
+#[cfg(test)]
 pub(crate) fn start_with_auth(
     listen: Listen,
     host: Arc<dyn v1::Host>,
@@ -293,6 +335,7 @@ pub(crate) fn start_with_auth(
     Ok(addr)
 }
 
+#[cfg(test)]
 pub(crate) fn start_with_auth_advertise(
     listen: Listen,
     host: Arc<dyn v1::Host>,
@@ -304,6 +347,18 @@ pub(crate) fn start_with_auth_advertise(
     };
     let listener = bind(&listen)?;
     let addr = listener.local_addr()?;
-    serve_with_timeout(listener, host, auth, HANDSHAKE_TIMEOUT, Some(advertise.0));
+    let _ = serve_with_timeout(listener, host, auth, HANDSHAKE_TIMEOUT, Some(advertise.0));
     Ok(addr)
+}
+
+pub(crate) fn start_stoppable(
+    listen: Listen,
+    host: Arc<dyn v1::Host>,
+    auth: Arc<v1::HostAuth>,
+    advertise: Option<String>,
+) -> io::Result<ListenerHandle> {
+    let listener = bind(&listen)?;
+    let addr = listener.local_addr()?;
+    let stop = serve_with_timeout(listener, host, auth, HANDSHAKE_TIMEOUT, advertise);
+    Ok(ListenerHandle { addr, stop })
 }

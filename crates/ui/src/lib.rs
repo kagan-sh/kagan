@@ -9,6 +9,7 @@ mod host_client;
 mod kagan;
 pub mod keymap;
 pub(crate) mod keys;
+mod phone_host;
 #[cfg(feature = "desktop")]
 mod plugin_notify;
 mod plugins;
@@ -35,6 +36,7 @@ use gpui::{App, Task};
 
 pub use brand::{Assets, prepare_window};
 pub use host_client::HostClient;
+pub use phone_host::{PhoneHostControl, PhoneHostStatus, install_phone_host};
 pub use presentation::{Presentation, set_presentation};
 pub(crate) use updater::Updater;
 pub use updater::{UpdateSource, install_updates};

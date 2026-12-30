@@ -14,7 +14,7 @@ use kg_ui_shared::chat::part::model::{Row, RowKind};
 use kg_ui_shared::chat::rail::Step;
 use kg_ui_shared::chat::search::{BarState, render_bar};
 use kg_ui_shared::client::UiClient as _;
-use kg_ui_shared::design::{Button, IconButton, SpaceStep, fixed, space};
+use kg_ui_shared::design::{Button, IconButton, SpaceStep, space};
 use kg_ui_shared::terminal::render::{GridRenderer, TerminalPaint};
 use kg_ui_shared::terminal::soft_keys::{SoftKey, soft_keybar};
 use kg_ui_shared::terminal::{cell_size_from, dimensions};
@@ -179,10 +179,15 @@ impl PhoneApp {
     }
 
     fn attach_session(&mut self, session: RemoteSession, cx: &mut Context<Self>) {
+        if let Some(previous) = self.session.take() {
+            previous.close();
+        }
         let host_id = session.credentials().host_id.clone();
         self.model.apply_snapshot(session.snapshot());
         self.model.connection = ConnectionState::Connected { host_id };
-        self.model.navigation.replace_root(Route::Threads);
+        self.model
+            .navigation
+            .replace_root(Route::Root(RootTab::Threads));
         let mut stream = session.events();
         self.session = Some(session);
         self.events_task = Some(cx.spawn(async move |this, cx| {
@@ -195,6 +200,17 @@ impl PhoneApp {
                 }
             }
         }));
+        cx.notify();
+    }
+
+    fn disconnect_host(&mut self, cx: &mut Context<Self>) {
+        if let Some(session) = self.session.take() {
+            session.close();
+        }
+        self.events_task = None;
+        self.model.connection = ConnectionState::Disconnected;
+        self.pairing_status = PairingStatus::Idle;
+        self.model.navigation.replace_root(Route::Pair);
         cx.notify();
     }
 
@@ -363,8 +379,8 @@ impl PhoneApp {
             .id("phone-header")
             .ui_container()
             .flex_none()
-            .h(px(fixed::HEADER_HEIGHT))
-            .px(px(space(SpaceStep::Sm, cx)))
+            .h(px(48.0))
+            .px(px(space(SpaceStep::Md, cx)))
             .gap(px(space(SpaceStep::Sm, cx)))
             .items_center()
             .border_b_1()
@@ -379,7 +395,10 @@ impl PhoneApp {
                     ),
                 )
             })
-            .child(tone.mark(cx))
+            .when(
+                !matches!(self.model.navigation.current(), Route::Pair),
+                |bar| bar.child(tone.mark(cx)),
+            )
             .child(
                 div()
                     .flex_1()
@@ -388,6 +407,7 @@ impl PhoneApp {
                     .text_ellipsis()
                     .whitespace_nowrap()
                     .type_title(cx)
+                    .font_weight(FontWeight::SEMIBOLD)
                     .text_color(cx.theme().foreground)
                     .child(title),
             )
@@ -483,13 +503,19 @@ impl PhoneApp {
                 .gap(px(space(SpaceStep::Xs, cx)))
                 .children(PhoneThemeId::ALL.into_iter().map(|id| {
                     let selected = id == active_id;
+                    let swatch = kg_ui_shared::theme::palette::token_color(
+                        id.palette(self.model.theme_choice.resolve(ThemeMode::Dark))
+                            .accent,
+                    );
                     h_flex()
                         .id(ElementId::Name(
                             format!("phone-theme-{}", id.label()).into(),
                         ))
+                        .min_h(px(46.0))
                         .px(px(space(SpaceStep::Md, cx)))
                         .py(px(space(SpaceStep::Sm, cx)))
-                        .rounded(px(radius(cx)))
+                        .gap(px(space(SpaceStep::Sm, cx)))
+                        .rounded(px(12.0))
                         .border_1()
                         .border_color(if selected {
                             cx.theme().action
@@ -508,10 +534,16 @@ impl PhoneApp {
                             this.apply_theme_selection(id, this.model.theme_choice, cx);
                         }))
                         .child(
-                            div()
-                                .type_body(cx)
-                                .text_color(cx.theme().foreground)
-                                .child(id.label()),
+                            h_flex()
+                                .gap(px(space(SpaceStep::Sm, cx)))
+                                .items_center()
+                                .child(div().size(px(12.0)).rounded_full().bg(swatch))
+                                .child(
+                                    div()
+                                        .type_body(cx)
+                                        .text_color(cx.theme().foreground)
+                                        .child(id.label()),
+                                ),
                         )
                         .when(selected, |row| {
                             row.child(
@@ -537,11 +569,38 @@ impl PhoneApp {
     }
 
     fn render_host_tab(&self, cx: &mut Context<Self>) -> AnyElement {
+        let paired_info = self.session.as_ref().map(|session| {
+            let creds = session.credentials();
+            format!("{} · {}", creds.endpoint, creds.host_id)
+        });
         v_flex()
             .id("phone-host-tab")
             .flex_1()
             .p(px(space(SpaceStep::Lg, cx)))
             .gap(px(space(SpaceStep::Md, cx)))
+            .when_some(paired_info, |col, info| {
+                col.child(
+                    v_flex()
+                        .p(px(space(SpaceStep::Md, cx)))
+                        .gap(px(space(SpaceStep::Xs, cx)))
+                        .rounded(px(12.0))
+                        .bg(cx.theme().muted)
+                        .border_1()
+                        .border_color(cx.theme().border)
+                        .child(
+                            div()
+                                .type_caption(cx)
+                                .text_color(cx.theme().muted_foreground)
+                                .child("Connected host"),
+                        )
+                        .child(
+                            div()
+                                .type_caption(cx)
+                                .text_color(cx.theme().foreground)
+                                .child(info),
+                        ),
+                )
+            })
             .child(
                 div()
                     .type_body(cx)
@@ -550,12 +609,23 @@ impl PhoneApp {
             )
             .child(self.render_theme_picker(cx))
             .child(
-                Button::secondary("phone-pair-another", "Pair another host").on_click(
-                    cx.listener(|this, _, _, cx| {
-                        this.model.navigation.push(Route::Pair);
-                        cx.notify();
+                h_flex()
+                    .gap(px(space(SpaceStep::Sm, cx)))
+                    .child(
+                        Button::secondary("phone-pair-another", "Pair another host").on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.model.navigation.push(Route::Pair);
+                                cx.notify();
+                            }),
+                        ),
+                    )
+                    .when(self.session.is_some(), |row| {
+                        row.child(
+                            Button::secondary("phone-disconnect-host", "Disconnect").on_click(
+                                cx.listener(|this, _, _, cx| this.disconnect_host(cx)),
+                            ),
+                        )
                     }),
-                ),
             )
             .into_any_element()
     }
@@ -686,36 +756,41 @@ impl PhoneApp {
             .border_b_1()
             .border_color(cx.theme().border)
             .children(
-                [ThreadTab::Chat, ThreadTab::Terminal, ThreadTab::Approvals]
-                    .into_iter()
-                    .map(|item| {
-                        let active = item == tab;
-                        let label = if item == ThreadTab::Approvals && !pending.is_empty() {
-                            format!("{} ({})", item.label(), pending.len())
-                        } else {
-                            item.label().to_owned()
-                        };
-                        div()
-                            .id(ElementId::Name(
-                                format!("phone-tab-{}", item.label()).into(),
-                            ))
-                            .px(px(space(SpaceStep::Sm, cx)))
-                            .py(px(space(SpaceStep::Xs, cx)))
-                            .rounded(px(radius(cx)))
-                            .cursor_pointer()
-                            .type_caption(cx)
-                            .when(active, |el| {
-                                el.bg(cx.theme().list_active)
-                                    .text_color(cx.theme().foreground)
-                            })
-                            .when(!active, |el| el.text_color(cx.theme().muted_foreground))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if this.model.navigation.set_thread_tab(item) {
-                                    cx.notify();
-                                }
-                            }))
-                            .child(label)
-                    }),
+                [
+                    ThreadTab::Chat,
+                    ThreadTab::Terminal,
+                    ThreadTab::Changes,
+                    ThreadTab::Approvals,
+                ]
+                .into_iter()
+                .map(|item| {
+                    let active = item == tab;
+                    let label = if item == ThreadTab::Approvals && !pending.is_empty() {
+                        format!("{} ({})", item.label(), pending.len())
+                    } else {
+                        item.label().to_owned()
+                    };
+                    div()
+                        .id(ElementId::Name(
+                            format!("phone-tab-{}", item.label()).into(),
+                        ))
+                        .px(px(space(SpaceStep::Sm, cx)))
+                        .py(px(space(SpaceStep::Xs, cx)))
+                        .rounded(px(radius(cx)))
+                        .cursor_pointer()
+                        .type_caption(cx)
+                        .when(active, |el| {
+                            el.bg(cx.theme().list_active)
+                                .text_color(cx.theme().foreground)
+                        })
+                        .when(!active, |el| el.text_color(cx.theme().muted_foreground))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if this.model.navigation.set_thread_tab(item) {
+                                cx.notify();
+                            }
+                        }))
+                        .child(label)
+                }),
             );
         let body = match tab {
             ThreadTab::Chat => self.render_chat(id, cx),
@@ -917,6 +992,37 @@ impl PhoneApp {
                         );
                     }))
                 });
+                let detail_block = asked.detail.as_ref().map(|detail| {
+                    v_flex()
+                        .gap(px(space(SpaceStep::Xs, cx)))
+                        .when_some(detail.command.clone(), |col, cmd| {
+                            col.child(
+                                div()
+                                    .p(px(space(SpaceStep::Xs, cx)))
+                                    .rounded(px(radius(cx)))
+                                    .bg(cx.theme().background)
+                                    .type_caption(cx)
+                                    .text_color(cx.theme().foreground)
+                                    .child(cmd),
+                            )
+                        })
+                        .when_some(detail.path.clone(), |col, path| {
+                            col.child(
+                                div()
+                                    .type_caption(cx)
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(path),
+                            )
+                        })
+                        .when_some(detail.caution.clone(), |col, caution| {
+                            col.child(
+                                div()
+                                    .type_caption(cx)
+                                    .text_color(cx.theme().warning)
+                                    .child(caution),
+                            )
+                        })
+                });
                 card_chrome(id, CardStyle::Question, cx)
                     .child(
                         div()
@@ -924,6 +1030,7 @@ impl PhoneApp {
                             .text_color(cx.theme().foreground)
                             .child(asked.title.clone()),
                     )
+                    .when_some(detail_block, gpui::ParentElement::child)
                     .child(h_flex().gap(px(space(SpaceStep::Xs, cx))).children(buttons))
                     .into_any_element()
             }))
@@ -933,11 +1040,14 @@ impl PhoneApp {
 
 impl Render for PhoneApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let insets = window.insets().safe_area;
+        let window_insets = window.insets();
+        let insets = window_insets.safe_area;
+        let bottom_inset = insets.bottom.max(window_insets.ime.bottom);
+        let on_pair = matches!(self.model.navigation.current(), Route::Pair);
         let banner = self
             .notice
             .clone()
-            .or_else(|| self.model.connection.banner());
+            .or_else(|| (!on_pair).then(|| self.model.connection.banner()).flatten());
         let show_tabs = self.model.active_root_tab().is_some();
         let body = match self.model.navigation.current().clone() {
             Route::Pair => self.render_pair(cx),
@@ -962,7 +1072,7 @@ impl Render for PhoneApp {
             .id("phone-root")
             .size_full()
             .pt(insets.top)
-            .pb(insets.bottom)
+            .pb(bottom_inset)
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .child(self.render_header(cx))

@@ -3794,6 +3794,7 @@ dependencies = [
  "kg-protocol",
  "kg-ui-shared",
  "thiserror 2.0.24",
+ "zeroize",
 ]
 
 [[package]]

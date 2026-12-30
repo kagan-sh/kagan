@@ -10,7 +10,7 @@ use super::fonts::{FontKind, font_row};
 use super::general::PLUGIN_STATUS_FLAG;
 use super::general::{
     CHAT_LINKS_FLAG, COPY_ON_SELECT_FLAG, TERMINAL_LINKS_FLAG, agents, branch_group, environment,
-    flag_row, program_group, setup_guide_group,
+    flag_row, phone_companion_group, program_group, setup_guide_group,
 };
 #[cfg(feature = "desktop")]
 use super::installed;
@@ -108,6 +108,9 @@ fn section_groups(
             ];
             if let Some(programs) = program_group(kagan, window, cx) {
                 out.insert(1, programs);
+            }
+            if let Some(phone) = phone_companion_group(window, cx) {
+                out.insert(1, phone);
             }
             out
         }
