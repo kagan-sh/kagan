@@ -5142,10 +5142,7 @@ def cmd_selftest(root, out, err):
         )
         o = io.StringIO()
         e = io.StringIO()
-        rc = cmd_glossary(probe, o, e)
         (probe / "docs" / "CONTEXT.md").write_text(base_context, encoding="utf-8")
-        o = io.StringIO()
-        e = io.StringIO()
         rc = cmd_glossary(probe, o, e)
         check(
             "glossary accepts a matching exception",
