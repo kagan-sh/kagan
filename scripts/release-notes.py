@@ -56,15 +56,16 @@ def what_section(body: str) -> str | None:
             break
         if SCREENS_LINE.match(line):
             continue
-        collected.append(line)
-    text = " ".join(collected).strip()
-    for bullet in ("- ", "* "):
-        if text.startswith(bullet):
-            text = text[len(bullet):].lstrip()
-            break
-    text = MARKDOWN_IMAGE.sub("", text)
-    text = HTML_IMAGE.sub("", text)
-    text = one_line(text)
+        cleaned = line.strip()
+        for bullet in ("- ", "* "):
+            if cleaned.startswith(bullet):
+                cleaned = cleaned[len(bullet):].lstrip()
+                break
+        cleaned = MARKDOWN_IMAGE.sub("", cleaned)
+        cleaned = HTML_IMAGE.sub("", cleaned)
+        if cleaned.strip():
+            collected.append(cleaned.strip())
+    text = one_line(" ".join(collected))
     return text or None
 
 
@@ -180,6 +181,19 @@ class Tests(unittest.TestCase):
             what_section(
                 "## What\n\n- ![after](https://github.com/user-attachments/assets/abc)\n"
             )
+        )
+
+    def test_what_of_multiple_image_only_bullets_falls_back_to_subject(self) -> None:
+        body = (
+            "## What\n\n"
+            "- ![a](https://github.com/user-attachments/assets/a)\n"
+            "- ![b](https://github.com/user-attachments/assets/b)\n"
+        )
+        self.assertIsNone(what_section(body))
+        message = "feat(ui): add a card (#7)\n\n" + body
+        self.assertEqual(
+            notes_for_messages([message]),
+            [("new", "Add a card.")],
         )
 
     def test_what_keeps_an_ordinary_markdown_link(self) -> None:

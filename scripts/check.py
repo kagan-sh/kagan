@@ -683,6 +683,131 @@ def mask_rust_pair(text):
     return "".join(comments), "".join(code)
 
 
+TEST_ITEM_WORDS = {
+    "async",
+    "auto",
+    "const",
+    "default",
+    "enum",
+    "extern",
+    "fn",
+    "impl",
+    "macro",
+    "macro_rules",
+    "mod",
+    "static",
+    "struct",
+    "trait",
+    "type",
+    "union",
+    "unsafe",
+    "use",
+}
+BLOCK_EXPR_WORDS = {"for", "if", "loop", "match", "while"}
+RUST_WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+def _test_target_kind(code, start):
+    n = len(code)
+    i = start
+    while True:
+        while i < n and code[i].isspace():
+            i += 1
+        if code.startswith("pub", i) and (
+            i + 3 >= n or not (code[i + 3].isalnum() or code[i + 3] == "_")
+        ):
+            i += 3
+            j = i
+            while j < n and code[j].isspace():
+                j += 1
+            if j < n and code[j] == "(":
+                depth = 0
+                while j < n:
+                    if code[j] == "(":
+                        depth += 1
+                    elif code[j] == ")":
+                        depth -= 1
+                        if depth == 0:
+                            j += 1
+                            break
+                    j += 1
+                i = j
+            continue
+        break
+    while i < n and code[i].isspace():
+        i += 1
+    match = RUST_WORD.match(code, i)
+    if not match:
+        return "list"
+    word = match.group(0)
+    if word in TEST_ITEM_WORDS:
+        return "item"
+    if word in BLOCK_EXPR_WORDS:
+        return "block"
+    return "list"
+
+
+def _test_target_end(code, start, kind):
+    n = len(code)
+    paren = bracket = angle = brace = 0
+    saw_arrow = False
+    p = start
+    while p < n:
+        char = code[p]
+        if char == "(":
+            paren += 1
+        elif char == ")":
+            paren = max(0, paren - 1)
+        elif char == "[":
+            bracket += 1
+        elif char == "]":
+            bracket = max(0, bracket - 1)
+        elif char == "<":
+            angle += 1
+        elif char == ">":
+            if p == 0 or code[p - 1] not in "=-":
+                angle = max(0, angle - 1)
+        elif char == "=" and p + 1 < n and code[p + 1] == ">":
+            saw_arrow = True
+            angle = 0
+        elif char == "{":
+            if (
+                brace == 0
+                and paren == 0
+                and bracket == 0
+                and angle == 0
+                and (kind != "list" or saw_arrow)
+            ):
+                depth = 0
+                q = p
+                while q < n:
+                    if code[q] == "{":
+                        depth += 1
+                    elif code[q] == "}":
+                        depth -= 1
+                        if depth == 0:
+                            break
+                    q += 1
+                return min(q + 1, n)
+            brace += 1
+        elif char == "}":
+            if brace > 0:
+                brace -= 1
+            elif paren == 0 and bracket == 0 and angle == 0:
+                return p
+        elif (
+            char in ",;"
+            and paren == 0
+            and bracket == 0
+            and angle == 0
+            and brace == 0
+        ):
+            if char == ";" or kind == "list":
+                return p + 1
+        p += 1
+    return None
+
+
 def test_item_ranges(text):
     if "test" not in text:
         return []
@@ -748,28 +873,12 @@ def test_item_ranges(text):
                     item = m + 1
                     continue
             break
-        p = item
-        while p < n and code[p] not in "{;":
-            p += 1
-        if p < n and code[p] == ";":
-            ranges.append((i, p + 1))
-            i = p + 1
+        end = _test_target_end(code, item, _test_target_kind(code, item))
+        if end is None:
+            i = k + 1
             continue
-        if p < n and code[p] == "{":
-            depth = 0
-            q = p
-            while q < n:
-                if code[q] == "{":
-                    depth += 1
-                elif code[q] == "}":
-                    depth -= 1
-                    if depth == 0:
-                        break
-                q += 1
-            ranges.append((i, min(q + 1, n)))
-            i = q + 1
-            continue
-        i = k + 1
+        ranges.append((i, end))
+        i = max(end, k + 1)
     return ranges
 
 
@@ -1222,6 +1331,7 @@ CYCLE_BASELINE_REL = ".config/module-cycles-baseline.txt"
 RUST_CRATE_PATH = re.compile(
     r"(?<![\w$])(?:crate|self|super)(?:::[A-Za-z_][A-Za-z0-9_]*)+"
 )
+PUB_IN = re.compile(r"\bpub\s*\(\s*in\s+[^)]+\)")
 
 
 def module_cycle_files(reader):
@@ -1392,8 +1502,12 @@ def inline_module_ranges(code):
 
 
 def module_edges(path, text, source, crate_paths):
-    code = mask_rust(strip_test_items(text))
-    ranges = inline_module_ranges(code)
+    masked = mask_rust(text)
+    stripped = mask_rust(strip_test_items(text))
+    if len(stripped) != len(masked):
+        raise ValueError(f"strip_test_items changed offsets in {path}")
+    code = PUB_IN.sub(lambda match: blank_rust(match.group(0)), stripped)
+    ranges = inline_module_ranges(masked)
 
     def module_at(position):
         names = [
@@ -4575,6 +4689,59 @@ def cmd_selftest(root, out, err):
         rc = cmd_module_cycles(probe, o, e)
         check(
             "inline mod super resolves to the child file, not its parent",
+            rc == 0,
+            o.getvalue() + e.getvalue(),
+        )
+
+    with tempfile.TemporaryDirectory(prefix="check-selftest-cfg-field-mod-") as tmp:
+        probe = Path(tmp)
+        src = probe / "crates" / "a" / "src"
+        src.mkdir(parents=True)
+        (src / "lib.rs").write_text(
+            "mod sibling;\n"
+            "mod a {\n"
+            "    struct Watch {\n"
+            "        #[cfg(test)]\n"
+            "        one: usize,\n"
+            '        #[cfg(any(test, feature = "test"))]\n'
+            "        two: usize,\n"
+            "    }\n"
+            "}\n"
+            "mod b {\n"
+            "    use super::sibling::Thing;\n"
+            "    pub fn f(_: Thing) {}\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        (src / "sibling.rs").write_text(
+            "use crate::Thing;\npub struct Thing;\n", encoding="utf-8"
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_module_cycles(probe, o, e)
+        check(
+            "cfg(test) struct fields do not swallow a sibling inline mod",
+            rc == 1 and "lib.rs -> sibling.rs -> lib.rs" in e.getvalue(),
+            o.getvalue() + e.getvalue(),
+        )
+
+    with tempfile.TemporaryDirectory(prefix="check-selftest-pub-in-") as tmp:
+        probe = Path(tmp)
+        src = probe / "crates" / "a" / "src"
+        src.mkdir(parents=True)
+        (src / "lib.rs").write_text("mod parent;\nmod leaf;\n", encoding="utf-8")
+        (src / "parent.rs").write_text(
+            "use crate::leaf::Thing;\npub struct Parent;\n", encoding="utf-8"
+        )
+        (src / "leaf.rs").write_text(
+            "pub(in crate::parent) struct Thing;\npub struct Leaf;\n",
+            encoding="utf-8",
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_module_cycles(probe, o, e)
+        check(
+            "pub(in crate::parent) does not create a dependency edge",
             rc == 0,
             o.getvalue() + e.getvalue(),
         )

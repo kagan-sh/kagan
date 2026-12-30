@@ -50,11 +50,11 @@ jobs:
           else
             removed_rc=$?
           fi
-          if [ "$removed_rc" -ge 2 ]; then
+          if [ "$removed_rc" -ge 2 ] || { [ "$removed_rc" -eq 1 ] && [ -z "$removed" ]; }; then
             echo "::error::removed-ux could not compare origin/$BASE_REF with HEAD (exit $removed_rc)"
             exit "$removed_rc"
           fi
-          if [ "$removed_rc" -eq 1 ] && [ -n "$removed" ]; then
+          if [ "$removed_rc" -eq 1 ]; then
             export REMOVED_UX="$removed"
           fi
           printf '%s' "$BODY" | SIZE_COST="$cost" python3 -I scripts/check.py pr-body
