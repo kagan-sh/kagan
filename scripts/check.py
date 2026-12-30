@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 import traceback
 from pathlib import Path
 from urllib.parse import urlparse
@@ -410,13 +411,11 @@ def cmd_glossary(root, out, err, base=None):
         for item in ratchet_fails:
             err.write(f"{item}\n")
         return 1
-    if not hits:
-        out.write("glossary-check: no banned terms in scope\n")
-        return 0
     failures = []
+    used = [False] * len(exceptions)
     for term, path, line_no, text in hits:
         allowed = False
-        for t, path_sub, line_sub, _reason in exceptions:
+        for index, (t, path_sub, line_sub, _reason) in enumerate(exceptions):
             if t.lower() != term.lower():
                 continue
             if path_sub != "*" and path_sub not in path:
@@ -424,14 +423,91 @@ def cmd_glossary(root, out, err, base=None):
             if line_sub != "*" and line_sub not in text:
                 continue
             allowed = True
-            break
+            used[index] = True
         if not allowed:
             failures.append(f"{path}:{line_no}: {term!r} in {text}")
-    if failures:
-        for item in failures:
+    stale = [
+        f"stale exception (matches no hits): {t}\t{path_sub}\t{line_sub}\t{reason}"
+        for (t, path_sub, line_sub, reason), hit in zip(exceptions, used)
+        if not hit
+    ]
+    if failures or stale:
+        for item in failures + stale:
             err.write(f"glossary-check: {item}\n")
         return 1
     out.write("glossary-check: no banned terms in scope\n")
+    return 0
+
+
+CLIPPY_SHARED_KEYS = (
+    "allow-expect-in-tests",
+    "allow-unwrap-in-tests",
+    "too-many-lines-threshold",
+    "too-many-arguments-threshold",
+    "cognitive-complexity-threshold",
+)
+
+CLIPPY_SHARED_LISTS = (
+    "await-holding-invalid-types",
+    "disallowed-types",
+    "disallowed-methods",
+)
+
+
+def cmd_clippy_sync(root, out, err):
+    root = Path(root)
+    try:
+        base = tomllib.loads((root / "clippy.toml").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        err.write("clippy-sync: missing clippy.toml\n")
+        return 1
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        err.write(f"clippy-sync: clippy.toml is unreadable: {exc}\n")
+        return 1
+    errors = []
+    for key in CLIPPY_SHARED_KEYS + CLIPPY_SHARED_LISTS:
+        if key not in base:
+            errors.append(f"clippy.toml is missing {key}")
+    for rel in ("crates/ui/clippy.toml", "crates/ui-shared/clippy.toml"):
+        path = root / rel
+        try:
+            local = tomllib.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            errors.append(f"{rel} is missing")
+            continue
+        except (OSError, tomllib.TOMLDecodeError) as exc:
+            errors.append(f"{rel} is unreadable: {exc}")
+            continue
+        for key in CLIPPY_SHARED_KEYS:
+            if key in base and local.get(key) != base[key]:
+                errors.append(f"{rel} {key} differs from root clippy.toml")
+        for key in CLIPPY_SHARED_LISTS:
+            entries = base.get(key, [])
+            local_entries = local.get(key, [])
+            if not isinstance(entries, list) or not isinstance(local_entries, list):
+                errors.append(f"{rel} {key} must be a list")
+                continue
+            by_path = {}
+            for entry in local_entries:
+                if isinstance(entry, dict) and isinstance(entry.get("path"), str):
+                    by_path.setdefault(entry["path"], []).append(entry)
+            for entry in entries:
+                if not isinstance(entry, dict) or not isinstance(entry.get("path"), str):
+                    errors.append(f"root clippy.toml {key} has an entry without a path")
+                    continue
+                path_value = entry["path"]
+                matches = by_path.get(path_value, [])
+                if not matches:
+                    errors.append(f"{rel} {key} is missing {path_value} from root clippy.toml")
+                elif entry not in matches:
+                    errors.append(
+                        f"{rel} {key} entry for {path_value} differs from root clippy.toml"
+                    )
+    if errors:
+        for line in errors:
+            err.write(f"clippy-sync: {line}\n")
+        return 1
+    out.write("clippy-sync: ui and ui-shared clippy.toml match root shared keys\n")
     return 0
 
 
@@ -2591,6 +2667,27 @@ def cmd_crate_boundaries(root, out, err, metadata=None):
                 errors.append(
                     f"docs/architecture.md crate diagram for {crate} does not match crate-boundaries EXPECTED"
                 )
+    manifests = sorted((root / "crates").glob("*/Cargo.toml"))
+    xtask_manifest = root / "xtask" / "Cargo.toml"
+    if xtask_manifest.is_file():
+        manifests.append(xtask_manifest)
+    else:
+        errors.append("missing xtask/Cargo.toml")
+    for manifest in manifests:
+        rel = manifest.relative_to(root).as_posix()
+        try:
+            data = tomllib.loads(manifest.read_text(encoding="utf-8"))
+        except (OSError, tomllib.TOMLDecodeError) as exc:
+            errors.append(f"{rel} is not valid TOML: {exc}")
+            continue
+        lints = data.get("lints")
+        if not (isinstance(lints, dict) and lints.get("workspace") is True):
+            errors.append(f"{rel} must declare [lints] workspace = true")
+        package = data.get("package")
+        for field in ("edition", "license"):
+            value = package.get(field) if isinstance(package, dict) else None
+            if not (isinstance(value, dict) and value.get("workspace") is True):
+                errors.append(f"{rel} must inherit workspace {field}")
     if errors:
         for line in errors:
             err.write(f"crate-boundaries: {line}\n")
@@ -3795,6 +3892,7 @@ def cmd_all(root, out, err, no_jscpd=False, base_arg=None, body_file=None):
         add("reachability", lambda log: cmd_reachability(root, log, log))
         add("size-budget", lambda log: cmd_size_budget(root, log, log, base=base))
         add("crate-boundaries", lambda log: cmd_crate_boundaries(root, log, log))
+        add("clippy-sync", lambda log: cmd_clippy_sync(root, log, log))
         add("module-cycles", lambda log: cmd_module_cycles(root, log, log, base=base))
         add("notices", lambda log: cmd_notices(root, log, log))
         add("view-colors", lambda log: cmd_view_colors(root, log, log, base=base))
@@ -5007,6 +5105,10 @@ def cmd_selftest(root, out, err):
             "```glossary-exceptions\n# term\tpath_contains\tline_contains\treason\n"
             "Add-on\tlegacy\told\tkept\n```\n"
         )
+        (probe / "crates" / "a" / "src").mkdir(parents=True)
+        (probe / "crates" / "a" / "src" / "legacy.rs").write_text(
+            "// old Add-on\n", encoding="utf-8"
+        )
         (probe / "docs" / "CONTEXT.md").write_text(base_context, encoding="utf-8")
         git_fixture_commit(probe)
         (probe / "docs" / "CONTEXT.md").write_text(
@@ -5019,6 +5121,35 @@ def cmd_selftest(root, out, err):
         check(
             "glossary base ratchet rejects new exception",
             rc == 1 and "above the base" in e.getvalue(),
+            o.getvalue() + e.getvalue(),
+        )
+        (probe / "docs" / "CONTEXT.md").write_text(
+            base_context.replace(
+                "Add-on\tlegacy\told\tkept\n",
+                "Add-on\tlegacy\told\tkept\nAdd-on\tlegacy\tmissing\tstale\n",
+            ),
+            encoding="utf-8",
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_glossary(probe, o, e)
+        check(
+            "glossary rejects a stale exception matching zero hits",
+            rc == 1
+            and "stale exception" in e.getvalue()
+            and "missing" in e.getvalue(),
+            o.getvalue() + e.getvalue(),
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_glossary(probe, o, e)
+        (probe / "docs" / "CONTEXT.md").write_text(base_context, encoding="utf-8")
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_glossary(probe, o, e)
+        check(
+            "glossary accepts a matching exception",
+            rc == 0,
             o.getvalue() + e.getvalue(),
         )
 
@@ -5267,6 +5398,78 @@ def cmd_selftest(root, out, err):
             o.getvalue() + e.getvalue(),
         )
 
+    with tempfile.TemporaryDirectory(prefix="check-selftest-clippy-sync-") as tmp:
+        probe = Path(tmp)
+        (probe / "crates" / "ui").mkdir(parents=True)
+        (probe / "crates" / "ui-shared").mkdir(parents=True)
+        root_clippy = """allow-expect-in-tests = true
+allow-unwrap-in-tests = true
+too-many-lines-threshold = 100
+too-many-arguments-threshold = 7
+cognitive-complexity-threshold = 25
+await-holding-invalid-types = [
+    { path = "tokio::sync::MutexGuard", reason = "no hold", allow-invalid = true },
+]
+disallowed-types = [
+    { path = "std::process::Command", reason = "spawn" },
+]
+disallowed-methods = [
+    { path = "std::fs::canonicalize", reason = "use dunce" },
+]
+"""
+        ui_clippy = root_clippy.replace(
+            '    { path = "std::fs::canonicalize", reason = "use dunce" },\n',
+            '    { path = "std::fs::canonicalize", reason = "use dunce" },\n'
+            '    { path = "gpui::rgb", reason = "colors" },\n',
+        )
+        (probe / "clippy.toml").write_text(root_clippy, encoding="utf-8")
+        (probe / "crates" / "ui" / "clippy.toml").write_text(ui_clippy, encoding="utf-8")
+        (probe / "crates" / "ui-shared" / "clippy.toml").write_text(
+            root_clippy, encoding="utf-8"
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_clippy_sync(probe, o, e)
+        check("clippy-sync clean fixture", rc == 0, o.getvalue() + e.getvalue())
+
+        (probe / "crates" / "ui" / "clippy.toml").write_text(
+            ui_clippy.replace("too-many-lines-threshold = 100", "too-many-lines-threshold = 90"),
+            encoding="utf-8",
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_clippy_sync(probe, o, e)
+        check(
+            "clippy-sync rejects a changed shared scalar key",
+            rc == 1 and "too-many-lines-threshold" in e.getvalue(),
+            o.getvalue() + e.getvalue(),
+        )
+        (probe / "crates" / "ui" / "clippy.toml").write_text(
+            ui_clippy.replace('    { path = "std::fs::canonicalize", reason = "use dunce" },\n', ""),
+            encoding="utf-8",
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_clippy_sync(probe, o, e)
+        check(
+            "clippy-sync rejects a missing shared disallowed method",
+            rc == 1 and "std::fs::canonicalize" in e.getvalue(),
+            o.getvalue() + e.getvalue(),
+        )
+        (probe / "crates" / "ui" / "clippy.toml").write_text(ui_clippy, encoding="utf-8")
+        (probe / "crates" / "ui-shared" / "clippy.toml").write_text(
+            root_clippy.replace('reason = "no hold"', 'reason = "other reason"'),
+            encoding="utf-8",
+        )
+        o = io.StringIO()
+        e = io.StringIO()
+        rc = cmd_clippy_sync(probe, o, e)
+        check(
+            "clippy-sync rejects a changed shared await guard type",
+            rc == 1 and "tokio::sync::MutexGuard" in e.getvalue(),
+            o.getvalue() + e.getvalue(),
+        )
+
     with tempfile.TemporaryDirectory(prefix="check-selftest-boundaries-") as tmp:
         probe = Path(tmp)
         (probe / "docs").mkdir()
@@ -5305,6 +5508,49 @@ def cmd_selftest(root, out, err):
             lib_path = probe / "crates" / crate / "src" / "lib.rs"
             lib_path.parent.mkdir(parents=True, exist_ok=True)
             lib_path.write_text("#![forbid(unsafe_code)]\n", encoding="utf-8")
+
+        def manifest_text(
+            package_name, lints=True, edition=True, license_inherited=True
+        ):
+            lines = [
+                "[package]",
+                f'name = "{package_name}"',
+                "edition.workspace = true" if edition else 'edition = "2024"',
+                "license.workspace = true"
+                if license_inherited
+                else 'license = "MIT"',
+            ]
+            if lints:
+                lines.extend(["", "[lints]", "workspace = true"])
+            return "\n".join(lines) + "\n"
+
+        members = {
+            "domain": "kg-domain",
+            "store": "kg-store",
+            "core": "kg-core",
+            "protocol": "kg-protocol",
+            "client": "kg-client",
+            "phone": "kg-phone",
+            "ui-shared": "kg-ui-shared",
+            "test-macro": "kg-test-macro",
+            "kg": "kg",
+            "ui": "kg-ui",
+            "plugins": "kg-plugins",
+            "script": "kg-script",
+            "process": "kg-process",
+            "terminal": "kg-terminal",
+            "webview": "kg-webview",
+        }
+        for crate, package_name in members.items():
+            folder = probe / "crates" / crate
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "Cargo.toml").write_text(
+                manifest_text(package_name), encoding="utf-8"
+            )
+        (probe / "xtask").mkdir(exist_ok=True)
+        (probe / "xtask" / "Cargo.toml").write_text(
+            manifest_text("xtask"), encoding="utf-8"
+        )
 
         def make_meta(extra_deps=None):
             graph = {
@@ -5357,6 +5603,37 @@ def cmd_selftest(root, out, err):
         e = io.StringIO()
         rc = cmd_crate_boundaries(probe, o, e, metadata=make_meta())
         check("crate-boundaries clean fixture", rc == 0, o.getvalue() + e.getvalue())
+
+        domain_manifest = probe / "crates" / "domain" / "Cargo.toml"
+        for label, kwargs, expected in (
+            (
+                "missing workspace lints",
+                {"lints": False},
+                "must declare [lints] workspace = true",
+            ),
+            (
+                "edition not inherited",
+                {"edition": False},
+                "must inherit workspace edition",
+            ),
+            (
+                "license not inherited",
+                {"license_inherited": False},
+                "must inherit workspace license",
+            ),
+        ):
+            domain_manifest.write_text(
+                manifest_text("kg-domain", **kwargs), encoding="utf-8"
+            )
+            o = io.StringIO()
+            e = io.StringIO()
+            rc = cmd_crate_boundaries(probe, o, e, metadata=make_meta())
+            check(
+                f"crate-boundaries rejects {label}",
+                rc == 1 and expected in e.getvalue(),
+                o.getvalue() + e.getvalue(),
+            )
+        domain_manifest.write_text(manifest_text("kg-domain"), encoding="utf-8")
 
         o = io.StringIO()
         e = io.StringIO()
@@ -5443,6 +5720,7 @@ def build_parser():
     p = sub.add_parser("removed-ux", help="list removed Op variants, CLI commands, preference keys and headings")
     p.add_argument("--base")
     p = sub.add_parser("crate-boundaries", help="check the workspace crate graph")
+    p = sub.add_parser("clippy-sync", help="check ui clippy.toml files match root shared keys")
     p = sub.add_parser("notices", help="check third-party notices match Cargo.lock")
     p = sub.add_parser("view-colors", help="check views use design tokens")
     p.add_argument("--baseline", action="store_true")
@@ -5496,6 +5774,8 @@ def main(argv=None):
         return cmd_size_budget(root, out, err, args.base)
     if command == "crate-boundaries":
         return cmd_crate_boundaries(root, out, err)
+    if command == "clippy-sync":
+        return cmd_clippy_sync(root, out, err)
     if command == "module-cycles":
         return cmd_module_cycles(root, out, err, args.base, args.write_baseline)
     if command == "removed-ux":
