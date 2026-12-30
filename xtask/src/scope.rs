@@ -279,7 +279,10 @@ fn is_covered_by_checks(path: &str, hooks: HookPlatform) -> bool {
     CHECK_PY_FILES.contains(&path)
         || path == "scripts/release-notes.py"
         || path == "scripts/actionlint-version"
-        || (path.starts_with(".github/workflows/") && path.ends_with(".yml"))
+        || (path.starts_with(".github/workflows/")
+            && Path::new(path)
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("yml")))
         || path.starts_with(".config/ast-grep/")
         || path.starts_with("scripts/wincheck-cases/")
         || (hooks == HookPlatform::Unix
