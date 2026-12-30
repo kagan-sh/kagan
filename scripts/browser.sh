@@ -464,6 +464,21 @@ fi
 
 paint gone
 
+if grep -Fq 'right-overlay-panel' "$snapshot"; then
+  "$binary" ui click right-sidebar-toggle >/dev/null || fail "could not close the right drawer"
+  i=0
+  while :; do
+    if "$binary" ui snapshot --json >"$snapshot" 2>/dev/null &&
+      ! grep -Fq 'right-overlay-panel' "$snapshot"; then
+      break
+    fi
+    alive || fail "the app exited when the right drawer closed"
+    [ "$i" -lt 15 ] || fail "closing the right drawer left the overlay up"
+    i=$((i + 1))
+    sleep 1
+  done
+fi
+
 alive || fail "the app exited after the Browser closed"
 
 # A reply that holds a prototype fence draws a frame; the page inside it must paint too. The view

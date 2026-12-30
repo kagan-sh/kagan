@@ -2,7 +2,7 @@
 # Raise a crate ceiling only with a Cost: line in the PR body; max_impl ceilings only go down.
 # Lower ceilings in the same PR that removes lines; new/renamed files start at 0.
 allow_expect 57
-vendor_ceiling 42236
+vendor_ceiling 42261
 crate client 2470
 crate core 36124
 crate domain 6293
@@ -15,7 +15,7 @@ crate script 3343
 crate store 3405
 crate terminal 3800
 crate test-macro 123
-crate ui 76742
+crate ui 76776
 crate ui-shared 14278
 crate webview 7171
 max_impl Kagan 57

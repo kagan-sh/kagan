@@ -580,6 +580,7 @@ fn footer_button(
     let mut popover = Popover::new(ElementId::Name(format!("{id}-popover").into()))
         .anchor(gpui::Anchor::BottomLeft)
         .appearance(false)
+        .beyond_window(false)
         .open(open)
         .trigger(trigger)
         .on_open_change(move |next, _, cx| {

@@ -63,7 +63,7 @@ impl Kagan {
     fn sync_views(&mut self, cx: &mut Context<Self>) {
         #[cfg(feature = "desktop")]
         {
-            super::chat::prototype::sync(cx);
+            super::chat::prototype::sync(self.drawer_covers_center(cx), cx);
             web_panel::sync(self, cx);
         }
         #[cfg(not(feature = "desktop"))]

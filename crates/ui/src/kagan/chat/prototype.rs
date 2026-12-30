@@ -115,8 +115,15 @@ type Held = crate::web_page::Held<Key, ProtoMeta>;
 pub(crate) struct Prototypes {
     pool: WebViewPool<Key, ProtoMeta>,
     frame: u64,
+    center_covered: bool,
     // The page tokens as of this frame, so a theme change rebuilds a frame and no draw formats it.
     theme: String,
+}
+
+impl Prototypes {
+    fn covered(&self, key: &Key) -> bool {
+        self.center_covered && matches!(key, Key::Message { .. })
+    }
 }
 
 impl gpui::Global for Prototypes {}
@@ -142,11 +149,16 @@ impl Placed {
 }
 
 // Hides a frame whose row left the transcript; a page drawn again is shown by its next render.
-pub(crate) fn sync(cx: &mut App) {
-    if cx
-        .try_global::<Prototypes>()
-        .is_none_or(|p| p.pool.pages.is_empty())
-    {
+pub(crate) fn sync(center_covered: bool, cx: &mut App) {
+    if !center_covered && cx.try_global::<Prototypes>().is_none() {
+        return;
+    }
+    let empty = {
+        let prototypes = cx.default_global::<Prototypes>();
+        prototypes.center_covered = center_covered;
+        prototypes.pool.pages.is_empty()
+    };
+    if empty {
         return;
     }
     let theme = web::theme_css(cx);
@@ -159,7 +171,8 @@ pub(crate) fn sync(cx: &mut App) {
     };
     pool.sync_visibility(
         |page| {
-            let visible = page.meta.seen == drawn;
+            let visible = page.meta.seen == drawn
+                && !(center_covered && matches!(page.key, Key::Message { .. }));
             page.meta.seen = drawn;
             SyncAction::Keep { visible }
         },
@@ -421,10 +434,14 @@ fn place(key: &Key, body: &str, scripts: Scripts, window: &mut Window, cx: &mut 
         cx.default_global::<Prototypes>().theme = theme;
     }
     let stamp = cx.default_global::<Prototypes>().frame;
+    let covered = cx.default_global::<Prototypes>().covered(key);
     let found = cx.default_global::<Prototypes>().pool.find(key);
     let Some(index) = found else {
         let theme = cx.default_global::<Prototypes>().theme.clone();
         let (view, note) = build(&document(&theme, body, scripts), window, cx);
+        if covered && let Some(view) = &view {
+            conceal_view(view, cx);
+        }
         let placed = Placed {
             view: view.clone(),
             note: note.clone(),
@@ -470,7 +487,11 @@ fn place(key: &Key, body: &str, scripts: Scripts, window: &mut Window, cx: &mut 
     };
     if !rebuild {
         if let Some(view) = &current.view {
-            reveal_view(view, cx);
+            if covered {
+                conceal_view(view, cx);
+            } else {
+                reveal_view(view, cx);
+            }
         }
         return current;
     }
@@ -488,7 +509,11 @@ fn place(key: &Key, body: &str, scripts: Scripts, window: &mut Window, cx: &mut 
         Placed::of(page)
     };
     if let Some(view) = &placed.view {
-        reveal_view(view, cx);
+        if covered {
+            conceal_view(view, cx);
+        } else {
+            reveal_view(view, cx);
+        }
     }
     placed
 }
@@ -509,6 +534,10 @@ impl Prototypes {
             .iter()
             .find(|page| page.key == *key)
             .map(|page| page.meta.scripts)
+    }
+
+    pub(crate) fn center_covered(&self) -> bool {
+        self.center_covered
     }
 }
 

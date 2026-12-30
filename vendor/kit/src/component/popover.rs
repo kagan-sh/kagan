@@ -36,6 +36,7 @@ pub struct Popover {
     mouse_button: MouseButton,
     appearance: bool,
     overlay_closable: bool,
+    beyond_window: bool,
     on_open_change: Option<Rc<dyn Fn(&bool, &mut Window, &mut App)>>,
 }
 
@@ -56,6 +57,7 @@ impl Popover {
             mouse_button: MouseButton::Left,
             appearance: true,
             overlay_closable: true,
+            beyond_window: true,
             default_open: false,
             open: None,
             on_open_change: None,
@@ -123,6 +125,11 @@ impl Popover {
 
     pub fn overlay_closable(mut self, closable: bool) -> Self {
         self.overlay_closable = closable;
+        self
+    }
+
+    pub fn beyond_window(mut self, beyond_window: bool) -> Self {
+        self.beyond_window = beyond_window;
         self
     }
 
@@ -197,6 +204,7 @@ impl RenderOnce for Popover {
             .mouse_button(self.mouse_button)
             .default_open(self.default_open)
             .overlay_closable(self.overlay_closable)
+            .beyond_window(self.beyond_window)
             .content(move |state, window, cx| {
                 v_flex()
                     .id("content")
