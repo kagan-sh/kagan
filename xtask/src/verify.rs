@@ -5,7 +5,7 @@ use crate::runner::{self, RunOptions, StepOutcome};
 use crate::scope::{self, HookPlatform, Scope, ScriptTest, WorkspaceGraph};
 use std::collections::BTreeSet;
 use std::env;
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fmt::Write as _;
 use std::io::Write;
 use std::time::Duration;
@@ -170,6 +170,61 @@ pub(crate) fn check_receipt(
     Ok(())
 }
 
+fn pick_home(home: Option<OsString>, userprofile: Option<OsString>) -> Option<OsString> {
+    home.filter(|value| !value.is_empty())
+        .or_else(|| userprofile.filter(|value| !value.is_empty()))
+}
+
+fn home_dir() -> Option<OsString> {
+    pick_home(env::var_os("HOME"), env::var_os("USERPROFILE"))
+}
+
+fn receipt_worktree_state(
+    mode: Mode,
+    initial: WorktreeState,
+    recheck: impl FnOnce() -> Result<WorktreeState, String>,
+) -> Result<WorktreeState, String> {
+    if mode.writes_receipt() && initial == WorktreeState::Clean {
+        recheck()
+    } else {
+        Ok(initial)
+    }
+}
+
+fn run_hook_mode(
+    opts: &RunOptions<'_>,
+    merge_base: &str,
+    worktree: WorktreeState,
+    measure: bool,
+    out: &mut impl Write,
+    err: &mut impl Write,
+) -> Status {
+    let outcome = runner::run_python(
+        "check.py all --no-jscpd",
+        &[
+            "scripts/check.py",
+            "all",
+            "--no-jscpd",
+            "--base",
+            merge_base,
+        ],
+        opts,
+        out,
+        err,
+    );
+    let status = compute_status(!outcome.passed, false);
+    if measure {
+        let _ = write!(out, "{}", format_measure_table(&[outcome]));
+    }
+    let summary = Summary {
+        mode: Mode::Hook,
+        status,
+        not_run: build_not_run(Mode::Hook, None, worktree, env::consts::OS, false),
+    };
+    let _ = write!(out, "{}", format_summary(&summary));
+    status
+}
+
 pub(crate) fn execute(
     config: &RunConfig,
     out: &mut impl Write,
@@ -186,30 +241,14 @@ pub(crate) fn execute(
     };
 
     if config.mode == Mode::Hook {
-        let outcome = runner::run_python(
-            "check.py all --no-jscpd",
-            &[
-                "scripts/check.py",
-                "all",
-                "--no-jscpd",
-                "--base",
-                &merge_base,
-            ],
+        return Ok(run_hook_mode(
             &opts,
+            &merge_base,
+            worktree,
+            config.measure,
             out,
             err,
-        );
-        let status = compute_status(!outcome.passed, false);
-        if config.measure {
-            let _ = write!(out, "{}", format_measure_table(&[outcome]));
-        }
-        let summary = Summary {
-            mode: Mode::Hook,
-            status,
-            not_run: build_not_run(Mode::Hook, None, worktree, env::consts::OS, false),
-        };
-        let _ = write!(out, "{}", format_summary(&summary));
-        return Ok(status);
+        ));
     }
 
     let head_sha = git::resolve_head(&root)?;
@@ -241,7 +280,9 @@ pub(crate) fn execute(
     }
 
     let status = compute_status(state.any_failed, !scope.uncovered_non_doc.is_empty());
-    if config.mode.writes_receipt() && worktree == WorktreeState::Clean {
+    let receipt_worktree =
+        receipt_worktree_state(config.mode, worktree, || git::worktree_state(&root))?;
+    if config.mode.writes_receipt() && receipt_worktree == WorktreeState::Clean {
         let git_dir = git::git_dir(&root)?;
         receipt::write_receipt(
             &git_dir,
@@ -262,7 +303,7 @@ pub(crate) fn execute(
         not_run: build_not_run(
             config.mode,
             Some(&scope),
-            worktree,
+            receipt_worktree,
             env::consts::OS,
             state.skipped_after_failure,
         ),
@@ -365,7 +406,7 @@ fn run_cargo_steps(
     err: &mut impl Write,
 ) {
     let wrapper = env::var_os("KAGAN_CARGO_WRAPPER");
-    let home = env::var_os("HOME").or_else(|| env::var_os("USERPROFILE"));
+    let home = home_dir();
 
     let (clippy_targets, test_targets, no_tests_pass) = match mode {
         Mode::Ci => (
@@ -456,7 +497,7 @@ fn run_extra_hook(
         });
         return;
     };
-    let home = env::var_os("HOME").or_else(|| env::var_os("USERPROFILE"));
+    let home = home_dir();
     let parsed = match runner::parse_extra_command(text, home.as_deref()) {
         Ok(Some(spec)) => spec,
         Ok(None) => return,
@@ -594,6 +635,59 @@ mod tests {
         assert!(
             hook.iter()
                 .any(|line| !line.contains("macos and windows") && line.contains("macos and linux"))
+        );
+    }
+
+    #[test]
+    fn rechecks_worktree_before_writing_receipt() {
+        for mode in [Mode::Review, Mode::Ci] {
+            let became_dirty =
+                receipt_worktree_state(mode, WorktreeState::Clean, || Ok(WorktreeState::Dirty));
+            assert_eq!(became_dirty, Ok(WorktreeState::Dirty));
+            let not_run = build_not_run(
+                mode,
+                Some(&Scope::default()),
+                WorktreeState::Dirty,
+                "macos",
+                false,
+            );
+            assert!(
+                not_run
+                    .iter()
+                    .any(|line| line == "verify-receipt.json (working tree is dirty)")
+            );
+
+            let stayed_dirty = receipt_worktree_state(mode, WorktreeState::Dirty, || {
+                panic!("recheck must not run when tree started dirty");
+            });
+            assert_eq!(stayed_dirty, Ok(WorktreeState::Dirty));
+        }
+
+        let fast = receipt_worktree_state(Mode::Fast, WorktreeState::Clean, || {
+            panic!("recheck must not run in fast mode");
+        });
+        assert_eq!(fast, Ok(WorktreeState::Clean));
+    }
+
+    #[test]
+    fn filters_empty_home_before_userprofile() {
+        assert_eq!(
+            pick_home(
+                Some(OsString::from("")),
+                Some(OsString::from("C:\\Users\\dev"))
+            ),
+            Some(OsString::from("C:\\Users\\dev"))
+        );
+        assert_eq!(
+            pick_home(Some(OsString::from("")), Some(OsString::from(""))),
+            None
+        );
+        assert_eq!(
+            pick_home(
+                Some(OsString::from("/home/dev")),
+                Some(OsString::from("C:\\Users\\dev"))
+            ),
+            Some(OsString::from("/home/dev"))
         );
     }
 }

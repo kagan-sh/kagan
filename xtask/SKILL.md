@@ -25,7 +25,7 @@ cargo verify skill
 - `--verbose`: stream all step output live instead of quiet-on-green buffering.
 - `--measure`: print a per-step status and duration table with total time.
 - `--fix`: run `cargo fmt` before checks; strictly `fast`-only locally and refused in `hook`/`review`/`ci` or whenever `CI` is set.
-- `--check-receipt`: require a clean tree and a `PASSED` `verify-receipt.json` matching current 40-hex `HEAD`, `merge-base(<ref>, HEAD)`, and optional `review`/`ci` mode. Cannot be combined with `--keep-going`, `--fix`, `--measure`, `hook`, or `fast`.
+- `--check-receipt`: require a clean tree and a `PASSED` `verify-receipt.json` matching current 40-hex `HEAD`, `merge-base(<ref>, HEAD)`, and optional `review`/`ci` mode. Cannot be combined with `--keep-going`, `--verbose`, `--fix`, `--measure`, `hook`, or `fast`.
 - `-h`, `--help`: print short usage help.
 
 ## Output and exit codes

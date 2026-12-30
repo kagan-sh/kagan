@@ -38,6 +38,7 @@ impl Status {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Receipt {
     pub base_sha: String,
     pub head_sha: String,
@@ -78,29 +79,10 @@ pub(crate) fn verify_receipt(
     let path = receipt_path(git_dir);
     let raw = fs::read_to_string(&path)
         .map_err(|err| format!("cannot read {}: {err}", path.display()))?;
-    let value: serde_json::Value =
+    let receipt: Receipt =
         serde_json::from_str(&raw).map_err(|err| format!("invalid receipt JSON: {err}"))?;
-    let obj = value
-        .as_object()
-        .ok_or_else(|| "receipt JSON must be an object".to_string())?;
-    let receipt = Receipt {
-        base_sha: required_string(obj, "base_sha")?,
-        head_sha: required_string(obj, "head_sha")?,
-        mode: required_string(obj, "mode")?,
-        status: required_string(obj, "status")?,
-    };
     validate_receipt_fields(&receipt, expected_base, expected_head, expected_mode)?;
     Ok(receipt)
-}
-
-fn required_string(
-    obj: &serde_json::Map<String, serde_json::Value>,
-    key: &str,
-) -> Result<String, String> {
-    obj.get(key)
-        .and_then(serde_json::Value::as_str)
-        .map(ToOwned::to_owned)
-        .ok_or_else(|| format!("receipt is missing string field '{key}'"))
 }
 
 fn validate_receipt_fields(
@@ -248,5 +230,17 @@ mod tests {
 
         write_receipt(dir.path(), &sample(&base, &head, "fast", "PASSED")).unwrap();
         assert!(verify_receipt(dir.path(), WorktreeState::Clean, &base, &head, None).is_err());
+    }
+
+    #[test]
+    fn rejects_unknown_receipt_fields() {
+        let dir = TempDir::new().unwrap();
+        let (base, head) = (sha('a'), sha('b'));
+        let raw = format!(
+            r#"{{"base_sha":"{base}","head_sha":"{head}","mode":"review","status":"PASSED","extra":true}}"#
+        );
+        fs::write(receipt_path(dir.path()), raw).unwrap();
+        let err = verify_receipt(dir.path(), WorktreeState::Clean, &base, &head, None).unwrap_err();
+        assert!(err.contains("unknown field"), "unexpected error: {err}");
     }
 }

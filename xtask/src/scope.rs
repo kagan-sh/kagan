@@ -19,7 +19,6 @@ const BUILD_WIDE_FILES: &[&str] = &[
 const CHECK_PY_FILES: &[&str] = &[
     "scripts/check.py",
     "scripts/wincheck.py",
-    "scripts/ci-changes.sh",
     "scripts/typos-version",
     "scripts/ast-grep-version",
     "scripts/jscpd-version",
@@ -151,7 +150,7 @@ pub(crate) fn parse_metadata(json: &str) -> Result<WorkspaceGraph, String> {
     }
 
     for pkg in &meta.packages {
-        if !crates.contains_key(&pkg.name) {
+        if !members.contains(pkg.id.as_str()) {
             continue;
         }
         for dep in &pkg.dependencies {
@@ -296,7 +295,7 @@ fn match_string_references(
 ) -> BTreeSet<String> {
     let mut matched_paths = BTreeSet::new();
     for (crate_name, crate_dir) in &graph.crates {
-        if crate_dir.is_empty() {
+        if crate_dir.is_empty() || crate_name == "xtask" {
             continue;
         }
         let abs_dir = repo_root.join(crate_dir);
@@ -578,5 +577,65 @@ mod tests {
         );
         assert!(!hook_other.script_tests.contains(&ScriptTest::PrePushTest));
         assert_eq!(hook_other.uncovered_non_doc, set(&[".githooks/pre-push"]));
+    }
+
+    #[test]
+    fn skips_xtask_when_matching_string_references() {
+        let dir = TempDir::new().unwrap();
+        fs::create_dir_all(dir.path().join("xtask/src")).unwrap();
+        fs::write(
+            dir.path().join("xtask/src/scope.rs"),
+            r#"const HOOK: &str = ".githooks/pre-push"; const CUSTOM: &str = "scripts/custom.sh";"#,
+        )
+        .unwrap();
+        let graph = parse_metadata(&sample_metadata()).unwrap();
+
+        let other = resolve_scope(
+            dir.path(),
+            &graph,
+            &set(&[".githooks/pre-push", "scripts/custom.sh"]),
+            HookPlatform::Other,
+        );
+        assert!(!other.touched_crates.contains("xtask"));
+        assert_eq!(
+            other.uncovered_non_doc,
+            set(&[".githooks/pre-push", "scripts/custom.sh"])
+        );
+
+        let ci_unix = resolve_scope(
+            dir.path(),
+            &graph,
+            &set(&["scripts/ci-changes.sh"]),
+            HookPlatform::Unix,
+        );
+        assert!(ci_unix.script_tests.contains(&ScriptTest::PrePushTest));
+        assert!(ci_unix.uncovered_non_doc.is_empty());
+
+        let ci_other = resolve_scope(
+            dir.path(),
+            &graph,
+            &set(&["scripts/ci-changes.sh"]),
+            HookPlatform::Other,
+        );
+        assert!(!ci_other.script_tests.contains(&ScriptTest::PrePushTest));
+        assert_eq!(ci_other.uncovered_non_doc, set(&["scripts/ci-changes.sh"]));
+    }
+
+    #[test]
+    fn ignores_non_member_packages_with_colliding_names() {
+        let meta = serde_json::json!({
+            "workspace_root": "/repo",
+            "workspace_members": ["domain", "core"],
+            "packages": [
+                {"id": "domain", "name": "kg-domain", "manifest_path": "/repo/crates/domain/Cargo.toml", "dependencies": []},
+                {"id": "core", "name": "kg-core", "manifest_path": "/repo/crates/core/Cargo.toml", "dependencies": []},
+                {"id": "external-core", "name": "kg-core", "manifest_path": "/vendor/core/Cargo.toml", "dependencies": [
+                    {"name": "kg-domain"}
+                ]}
+            ]
+        })
+        .to_string();
+        let graph = parse_metadata(&meta).unwrap();
+        assert!(graph.reverse_dependents(&set(&["kg-domain"])).is_empty());
     }
 }

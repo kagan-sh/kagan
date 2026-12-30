@@ -27,12 +27,10 @@ pub(crate) struct StepOutcome {
 
 fn expand_tilde(raw: &str, home: Option<&OsStr>) -> OsString {
     let rest = raw.strip_prefix("~/").or_else(|| raw.strip_prefix("~\\"));
-    if let (Some(rest), Some(home)) = (rest, home) {
-        let mut expanded = Path::new(home).join(rest).into_os_string();
-        if expanded.is_empty() {
-            expanded = OsString::from(raw);
-        }
-        return expanded;
+    if let (Some(rest), Some(home)) = (rest, home)
+        && !home.is_empty()
+    {
+        return Path::new(home).join(rest).into_os_string();
     }
     OsString::from(raw)
 }
@@ -253,6 +251,14 @@ pub(crate) fn run_command(
     }
 }
 
+fn python_candidates(windows: bool) -> &'static [&'static str] {
+    if windows {
+        &["python", "python3"]
+    } else {
+        &["python3"]
+    }
+}
+
 pub(crate) fn run_python(
     label: &str,
     script_args: &[&str],
@@ -261,11 +267,7 @@ pub(crate) fn run_python(
     err: &mut impl Write,
 ) -> StepOutcome {
     let started = Instant::now();
-    let candidates: &[&str] = if cfg!(windows) {
-        &["python3", "python"]
-    } else {
-        &["python3"]
-    };
+    let candidates = python_candidates(cfg!(windows));
     for interpreter in candidates {
         let mut args = Vec::with_capacity(script_args.len() + 1);
         args.push(OsString::from("-I"));
@@ -289,7 +291,11 @@ pub(crate) fn run_python(
         }
     }
     let _ = writeln!(err, "FAIL {label}");
-    let _ = writeln!(err, "verify: failed to find python3 for {label}");
+    let _ = writeln!(
+        err,
+        "verify: failed to find {} for {label}",
+        candidates.join(" or ")
+    );
     StepOutcome {
         label: label.to_string(),
         passed: false,
@@ -440,5 +446,20 @@ mod tests {
         let err_text = String::from_utf8(err).unwrap();
         assert!(err_text.contains("FAIL verbose fail\n"));
         assert!(err_text.contains(&format!("  cmd: {}\n", format_command(&fail_spec))));
+    }
+
+    #[test]
+    fn selects_python_candidates_by_platform() {
+        assert_eq!(python_candidates(true), &["python", "python3"]);
+        assert_eq!(python_candidates(false), &["python3"]);
+    }
+
+    #[test]
+    fn leaves_tilde_unexpanded_when_home_is_empty() {
+        assert_eq!(
+            expand_tilde("~/.bb/x", Some(OsStr::new(""))),
+            OsString::from("~/.bb/x")
+        );
+        assert_eq!(expand_tilde("~/.bb/x", None), OsString::from("~/.bb/x"));
     }
 }

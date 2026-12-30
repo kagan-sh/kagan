@@ -20,10 +20,10 @@ Modes:
 
 Flags:
   --base <ref>     Base commit/ref for merge-base diffing (default: origin/main)
-  --keep-going     Continue compiling after a step fails
+  --keep-going     Continue running remaining steps after a step fails
   --verbose        Stream output for all steps instead of quiet-on-green buffering
   --measure        Print per-step status and duration table
-  --fix            Run `cargo fmt` before checks in fast mode (refused in review/ci or when CI is set)
+  --fix            Run `cargo fmt` before checks in fast mode (refused in hook/review/ci or when CI is set)
   --check-receipt  Validate verify-receipt.json against clean tree, HEAD, and base
   -h, --help       Show this help text
 
@@ -258,6 +258,9 @@ fn finalize_action(flags: ParsedFlags) -> Result<Action, String> {
         if flags.keep_going {
             return Err("--check-receipt cannot be combined with --keep-going".to_string());
         }
+        if flags.output == OutputMode::Verbose {
+            return Err("--check-receipt cannot be combined with --verbose".to_string());
+        }
         if flags.fix == FixMode::Format {
             return Err("--check-receipt cannot be combined with --fix".to_string());
         }
@@ -381,6 +384,8 @@ mod tests {
             &["verify", "review", "--fix"][..],
             &["verify", "ci", "--fix"][..],
             &["verify", "--check-receipt", "--keep-going"][..],
+            &["verify", "--check-receipt", "--verbose"][..],
+            &["verify", "--verbose", "--check-receipt"][..],
             &["verify", "--check-receipt", "--fix"][..],
             &["verify", "--check-receipt", "--measure"][..],
             &["verify", "fast", "--check-receipt"][..],

@@ -99,7 +99,7 @@ pub(crate) fn resolve_merge_base(repo_root: &Path, base_ref: &str) -> Result<Str
             "base ref '{base_ref}' did not resolve to a 40-hex SHA"
         ));
     }
-    if let Ok(mb) = git_stdout(repo_root, &["merge-base", base_ref, "HEAD"]) {
+    if let Ok(mb) = git_stdout(repo_root, &["merge-base", base_sha, "HEAD"]) {
         let trimmed = mb.trim();
         if is_hex_sha40(trimmed) {
             return Ok(trimmed.to_string());
