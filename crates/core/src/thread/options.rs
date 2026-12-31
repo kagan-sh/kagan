@@ -1,6 +1,8 @@
 use std::time::Duration;
 
-use kg_domain::{EventKind, OpError, OptionChoice, ThreadId, ThreadOption, ThreadStatus};
+use kg_domain::{
+    EventKind, MessageOrigin, OpError, OptionChoice, ThreadId, ThreadOption, ThreadStatus,
+};
 
 use crate::Requester;
 use crate::WorkspaceEvent;
@@ -23,6 +25,7 @@ pub(crate) async fn choose(
     id: &ThreadId,
     wanted: &[OptionChoice],
     requester: Option<Requester>,
+    origin: Option<MessageOrigin>,
 ) -> Result<()> {
     let mut offered = match offered(handle, id).await {
         Ok(offered) => offered,
@@ -80,8 +83,15 @@ pub(crate) async fn choose(
         if current {
             continue;
         }
-        if let Err(error) =
-            super::acp::option(handle, id, &choice.id, &choice.value, requester.clone()).await
+        if let Err(error) = super::acp::option(
+            handle,
+            id,
+            &choice.id,
+            &choice.value,
+            requester.clone(),
+            origin.clone(),
+        )
+        .await
         {
             return failed(handle, id, error).await;
         }

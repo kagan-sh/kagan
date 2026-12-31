@@ -1,4 +1,4 @@
-use kg_domain::{Conversation, ForkSource, OpError, OpResult, ThreadId};
+use kg_domain::{Conversation, ForkSource, MessageOrigin, OpError, OpResult, ThreadId};
 
 use crate::host::database::Result;
 use crate::thread::conversation::Start;
@@ -167,6 +167,7 @@ pub(super) async fn option(
     option: &str,
     value: &str,
     requester: Option<crate::Requester>,
+    origin: Option<MessageOrigin>,
 ) -> Result<OpResult> {
     if !running(handle, id)? {
         return Err(OpError::Failed("the agent is not running".into()));
@@ -184,23 +185,30 @@ pub(super) async fn option(
     if chosen.value == value {
         return Ok(OpResult::Done);
     }
-    if requester.is_some() && chosen.is_mode() {
+    if chosen.is_mode() {
         let offered_name = chosen
             .values
             .iter()
             .find(|offered| offered.value == value)
             .map_or(value, |offered| offered.name.as_str());
         if kg_domain::ModeRisk::of(value, offered_name) {
-            handle
-                .approve(
-                    Some(id.clone()),
-                    requester,
-                    format!("Switch mode to “{offered_name}”?"),
-                    "Switch mode",
-                )
-                .await?;
-            if !running(handle, id)? {
-                return Err(OpError::Failed("the agent is not running".into()));
+            if matches!(origin, Some(MessageOrigin::Plugin { .. })) {
+                return Err(OpError::Invalid(format!(
+                    "plugins cannot set the dangerous mode {value} for {option}"
+                )));
+            }
+            if requester.is_some() {
+                handle
+                    .approve(
+                        Some(id.clone()),
+                        requester,
+                        format!("Switch mode to “{offered_name}”?"),
+                        "Switch mode",
+                    )
+                    .await?;
+                if !running(handle, id)? {
+                    return Err(OpError::Failed("the agent is not running".into()));
+                }
             }
         }
     }
