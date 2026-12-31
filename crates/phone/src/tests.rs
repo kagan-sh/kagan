@@ -273,9 +273,43 @@ fn ios_release_bundle_metadata_and_packaging_script_stay_in_step() {
         "KAGAN_IOS_BUILD_NUMBER",
         "KaganPhone.ipa",
         "Payload/KaganPhone.app",
+        "Assets.xcassets",
+        "--app-icon AppIcon",
     ] {
         assert!(script.contains(needle), "phone-ios.sh is missing {needle}");
     }
+}
+
+#[test]
+fn ios_app_icon_asset_catalog_is_opaque_rgb_1024() {
+    let catalog = include_str!("../../../phone/ios/Assets.xcassets/Contents.json");
+    assert!(catalog.contains("\"author\" : \"xcode\""));
+    let contents =
+        include_str!("../../../phone/ios/Assets.xcassets/AppIcon.appiconset/Contents.json");
+    for needle in [
+        "\"filename\" : \"AppIcon-1024.png\"",
+        "\"idiom\" : \"universal\"",
+        "\"platform\" : \"ios\"",
+        "\"size\" : \"1024x1024\"",
+    ] {
+        assert!(
+            contents.contains(needle),
+            "Contents.json is missing {needle}"
+        );
+    }
+
+    let png =
+        include_bytes!("../../../phone/ios/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png");
+    assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+    assert_eq!(&png[12..16], b"IHDR");
+    let width = u32::from_be_bytes(png[16..20].try_into().unwrap());
+    let height = u32::from_be_bytes(png[20..24].try_into().unwrap());
+    assert_eq!((width, height), (1024, 1024));
+    assert_eq!(png[24], 8, "AppIcon-1024.png must be 8-bit");
+    assert_eq!(
+        png[25], 2,
+        "AppIcon-1024.png must be RGB color type 2 without alpha"
+    );
 }
 
 #[test]
