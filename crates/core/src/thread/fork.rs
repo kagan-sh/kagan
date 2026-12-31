@@ -102,6 +102,7 @@ pub(crate) async fn edit_sent(
         &id,
         super::conversation::Start::Again,
         Open::Edit(edit),
+        Vec::new(),
     )
     .await
     .is_err()
