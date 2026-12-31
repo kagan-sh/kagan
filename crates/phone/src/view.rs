@@ -42,6 +42,12 @@ const TAP: f32 = 44.0;
 const CTA: f32 = 48.0;
 const HEADER: f32 = 52.0;
 
+#[derive(Clone, Copy)]
+enum PairField {
+    Uri,
+    Label,
+}
+
 trait PhoneExt: Styled + Sized {
     fn grow(self) -> Self {
         self.flex_1().min_w_0()
@@ -302,6 +308,22 @@ impl PhoneApp {
                 }
             }
         }));
+        cx.notify();
+    }
+
+    fn paste_pair_field(&mut self, field: PairField, window: &mut Window, cx: &mut Context<Self>) {
+        let raw = cx.read_from_clipboard().and_then(|item| item.text());
+        match normalize_paste(raw.as_deref()) {
+            Some(text) => {
+                let input = match field {
+                    PairField::Uri => self.uri_input.clone(),
+                    PairField::Label => self.label_input.clone(),
+                };
+                input.update(cx, |state, cx| state.set_value(text, window, cx));
+                self.notice = None;
+            }
+            None => self.notice = Some("Clipboard is empty".into()),
+        }
         cx.notify();
     }
 
@@ -704,38 +726,7 @@ impl PhoneApp {
 
     fn render_pair(&self, cx: &mut Context<Self>) -> AnyElement {
         let busy = matches!(self.pairing_status, PairingStatus::Redeeming);
-        let status = match &self.pairing_status {
-            PairingStatus::Idle => None,
-            PairingStatus::Redeeming => Some(("Pairing with host…".to_owned(), false)),
-            PairingStatus::Paired(outcome) => {
-                Some((format!("Paired with {}", outcome.host_id), false))
-            }
-            PairingStatus::Failed(message) => Some((message.clone(), true)),
-        };
-        let status_row = status.map(|(text, failed)| {
-            let color = if failed {
-                cx.theme().danger
-            } else {
-                cx.theme().muted_foreground
-            };
-            h_flex()
-                .id("phone-pair-status")
-                .gap(px(8.0))
-                .items_center()
-                .ui_observe_as(Facts::label("Pairing status", text.clone()))
-                .when(failed, |row| {
-                    row.child(icon(IconName::CircleAlert, 16.0, color))
-                })
-                .child(
-                    div()
-                        .grow()
-                        .type_caption(cx)
-                        .line()
-                        .text_color(color)
-                        .child(text),
-                )
-                .into_any_element()
-        });
+        let status_row = pair_status_row(&self.pairing_status, cx);
         let body = v_flex()
             .p(px(24.0))
             .gap(px(24.0))
@@ -751,22 +742,28 @@ impl PhoneApp {
             .child(
                 v_flex()
                     .gap(px(16.0))
-                    .child(labeled_input(
+                    .child(pair_field(
                         "phone-pair-uri",
                         "Pairing link",
                         Input::new(&self.uri_input)
                             .large()
                             .body_ink(cx)
                             .aria_label("Pairing link"),
+                        "phone-pair-uri-paste",
+                        "Paste pairing link",
+                        PairField::Uri,
                         cx,
                     ))
-                    .child(labeled_input(
+                    .child(pair_field(
                         "phone-pair-label",
                         "Device name",
                         Input::new(&self.label_input)
                             .large()
                             .body_ink(cx)
                             .aria_label("Device name"),
+                        "phone-pair-label-paste",
+                        "Paste device name",
+                        PairField::Label,
                         cx,
                     ))
                     .children(status_row)
@@ -1780,18 +1777,72 @@ fn badge_mark(count: usize, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-fn labeled_input(
+fn pair_status_row(status: &PairingStatus, cx: &App) -> Option<AnyElement> {
+    let (text, failed) = match status {
+        PairingStatus::Idle => return None,
+        PairingStatus::Redeeming => ("Pairing with host…".to_owned(), false),
+        PairingStatus::Paired(outcome) => (format!("Paired with {}", outcome.host_id), false),
+        PairingStatus::Failed(message) => (message.clone(), true),
+    };
+    let color = if failed {
+        cx.theme().danger
+    } else {
+        cx.theme().muted_foreground
+    };
+    Some(
+        h_flex()
+            .id("phone-pair-status")
+            .gap(px(8.0))
+            .items_center()
+            .ui_observe_as(Facts::label("Pairing status", text.clone()))
+            .when(failed, |row| {
+                row.child(icon(IconName::CircleAlert, 16.0, color))
+            })
+            .child(
+                div()
+                    .grow()
+                    .type_caption(cx)
+                    .line()
+                    .text_color(color)
+                    .child(text),
+            )
+            .into_any_element(),
+    )
+}
+
+fn pair_field(
     id: &'static str,
     label: &'static str,
     input: impl IntoElement,
-    cx: &App,
+    paste_id: &'static str,
+    paste_name: &'static str,
+    field: PairField,
+    cx: &mut Context<PhoneApp>,
 ) -> AnyElement {
+    let paste = Button::secondary(paste_id, "Paste")
+        .h(px(TAP))
+        .accessible_name(paste_name)
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.paste_pair_field(field, window, cx);
+        }));
     v_flex()
         .id(id)
         .gap(px(8.0))
         .child(div().cap_dim(cx).strong().child(label))
-        .child(input)
+        .child(
+            h_flex()
+                .w_full()
+                .gap(px(8.0))
+                .items_center()
+                .child(div().grow().child(input))
+                .child(paste),
+        )
         .into_any_element()
+}
+
+pub(crate) fn normalize_paste(raw: Option<&str>) -> Option<String> {
+    let trimmed = raw?.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_owned())
 }
 
 fn section_label(label: &'static str, cx: &App) -> AnyElement {

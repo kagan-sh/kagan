@@ -339,6 +339,23 @@ fn ios_app_icon_asset_catalog_is_opaque_rgb_1024() {
 }
 
 #[test]
+fn paste_normalizes_clipboard_text_and_rejects_empty() {
+    use crate::view::normalize_paste;
+
+    assert_eq!(
+        normalize_paste(Some("\r\n  kagan://pair?host=abc&ticket=123  \n")),
+        Some("kagan://pair?host=abc&ticket=123".to_owned())
+    );
+    assert_eq!(
+        normalize_paste(Some("  My iPhone \t")),
+        Some("My iPhone".to_owned())
+    );
+    assert_eq!(normalize_paste(Some("   \n\t ")), None);
+    assert_eq!(normalize_paste(Some("")), None);
+    assert_eq!(normalize_paste(None), None);
+}
+
+#[test]
 fn phone_model_latches_ctrl_soft_key_for_one_press() {
     let mut model = PhoneModel::new();
     assert_eq!(model.handle_soft_key(SoftKey::Ctrl, false), None);
