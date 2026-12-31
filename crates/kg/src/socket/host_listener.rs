@@ -288,7 +288,7 @@ fn serve_with_timeout(
             };
             let host = Arc::clone(&host);
             let auth = Arc::clone(&auth);
-            let stopped = stop_rx.as_ref().map(|rx| rx.clone());
+            let stopped = stop_rx.clone();
             spawn_task(async move {
                 if let Err(error) = answer(
                     stream,
@@ -331,12 +331,14 @@ async fn answer(
         .map_err(|_| expired())??;
     v1::accept(
         transport,
-        host,
-        Some(auth),
-        exposure,
-        deadline,
+        v1::Connection {
+            host,
+            auth: Some(auth),
+            exposure,
+            deadline,
+            stopped,
+        },
         preauth,
-        stopped,
     )
     .await
 }

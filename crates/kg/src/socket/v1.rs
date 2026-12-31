@@ -63,15 +63,26 @@ struct Access {
     peer: SessionPeer,
 }
 
+pub(crate) struct Connection<'a> {
+    pub(crate) host: &'a Arc<dyn Host>,
+    pub(crate) auth: Option<&'a Arc<HostAuth>>,
+    pub(crate) exposure: Exposure,
+    pub(crate) deadline: tokio::time::Instant,
+    pub(crate) stopped: Option<watch::Receiver<bool>>,
+}
+
 pub(crate) async fn accept(
     mut transport: Transport,
-    host: &Arc<dyn Host>,
-    auth: Option<&Arc<HostAuth>>,
-    exposure: Exposure,
-    deadline: tokio::time::Instant,
+    connection: Connection<'_>,
     preauth: PreAuth,
-    stopped: Option<watch::Receiver<bool>>,
 ) -> io::Result<()> {
+    let Connection {
+        host,
+        auth,
+        exposure,
+        deadline,
+        stopped,
+    } = connection;
     let mut frames = FrameReader::new(MAX_PREAUTH_FRAME_BYTES);
     let line = match bounded(deadline, transport.incoming.read_line(&mut frames)).await {
         Ok(line) => line,
@@ -86,7 +97,16 @@ pub(crate) async fn accept(
     };
     if let Ok(hello) = decode_line::<ClientHello>(&line) {
         return serve(
-            transport, &hello, host, auth, exposure, deadline, preauth, stopped,
+            transport,
+            &hello,
+            Connection {
+                host,
+                auth,
+                exposure,
+                deadline,
+                stopped,
+            },
+            preauth,
         )
         .await;
     }
@@ -135,13 +155,16 @@ pub(crate) async fn accept(
 async fn serve(
     transport: Transport,
     hello: &ClientHello,
-    host: &Arc<dyn Host>,
-    auth: Option<&Arc<HostAuth>>,
-    exposure: Exposure,
-    deadline: tokio::time::Instant,
+    connection: Connection<'_>,
     preauth: PreAuth,
-    stopped: Option<watch::Receiver<bool>>,
 ) -> io::Result<()> {
+    let Connection {
+        host,
+        auth,
+        exposure,
+        deadline,
+        stopped,
+    } = connection;
     let Transport {
         incoming,
         mut outgoing,

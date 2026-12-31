@@ -278,12 +278,14 @@ where
     let deadline = tokio::time::Instant::now() + HANDSHAKE_TIMEOUT;
     v1::accept(
         v1::Transport::plain(stream),
-        host,
-        auth,
-        v1::Exposure::Local,
-        deadline,
+        v1::Connection {
+            host,
+            auth,
+            exposure: v1::Exposure::Local,
+            deadline,
+            stopped: None,
+        },
         preauth,
-        None,
     )
     .await
 }
