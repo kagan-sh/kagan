@@ -119,7 +119,7 @@ impl HostAuth {
         )
     }
 
-    pub(super) fn revoke_pairing(&self, device_id: &str) -> io::Result<bool> {
+    pub(crate) fn revoke_pairing(&self, device_id: &str) -> io::Result<bool> {
         let Ok(id) = device_id.parse::<DeviceId>() else {
             return Ok(false);
         };
@@ -128,8 +128,12 @@ impl HostAuth {
         Ok(revoked)
     }
 
-    pub(super) fn paired_devices(&self) -> Vec<PairedDevice> {
+    pub(crate) fn paired_devices(&self) -> Vec<PairedDevice> {
         kg_process::lock(&self.paired).list().to_vec()
+    }
+
+    pub(crate) fn data_dir(&self) -> &std::path::Path {
+        &self.data_dir
     }
 
     pub(crate) fn active_sessions(&self) -> &Arc<ActiveSessions> {

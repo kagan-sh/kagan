@@ -53,6 +53,30 @@ impl Default for CachedGrid {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ConnectionState {
+    #[default]
+    Disconnected,
+    Connected,
+    Reconnecting,
+}
+
+pub(crate) const fn connection_tag(state: ConnectionState) -> u8 {
+    match state {
+        ConnectionState::Disconnected => 0,
+        ConnectionState::Connected => 1,
+        ConnectionState::Reconnecting => 2,
+    }
+}
+
+pub(crate) const fn connection_from_tag(tag: u8) -> ConnectionState {
+    match tag {
+        1 => ConnectionState::Connected,
+        2 => ConnectionState::Reconnecting,
+        _ => ConnectionState::Disconnected,
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ClientState {
     pub host: Arc<HostProjection>,

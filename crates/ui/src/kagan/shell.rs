@@ -121,6 +121,7 @@ impl Kagan {
             .min_w_0()
             .items_center()
             .gap_sm(cx)
+            .children(super::remote::host_badge(cx))
             .when_some(thread, |row, thread| {
                 // The field takes the row while it is open; otherwise the title and project shrink
                 // together, and a minimum wider than a short name would leave a gap beside it.
@@ -426,6 +427,10 @@ impl Kagan {
                 )
             },
         );
+        let title = match crate::HostClient::global(cx).remote_alias() {
+            Some(alias) => format!("{title} — {alias} (remote)"),
+            None => title,
+        };
         if self.window_title != title {
             window.set_window_title(&title);
             self.window_title = title;

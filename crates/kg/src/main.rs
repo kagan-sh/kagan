@@ -13,11 +13,11 @@ mod icon;
 mod local_socket;
 mod mcp;
 mod out;
-mod phone_host;
 #[cfg(windows)]
 mod pipe;
 mod preview;
 mod prompt;
+mod remote_host;
 #[cfg(unix)]
 mod signal;
 mod socket;
@@ -509,8 +509,8 @@ fn connect_app(cli: &Cli, target: &str, alias: Option<&str>) -> ExitCode {
         kg_ui::Presentation::Window
     };
     match cli::connect::app_config(target, alias) {
-        Ok((config, data_dir)) => {
-            app::run_remote(presentation, config, data_dir);
+        Ok(launch) => {
+            app::run_remote(presentation, launch.config, launch.data_dir, launch.alias);
             ExitCode::SUCCESS
         }
         Err(error) => report(&error, cli.json),

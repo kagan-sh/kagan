@@ -19,7 +19,6 @@ use std::time::Duration;
 use super::{settings, sidebar};
 use crate::HostClient;
 use crate::terminal;
-use kg_ui_shared::client::UiClient as _;
 
 const COPY: &str = if cfg!(target_os = "macos") {
     "cmd-c"

@@ -149,7 +149,10 @@ fn broken_notice(
         .gap(px(space(SpaceStep::Xs, cx)))
         .justify_end()
         .flex_shrink_0();
-    if let Some(path) = ThemeState::global(cx).read(cx).file_of(id) {
+    let remote = crate::HostClient::global(cx).is_remote();
+    if let Some(path) = ThemeState::global(cx).read(cx).file_of(id)
+        && !remote
+    {
         let url = url::Url::from_file_path(path).ok();
         let focus = crate::design::tab_stop(window, cx, "theme-open-file-focus");
         actions = actions.child(
@@ -203,31 +206,31 @@ pub(super) fn theme_actions(window: &mut Window, cx: &mut App) -> AnyElement {
     let new_focus = crate::design::tab_stop(window, cx, "theme-new-focus");
     let folder_focus = crate::design::tab_stop(window, cx, "theme-folder-focus");
     let copy = format!("Copy {}", crate::theme::theme_summary(cx).0);
+    let remote = crate::HostClient::global(cx).is_remote();
+    let mut new_theme = design::Button::secondary("theme-new", copy.clone())
+        .tooltip(copy)
+        .focus(&new_focus)
+        .on_click(crate::kagan::controls::dispatch(
+            crate::kagan::actions::NewTheme,
+        ));
+    let mut folder_theme = design::Button::secondary("theme-folder", "Open themes folder")
+        .focus(&folder_focus)
+        .on_click(crate::kagan::controls::dispatch(
+            crate::kagan::actions::OpenThemes,
+        ));
+    if remote {
+        let reason = "Theme files live on the host; manage them from a window on that host.";
+        new_theme = new_theme.disabled(reason);
+        folder_theme = folder_theme.disabled(reason);
+    }
     h_flex()
         .min_w_0()
         .gap(px(space(SpaceStep::Xs, cx)))
         .justify_end()
         // The copy's label shrinks and ellipsizes, with the whole sentence in its tooltip, so a
         // long theme name never pushes the folder door past the row.
-        .child(
-            div().min_w_0().flex_shrink(1.).child(
-                design::Button::secondary("theme-new", copy.clone())
-                    .tooltip(copy)
-                    .focus(&new_focus)
-                    .on_click(crate::kagan::controls::dispatch(
-                        crate::kagan::actions::NewTheme,
-                    )),
-            ),
-        )
-        .child(
-            div().flex_shrink_0().child(
-                design::Button::secondary("theme-folder", "Open themes folder")
-                    .focus(&folder_focus)
-                    .on_click(crate::kagan::controls::dispatch(
-                        crate::kagan::actions::OpenThemes,
-                    )),
-            ),
-        )
+        .child(div().min_w_0().flex_shrink(1.).child(new_theme))
+        .child(div().flex_shrink_0().child(folder_theme))
         .into_any_element()
 }
 

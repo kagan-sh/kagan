@@ -10,7 +10,7 @@ use super::fonts::{FontKind, font_row};
 use super::general::PLUGIN_STATUS_FLAG;
 use super::general::{
     CHAT_LINKS_FLAG, COPY_ON_SELECT_FLAG, TERMINAL_LINKS_FLAG, agents, branch_group, environment,
-    flag_row, phone_companion_group, program_group, setup_guide_group,
+    flag_row, program_group, setup_guide_group,
 };
 #[cfg(feature = "desktop")]
 use super::installed;
@@ -30,6 +30,7 @@ pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>
         Category::Keyboard,
         Category::Installed,
         Category::Updates,
+        Category::Remote,
     ]
     .into_iter()
     .chain(plugin_sections);
@@ -109,26 +110,28 @@ fn section_groups(
             if let Some(programs) = program_group(kagan, window, cx) {
                 out.insert(1, programs);
             }
-            if let Some(phone) = phone_companion_group(window, cx) {
-                out.insert(1, phone);
-            }
             out
         }
+        Category::Remote => super::remote::groups(kagan, window, cx),
         Category::Appearance => vec![appearance_group(kagan, window, cx)],
         Category::Keyboard => super::keyboard::groups(kagan, window, cx),
         Category::Installed => {
             #[cfg(feature = "desktop")]
             {
-                let mut out = vec![installed::group(kagan, window, cx)];
-                if let Some(suggested) = super::suggested::group(cx) {
-                    out.push(suggested);
+                if crate::HostClient::global(cx).is_remote() {
+                    vec![installed::remote_group()]
+                } else {
+                    let mut out = vec![installed::group(kagan, window, cx)];
+                    if let Some(suggested) = super::suggested::group(cx) {
+                        out.push(suggested);
+                    }
+                    out.push(group(
+                        "activity",
+                        "Activity",
+                        vec![flag_row(PLUGIN_STATUS_FLAG, plugin_status, window, cx)],
+                    ));
+                    out
                 }
-                out.push(group(
-                    "activity",
-                    "Activity",
-                    vec![flag_row(PLUGIN_STATUS_FLAG, plugin_status, window, cx)],
-                ));
-                out
             }
             #[cfg(not(feature = "desktop"))]
             {

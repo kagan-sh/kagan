@@ -2,7 +2,7 @@ use std::{
     fmt,
     sync::{
         Mutex, MutexGuard,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering},
     },
 };
 
@@ -14,7 +14,11 @@ use tokio::{
     time::Instant,
 };
 
-use crate::{error::ClientError, noise::StoredConfig, state::ClientState};
+use crate::{
+    error::ClientError,
+    noise::StoredConfig,
+    state::{ClientState, ConnectionState, connection_from_tag, connection_tag},
+};
 
 #[derive(Clone, Copy)]
 pub(crate) struct SessionAuth {
@@ -29,10 +33,22 @@ pub(crate) struct ClientInner {
     pub(crate) events: broadcast::Sender<ClientEvent>,
     pub(crate) shutdown: watch::Sender<bool>,
     pub(crate) connected: AtomicBool,
+    pub(crate) connection: AtomicU8,
     pub(crate) session: Mutex<Option<SessionAuth>>,
 }
 
 impl ClientInner {
+    pub(crate) fn set_connection(&self, state: ConnectionState) {
+        self.connected
+            .store(state == ConnectionState::Connected, Ordering::Release);
+        self.connection
+            .store(connection_tag(state), Ordering::Release);
+    }
+
+    pub(crate) fn connection_state(&self) -> ConnectionState {
+        connection_from_tag(self.connection.load(Ordering::Acquire))
+    }
+
     pub(crate) fn next_id(&self) -> u64 {
         self.next_id.fetch_add(1, Ordering::Relaxed)
     }

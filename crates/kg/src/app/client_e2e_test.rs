@@ -575,13 +575,18 @@ fn dispatch_ui(cx: &mut gpui::TestAppContext, op: Op) -> Result<OpResult, OpErro
     cx.foreground_executor().block_test(task)
 }
 
-fn mount_remote_desktop(client: &Client, data_dir: &Path) -> gpui::TestAppContext {
+fn mount_remote_desktop(client: &Client, data_dir: &Path, alias: &str) -> gpui::TestAppContext {
     let cx = gpui::TestAppContext::single();
     cx.executor().allow_parking();
     let opened = cx.update(|cx| {
         kg_kit::init(cx);
         kg_ui::set_presentation(cx, kg_ui::Presentation::Offscreen);
-        kg_ui::HostClient::install_remote(cx, client.clone(), data_dir.to_path_buf());
+        kg_ui::HostClient::install_remote(
+            cx,
+            client.clone(),
+            data_dir.to_path_buf(),
+            alias.to_owned(),
+        );
         kg_ui::init(cx);
         kg_ui::open_window(cx)
     });
@@ -751,7 +756,7 @@ async fn desktop_gpui_remote_quit_and_device_local_preferences_stay_client_local
     let client = host.client().await;
     let control = client.clone();
     let ui_data = tempfile::tempdir().unwrap();
-    let mut cx = mount_remote_desktop(&client, ui_data.path());
+    let mut cx = mount_remote_desktop(&client, ui_data.path(), "build-server");
     assert!(
         cx.update(|cx| kg_ui::HostClient::global(cx).data_dir(cx))
             .is_none()
@@ -835,7 +840,7 @@ async fn desktop_gpui_mounts_remote_host_over_noise_ik() {
     let client = host.client().await;
     let control = client.clone();
     let ui_data = tempfile::tempdir().unwrap();
-    let mut cx = mount_remote_desktop(&client, ui_data.path());
+    let mut cx = mount_remote_desktop(&client, ui_data.path(), "build-server");
     let (_project, thread) = create_remote_thread(&mut cx, &host).await;
     ui_wait(&mut cx, "the remote grid", |cx| {
         cx.update(|cx| {
@@ -859,6 +864,196 @@ async fn desktop_gpui_mounts_remote_host_over_noise_ik() {
     send_and_wait(&mut cx, &thread, "echo remote-e2e", "remote-e2e").await;
     approve_remote_action(&mut cx, &host).await;
     reconnect_and_verify(&mut cx, &control, &host, &thread).await;
+    control.close();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn desktop_gpui_remote_window_shows_alias_badge_and_connection_banner() {
+    let host = TestHost::new();
+    let client = host.client().await;
+    let control = client.clone();
+    let ui_data = tempfile::tempdir().unwrap();
+    let mut cx = mount_remote_desktop(&client, ui_data.path(), "build-server");
+    ui_wait(&mut cx, "the remote host alias badge", |cx| {
+        cx.update(kg_ui::testing::elements).iter().any(|element| {
+            element.id.contains("remote-host-badge")
+                && (element
+                    .label
+                    .as_deref()
+                    .is_some_and(|label| label.contains("build-server"))
+                    || element.value.as_deref() == Some("build-server"))
+        })
+    })
+    .await;
+    control.suspend().unwrap();
+    ui_wait(&mut cx, "the disconnected banner", |cx| {
+        cx.update(kg_ui::testing::elements).iter().any(|element| {
+            element.id.contains("remote-connection-banner")
+                && element.visible
+                && element.value.as_deref() == Some("Disconnected from build-server")
+        })
+    })
+    .await;
+    assert!(
+        cx.update(kg_ui::testing::elements)
+            .iter()
+            .any(|element| element.id.contains("remote-reconnect"))
+    );
+    cx.update(|cx| kg_ui::testing::click(cx, "remote-reconnect"))
+        .expect("the reconnect action");
+    ui_wait(&mut cx, "the reconnecting banner", |cx| {
+        cx.update(kg_ui::testing::elements).iter().any(|element| {
+            element.id.contains("remote-connection-banner")
+                && element.value.as_deref() == Some("Reconnecting to build-server…")
+        })
+    })
+    .await;
+    ui_wait(&mut cx, "the reconnected window", |cx| {
+        cx.update(|cx| kg_ui::HostClient::global(cx).connection_state())
+            == Some(kg_client::ConnectionState::Connected)
+            && !cx
+                .update(kg_ui::testing::elements)
+                .iter()
+                .any(|element| element.id.contains("remote-connection-banner") && element.visible)
+    })
+    .await;
+    control.close();
+}
+
+async fn add_remote_project_through_dialog(
+    cx: &mut gpui::TestAppContext,
+    name: &str,
+    path_text: &str,
+) {
+    ui_wait(cx, "the sidebar add project row", |cx| {
+        cx.update(kg_ui::testing::elements)
+            .iter()
+            .any(|element| element.id == "Name(\"add-project\")" && element.visible)
+    })
+    .await;
+    cx.update(|cx| kg_ui::testing::click(cx, "add-project"))
+        .expect("the add project row");
+    ui_wait(cx, "the remote path dialog", |cx| {
+        cx.update(kg_ui::testing::elements)
+            .iter()
+            .any(|element| element.id.contains("remote-project-path"))
+    })
+    .await;
+    assert!(
+        !cx.did_prompt_for_paths(),
+        "a remote window must not open the local folder picker"
+    );
+    cx.update(|cx| kg_ui::testing::click(cx, "remote-project-path"))
+        .expect("the host path field");
+    let window = cx.update(|cx| cx.windows()[0]);
+    cx.simulate_input(window, path_text);
+    cx.run_until_parked();
+    ui_wait(cx, "the add project confirmation", |cx| {
+        cx.update(kg_ui::testing::elements).iter().any(|element| {
+            element.id.contains("remote-project-confirm") && element.disabled == Some(false)
+        })
+    })
+    .await;
+    cx.update(|cx| kg_ui::testing::click(cx, "remote-project-confirm"))
+        .expect("the add project action");
+    ui_wait(cx, "the project added on the host", |cx| {
+        let elements = cx.update(kg_ui::testing::elements);
+        let listed = elements.iter().any(|element| {
+            element
+                .label
+                .as_deref()
+                .is_some_and(|label| label.contains(name))
+                || element.value.as_deref() == Some(name)
+        });
+        let modal_closed = !elements
+            .iter()
+            .any(|element| element.id.contains("modal-card") && element.visible);
+        listed && modal_closed
+    })
+    .await;
+}
+
+async fn assert_remote_local_surfaces_hidden(cx: &mut gpui::TestAppContext) {
+    cx.update(|cx| kg_ui::testing::click(cx, "settings-door"))
+        .expect("the settings door");
+    ui_wait(cx, "settings", |cx| {
+        cx.update(kg_ui::testing::elements)
+            .iter()
+            .any(|element| element.id.contains("settings-page"))
+    })
+    .await;
+    cx.update(|cx| kg_ui::testing::click(cx, "settings-section-installed"))
+        .expect("the plugins section");
+    ui_wait(cx, "the remote plugins note", |cx| {
+        cx.update(kg_ui::testing::elements)
+            .iter()
+            .any(|element| element.id.contains("setting-row-remote-plugins"))
+    })
+    .await;
+    let elements = cx.update(kg_ui::testing::elements);
+    let note = elements
+        .iter()
+        .find(|element| element.id.contains("setting-row-remote-plugins-note"))
+        .and_then(|element| element.label.as_deref())
+        .unwrap_or_default();
+    assert!(note.contains("VSCodium"), "{note}");
+    assert!(
+        !elements
+            .iter()
+            .any(|element| element.id.contains("plugin-install-open")),
+        "remote settings hide the local plugin install surface"
+    );
+    cx.update(|cx| kg_ui::testing::click(cx, "settings-section-appearance"))
+        .expect("the appearance section");
+    ui_wait(cx, "the remote appearance controls", |cx| {
+        cx.update(kg_ui::testing::elements)
+            .iter()
+            .any(|element| element.id.contains("layout-folder"))
+    })
+    .await;
+    let elements = cx.update(kg_ui::testing::elements);
+    for id in ["layout-folder", "theme-folder"] {
+        let wanted = format!("Name(\"{id}\")");
+        let element = elements
+            .iter()
+            .find(|element| element.id == wanted)
+            .unwrap_or_else(|| panic!("{id} is present"));
+        assert_eq!(
+            element.disabled,
+            Some(true),
+            "{id} is disabled on a remote window"
+        );
+        assert!(
+            element
+                .hint
+                .as_deref()
+                .is_some_and(|hint| hint.contains("host")),
+            "{id}'s reason says why: {:?}",
+            element.hint
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn desktop_gpui_remote_add_project_uses_host_path_dialog_and_hides_local_surfaces() {
+    let host = TestHost::new();
+    let client = host.client().await;
+    let control = client.clone();
+    let ui_data = tempfile::tempdir().unwrap();
+    let mut cx = mount_remote_desktop(&client, ui_data.path(), "build-server");
+    let folder = new_project_folder(&host, "remote-dialog-project");
+    let path_text = folder.to_string_lossy().into_owned();
+    add_remote_project_through_dialog(&mut cx, "remote-dialog-project", &path_text).await;
+    assert!(!cx.did_prompt_for_paths());
+    let listed = host
+        .handle
+        .read(|workspace, _| workspace.snapshot())
+        .unwrap()
+        .projects
+        .iter()
+        .any(|project| project.name == "remote-dialog-project");
+    assert!(listed, "the folder became a project on the host");
+    assert_remote_local_surfaces_hidden(&mut cx).await;
     control.close();
 }
 
@@ -936,7 +1131,7 @@ async fn desktop_gpui_streams_remote_acp_chat_and_approves() {
     let client = host.client().await;
     let control = client.clone();
     let ui_data = tempfile::tempdir().unwrap();
-    let mut cx = mount_remote_desktop(&client, ui_data.path());
+    let mut cx = mount_remote_desktop(&client, ui_data.path(), "build-server");
     let (_project, thread) = open_remote_acp_chat(&mut cx, &host).await;
     let sent = control
         .dispatch(Op::Thread(ThreadOp::Send {

@@ -14,6 +14,9 @@ pub struct ElementView {
     pub id: String,
     pub label: Option<String>,
     pub value: Option<String>,
+    pub hint: Option<String>,
+    pub disabled: Option<bool>,
+    pub visible: bool,
 }
 
 /// The window's current marked elements.
@@ -32,6 +35,9 @@ pub fn elements(cx: &mut App) -> Vec<ElementView> {
                     id: format!("{id:?}"),
                     label: element.label.map(|value| value.to_string()),
                     value: element.value.map(|value| value.to_string()),
+                    hint: element.hint.map(|value| value.to_string()),
+                    disabled: element.disabled,
+                    visible: element.visible,
                 })
             })
             .collect()
