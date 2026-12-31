@@ -279,7 +279,7 @@ impl PhoneApp {
                 Ok((outcome, credentials)) => {
                     this.credentials = Some(credentials);
                     this.pairing_status = PairingStatus::Paired(outcome);
-                    this.drive_pairing_connect(true, cx);
+                    this.drive_pairing_connect(cx);
                     cx.notify();
                 }
                 Err(error) => {
@@ -292,16 +292,13 @@ impl PhoneApp {
         cx.notify();
     }
 
-    fn drive_pairing_connect(&mut self, immediate: bool, cx: &mut Context<Self>) {
+    fn drive_pairing_connect(&mut self, cx: &mut Context<Self>) {
         let Some(credentials) = self.credentials.clone() else {
             return;
         };
         self.approval_task = None;
         self.approval_checking = true;
         self.approval_task = Some(cx.spawn(async move |this, cx| {
-            if !immediate {
-                cx.background_executor().timer(APPROVAL_POLL).await;
-            }
             loop {
                 let result = RemoteSession::connect(credentials.clone()).await;
                 let keep = this
@@ -346,7 +343,7 @@ impl PhoneApp {
         if !self.pairing_status.is_awaiting_approval() || self.approval_checking {
             return;
         }
-        self.drive_pairing_connect(true, cx);
+        self.drive_pairing_connect(cx);
         cx.notify();
     }
 
@@ -806,7 +803,10 @@ impl PhoneApp {
     }
 
     fn render_pair(&self, cx: &mut Context<Self>) -> AnyElement {
-        let busy = matches!(self.pairing_status, PairingStatus::Redeeming);
+        let busy = matches!(
+            self.pairing_status,
+            PairingStatus::Redeeming | PairingStatus::Paired(_)
+        );
         let content = match &self.pairing_status {
             PairingStatus::AwaitingApproval { device_id, .. } => {
                 self.render_awaiting_approval(&short_device_id(device_id), cx)

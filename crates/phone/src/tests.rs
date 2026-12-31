@@ -382,6 +382,11 @@ fn awaiting_approval_classification_separates_pending_devices_from_transport_err
     )));
     assert!(is_awaiting_approval_error(&pending));
 
+    let loopback_pending = PhoneError::Client(ClientError::Host(OpError::Invalid(
+        "the ui role requires a local ui nonce or a paired device key; window only".into(),
+    )));
+    assert!(is_awaiting_approval_error(&loopback_pending));
+
     let other_refusal = PhoneError::Client(ClientError::Host(OpError::Invalid(
         "invalid host token".into(),
     )));

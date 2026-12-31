@@ -58,6 +58,8 @@ pub struct RemoteSession {
 
 const AWAITING_APPROVAL_REFUSAL: &str =
     "non-loopback sessions require noise ik with a paired device";
+const AWAITING_APPROVAL_UI_ROLE_REFUSAL: &str =
+    "the ui role requires a local ui nonce or a paired device key";
 
 /// Returns true when a connection refusal means the device paired but awaits desktop approval.
 #[must_use]
@@ -66,6 +68,7 @@ pub fn is_awaiting_approval_error(error: &PhoneError) -> bool {
         error,
         PhoneError::Client(ClientError::Host(kg_domain::OpError::Invalid(message)))
             if message == AWAITING_APPROVAL_REFUSAL
+                || message.starts_with(AWAITING_APPROVAL_UI_ROLE_REFUSAL)
     )
 }
 
