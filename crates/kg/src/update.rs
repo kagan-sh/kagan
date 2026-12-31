@@ -1,18 +1,26 @@
+#[cfg(feature = "desktop")]
 use std::future::Future;
+#[cfg(feature = "desktop")]
 use std::io::Write as _;
+#[cfg(feature = "desktop")]
 use std::path::PathBuf;
+#[cfg(feature = "desktop")]
 use std::pin::Pin;
 use std::time::{Duration, Instant};
 
 use kg_core::RuntimeTask;
 use kg_core::WorkspaceHandle;
 use kg_core::semver::Version;
-use kg_domain::{
-    InstallKind, InstallWhen, OpError, OpResult, UpdateOp, UpdateState, UpdateStatus, WhatsNew,
-};
+#[cfg(feature = "desktop")]
+use kg_domain::{InstallKind, InstallWhen, WhatsNew};
+use kg_domain::{OpError, OpResult, UpdateOp, UpdateState, UpdateStatus};
 use serde::{Deserialize, Serialize};
 
-use fetch::{Asset, MANIFEST, UpdateError, signed_manifest, verified_download};
+#[cfg(feature = "desktop")]
+use fetch::UpdateError;
+#[cfg(feature = "desktop")]
+use fetch::verified_download;
+use fetch::{Asset, MANIFEST, signed_manifest};
 use install::Target;
 
 pub(crate) use install::bundle;
@@ -25,7 +33,9 @@ const KEY: &str = match option_env!("KG_UPDATE_KEY") {
 };
 const DAY: Duration = Duration::from_hours(24);
 pub(crate) const TICK: Duration = Duration::from_hours(1);
+#[cfg(feature = "desktop")]
 const NOTES_SETTING: &str = "update-notes";
+#[cfg(feature = "desktop")]
 const SEEN_SETTING: &str = "update-seen";
 
 mod fetch;
@@ -33,7 +43,9 @@ mod install;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 struct CachedNotes {
+    #[cfg(feature = "desktop")]
     version: String,
+    #[cfg(feature = "desktop")]
     markdown: String,
 }
 
@@ -50,6 +62,7 @@ impl std::fmt::Debug for Updater {
 #[derive(Clone)]
 pub(crate) struct Updater {
     inner: std::sync::Arc<std::sync::Mutex<UpdaterInner>>,
+    #[cfg(feature = "desktop")]
     changes: async_channel::Receiver<()>,
 }
 
@@ -59,15 +72,20 @@ struct UpdaterInner {
     endpoint: String,
     key: String,
     state: UpdateState,
+    #[cfg(feature = "desktop")]
     asset: Option<Asset>,
+    #[cfg(feature = "desktop")]
     staged: Option<PathBuf>,
+    #[cfg(feature = "desktop")]
     restart: bool,
     checked: Option<Instant>,
     workspace: WorkspaceHandle,
     runtime: kg_core::Runtime,
+    #[cfg(feature = "desktop")]
     notes: Option<CachedNotes>,
+    #[cfg(feature = "desktop")]
     seen: Option<String>,
-    changes: async_channel::Sender<()>,
+    changes: Option<async_channel::Sender<()>>,
     automatic: Option<RuntimeTask<()>>,
     load: Option<RuntimeTask<()>>,
 }
@@ -81,7 +99,9 @@ impl Drop for UpdaterInner {
 
 impl UpdaterInner {
     fn touch(&self) {
-        let _ = self.changes.try_send(());
+        if let Some(changes) = &self.changes {
+            let _ = changes.try_send(());
+        }
     }
 
     fn due(&self, now: Instant) -> bool {
@@ -89,6 +109,7 @@ impl UpdaterInner {
             .is_none_or(|checked| now.duration_since(checked) >= DAY)
     }
 
+    #[cfg(feature = "desktop")]
     fn whats_new(&self) -> Option<WhatsNew> {
         let cached = self.notes.as_ref()?;
         let version = self.version.to_string();
@@ -98,6 +119,7 @@ impl UpdaterInner {
         })
     }
 
+    #[cfg(feature = "desktop")]
     fn whats_new_pending(&self) -> bool {
         let Some(cached) = self.notes.as_ref() else {
             return false;
@@ -108,6 +130,7 @@ impl UpdaterInner {
             && self.seen.as_deref() != Some(version.as_str())
     }
 
+    #[cfg(feature = "desktop")]
     fn mark_seen(&mut self) -> bool {
         let version = self.version.to_string();
         if self.seen.as_deref() == Some(version.as_str()) {
@@ -129,6 +152,7 @@ impl UpdaterInner {
         true
     }
 
+    #[cfg(feature = "desktop")]
     fn apply_saved(&mut self, (notes, seen): (Option<CachedNotes>, Option<String>)) {
         if self.notes.is_none() {
             self.notes = notes;
@@ -157,6 +181,7 @@ impl Updater {
         let target = Target::detect();
         let cleaning = target.clone();
         runtime.spawn_blocking(move || cleaning.clean()).detach();
+        #[cfg(feature = "desktop")]
         let (changes, receiver) = async_channel::bounded(1);
         let updater = Self {
             inner: std::sync::Arc::new(std::sync::Mutex::new(UpdaterInner {
@@ -169,20 +194,36 @@ impl Updater {
                 },
                 key: KEY.into(),
                 state: UpdateState::Unchecked,
+                #[cfg(feature = "desktop")]
                 asset: None,
+                #[cfg(feature = "desktop")]
                 staged: None,
+                #[cfg(feature = "desktop")]
                 restart: false,
                 checked: None,
                 workspace: workspace.clone(),
                 runtime: runtime.clone(),
+                #[cfg(feature = "desktop")]
                 notes: None,
+                #[cfg(feature = "desktop")]
                 seen: None,
-                changes,
+                changes: {
+                    #[cfg(feature = "desktop")]
+                    {
+                        Some(changes)
+                    }
+                    #[cfg(not(feature = "desktop"))]
+                    {
+                        None
+                    }
+                },
                 automatic: None,
                 load: None,
             })),
+            #[cfg(feature = "desktop")]
             changes: receiver,
         };
+        #[cfg(feature = "desktop")]
         let load = {
             let workspace = workspace.clone();
             let weak = std::sync::Arc::downgrade(&updater.inner);
@@ -217,31 +258,39 @@ impl Updater {
         };
         {
             let mut inner = kg_process::lock(&updater.inner);
-            inner.load = Some(load);
+            #[cfg(feature = "desktop")]
+            {
+                inner.load = Some(load);
+            }
             inner.automatic = Some(automatic);
         }
         Ok(updater)
     }
 
+    #[cfg(feature = "desktop")]
     fn runtime(&self) -> kg_core::Runtime {
         kg_process::lock(&self.inner).runtime.clone()
     }
 
+    #[cfg(feature = "desktop")]
     #[must_use]
     pub(crate) fn subscribe(&self) -> async_channel::Receiver<()> {
         self.changes.clone()
     }
 
+    #[cfg(feature = "desktop")]
     #[must_use]
     pub(crate) fn state(&self) -> UpdateState {
         kg_process::lock(&self.inner).state.clone()
     }
 
+    #[cfg(feature = "desktop")]
     #[must_use]
     pub(crate) fn kind(&self) -> InstallKind {
         kg_process::lock(&self.inner).target.install
     }
 
+    #[cfg(feature = "desktop")]
     #[must_use]
     pub(crate) fn version(&self) -> String {
         kg_process::lock(&self.inner).version.to_string()
@@ -270,12 +319,14 @@ impl Updater {
         check_inner(&self.inner).await
     }
 
+    #[cfg(feature = "desktop")]
     pub(crate) fn download(&self, when: InstallWhen) -> RuntimeTask<Result<()>> {
         let handle = self.clone();
         let runtime = self.runtime();
         runtime.spawn(async move { handle.download_now(when).await })
     }
 
+    #[cfg(feature = "desktop")]
     async fn download_now(&self, when: InstallWhen) -> Result<()> {
         let at_quit = matches!(when, InstallWhen::AtQuit);
         let (version, notes, notes_markdown, asset, target, key) = {
@@ -366,12 +417,14 @@ impl Updater {
         result
     }
 
+    #[cfg(feature = "desktop")]
     pub(crate) fn replace(&self) -> RuntimeTask<Result<()>> {
         let handle = self.clone();
         let runtime = self.runtime();
         runtime.spawn(async move { handle.replace_now().await })
     }
 
+    #[cfg(feature = "desktop")]
     async fn replace_now(&self) -> Result<()> {
         let (runtime, target, staged) = {
             let inner = kg_process::lock(&self.inner);
@@ -398,6 +451,7 @@ impl Updater {
         result
     }
 
+    #[cfg(feature = "desktop")]
     pub(crate) fn quit_work(&self) -> RuntimeTask<()> {
         let (runtime, target, staged, restart) = {
             let mut inner = kg_process::lock(&self.inner);
@@ -419,16 +473,19 @@ impl Updater {
         })
     }
 
+    #[cfg(feature = "desktop")]
     #[must_use]
     pub(crate) fn whats_new(&self) -> Option<WhatsNew> {
         kg_process::lock(&self.inner).whats_new()
     }
 
+    #[cfg(feature = "desktop")]
     #[must_use]
     pub(crate) fn whats_new_pending(&self) -> bool {
         kg_process::lock(&self.inner).whats_new_pending()
     }
 
+    #[cfg(feature = "desktop")]
     #[must_use]
     pub(crate) fn mark_seen(&self) -> bool {
         let mut inner = kg_process::lock(&self.inner);
@@ -484,10 +541,13 @@ async fn check_inner(inner: &std::sync::Arc<std::sync::Mutex<UpdaterInner>>) -> 
                 .map(str::trim)
                 .filter(|markdown| !markdown.is_empty())
                 .map(str::to_owned);
+            #[cfg(feature = "desktop")]
             let cached = match notes_markdown.as_deref() {
                 Some(markdown) => cache_notes(&workspace, &version, markdown).await,
                 None => None,
             };
+            #[cfg(not(feature = "desktop"))]
+            let (cached, _) = (None, &workspace);
             CheckOutcome::Available {
                 version,
                 asset,
@@ -511,9 +571,16 @@ fn apply_check(
             notes_markdown,
             cached,
         } => {
-            inner.asset = Some(asset);
-            if let Some(cached) = cached {
-                inner.notes = Some(cached);
+            #[cfg(feature = "desktop")]
+            {
+                inner.asset = Some(asset);
+                if let Some(cached) = cached {
+                    inner.notes = Some(cached);
+                }
+            }
+            #[cfg(not(feature = "desktop"))]
+            {
+                let _ = (&asset.url, &asset.signature, cached);
             }
             inner.state = UpdateState::Available {
                 notes: release_notes_url(&version),
@@ -553,6 +620,7 @@ async fn own_thread<T: Send + 'static>(
         .map_err(|_| "the update worker ended without a result".to_owned())
 }
 
+#[cfg(feature = "desktop")]
 async fn saved_notes(workspace: &WorkspaceHandle) -> (Option<CachedNotes>, Option<String>) {
     let notes = workspace
         .host_setting(NOTES_SETTING)
@@ -569,6 +637,7 @@ async fn saved_notes(workspace: &WorkspaceHandle) -> (Option<CachedNotes>, Optio
     (notes, seen)
 }
 
+#[cfg(feature = "desktop")]
 async fn cache_notes(
     workspace: &WorkspaceHandle,
     version: &Version,
@@ -614,8 +683,10 @@ fn newer(current: &Version, offered: &str) -> Option<Version> {
     (!offered.is_prerelease() && offered > *current).then_some(offered)
 }
 
+#[cfg(feature = "desktop")]
 type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 
+#[cfg(feature = "desktop")]
 impl kg_ui::UpdateSource for Updater {
     fn state(&self) -> UpdateState {
         Updater::state(self)

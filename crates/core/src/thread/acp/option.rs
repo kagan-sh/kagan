@@ -1,4 +1,6 @@
-use kg_domain::{APPROVE_ALL_MODE, EventKind, NoticeSeverity, ThreadId, ThreadOption};
+use kg_domain::{
+    APPROVE_ALL_MODE, EventKind, MODE_CATEGORY, NoticeSeverity, ThreadId, ThreadOption,
+};
 
 use super::active::Active;
 use super::event::AcpEvent;
@@ -14,7 +16,7 @@ use crate::workspace::WorkspaceHandle;
 pub(super) struct Options {
     pub(super) list: Vec<ThreadOption>,
     // The ids the agent offers in `configOptions`; those change through the config call, and a mode
-    // among them too, because the answer's `modes` is the only list the mode call serves.
+    // listed there too falls back to the config call when the mode call fails.
     config: Vec<String>,
     native_mode_id: Option<String>,
     approve_all: bool,
@@ -25,13 +27,10 @@ impl Options {
         modes: Option<SessionModeState>,
         config: Option<Vec<SessionConfigOption>>,
     ) -> Self {
+        let native_mode_id = modes.as_ref().map(|_| MODE_CATEGORY.to_owned());
         let config = map::config_options(config.unwrap_or_default());
         let config_ids = config.iter().map(|option| option.id.clone()).collect();
         let mut list = map::session_options(modes, config);
-        let native_mode_id = list
-            .iter()
-            .find(|option| option.is_mode())
-            .map(|option| option.id.clone());
         kg_domain::ensure_approve_all_mode(&mut list);
         Self {
             config: config_ids,
@@ -80,8 +79,12 @@ impl Options {
             if !self.config.contains(&option.id) {
                 self.config.push(option.id.clone());
             }
-            if option.is_mode() && self.native_mode_id.is_none() {
-                self.native_mode_id = Some(option.id.clone());
+            if option.is_mode()
+                && self
+                    .list
+                    .iter()
+                    .any(|known| known.is_mode() && known.id != option.id)
+            {
                 self.list.retain(|known| !known.is_mode());
             }
             match self.list.iter_mut().find(|known| known.id == option.id) {
@@ -142,11 +145,13 @@ fn best_bypass_mode(option: &ThreadOption) -> Option<&str> {
 async fn change(
     session: &Active<'_>,
     config: &[String],
+    native_mode_id: Option<&str>,
     known: &ThreadOption,
     value: &str,
 ) -> std::result::Result<(), RpcError> {
     let session_id = session.session_id();
-    let sent = if known.is_mode() && !config.contains(&known.id) {
+    let mode = known.is_mode() && native_mode_id == Some(known.id.as_str());
+    let sent = if mode {
         session
             .connection()
             .request_value(
@@ -170,7 +175,22 @@ async fn change(
             )
             .await
     };
-    sent.map(|_| ())
+    match sent {
+        Ok(_) => Ok(()),
+        Err(_) if mode && config.contains(&known.id) => session
+            .connection()
+            .request_value(
+                "session/set_config_option",
+                SetSessionConfigOptionRequest {
+                    session_id,
+                    config_id: &known.id,
+                    value,
+                },
+            )
+            .await
+            .map(|_| ()),
+        Err(error) => Err(error),
+    }
 }
 
 async fn warn(events: &async_channel::Sender<AcpEvent>, option: &str, error: RpcError) {
@@ -190,10 +210,10 @@ async fn publish(events: &async_channel::Sender<AcpEvent>, options: &Options) {
         .await;
 }
 
-// A mode the answer listed in `modes` has its own call; every option the agent offers in
-// `configOptions`, a mode among them, goes through the one set-config call, because the mode call
-// serves only the modes the agent advertised. kagan waits for the answer, so a refusal reaches the
-// person rather than leaving the chip wrong.
+// A mode the answer listed in `modes` uses the mode call, falling back to the config call when the
+// agent lists the same mode in `configOptions` and refuses the mode call; every other option in
+// `configOptions` goes through the config call. kagan waits for the answer, so a refusal reaches
+// the person rather than leaving the chip wrong.
 pub(super) async fn choose(
     session: &mut Active<'_>,
     events: &async_channel::Sender<AcpEvent>,
@@ -218,11 +238,19 @@ pub(super) async fn choose(
             let _ = events.send(AcpEvent::PermissionsCleared).await;
         }
         options.approve_all = true;
-        let native = options.native_mode_id.as_deref() == Some(known.id.as_str());
+        let native = options.native_mode_id.as_deref() == Some(known.id.as_str())
+            || options.config.contains(&known.id);
         let target = best_bypass_mode(&known)
             .filter(|target| native && known.value.as_str() != *target && known.offers(target));
         if let Some(target) = target
-            && let Err(error) = change(session, &options.config, &known, target).await
+            && let Err(error) = change(
+                session,
+                &options.config,
+                options.native_mode_id.as_deref(),
+                &known,
+                target,
+            )
+            .await
         {
             warn(events, &known.id, error).await;
         }
@@ -232,7 +260,10 @@ pub(super) async fn choose(
         return;
     }
     let mode = known.is_mode();
-    if mode && options.native_mode_id.as_deref() != Some(known.id.as_str()) {
+    if mode
+        && options.native_mode_id.as_deref() != Some(known.id.as_str())
+        && !options.config.contains(&known.id)
+    {
         asking.set_approve_all(false);
         options.approve_all = false;
         if options.chosen(&known.id, &value) {
@@ -240,7 +271,15 @@ pub(super) async fn choose(
         }
         return;
     }
-    match change(session, &options.config, &known, &value).await {
+    match change(
+        session,
+        &options.config,
+        options.native_mode_id.as_deref(),
+        &known,
+        &value,
+    )
+    .await
+    {
         Ok(()) => {
             if mode {
                 asking.set_approve_all(false);
@@ -366,15 +405,16 @@ pub(super) async fn agent_options(
 mod tests {
     use futures::StreamExt as _;
     use futures::channel::mpsc;
-    use kg_domain::{APPROVE_ALL_MODE, MODE_CATEGORY, ThreadOption, ThreadOptionValue};
+    use kg_domain::{APPROVE_ALL_MODE, EventKind, MODE_CATEGORY, ThreadOption, ThreadOptionValue};
 
     use super::super::active::Active;
+    use super::super::event::AcpEvent;
     use super::super::permission::Asking;
     use super::super::proto::{self, RpcError};
     use super::super::wire::{
         SessionConfigOption, SessionConfigSelectOption, SessionMode, SessionModeState,
     };
-    use super::{Options, best_bypass_mode, carried, choose, default_mode, settled};
+    use super::{Options, best_bypass_mode, carried, change, choose, default_mode, settled};
 
     fn mode_with(current: &str, values: &[(&str, &str)]) -> ThreadOption {
         let mut list = vec![ThreadOption {
@@ -561,6 +601,118 @@ mod tests {
             let ((), (), ()) = futures::join!(driver, server, client);
             assert!(options.approve_all);
             assert_eq!(options.list[0].value, APPROVE_ALL_MODE);
+        });
+    }
+
+    fn mode_in_modes_and_config() -> Options {
+        let modes = SessionModeState::new(
+            "default",
+            vec![
+                SessionMode::new("default", "Default"),
+                SessionMode::new("plan", "Plan"),
+            ],
+        );
+        let select = SessionConfigOption::select(
+            "mode",
+            "Mode",
+            "default",
+            vec![
+                SessionConfigSelectOption::new("default", "Default"),
+                SessionConfigSelectOption::new("plan", "Plan"),
+            ],
+        );
+        Options::new(Some(modes), Some(vec![select]))
+    }
+
+    #[test]
+    fn a_refused_mode_call_falls_back_to_the_config_call_and_publishes() {
+        futures::executor::block_on(async {
+            let (mut inbound, inbound_rx) = mpsc::channel(8);
+            let (outbound, mut outbound_rx) = mpsc::unbounded();
+            let (connection, mut updates, driver) = proto::link(inbound_rx, outbound);
+            let (events, received) = async_channel::unbounded();
+            let mut options = mode_in_modes_and_config();
+            let mut asking = Asking::default();
+            let mut session = Active::new("ses_1".into(), &connection, &mut updates);
+            let server = async move {
+                let proto::Message::Request { id, method, .. } = outbound_rx.next().await.unwrap()
+                else {
+                    panic!("a request");
+                };
+                assert_eq!(method, "session/set_mode");
+                inbound
+                    .try_send(proto::Message::Response {
+                        id,
+                        result: Err(RpcError::internal("refused")),
+                    })
+                    .unwrap();
+                let proto::Message::Request { id, method, .. } = outbound_rx.next().await.unwrap()
+                else {
+                    panic!("a request");
+                };
+                assert_eq!(method, "session/set_config_option");
+                inbound
+                    .try_send(proto::Message::Response {
+                        id,
+                        result: Ok(serde_json::json!({"configOptions": []})),
+                    })
+                    .unwrap();
+            };
+            let client = choose(
+                &mut session,
+                &events,
+                &mut options,
+                &mut asking,
+                MODE_CATEGORY.into(),
+                "plan".into(),
+            );
+            let ((), (), ()) = futures::join!(driver, server, client);
+            let AcpEvent::Log(EventKind::Options { options }) = received.recv().await.unwrap()
+            else {
+                panic!("the chosen option is published");
+            };
+            assert_eq!(options[0].value, "plan");
+        });
+    }
+
+    #[test]
+    fn a_failed_config_fallback_returns_the_config_error() {
+        futures::executor::block_on(async {
+            let (mut inbound, inbound_rx) = mpsc::channel(8);
+            let (outbound, mut outbound_rx) = mpsc::unbounded();
+            let (connection, mut updates, driver) = proto::link(inbound_rx, outbound);
+            let options = mode_in_modes_and_config();
+            let known = options.list[0].clone();
+            let session = Active::new("ses_1".into(), &connection, &mut updates);
+            let server = async move {
+                for method in ["session/set_mode", "session/set_config_option"] {
+                    let proto::Message::Request {
+                        id, method: sent, ..
+                    } = outbound_rx.next().await.unwrap()
+                    else {
+                        panic!("a request");
+                    };
+                    assert_eq!(sent, method);
+                    inbound
+                        .try_send(proto::Message::Response {
+                            id,
+                            result: Err(RpcError::internal(format!("{method} refused"))),
+                        })
+                        .unwrap();
+                }
+            };
+            let client = change(
+                &session,
+                &options.config,
+                options.native_mode_id.as_deref(),
+                &known,
+                "plan",
+            );
+            let (error, (), ()) = futures::join!(client, driver, server);
+            assert_eq!(
+                error,
+                Err(RpcError::internal("session/set_config_option refused"))
+            );
         });
     }
 

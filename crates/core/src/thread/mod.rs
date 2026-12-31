@@ -124,7 +124,7 @@ pub(crate) fn run_with_options(
         let result = result?;
         if let Some(id) = &thread {
             if !options.is_empty() {
-                choose_options(&handle, id, &options, requester).await?;
+                choose_options(&handle, id, &options, requester, origin.clone()).await?;
             }
             if let Some(text) = &prompt {
                 acp::prompt(&handle, id, text, Vec::new(), origin).await?;
@@ -254,7 +254,7 @@ pub(crate) async fn dispatch_thread(
         ThreadOp::Unqueue { id, message } => queue::remove(handle, &id, message).await,
         ThreadOp::Cancel { id } => acp::cancel(handle, &id).await,
         ThreadOp::Option { id, option, value } => {
-            acp::option(handle, &id, &option, &value, requester).await
+            acp::option(handle, &id, &option, &value, requester, origin).await
         }
         ThreadOp::Turn(op) => terminal::turn_hook(handle, op).await,
         ThreadOp::Terminal(op) => extra::run(handle, op).await,

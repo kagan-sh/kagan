@@ -709,6 +709,32 @@ pub(crate) fn set_reply(method: &str) -> Value {
     }
 }
 
+fn answer_set(
+    dir: &Path,
+    out: &mut std::io::Stdout,
+    id: &Value,
+    method: &str,
+    line: &str,
+    message: &Value,
+) {
+    set_call(dir, method, line);
+    if method == "session/set_config_option"
+        && live(dir, "refuse-config-mode")
+        && message["params"]["configId"] == "mode"
+    {
+        write(
+            out,
+            &json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "error": {"code": -32601, "message": "mode changes use session/set_mode"},
+            }),
+        );
+    } else {
+        write(out, &reply(id, &set_reply(method)));
+    }
+}
+
 // One call kagan sent to change a mode or an option, kept for the test to read.
 pub(crate) fn set_call(dir: &Path, method: &str, line: &str) {
     let name = method.trim_start_matches("session/set_").replace('_', "-");
@@ -946,8 +972,7 @@ pub(crate) fn run_fake_agent() {
                 }
             }
             "session/set_mode" | "session/set_config_option" => {
-                set_call(&dir, method, &line);
-                write(&mut out, &reply(&id, &set_reply(method)));
+                answer_set(&dir, &mut out, &id, method, &line, &message);
             }
             "session/cancel" => cancel(&dir, &mut out, &mut open),
             method if !id.is_null() => {

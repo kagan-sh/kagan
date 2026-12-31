@@ -1277,7 +1277,15 @@ fn a_mode_that_asks_nothing_is_risky() {
 
 #[test]
 fn approve_all_is_recognised_in_its_forms_and_is_risky() {
-    for value in ["approve_all", "approve-all", "approve all", "APPROVE_ALL"] {
+    for value in [
+        "approve_all",
+        "approve-all",
+        "approve all",
+        "APPROVE_ALL",
+        " approve_all ",
+        "approve__all",
+        "  APPROVE-ALL\n",
+    ] {
         assert!(crate::is_approve_all_mode(value), "{value}");
     }
     for value in ["approval all", "approve", "approved_all", ""] {
