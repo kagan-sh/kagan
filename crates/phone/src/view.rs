@@ -1,4 +1,4 @@
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -32,15 +32,16 @@ use kg_ui_shared::thread_list::{Kind as ListKind, Row as ListRow};
 use kg_ui_shared::ui_observe::UiObserveExt as _;
 use kg_ui_shared::ui_registry::{Facts, Observed};
 
-use crate::client::{ConnectionState, RemoteSession};
+use crate::client::{ConnectionState, RemoteSession, is_awaiting_approval_error};
 use crate::navigation::{RootTab, Route, ThreadTab};
-use crate::pairing::{DeviceCredentials, PairingRequest, PairingStatus};
+use crate::pairing::{DeviceCredentials, PairingRequest, PairingStatus, short_device_id};
 use crate::state::PhoneModel;
 use crate::theme::{PhoneThemeId, PhoneThemeSource, ThemeChoice};
 
 const TAP: f32 = 44.0;
 const CTA: f32 = 48.0;
 const HEADER: f32 = 52.0;
+const APPROVAL_POLL: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy)]
 enum PairField {
@@ -105,6 +106,8 @@ pub struct PhoneApp {
     session: Option<RemoteSession>,
     credentials: Option<DeviceCredentials>,
     pairing_status: PairingStatus,
+    approval_task: Option<Task<()>>,
+    approval_checking: bool,
     uri_input: Entity<InputState>,
     label_input: Entity<InputState>,
     prompt_input: Entity<InputState>,
@@ -192,6 +195,8 @@ impl PhoneApp {
             session: None,
             credentials: None,
             pairing_status: PairingStatus::Idle,
+            approval_task: None,
+            approval_checking: false,
             uri_input,
             label_input,
             prompt_input,
@@ -264,14 +269,18 @@ impl PhoneApp {
                 return;
             }
         };
+        self.approval_task = None;
+        self.approval_checking = false;
         self.notice = None;
         self.pairing_status = PairingStatus::Redeeming;
         cx.spawn(async move |this, cx| {
-            let result = RemoteSession::pair_and_connect(request).await;
+            let result = RemoteSession::pair(request).await;
             _ = this.update(cx, |this, cx| match result {
-                Ok(session) => {
-                    this.pairing_status = PairingStatus::Idle;
-                    this.attach_session(session, cx);
+                Ok((outcome, credentials)) => {
+                    this.credentials = Some(credentials);
+                    this.pairing_status = PairingStatus::Paired(outcome);
+                    this.drive_pairing_connect(true, cx);
+                    cx.notify();
                 }
                 Err(error) => {
                     this.pairing_status = PairingStatus::Failed(error.to_string());
@@ -283,7 +292,77 @@ impl PhoneApp {
         cx.notify();
     }
 
+    fn drive_pairing_connect(&mut self, immediate: bool, cx: &mut Context<Self>) {
+        let Some(credentials) = self.credentials.clone() else {
+            return;
+        };
+        self.approval_task = None;
+        self.approval_checking = true;
+        self.approval_task = Some(cx.spawn(async move |this, cx| {
+            if !immediate {
+                cx.background_executor().timer(APPROVAL_POLL).await;
+            }
+            loop {
+                let result = RemoteSession::connect(credentials.clone()).await;
+                let keep = this
+                    .update(cx, |this, cx| match result {
+                        Ok(session) => {
+                            this.approval_checking = false;
+                            this.pairing_status = PairingStatus::Idle;
+                            this.attach_session(session, cx);
+                            false
+                        }
+                        Err(error) if is_awaiting_approval_error(&error) => {
+                            this.approval_checking = false;
+                            if !this.pairing_status.is_awaiting_approval() {
+                                this.pairing_status =
+                                    PairingStatus::awaiting_approval(&credentials);
+                            }
+                            cx.notify();
+                            true
+                        }
+                        Err(error) => {
+                            this.approval_checking = false;
+                            if this.pairing_status.is_awaiting_approval() {
+                                cx.notify();
+                                true
+                            } else {
+                                this.pairing_status = PairingStatus::Failed(error.to_string());
+                                cx.notify();
+                                false
+                            }
+                        }
+                    })
+                    .unwrap_or(false);
+                if !keep {
+                    return;
+                }
+                cx.background_executor().timer(APPROVAL_POLL).await;
+            }
+        }));
+    }
+
+    fn check_approval_now(&mut self, cx: &mut Context<Self>) {
+        if !self.pairing_status.is_awaiting_approval() || self.approval_checking {
+            return;
+        }
+        self.drive_pairing_connect(true, cx);
+        cx.notify();
+    }
+
+    fn cancel_awaiting_approval(&mut self, cx: &mut Context<Self>) {
+        self.approval_task = None;
+        self.approval_checking = false;
+        self.credentials = None;
+        self.model.connection = ConnectionState::Disconnected;
+        self.pairing_status.cancel();
+        self.notice = None;
+        cx.notify();
+    }
+
     fn attach_session(&mut self, session: RemoteSession, cx: &mut Context<Self>) {
+        self.approval_task = None;
+        self.approval_checking = false;
         if let Some(previous) = self.session.take() {
             previous.close();
         }
@@ -332,6 +411,8 @@ impl PhoneApp {
             session.close();
         }
         self.events_task = None;
+        self.approval_task = None;
+        self.approval_checking = false;
         self.credentials = None;
         self.model.connection = ConnectionState::Disconnected;
         self.pairing_status = PairingStatus::Idle;
@@ -726,20 +807,12 @@ impl PhoneApp {
 
     fn render_pair(&self, cx: &mut Context<Self>) -> AnyElement {
         let busy = matches!(self.pairing_status, PairingStatus::Redeeming);
-        let status_row = pair_status_row(&self.pairing_status, cx);
-        let body = v_flex()
-            .p(px(24.0))
-            .gap(px(24.0))
-            .child(
-                v_flex()
-                    .gap(px(12.0))
-                    .items_start()
-                    .child(ringed_mark(cx.theme().action, 44.0))
-                    .child(div().body_ink(cx).line().dim(cx).child(
-                        "Paste the pairing link from Kagan Desktop → Settings → Phone companion.",
-                    )),
-            )
-            .child(
+        let content = match &self.pairing_status {
+            PairingStatus::AwaitingApproval { device_id, .. } => {
+                self.render_awaiting_approval(&short_device_id(device_id), cx)
+            }
+            status => {
+                let status_row = pair_status_row(status, cx);
                 v_flex()
                     .gap(px(16.0))
                     .child(pair_field(
@@ -778,8 +851,23 @@ impl PhoneApp {
                             button.loading().disabled("Pairing in progress")
                         })
                         .on_click(cx.listener(|this, _, _, cx| this.start_pairing(cx))),
-                    ),
+                    )
+                    .into_any_element()
+            }
+        };
+        let body = v_flex()
+            .p(px(24.0))
+            .gap(px(24.0))
+            .child(
+                v_flex()
+                    .gap(px(12.0))
+                    .items_start()
+                    .child(ringed_mark(cx.theme().action, 44.0))
+                    .child(div().body_ink(cx).line().dim(cx).child(
+                        "Paste the pairing link from Kagan Desktop → Settings → Phone companion.",
+                    )),
             )
+            .child(content)
             .child(
                 div()
                     .cap_dim(cx)
@@ -798,6 +886,74 @@ impl PhoneApp {
                     .overflow_y_scroll()
                     .track_scroll(&self.page_scroll)
                     .child(body),
+            )
+            .into_any_element()
+    }
+
+    fn render_awaiting_approval(&self, device_id: &str, cx: &mut Context<Self>) -> AnyElement {
+        let checking = self.approval_checking;
+        v_flex()
+            .id("phone-pair-awaiting")
+            .gap(px(12.0))
+            .p(px(16.0))
+            .panel(cx)
+            .child(
+                h_flex()
+                    .gap(px(10.0))
+                    .items_center()
+                    .child(Tone::Busy.mark(cx))
+                    .child(
+                        div()
+                            .body_ink(cx)
+                            .strong()
+                            .line()
+                            .child("Waiting for approval on Kagan Desktop…"),
+                    ),
+            )
+            .child(
+                div()
+                    .type_caption(cx)
+                    .line()
+                    .dim(cx)
+                    .child(
+                        "Open Kagan Desktop → Settings → Phone companion and click Approve. This screen connects automatically.",
+                    ),
+            )
+            .child(
+                v_flex()
+                    .gap(px(4.0))
+                    .child(div().cap_dim(cx).strong().child("Device ID"))
+                    .child(
+                        div()
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .type_caption(cx)
+                            .ink(cx)
+                            .child(device_id.to_owned()),
+                    ),
+            )
+            .child(
+                v_flex()
+                    .gap(px(8.0))
+                    .child(
+                        Button::primary(
+                            "phone-pair-check",
+                            if checking { "Checking…" } else { "Connect now" },
+                        )
+                        .fill()
+                        .h(px(TAP))
+                        .when(checking, |button| {
+                            button.loading().disabled("Checking approval")
+                        })
+                        .on_click(cx.listener(|this, _, _, cx| this.check_approval_now(cx))),
+                    )
+                    .child(
+                        Button::secondary("phone-pair-cancel", "Cancel")
+                            .fill()
+                            .h(px(TAP))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.cancel_awaiting_approval(cx);
+                            })),
+                    ),
             )
             .into_any_element()
     }
@@ -1782,6 +1938,10 @@ fn pair_status_row(status: &PairingStatus, cx: &App) -> Option<AnyElement> {
         PairingStatus::Idle => return None,
         PairingStatus::Redeeming => ("Pairing with host…".to_owned(), false),
         PairingStatus::Paired(outcome) => (format!("Paired with {}", outcome.host_id), false),
+        PairingStatus::AwaitingApproval { device_id, .. } => (
+            format!("Waiting for approval for {}", short_device_id(device_id)),
+            false,
+        ),
         PairingStatus::Failed(message) => (message.clone(), true),
     };
     let color = if failed {

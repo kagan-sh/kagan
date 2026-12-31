@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use gpui::{App, AppContext as _, Task};
-use kg_client::{AnswerTarget, ClientError, EventStream, NoiseClient};
+use kg_client::{AnswerTarget, ClientError, EventStream, NoiseClient, PairOutcome};
 use kg_domain::{Grid, HostProjection, Op, OpError, OpResult, PendingInteractionId, ThreadId};
 use kg_protocol::SigningKeypair;
 use kg_ui_shared::client::UiClient;
@@ -56,12 +56,28 @@ pub struct RemoteSession {
     credentials: DeviceCredentials,
 }
 
+const AWAITING_APPROVAL_REFUSAL: &str =
+    "non-loopback sessions require noise ik with a paired device";
+
+/// Returns true when a connection refusal means the device paired but awaits desktop approval.
+#[must_use]
+pub fn is_awaiting_approval_error(error: &PhoneError) -> bool {
+    matches!(
+        error,
+        PhoneError::Client(ClientError::Host(kg_domain::OpError::Invalid(message)))
+            if message == AWAITING_APPROVAL_REFUSAL
+    )
+}
+
 impl RemoteSession {
-    /// Pairs a new device key with the host named in `request` and opens a `Noise_IK` session.
+    /// Redeems a pairing ticket for a fresh device key without losing the credentials when
+    /// the host keeps the device pending desktop approval.
     ///
     /// # Errors
-    /// Returns [`PhoneError`] if pairing or the initial connection fails.
-    pub async fn pair_and_connect(request: PairingRequest) -> Result<Self, PhoneError> {
+    /// Returns [`PhoneError`] if pairing fails.
+    pub async fn pair(
+        request: PairingRequest,
+    ) -> Result<(PairOutcome, DeviceCredentials), PhoneError> {
         let device = SigningKeypair::generate();
         let uri = request.uri.clone();
         let label = request.label.clone();
@@ -72,7 +88,7 @@ impl RemoteSession {
         })
         .await??;
         let credentials = DeviceCredentials::from_pairing(&request.uri, &outcome, &device);
-        Self::connect(credentials).await
+        Ok((outcome, credentials))
     }
 
     /// Connects to an already-paired host using persisted [`DeviceCredentials`].
