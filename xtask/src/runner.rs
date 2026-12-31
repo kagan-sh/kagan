@@ -629,6 +629,19 @@ mod tests {
         );
     }
 
+    #[test]
+    fn cargo_t_alias_disables_nextest_progress_bar() {
+        let config = include_str!("../../.cargo/config.toml");
+        let alias = config
+            .lines()
+            .find_map(|line| line.trim().strip_prefix("t = "))
+            .expect("cargo config must define the t alias");
+        assert!(
+            alias.contains("--hide-progress-bar") || alias.contains("--show-progress=none"),
+            "cargo t must disable the nextest progress bar so PTY stdout pipes keep the summary line: {alias}"
+        );
+    }
+
     #[cfg(unix)]
     #[test]
     fn quiet_mode_surfaces_nextest_summary_counts_on_pass_and_fail() {
