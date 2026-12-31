@@ -215,12 +215,6 @@ fn confirm(target: &str, json: bool, safe_mode: bool) -> Result<(), OpError> {
     let label = confirmed["label"].as_str().unwrap_or_default();
     let scope = confirmed["scope"].as_str().unwrap_or_default();
     out::line(format!("confirmed {id} ({label}, {scope})"))?;
-    if let Some(token) = confirmed["token"]
-        .as_str()
-        .filter(|token| !token.is_empty())
-    {
-        out::line(token)?;
-    }
     Ok(())
 }
 

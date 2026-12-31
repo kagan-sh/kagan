@@ -24,7 +24,7 @@ use crate::{
 pub(crate) const MAX_OUTBOX: usize = 64;
 
 struct Connection {
-    writer: mpsc::UnboundedSender<ClientFrame>,
+    writer: mpsc::Sender<ClientFrame>,
     events: mpsc::UnboundedReceiver<ConnEvent>,
     reader: JoinHandle<()>,
     writer_task: JoinHandle<()>,
@@ -112,7 +112,7 @@ impl Supervisor {
     fn try_send(&self, frame: ClientFrame) -> bool {
         self.connection
             .as_ref()
-            .is_some_and(|connection| connection.writer.send(frame).is_ok())
+            .is_some_and(|connection| connection.writer.try_send(frame).is_ok())
     }
 
     fn mark_sent(&mut self, id: u64) {
@@ -128,28 +128,33 @@ impl Supervisor {
             .as_ref()
             .map(|connection| connection.writer.clone())
         {
-            match sender.send(frame) {
+            match sender.try_send(frame) {
                 Ok(()) => {
                     self.pending.insert(id, pending);
                     self.mark_sent(id);
                     return;
                 }
                 Err(error) => {
+                    let frame = match error {
+                        mpsc::error::TrySendError::Closed(frame)
+                        | mpsc::error::TrySendError::Full(frame) => frame,
+                    };
                     self.drop_connection("connection closed".into(), true);
-                    if !replayable {
-                        pending.fail(Failure::Disconnected);
-                        return;
-                    }
-                    if self.outbox.len() >= MAX_OUTBOX {
-                        pending.fail(Failure::QueueFull);
-                        return;
-                    }
-                    self.outbox.push_back((id, error.0));
-                    self.pending.insert(id, pending);
+                    self.queue_outbox(id, frame, pending, replayable);
                     return;
                 }
             }
         }
+        self.queue_outbox(id, frame, pending, replayable);
+    }
+
+    fn queue_outbox(
+        &mut self,
+        id: u64,
+        frame: ClientFrame,
+        pending: Outstanding,
+        replayable: bool,
+    ) {
         if !replayable {
             pending.fail(Failure::Disconnected);
             return;
@@ -186,7 +191,7 @@ impl Supervisor {
             host_id,
         } = parts;
         let (event_tx, events) = mpsc::unbounded_channel();
-        let (writer_tx, writer_rx) = mpsc::unbounded_channel();
+        let (writer_tx, writer_rx) = mpsc::channel(MAX_OUTBOX);
         let reader = tokio::spawn(reader_task(receiver, event_tx.clone()));
         let writer_task = tokio::spawn(writer_task(writer, writer_rx, event_tx));
         self.connection = Some(Connection {
@@ -216,7 +221,7 @@ impl Supervisor {
             .map(|connection| connection.writer.clone());
         if let Some(sender) = sender {
             for frame in frames {
-                if sender.send(frame).is_err() {
+                if sender.try_send(frame).is_err() {
                     self.drop_connection("connection closed".into(), true);
                     return;
                 }
@@ -240,10 +245,14 @@ impl Supervisor {
                 }
                 continue;
             }
-            match sender.send(frame) {
+            match sender.try_send(frame) {
                 Ok(()) => self.mark_sent(id),
                 Err(error) => {
-                    self.outbox.push_front((id, error.0));
+                    let frame = match error {
+                        mpsc::error::TrySendError::Closed(frame)
+                        | mpsc::error::TrySendError::Full(frame) => frame,
+                    };
+                    self.outbox.push_front((id, frame));
                     self.drop_connection("connection closed".into(), true);
                     return;
                 }

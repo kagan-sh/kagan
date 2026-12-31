@@ -407,3 +407,76 @@ fn the_notifications_choice_is_one_segmented_control(cx: &mut TestAppContext) {
     click(cx, window, "notify-off");
     assert_eq!(saved(cx, "notify"), json!("off"));
 }
+
+struct StaticPhoneHost(crate::PhoneHostStatus);
+
+impl crate::PhoneHostControl for StaticPhoneHost {
+    fn status(&self) -> crate::PhoneHostStatus {
+        self.0.clone()
+    }
+
+    fn set_enabled(&self, _enabled: bool) -> crate::PhoneHostStatus {
+        self.0.clone()
+    }
+
+    fn refresh_pairing(&self) -> crate::PhoneHostStatus {
+        self.0.clone()
+    }
+
+    fn confirm_pairing(&self) -> crate::PhoneHostStatus {
+        self.0.clone()
+    }
+}
+
+fn phone_status(
+    pending_device_id: Option<&str>,
+    pending_fingerprint: Option<&str>,
+) -> crate::PhoneHostStatus {
+    crate::PhoneHostStatus {
+        enabled: true,
+        endpoint: Some("192.0.2.10:8766".into()),
+        pairing_uri: Some("kagan://pair?h=host&t=00&e=192.0.2.10:8766".into()),
+        pairing_code: Some("123456".into()),
+        pending_device_id: pending_device_id.map(str::to_owned),
+        pending_fingerprint: pending_fingerprint.map(str::to_owned),
+        error: None,
+    }
+}
+
+#[gpui::test]
+fn phone_approve_is_disabled_until_a_device_redeems_the_link(cx: &mut TestAppContext) {
+    use crate::tests::kagan::{disabled, open_then};
+    use std::sync::Arc;
+
+    let status = phone_status(None, None);
+    let (_, window, _data) = open_then(cx, move |cx| {
+        crate::install_phone_host(cx, Arc::new(StaticPhoneHost(status)));
+    });
+    open_settings(cx, window);
+    click(cx, window, "settings-section-general");
+    assert_eq!(
+        aria_label(cx, window, "setting-row-pair-phone-link-note").as_deref(),
+        Some("Code 123456 · Waiting for a device to redeem this link.")
+    );
+    assert_eq!(disabled(cx, window, "pair-phone-confirm"), Some(true));
+}
+
+#[gpui::test]
+fn phone_approve_shows_the_redeeming_device(cx: &mut TestAppContext) {
+    use crate::tests::kagan::{disabled, open_then};
+    use std::sync::Arc;
+
+    let status = phone_status(Some("kgd1_redeemer"), Some("00112233aabbccdd"));
+    let (_, window, _data) = open_then(cx, move |cx| {
+        crate::install_phone_host(cx, Arc::new(StaticPhoneHost(status)));
+    });
+    open_settings(cx, window);
+    click(cx, window, "settings-section-general");
+    assert_eq!(
+        aria_label(cx, window, "setting-row-pair-phone-link-note").as_deref(),
+        Some(
+            "Code 123456 · Device 00112233aabbccdd (kgd1_redeemer) redeemed this link. Approve only if it matches your device."
+        )
+    );
+    assert_eq!(disabled(cx, window, "pair-phone-confirm"), Some(false));
+}

@@ -59,8 +59,22 @@ impl TestHost {
         });
         let addr = start_with_auth(Listen::Port(0), host, Arc::clone(&auth)).unwrap();
         let challenge = auth.start_pairing("client").unwrap();
-        let (_device, token) = auth.confirm_pairing(&challenge.code).unwrap();
-        let seed: [u8; 32] = kg_domain::hex::decode(&token).unwrap().try_into().unwrap();
+        let key = SigningKeypair::generate();
+        let seed = *key.seed();
+        let device_id = key.verifying_key().device_id();
+        let payload =
+            kg_protocol::redeem_payload(&[2; 32], &challenge.ticket, &device_id, "client");
+        let signature =
+            kg_domain::hex::encode(&key.sign(kg_protocol::Domain::PairRedeem, &payload));
+        auth.redeem_pairing(
+            &challenge.ticket,
+            &device_id.to_string(),
+            "client",
+            &[2; 32],
+            &signature,
+        )
+        .unwrap();
+        auth.confirm_pending(&challenge.code).unwrap();
         let host_key = auth.identity().verifying_key();
         let host_id = auth.host_id();
         Self {

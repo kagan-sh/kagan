@@ -46,14 +46,14 @@ impl HostAuth {
         HostToken::load(&self.data_dir)
     }
 
-    pub(super) fn paired_device_for_token(&self, token: &str) -> Option<PairedDevice> {
-        kg_process::lock(&self.paired).verify_token(token).cloned()
-    }
-
     pub(super) fn paired_device_for_x25519(&self, key: &[u8; 32]) -> Option<PairedDevice> {
         kg_process::lock(&self.paired)
             .device_for_x25519(key)
             .cloned()
+    }
+
+    pub(super) fn is_device_active(&self, device_id: &DeviceId) -> bool {
+        kg_process::lock(&self.paired).is_device_active(device_id)
     }
 
     #[cfg(test)]
@@ -69,11 +69,15 @@ impl HostAuth {
         kg_process::lock(&self.paired).start_pairing_with(label, auto_confirm, Instant::now())
     }
 
-    pub(crate) fn confirm_pairing(&self, code: &str) -> io::Result<(PairedDevice, String)> {
-        kg_process::lock(&self.paired).confirm_pairing(code, Instant::now())
+    pub(crate) fn confirm_pending(&self, code: &str) -> io::Result<PairedDevice> {
+        kg_process::lock(&self.paired).confirm_pending(code, Instant::now())
     }
 
-    pub(super) fn redeem_pairing(
+    pub(crate) fn pending_device(&self, code: &str) -> Option<PairedDevice> {
+        kg_process::lock(&self.paired).pending_device(code, Instant::now())
+    }
+
+    pub(crate) fn redeem_pairing(
         &self,
         ticket: &str,
         device_id: &str,
@@ -118,9 +122,7 @@ impl HostAuth {
             return Ok(false);
         };
         let revoked = kg_process::lock(&self.paired).revoke(&id, std::time::SystemTime::now())?;
-        if revoked {
-            self.sessions.disconnect_device(&id);
-        }
+        self.sessions.disconnect_device(&id);
         Ok(revoked)
     }
 
@@ -128,7 +130,7 @@ impl HostAuth {
         kg_process::lock(&self.paired).list().to_vec()
     }
 
-    pub(super) fn active_sessions(&self) -> &Arc<ActiveSessions> {
+    pub(crate) fn active_sessions(&self) -> &Arc<ActiveSessions> {
         &self.sessions
     }
 

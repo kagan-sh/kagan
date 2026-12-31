@@ -9,8 +9,7 @@ use super::{
 };
 use crate::{FrameReader, SigningKeypair, VerifyingPubkey};
 
-const IK_FIRST_MESSAGES: [u16; 2] = [80, 96];
-const XX_FIRST_MESSAGE: u16 = 32;
+const MAX_HANDSHAKE_FRAME_BYTES: usize = 4096;
 
 pub struct NoiseAsyncReader<R> {
     inner: R,
@@ -145,8 +144,7 @@ where
 pub async fn accept_noise_async<S>(
     stream: &mut S,
     local: &SigningKeypair,
-    allow_xx: bool,
-) -> io::Result<(NoiseSession, bool)>
+) -> io::Result<NoiseSession>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
@@ -156,37 +154,14 @@ where
             "the peer closed before the noise handshake",
         )
     })?;
-    let len = u16::try_from(first.len()).map_err(|_| invalid("noise frame is too large"))?;
-    let ik = if IK_FIRST_MESSAGES.contains(&len) {
-        true
-    } else if len == XX_FIRST_MESSAGE {
-        if !allow_xx {
-            return Err(invalid(
-                "non-loopback listeners require a noise ik handshake",
-            ));
-        }
-        false
-    } else {
-        return Err(invalid("the peer did not start a noise handshake"));
-    };
-    let mut handshake = if ik {
-        NoiseHandshake::accept_ik(local)?
-    } else {
-        NoiseHandshake::accept_xx(local)?
-    };
+    if first.len() > MAX_HANDSHAKE_FRAME_BYTES {
+        return Err(invalid("the noise handshake frame is too large"));
+    }
+    let mut handshake = NoiseHandshake::accept_ik(local)?;
     handshake.read_message(&first)?;
     let second = handshake.write_message()?;
     write_handshake_frame(stream, &second).await?;
-    if !ik {
-        let third = read_handshake_frame(stream).await?.ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::UnexpectedEof,
-                "the peer closed during the noise handshake",
-            )
-        })?;
-        handshake.read_message(&third)?;
-    }
-    Ok((handshake.into_session()?, ik))
+    handshake.into_session()
 }
 
 async fn read_exact_or_eof<R: AsyncRead + Unpin>(

@@ -60,11 +60,10 @@ pub(super) fn run(session: &Arc<Session>, auth: Option<&Arc<HostAuth>>, frame: C
                 return;
             }
             pairing_job(session, auth, id, move |auth| {
-                let (device, token) = auth.confirm_pairing(&code)?;
+                let device = auth.confirm_pending(&code)?;
                 Ok(json!({
                     "id": device.id.to_string(),
                     "label": device.label,
-                    "token": token,
                     "scope": device.scope,
                     "created_at": millis(device.created_at),
                 }))
@@ -72,6 +71,18 @@ pub(super) fn run(session: &Arc<Session>, auth: Option<&Arc<HostAuth>>, frame: C
         }
         ClientFrame::PairRevoke { id, device_id } => {
             if !allow_pair_manage(session, id) {
+                return;
+            }
+            let target = device_id.parse::<kg_protocol::DeviceId>().ok();
+            if !(session.can_revoke_any_pair()
+                || (target.is_some() && session.peer().device_id == target))
+            {
+                let _ = session.send(&error_reply(
+                    id,
+                    OpError::Invalid(
+                        "only the local host or an owner device may revoke another device".into(),
+                    ),
+                ));
                 return;
             }
             pairing_job_unchecked(session, auth, id, move |auth| {

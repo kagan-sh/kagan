@@ -8,6 +8,8 @@ pub struct PhoneHostStatus {
     pub endpoint: Option<String>,
     pub pairing_uri: Option<String>,
     pub pairing_code: Option<String>,
+    pub pending_device_id: Option<String>,
+    pub pending_fingerprint: Option<String>,
     pub error: Option<String>,
 }
 

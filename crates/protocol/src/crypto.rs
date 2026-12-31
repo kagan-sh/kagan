@@ -13,10 +13,7 @@ const BASE32_ALPHABET: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
 pub enum Domain {
     HostId,
     NoiseIk,
-    NoiseXx,
     PairRedeem,
-    Sas,
-    RelayBind,
     Approve,
     TrustStore,
 }
@@ -27,10 +24,7 @@ impl Domain {
         match self {
             Self::HostId => b"kagan.v1.host_id\0",
             Self::NoiseIk => b"kagan.v1.noise_ik\0",
-            Self::NoiseXx => b"kagan.v1.noise_xx\0",
             Self::PairRedeem => b"kagan.v1.pair_redeem\0",
-            Self::Sas => b"kagan.v1.sas\0",
-            Self::RelayBind => b"kagan.v1.relay_bind\0",
             Self::Approve => b"kagan.v1.approve\0",
             Self::TrustStore => b"kagan.v1.trust_store\0",
         }
@@ -326,9 +320,11 @@ impl VerifyingPubkey {
     /// # Errors
     /// Returns [`CryptoError::InvalidPublicKey`] for a malformed Ed25519 key.
     pub fn x25519_public_bytes(&self) -> Result<[u8; 32], CryptoError> {
-        VerifyingKey::from_bytes(&self.0)
-            .map(|key| key.to_montgomery().to_bytes())
-            .map_err(|_| CryptoError::InvalidPublicKey)
+        let key = VerifyingKey::from_bytes(&self.0).map_err(|_| CryptoError::InvalidPublicKey)?;
+        if key.is_weak() {
+            return Err(CryptoError::InvalidPublicKey);
+        }
+        Ok(key.to_montgomery().to_bytes())
     }
 
     /// # Errors
@@ -341,6 +337,9 @@ impl VerifyingPubkey {
         signature: &[u8; 64],
     ) -> Result<(), CryptoError> {
         let key = VerifyingKey::from_bytes(&self.0).map_err(|_| CryptoError::InvalidPublicKey)?;
+        if key.is_weak() {
+            return Err(CryptoError::InvalidPublicKey);
+        }
         let signature = Signature::from_bytes(signature);
         let payload = domain_payload(domain, message);
         key.verify_strict(&payload, &signature)

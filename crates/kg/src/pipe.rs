@@ -1,13 +1,14 @@
-use std::{io, ptr};
+use std::{io, os::windows::ffi::OsStrExt as _, path::Path, ptr};
 
 use windows_sys::Win32::{
     Foundation::{CloseHandle, HANDLE, HANDLE_FLAG_INHERIT, LocalFree, SetHandleInformation},
     Security::{
         Authorization::{
             ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
-            SDDL_REVISION_1,
+            SDDL_REVISION_1, SE_FILE_OBJECT, SetNamedSecurityInfoW,
         },
-        GetTokenInformation, PSECURITY_DESCRIPTOR, TOKEN_QUERY, TOKEN_USER, TokenUser,
+        DACL_SECURITY_INFORMATION, GetSecurityDescriptorDacl, GetTokenInformation,
+        PSECURITY_DESCRIPTOR, TOKEN_QUERY, TOKEN_USER, TokenUser,
     },
     System::Threading::{GetCurrentProcess, OpenProcessToken},
 };
@@ -66,6 +67,59 @@ pub(crate) fn current_user_only() -> io::Result<SecurityDescriptor> {
         return Err(io::Error::last_os_error());
     }
     Ok(SecurityDescriptor(sd))
+}
+
+pub(crate) fn secure_file(path: &Path) -> io::Result<()> {
+    apply_current_user_dacl(path)
+}
+
+pub(crate) fn secure_directory(path: &Path) -> io::Result<()> {
+    apply_current_user_dacl(path)
+}
+
+fn apply_current_user_dacl(path: &Path) -> io::Result<()> {
+    let security = current_user_only()?;
+    let mut present = 0;
+    let mut dacl = ptr::null_mut();
+    let mut defaulted = 0;
+    // SAFETY: `security` holds a valid descriptor, and the three out-pointers are valid for the call.
+    if unsafe {
+        GetSecurityDescriptorDacl(
+            security.as_ptr(),
+            &raw mut present,
+            &raw mut dacl,
+            &raw mut defaulted,
+        )
+    } == 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    if present == 0 {
+        return Err(io::Error::other("current-user DACL is missing"));
+    }
+    let wide: Vec<u16> = path
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    // SAFETY: `wide` is NUL-terminated, `dacl` belongs to `security` and outlives the call.
+    let error = unsafe {
+        SetNamedSecurityInfoW(
+            wide.as_ptr(),
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            dacl.cast_const(),
+            ptr::null(),
+        )
+    };
+    if error != 0 {
+        return Err(io::Error::from_raw_os_error(
+            i32::try_from(error).unwrap_or(i32::MAX),
+        ));
+    }
+    Ok(())
 }
 
 pub(crate) fn current_user_sid() -> io::Result<String> {

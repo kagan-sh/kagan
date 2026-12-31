@@ -3,8 +3,10 @@ use std::sync::{Arc, Mutex};
 
 use kg_protocol::PairingUri;
 use kg_ui::{PhoneHostControl, PhoneHostStatus};
+use sha2::{Digest as _, Sha256};
 
 use crate::socket::host_listener::{self, Listen, ListenerHandle};
+use crate::socket::pairing::PairedDevice;
 use crate::socket::v1;
 
 const DEFAULT_PORT: u16 = 8766;
@@ -45,12 +47,18 @@ impl LivePhoneHost {
         }
     }
 
-    fn snapshot(inner: &Inner) -> PhoneHostStatus {
+    fn snapshot(&self, inner: &Inner) -> PhoneHostStatus {
+        let pending = inner
+            .pairing_code
+            .as_deref()
+            .and_then(|code| self.auth.pending_device(code));
         PhoneHostStatus {
             enabled: inner.handle.is_some(),
             endpoint: inner.endpoint.clone(),
             pairing_uri: inner.pairing_uri.clone(),
             pairing_code: inner.pairing_code.clone(),
+            pending_device_id: pending.as_ref().map(|device| device.id.to_string()),
+            pending_fingerprint: pending.as_ref().map(pending_fingerprint),
             error: inner.error.clone(),
         }
     }
@@ -91,7 +99,7 @@ impl LivePhoneHost {
 impl PhoneHostControl for LivePhoneHost {
     fn status(&self) -> PhoneHostStatus {
         let inner = kg_process::lock(&self.inner);
-        Self::snapshot(&inner)
+        self.snapshot(&inner)
     }
 
     fn set_enabled(&self, enabled: bool) -> PhoneHostStatus {
@@ -100,16 +108,17 @@ impl PhoneHostControl for LivePhoneHost {
             if let Some(handle) = inner.handle.take() {
                 handle.stop();
             }
+            self.auth.active_sessions().disconnect_all();
             self.auth.clear_endpoints();
             self.auth.clear_pending_pairings();
             inner.endpoint = None;
             inner.pairing_uri = None;
             inner.pairing_code = None;
             inner.error = None;
-            return Self::snapshot(&inner);
+            return self.snapshot(&inner);
         }
         if inner.handle.is_some() {
-            return Self::snapshot(&inner);
+            return self.snapshot(&inner);
         }
         let lan = host_listener::detect_lan_ipv4();
         let bind_primary = Listen::Addr(SocketAddr::from((Ipv4Addr::UNSPECIFIED, DEFAULT_PORT)));
@@ -142,7 +151,7 @@ impl PhoneHostControl for LivePhoneHost {
                 inner.error = Some(error.to_string());
             }
         }
-        Self::snapshot(&inner)
+        self.snapshot(&inner)
     }
 
     fn refresh_pairing(&self) -> PhoneHostStatus {
@@ -150,13 +159,13 @@ impl PhoneHostControl for LivePhoneHost {
         if inner.handle.is_some() {
             self.mint_pairing(&mut inner);
         }
-        Self::snapshot(&inner)
+        self.snapshot(&inner)
     }
 
     fn confirm_pairing(&self) -> PhoneHostStatus {
         let mut inner = kg_process::lock(&self.inner);
         if let Some(code) = inner.pairing_code.clone() {
-            match self.auth.confirm_pairing(&code) {
+            match self.auth.confirm_pending(&code) {
                 Ok(_) => {
                     inner.pairing_uri = None;
                     inner.pairing_code = None;
@@ -167,8 +176,13 @@ impl PhoneHostControl for LivePhoneHost {
                 }
             }
         }
-        Self::snapshot(&inner)
+        self.snapshot(&inner)
     }
+}
+
+fn pending_fingerprint(device: &PairedDevice) -> String {
+    let digest = Sha256::digest(device.pubkey.as_bytes());
+    kg_domain::hex::encode(&digest[..8])
 }
 
 fn format_endpoint(addr: SocketAddr) -> String {

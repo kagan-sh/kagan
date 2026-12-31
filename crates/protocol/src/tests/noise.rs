@@ -117,19 +117,6 @@ fn ik_pair(
     })
 }
 
-fn xx_pair(
-    client_key: &SigningKeypair,
-    server_key: &SigningKeypair,
-) -> (NoiseStream<Duplex>, NoiseStream<Duplex>) {
-    let (client, server, _, _) = Duplex::pair();
-    std::thread::scope(|scope| {
-        let handle = scope.spawn(|| NoiseStream::accept_xx(server, server_key));
-        let initiator = NoiseStream::connect_xx(client, client_key).unwrap();
-        let responder = handle.join().unwrap().unwrap();
-        (initiator, responder)
-    })
-}
-
 fn assert_static_exchange(
     client: &NoiseStream<Duplex>,
     server: &NoiseStream<Duplex>,
@@ -257,7 +244,7 @@ fn split_halves_roundtrip_full_duplex_without_shared_lock() {
 }
 
 #[test]
-fn split_halves_handle_large_and_empty_messages_concurrently() {
+fn split_halves_handle_large_and_small_messages_concurrently() {
     let client_key = SigningKeypair::from_seed([42u8; 32]);
     let server_key = SigningKeypair::from_seed([43u8; 32]);
     let (client_session, server_session) = ik_sessions(&client_key, &server_key);
@@ -265,14 +252,14 @@ fn split_halves_handle_large_and_empty_messages_concurrently() {
     let (mut server_reader, mut server_writer) = server_session.split();
     let large: Vec<u8> = (0..140_000u32).map(|value| (value % 251) as u8).collect();
     let client_wire = client_writer.encrypt_message(&large).unwrap();
-    let server_wire = server_writer.encrypt_message(b"").unwrap();
+    let server_wire = server_writer.encrypt_message(b"small").unwrap();
     assert_eq!(
         decode_wire(&mut server_reader, &client_wire, large.len()),
         large
     );
     assert_eq!(
         decode_wire(&mut client_reader, &server_wire, 16),
-        Vec::<u8>::new()
+        b"small".to_vec()
     );
 }
 
@@ -286,11 +273,6 @@ fn noise_ik_roundtrips_with_converted_keys() {
     assert_eq!(server.read_message(1024).unwrap().unwrap(), b"hello");
     server.write_message(b"world").unwrap();
     assert_eq!(client.read_message(1024).unwrap().unwrap(), b"world");
-    client.write_message(&[]).unwrap();
-    assert_eq!(
-        server.read_message(1024).unwrap().unwrap(),
-        Vec::<u8>::new()
-    );
 }
 
 #[test]
@@ -337,15 +319,13 @@ fn noise_rejects_empty_continuation_frame() {
 }
 
 #[test]
-fn noise_xx_roundtrips_and_learns_static_keys() {
+fn noise_rejects_empty_final_frame() {
     let client_key = SigningKeypair::from_seed([6u8; 32]);
     let server_key = SigningKeypair::from_seed([7u8; 32]);
-    let (mut client, mut server) = xx_pair(&client_key, &server_key);
-    assert_static_exchange(&client, &server, &client_key, &server_key);
-    client.write_message(b"xx-hello").unwrap();
-    assert_eq!(server.read_message(1024).unwrap().unwrap(), b"xx-hello");
-    server.write_message(b"xx-reply").unwrap();
-    assert_eq!(client.read_message(1024).unwrap().unwrap(), b"xx-reply");
+    let (mut client, mut server, _) = ik_pair(&client_key, &server_key);
+    client.write_message(b"").unwrap();
+    let error = server.read_message(1024).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
 }
 
 #[test]
