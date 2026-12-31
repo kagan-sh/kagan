@@ -130,6 +130,7 @@ impl v1::Host for AppHost {
                 "subscribe".into(),
                 "grid".into(),
             ],
+            scope: None,
         }
     }
 

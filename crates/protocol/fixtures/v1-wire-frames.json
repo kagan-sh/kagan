@@ -1950,6 +1950,7 @@
     ],
     "host_id": "kg1_x",
     "protocol": 1,
+    "scope": "operator",
     "version": "0.27.0"
   },
   "StyledSpan": {

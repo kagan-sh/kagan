@@ -1061,6 +1061,7 @@ impl Host for TestHost {
             host_id: "test-host".into(),
             version: "test-version".into(),
             capabilities: vec!["dispatch".into(), "subscribe".into()],
+            scope: None,
         }
     }
 
@@ -1131,6 +1132,7 @@ impl Host for WaitingHost {
             host_id: "test-host".into(),
             version: "test-version".into(),
             capabilities: Vec::new(),
+            scope: None,
         }
     }
 
@@ -2057,6 +2059,7 @@ fn connect_host_rejects_a_server_hello_with_another_host_id() {
                 host_id: "wrong-host-id".into(),
                 version: "test".into(),
                 capabilities: Vec::new(),
+                scope: None,
             })
             .unwrap();
     });

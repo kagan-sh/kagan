@@ -2,8 +2,9 @@ use std::{collections::BTreeMap, io, sync::Arc, time::Duration};
 
 use kg_domain::ThreadId;
 use kg_protocol::{
-    CompactGrid, CompactRow, GridMeta, GridRowDiff, GridUpdate, HostFrame, NoiseHandshake,
-    NoiseWriter, PROTOCOL_VERSION, ServerHello, SigningKeypair, StyledSpan, encode_line,
+    CompactGrid, CompactRow, DeviceScope, GridMeta, GridRowDiff, GridUpdate, HostFrame,
+    NoiseHandshake, NoiseWriter, PROTOCOL_VERSION, ServerHello, SigningKeypair, StyledSpan,
+    VerifyingPubkey, encode_line,
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -175,14 +176,19 @@ async fn write_noise_line(
     stream.flush().await
 }
 
-#[tokio::test]
-async fn dropping_client_without_close_stops_background_tasks() {
+async fn greeting_host(
+    seed: u8,
+    scope: Option<DeviceScope>,
+) -> (
+    std::net::SocketAddr,
+    VerifyingPubkey,
+    tokio::task::JoinHandle<()>,
+) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    let host_device = SigningKeypair::from_seed([7u8; 32]);
+    let host_device = SigningKeypair::from_seed([seed; 32]);
     let host_key = host_device.verifying_key();
     let host_id = host_key.host_id().to_string();
-    let (closed_tx, closed_rx) = tokio::sync::oneshot::channel();
     let server = tokio::spawn(async move {
         let (mut stream, _) = listener.accept().await.unwrap();
         stream.set_nodelay(true).unwrap();
@@ -195,6 +201,7 @@ async fn dropping_client_without_close_stops_background_tasks() {
                 host_id,
                 version: "test".into(),
                 capabilities: Vec::new(),
+                scope,
             })
             .unwrap()
         );
@@ -206,8 +213,31 @@ async fn dropping_client_without_close_stops_background_tasks() {
             .await
             .unwrap();
         while read_wire_frame(&mut stream).await.unwrap().is_some() {}
-        let _ = closed_tx.send(());
     });
+    (addr, host_key, server)
+}
+
+#[tokio::test]
+async fn connected_client_reports_the_device_scope_from_server_hello() {
+    let (addr, host_key, server) = greeting_host(17, Some(DeviceScope::Viewer)).await;
+    let mut config = NoiseConfig::new(
+        addr.to_string(),
+        SigningKeypair::from_seed([18u8; 32]),
+        host_key,
+    );
+    config.connect_timeout = Duration::from_secs(1);
+    let client = NoiseClient::connect_noise(config).await.unwrap();
+    assert_eq!(client.scope(), Some(DeviceScope::Viewer));
+    client.close();
+    tokio::time::timeout(Duration::from_secs(5), server)
+        .await
+        .expect("closing the client did not stop the server task")
+        .unwrap();
+}
+
+#[tokio::test]
+async fn dropping_client_without_close_stops_background_tasks() {
+    let (addr, host_key, server) = greeting_host(7, None).await;
     let mut config = NoiseConfig::new(
         addr.to_string(),
         SigningKeypair::from_seed([9u8; 32]),
@@ -222,11 +252,10 @@ async fn dropping_client_without_close_stops_background_tasks() {
     })
     .await
     .expect("dropping the client did not stop its supervisor");
-    tokio::time::timeout(Duration::from_secs(5), closed_rx)
+    tokio::time::timeout(Duration::from_secs(5), server)
         .await
         .expect("dropping the client did not close the connection")
         .unwrap();
-    server.await.unwrap();
 }
 
 mod behavior {
@@ -383,6 +412,7 @@ mod behavior {
                         host_id: id.clone().unwrap_or_else(|| host_id.to_owned()),
                         version: "test".into(),
                         capabilities: Vec::new(),
+                        scope: None,
                     },
                 )
                 .await;
@@ -1666,6 +1696,7 @@ mod behavior {
                     host_id,
                     version: "test".into(),
                     capabilities: Vec::new(),
+                    scope: None,
                 },
             )
             .await;

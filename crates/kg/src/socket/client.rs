@@ -534,6 +534,7 @@ mod tests {
                 host_id: "old".into(),
                 version: "0".into(),
                 capabilities: Vec::new(),
+                scope: None,
             }
         }
 

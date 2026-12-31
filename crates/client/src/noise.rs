@@ -99,6 +99,7 @@ pub(crate) struct ConnectionParts {
     pub(crate) writer: NoiseAsyncWriter<WriteHalf<TcpStream>>,
     pub(crate) handshake_hash: [u8; 32],
     pub(crate) host_id: HostId,
+    pub(crate) scope: Option<DeviceScope>,
 }
 
 async fn connect_stream(endpoint: &str) -> io::Result<TcpStream> {
@@ -266,6 +267,7 @@ pub(crate) async fn open_connection(config: &StoredConfig) -> Result<ConnectionP
             writer,
             handshake_hash,
             host_id,
+            scope: server.scope,
         })
     })
     .await

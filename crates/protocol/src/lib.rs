@@ -70,6 +70,8 @@ pub struct ServerHello {
     pub host_id: String,
     pub version: String,
     pub capabilities: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<DeviceScope>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]

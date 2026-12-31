@@ -32,7 +32,9 @@ use kg_ui_shared::thread_list::{Kind as ListKind, Row as ListRow};
 use kg_ui_shared::ui_observe::UiObserveExt as _;
 use kg_ui_shared::ui_registry::{Facts, Observed};
 
-use crate::client::{ConnectionState, RemoteSession, is_awaiting_approval_error};
+use crate::client::{
+    ConnectionState, RemoteSession, is_awaiting_approval_error, scope_awaits_approval,
+};
 use crate::navigation::{RootTab, Route, ThreadTab};
 use crate::pairing::{DeviceCredentials, PairingRequest, PairingStatus, short_device_id};
 use crate::state::PhoneModel;
@@ -277,8 +279,13 @@ impl PhoneApp {
             let result = RemoteSession::pair(request).await;
             _ = this.update(cx, |this, cx| match result {
                 Ok((outcome, credentials)) => {
+                    let status = if scope_awaits_approval(Some(outcome.scope)) {
+                        PairingStatus::awaiting_approval(&credentials)
+                    } else {
+                        PairingStatus::Paired(outcome)
+                    };
                     this.credentials = Some(credentials);
-                    this.pairing_status = PairingStatus::Paired(outcome);
+                    this.pairing_status = status;
                     this.drive_pairing_connect(cx);
                     cx.notify();
                 }
@@ -303,6 +310,16 @@ impl PhoneApp {
                 let result = RemoteSession::connect(credentials.clone()).await;
                 let keep = this
                     .update(cx, |this, cx| match result {
+                        Ok(session) if scope_awaits_approval(session.scope()) => {
+                            session.close();
+                            this.approval_checking = false;
+                            if !this.pairing_status.is_awaiting_approval() {
+                                this.pairing_status =
+                                    PairingStatus::awaiting_approval(&credentials);
+                            }
+                            cx.notify();
+                            true
+                        }
                         Ok(session) => {
                             this.approval_checking = false;
                             this.pairing_status = PairingStatus::Idle;

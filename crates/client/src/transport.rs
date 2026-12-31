@@ -190,6 +190,7 @@ impl Supervisor {
             writer,
             handshake_hash,
             host_id,
+            scope,
         } = parts;
         let (event_tx, events) = mpsc::unbounded_channel();
         let (writer_tx, writer_rx) = mpsc::channel(MAX_OUTBOX);
@@ -204,6 +205,7 @@ impl Supervisor {
         *self.inner.lock_session() = Some(SessionAuth {
             host_id,
             handshake_hash,
+            scope,
         });
         self.inner.set_connection(ConnectionState::Connected);
         self.reconnect_at = None;

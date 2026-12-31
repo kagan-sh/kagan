@@ -567,6 +567,7 @@ fn entries() -> BTreeMap<String, Value> {
             host_id: "kg1_x".into(),
             version: "0.27.0".into(),
             capabilities: vec!["compact_grid".into()],
+            scope: Some(DeviceScope::Operator),
         },
     );
     let hello = roundtrip(

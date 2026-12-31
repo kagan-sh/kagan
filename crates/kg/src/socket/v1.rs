@@ -61,6 +61,7 @@ pub(crate) enum Exposure {
 struct Access {
     permissions: Permissions,
     peer: SessionPeer,
+    scope: Option<DeviceScope>,
 }
 
 pub(crate) struct Connection<'a> {
@@ -202,9 +203,11 @@ async fn serve(
     let _session_place = session_place;
     let (events, _hello_frame) = bounded(deadline, async {
         let subscriber = Arc::clone(host);
+        let scope = access.scope;
         let (events, hello_frame) = spawn_blocking(move || {
             let events = subscriber.subscribe().map_err(|error| error.to_string())?;
-            let hello = subscriber.hello();
+            let mut hello = subscriber.hello();
+            hello.scope = scope;
             Ok::<_, String>((events, hello))
         })
         .await
@@ -387,6 +390,7 @@ async fn authorize(
                 return Ok(Some(Access {
                     permissions,
                     peer: peer_from(by_noise.as_ref(), handshake_hash),
+                    scope: Some(device.scope),
                 }));
             }
             let local = noise.is_none();
@@ -430,6 +434,7 @@ async fn authorize(
             Ok(Some(Access {
                 permissions,
                 peer: peer_from(by_noise.as_ref(), handshake_hash),
+                scope,
             }))
         }
         ClientRole::Ui => authorize_ui(outgoing, by_noise.as_ref(), handshake_hash).await,
@@ -464,6 +469,7 @@ async fn authorize_ui(
     Ok(Some(Access {
         permissions,
         peer: peer_from(Some(&paired), handshake_hash),
+        scope: Some(paired.scope),
     }))
 }
 
@@ -476,6 +482,7 @@ async fn authorize_without_auth(
         ClientRole::Cli if exposure != Exposure::Remote => Ok(Some(Access {
             permissions: Permissions::DISPATCH_WRITE,
             peer: SessionPeer::default(),
+            scope: None,
         })),
         ClientRole::Cli => {
             refuse(
