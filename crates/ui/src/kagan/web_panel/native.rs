@@ -193,6 +193,11 @@ pub(crate) fn panel_closed(plugin: &PluginId, panel: &str, cx: &mut App) {
 }
 
 pub(crate) fn drop_plugin(plugin: &PluginId, cx: &mut App) {
+    if let Some((_, kagan)) = crate::kagan::front(cx) {
+        kagan.update(cx, |kagan, _| {
+            kagan.panel_snapshots.retain(|(id, _), _| id != plugin);
+        });
+    }
     if !cx.has_global::<Pages>() {
         return;
     }
