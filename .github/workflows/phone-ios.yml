@@ -40,7 +40,7 @@ env:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 60
     steps:
       - name: Require TestFlight secrets
@@ -126,6 +126,10 @@ jobs:
             echo "KAGAN_IOS_SIGN_IDENTITY=$identity"
             echo "KAGAN_IOS_PROVISIONING_PROFILE=$profile"
           } >> "$GITHUB_ENV"
+      - name: Show Xcode and iOS SDK versions
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
       - name: Build release IPA
         env:
           KAGAN_IOS_TARGET: aarch64-apple-ios
