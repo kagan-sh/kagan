@@ -210,7 +210,8 @@ jobs:
           git config commit.gpgsign false
           git add -A
           git commit -q -m base
-          [ "$(python3 -I scripts/check.py size-budget --base main)" = 'size-budget: base 1, now 1 (+0)' ]
+          out=$(python3 -I scripts/check.py size-budget --base main)
+          grep -qx 'size-budget: base 1, now 1 (+0)' <<< "$out"
           printf 'fn b() {}\n' >> crates/a/src/lib.rs
           out=$(python3 -I scripts/check.py size-budget --base main)
           grep -qx 'size-budget: base 1, now 2 (+1)' <<< "$out"
@@ -219,7 +220,8 @@ jobs:
           printf 'fn t() {}\n' > crates/a/src/tests.rs
           printf 'fn t() {}\n' > crates/a/src/foo_test.rs
           printf 'fn t() {}\n' > crates/a/tests/helper.rs
-          [ "$(python3 -I scripts/check.py size-budget --base main)" = 'size-budget: base 1, now 2 (+1)' ]
+          out=$(python3 -I scripts/check.py size-budget --base main)
+          grep -qx 'size-budget: base 1, now 2 (+1)' <<< "$out"
       - name: Clean worktree
         run: |
           status=$(git status --porcelain=v1 --untracked-files=normal --ignore-submodules=none)
