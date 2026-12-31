@@ -29,6 +29,17 @@ mod waiting;
 use log::log_row;
 use waiting::{install_state, install_waiting_row};
 
+pub(super) fn remote_group() -> Group {
+    let mut entry = row(
+        "remote-plugins",
+        "Plugins run on the host",
+        "Plugins, including VSCodium, run on the computer this window is connected to. Install and manage them from a window on that host.",
+        div().into_any_element(),
+    );
+    entry.wide = true;
+    super::row::group("installed-remote", "", vec![entry])
+}
+
 pub(super) fn group(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) -> Group {
     let (statuses, safe_mode, forced) = match PluginHost::try_global(cx) {
         Some(host) => {

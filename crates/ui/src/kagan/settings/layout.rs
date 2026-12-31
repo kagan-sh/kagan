@@ -102,9 +102,13 @@ pub(super) fn preset_row(window: &mut Window, cx: &mut App) -> Row {
         reset = reset.disabled("Already using the built-in layout.");
     }
     let folder_focus = crate::design::tab_stop(window, cx, "layout-folder-focus");
-    let folder = design::Button::secondary("layout-folder", "Open layouts folder")
+    let mut folder = design::Button::secondary("layout-folder", "Open layouts folder")
         .focus(&folder_focus)
         .on_click(|_, _, cx| open_layouts_folder(cx));
+    if crate::HostClient::global(cx).is_remote() {
+        folder = folder
+            .disabled("Layouts live on your computer; this window is connected to a remote host.");
+    }
     let control = h_flex()
         .gap_sm(cx)
         .items_center()

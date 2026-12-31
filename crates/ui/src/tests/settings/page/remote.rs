@@ -1,0 +1,317 @@
+use std::sync::{Arc, Mutex};
+
+use gpui::TestAppContext;
+
+use super::aria_label;
+use crate::remote::{RemoteControl, RemoteDevice, RemoteHostEntry, RemoteStatus};
+use crate::tests::kagan::{
+    click, disabled, open_settings, open_then, present, value_of, wait_until,
+};
+
+#[derive(Default)]
+struct Calls {
+    enabled: Vec<bool>,
+    refreshed: usize,
+    confirmed: usize,
+    revoked: Vec<String>,
+    paired: Vec<(String, String)>,
+    connected: Vec<String>,
+    removed: Vec<String>,
+}
+
+struct MockRemote {
+    state: Arc<Mutex<RemoteStatus>>,
+    calls: Arc<Mutex<Calls>>,
+}
+
+impl RemoteControl for MockRemote {
+    fn status(&self) -> RemoteStatus {
+        self.state.lock().unwrap().clone()
+    }
+
+    fn set_enabled(&self, enabled: bool) -> RemoteStatus {
+        let mut calls = self.calls.lock().unwrap();
+        calls.enabled.push(enabled);
+        let mut state = self.state.lock().unwrap();
+        state.enabled = enabled;
+        if enabled {
+            state.endpoint = Some("192.0.2.10:8766".into());
+        } else {
+            state.endpoint = None;
+            state.pairing_uri = None;
+            state.pairing_code = None;
+            state.pending_device_id = None;
+            state.pending_fingerprint = None;
+        }
+        state.clone()
+    }
+
+    fn refresh_pairing(&self) -> RemoteStatus {
+        self.calls.lock().unwrap().refreshed += 1;
+        let mut state = self.state.lock().unwrap();
+        state.pairing_uri = Some("kagan://pair?h=host&t=00&e=192.0.2.10:8766".into());
+        state.pairing_code = Some("123456".into());
+        state.error = None;
+        state.clone()
+    }
+
+    fn confirm_pairing(&self) -> RemoteStatus {
+        self.calls.lock().unwrap().confirmed += 1;
+        let mut state = self.state.lock().unwrap();
+        state.pairing_uri = None;
+        state.pairing_code = None;
+        state.pending_device_id = None;
+        state.pending_fingerprint = None;
+        state.clone()
+    }
+
+    fn revoke_device(&self, device_id: &str) -> RemoteStatus {
+        self.calls
+            .lock()
+            .unwrap()
+            .revoked
+            .push(device_id.to_owned());
+        let mut state = self.state.lock().unwrap();
+        state.devices.retain(|device| device.id != device_id);
+        state.clone()
+    }
+
+    fn pair_remote(&self, uri: &str, alias: &str) -> RemoteStatus {
+        self.calls
+            .lock()
+            .unwrap()
+            .paired
+            .push((uri.to_owned(), alias.to_owned()));
+        let mut state = self.state.lock().unwrap();
+        state.remote_hosts.push(RemoteHostEntry {
+            alias: alias.to_owned(),
+            host_id: "kg1_host".into(),
+            endpoint: "192.0.2.10:8766".into(),
+        });
+        state.clone()
+    }
+
+    fn remove_remote(&self, alias: &str) -> RemoteStatus {
+        self.calls.lock().unwrap().removed.push(alias.to_owned());
+        let mut state = self.state.lock().unwrap();
+        state.remote_hosts.retain(|host| host.alias != alias);
+        state.clone()
+    }
+
+    fn connect_remote(&self, alias: &str) -> Result<(), String> {
+        self.calls.lock().unwrap().connected.push(alias.to_owned());
+        Ok(())
+    }
+}
+
+fn mount(
+    cx: &mut TestAppContext,
+    status: RemoteStatus,
+) -> (
+    tempfile::TempDir,
+    Arc<Mutex<RemoteStatus>>,
+    Arc<Mutex<Calls>>,
+) {
+    let state = Arc::new(Mutex::new(status));
+    let calls = Arc::new(Mutex::new(Calls::default()));
+    let shared_state = Arc::clone(&state);
+    let shared_calls = Arc::clone(&calls);
+    let (_, window, data) = open_then(cx, move |cx| {
+        crate::install_remote_control(
+            cx,
+            Arc::new(MockRemote {
+                state: shared_state,
+                calls: shared_calls,
+            }),
+        );
+    });
+    open_settings(cx, window);
+    click(cx, window, "settings-section-remote");
+    (data, state, calls)
+}
+
+fn enabled_status() -> RemoteStatus {
+    RemoteStatus {
+        enabled: true,
+        endpoint: Some("192.0.2.10:8766".into()),
+        ..RemoteStatus::default()
+    }
+}
+
+fn pairing_status(
+    pending_device_id: Option<&str>,
+    pending_fingerprint: Option<&str>,
+) -> RemoteStatus {
+    RemoteStatus {
+        pairing_uri: Some("kagan://pair?h=host&t=00&e=192.0.2.10:8766".into()),
+        pairing_code: Some("123456".into()),
+        pending_device_id: pending_device_id.map(str::to_owned),
+        pending_fingerprint: pending_fingerprint.map(str::to_owned),
+        ..enabled_status()
+    }
+}
+
+#[gpui::test]
+fn remote_settings_toggles_this_host_and_generates_a_copyable_link(cx: &mut TestAppContext) {
+    let (_data, _state, calls) = mount(cx, RemoteStatus::default());
+    let window = cx.windows()[0];
+    assert_eq!(
+        value_of(cx, window, "remote-host-enabled").as_deref(),
+        Some("off")
+    );
+    click(cx, window, "remote-host-enabled");
+    wait_until(cx, |cx| {
+        value_of(cx, window, "remote-host-enabled").as_deref() == Some("on")
+    });
+    assert_eq!(calls.lock().unwrap().enabled, vec![true]);
+    click(cx, window, "remote-host-generate");
+    wait_until(cx, |cx| present(cx, window, "remote-host-copy"));
+    assert_eq!(
+        aria_label(cx, window, "setting-row-remote-host-pairing-note").as_deref(),
+        Some("Code 123456 · Waiting for a device to redeem this link.")
+    );
+    assert_eq!(disabled(cx, window, "remote-host-approve"), Some(true));
+    click(cx, window, "remote-host-copy");
+    let copied = cx
+        .update(|cx| cx.read_from_clipboard())
+        .and_then(|item| item.text());
+    assert_eq!(
+        copied.as_deref(),
+        Some("kagan://pair?h=host&t=00&e=192.0.2.10:8766")
+    );
+    assert_eq!(calls.lock().unwrap().confirmed, 0);
+}
+
+#[gpui::test]
+fn remote_approve_is_disabled_until_a_device_redeems_the_link(cx: &mut TestAppContext) {
+    let (_, window, _data) = open_then(cx, {
+        let status = pairing_status(None, None);
+        move |cx| {
+            let state = Arc::new(Mutex::new(status));
+            let calls = Arc::new(Mutex::new(Calls::default()));
+            crate::install_remote_control(cx, Arc::new(MockRemote { state, calls }));
+        }
+    });
+    open_settings(cx, window);
+    click(cx, window, "settings-section-remote");
+    assert_eq!(
+        aria_label(cx, window, "setting-row-remote-host-pairing-note").as_deref(),
+        Some("Code 123456 · Waiting for a device to redeem this link.")
+    );
+    assert_eq!(disabled(cx, window, "remote-host-approve"), Some(true));
+}
+
+#[gpui::test]
+fn remote_settings_refresh_when_a_device_redeems_the_link(cx: &mut TestAppContext) {
+    let (state, window, _data) = {
+        let status = pairing_status(None, None);
+        let shared = Arc::new(Mutex::new(status));
+        let calls = Arc::new(Mutex::new(Calls::default()));
+        let install_state = Arc::clone(&shared);
+        let (_, window, data) = open_then(cx, move |cx| {
+            crate::install_remote_control(
+                cx,
+                Arc::new(MockRemote {
+                    state: install_state,
+                    calls,
+                }),
+            );
+        });
+        open_settings(cx, window);
+        click(cx, window, "settings-section-remote");
+        (shared, window, data)
+    };
+    assert_eq!(disabled(cx, window, "remote-host-approve"), Some(true));
+    *state.lock().unwrap() = pairing_status(Some("kgd1_redeemer"), Some("00112233aabbccdd"));
+    wait_until(cx, |cx| {
+        disabled(cx, window, "remote-host-approve") == Some(false)
+    });
+    assert_eq!(
+        aria_label(cx, window, "setting-row-remote-host-pairing-note").as_deref(),
+        Some(
+            "Code 123456 · Device 00112233aabbccdd (kgd1_redeemer) redeemed this link. Approve only if it matches your device."
+        )
+    );
+    click(cx, window, "remote-host-approve");
+    wait_until(cx, |cx| !present(cx, window, "remote-host-copy"));
+}
+
+#[gpui::test]
+fn remote_settings_lists_and_revokes_paired_devices(cx: &mut TestAppContext) {
+    let status = RemoteStatus {
+        devices: vec![
+            RemoteDevice {
+                id: "kgd1_phone".into(),
+                label: "iPhone".into(),
+                scope: "operator".into(),
+                fingerprint: "00112233aabbccdd".into(),
+            },
+            RemoteDevice {
+                id: "kgd1_laptop".into(),
+                label: "Laptop".into(),
+                scope: "viewer".into(),
+                fingerprint: "ffeeddccbbaa9988".into(),
+            },
+        ],
+        ..enabled_status()
+    };
+    let (_data, _state, calls) = mount(cx, status);
+    let window = cx.windows()[0];
+    let phone_note =
+        aria_label(cx, window, "setting-row-remote-device-kgd1_phone-note").unwrap_or_default();
+    assert!(phone_note.contains("Operator"), "{phone_note}");
+    assert!(phone_note.contains("00112233aabbccdd"), "{phone_note}");
+    assert!(phone_note.contains("kgd1_phone"), "{phone_note}");
+    let laptop_note =
+        aria_label(cx, window, "setting-row-remote-device-kgd1_laptop-note").unwrap_or_default();
+    assert!(laptop_note.contains("Viewer"), "{laptop_note}");
+    click(cx, window, "remote-device-revoke-kgd1_phone");
+    wait_until(cx, |cx| {
+        !present(cx, window, "setting-row-remote-device-kgd1_phone")
+    });
+    assert_eq!(calls.lock().unwrap().revoked, vec!["kgd1_phone".to_owned()]);
+    assert!(present(cx, window, "setting-row-remote-device-kgd1_laptop"));
+}
+
+#[gpui::test]
+fn remote_settings_pairs_connects_and_removes_remote_hosts(cx: &mut TestAppContext) {
+    let (_data, _state, calls) = mount(cx, RemoteStatus::default());
+    let window = cx.windows()[0];
+    assert!(present(cx, window, "setting-row-remote-hosts-empty"));
+    click(cx, window, "remote-host-uri");
+    cx.simulate_input(window, "kagan://pair?h=host&t=00&e=192.0.2.10:8766");
+    click(cx, window, "remote-host-alias");
+    cx.simulate_input(window, "build-server");
+    wait_until(cx, |cx| {
+        disabled(cx, window, "remote-host-pair-submit") == Some(false)
+    });
+    click(cx, window, "remote-host-pair-submit");
+    wait_until(cx, |cx| {
+        present(cx, window, "setting-row-remote-host-build-server")
+    });
+    let paired = calls.lock().unwrap().paired.clone();
+    assert_eq!(
+        paired,
+        vec![(
+            "kagan://pair?h=host&t=00&e=192.0.2.10:8766".to_owned(),
+            "build-server".to_owned()
+        )]
+    );
+    let note =
+        aria_label(cx, window, "setting-row-remote-host-build-server-note").unwrap_or_default();
+    assert!(note.contains("kg1_host"), "{note}");
+    assert!(note.contains("192.0.2.10:8766"), "{note}");
+    click(cx, window, "remote-host-connect-build-server");
+    assert_eq!(
+        calls.lock().unwrap().connected,
+        vec!["build-server".to_owned()]
+    );
+    click(cx, window, "remote-host-remove-build-server");
+    wait_until(cx, |cx| {
+        present(cx, window, "setting-row-remote-hosts-empty")
+    });
+    assert_eq!(
+        calls.lock().unwrap().removed,
+        vec!["build-server".to_owned()]
+    );
+}

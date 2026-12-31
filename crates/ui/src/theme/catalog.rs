@@ -25,7 +25,6 @@ use super::palette::reserved;
 use super::palette::{builtins, default_theme, palette};
 use crate::HostClient;
 use crate::theme::palette::token_color;
-use kg_ui_shared::client::UiClient as _;
 
 const HOVER_INTENT: Duration = Duration::from_millis(120);
 

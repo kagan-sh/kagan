@@ -17,6 +17,7 @@ mod keymap_file;
 mod layout;
 mod nav;
 mod open;
+mod remote;
 mod render;
 pub(in crate::kagan) use open::{next_control, previous_control};
 mod pages;
@@ -109,6 +110,18 @@ impl SettingsState {
                 super::layout::save(kg_domain::prefs::DELETE_ARCHIVED_DAYS, days, cx);
             }
         });
+        let remote_uri = cx.new(|cx| InputState::new(window, cx).placeholder("kagan://pair?..."));
+        let remote_alias = cx.new(|cx| InputState::new(window, cx).placeholder("Host alias"));
+        let remote_fields_watch = [remote_uri.clone(), remote_alias.clone()].map(|input| {
+            cx.subscribe(&input, |_, _, event: &InputEvent, cx| {
+                if matches!(
+                    event,
+                    InputEvent::Change | InputEvent::Focus | InputEvent::Blur
+                ) {
+                    cx.notify();
+                }
+            })
+        });
         let variables = cx.new(|cx| Variables::new(None, window, cx));
         let rules = cx.new(|cx| RulesEditor::new(None, window, cx));
         let ui_font = cx.new(|_| FontSelect::default());
@@ -139,13 +152,17 @@ impl SettingsState {
             _branch_watch: branch_watch,
             archive_days,
             _archive_days_watch: archive_days_watch,
+            remote_uri,
+            remote_alias,
+            _remote_fields_watch: remote_fields_watch,
+            remote_notice: None,
             ui_font,
             terminal_font,
             _font_watch: font_watch,
             rules,
             kg_lookup: None,
-            phone_watch: None,
-            phone_seen: None,
+            remote_watch: None,
+            remote_seen: None,
             prefs_load: None,
             prefs_loading: false,
             prefs_reload: false,
@@ -203,31 +220,31 @@ pub(super) fn watch(prefs: &Entity<Prefs>, cx: &mut Context<Kagan>) -> [Subscrip
     ]
 }
 
-const PHONE_PAIR_WATCH: std::time::Duration = std::time::Duration::from_millis(150);
+const REMOTE_WATCH: std::time::Duration = std::time::Duration::from_millis(150);
 
 impl Kagan {
-    pub(super) fn watch_phone_host(&mut self, cx: &mut Context<Self>) {
-        let Some(control) = crate::phone_host::phone_host(cx) else {
-            self.settings.phone_watch = None;
-            self.settings.phone_seen = None;
+    pub(super) fn watch_remote_control(&mut self, cx: &mut Context<Self>) {
+        let Some(control) = crate::remote::remote_control(cx) else {
+            self.settings.remote_watch = None;
+            self.settings.remote_seen = None;
             return;
         };
-        self.settings.phone_seen = Some(control.status());
-        self.settings.phone_watch = Some(cx.spawn(async move |this, cx| {
+        self.settings.remote_seen = Some(control.status());
+        self.settings.remote_watch = Some(cx.spawn(async move |this, cx| {
             loop {
-                cx.background_executor().timer(PHONE_PAIR_WATCH).await;
+                cx.background_executor().timer(REMOTE_WATCH).await;
                 let Ok(keep) = this.update(cx, |this, cx| {
                     if !this.in_settings() {
                         return false;
                     }
-                    let Some(control) = crate::phone_host::phone_host(cx) else {
+                    let Some(control) = crate::remote::remote_control(cx) else {
                         return false;
                     };
                     let status = control.status();
-                    if this.settings.phone_seen.as_ref() == Some(&status) {
+                    if this.settings.remote_seen.as_ref() == Some(&status) {
                         return true;
                     }
-                    this.settings.phone_seen = Some(status);
+                    this.settings.remote_seen = Some(status);
                     cx.notify();
                     true
                 }) else {
@@ -489,7 +506,8 @@ fn settings_section_heading(
     window: &mut Window,
     cx: &mut Context<Kagan>,
 ) -> AnyElement {
-    let action = (*section == Category::Installed).then(|| {
+    let installed = *section == Category::Installed && !crate::HostClient::global(cx).is_remote();
+    let action = installed.then(|| {
         let focus = crate::design::tab_stop(window, cx, "settings-new-plugin-focus");
         design::Button::quiet("settings-new-plugin", "New plugin…")
             .tooltip("New plugin…")

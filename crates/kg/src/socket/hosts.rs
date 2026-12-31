@@ -46,9 +46,23 @@ pub(crate) fn load_alias(data_dir: &Path, alias: &str) -> io::Result<HostAlias> 
 }
 
 pub(crate) fn save_alias(data_dir: &Path, alias: &str, record: HostAlias) -> io::Result<()> {
-    crate::data_folder::private_data_folder(data_dir)?;
     let mut aliases = load(data_dir)?;
     aliases.insert(alias.to_owned(), record);
-    let bytes = Zeroizing::new(serde_json::to_vec_pretty(&aliases).map_err(io::Error::other)?);
+    write_aliases(data_dir, &aliases)
+}
+
+#[cfg(feature = "desktop")]
+pub(crate) fn remove_alias(data_dir: &Path, alias: &str) -> io::Result<bool> {
+    let mut aliases = load(data_dir)?;
+    let removed = aliases.remove(alias).is_some();
+    if removed {
+        write_aliases(data_dir, &aliases)?;
+    }
+    Ok(removed)
+}
+
+fn write_aliases(data_dir: &Path, aliases: &BTreeMap<String, HostAlias>) -> io::Result<()> {
+    crate::data_folder::private_data_folder(data_dir)?;
+    let bytes = Zeroizing::new(serde_json::to_vec_pretty(aliases).map_err(io::Error::other)?);
     replace_private(&data_dir.join(HOSTS_FILE), &bytes)
 }

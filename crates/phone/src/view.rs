@@ -855,25 +855,26 @@ impl PhoneApp {
                     .into_any_element()
             }
         };
-        let body = v_flex()
-            .p(px(24.0))
-            .gap(px(24.0))
-            .child(
-                v_flex()
-                    .gap(px(12.0))
-                    .items_start()
-                    .child(ringed_mark(cx.theme().action, 44.0))
-                    .child(div().body_ink(cx).line().dim(cx).child(
-                        "Paste the pairing link from Kagan Desktop → Settings → Phone companion.",
-                    )),
-            )
-            .child(content)
-            .child(
-                div()
-                    .cap_dim(cx)
-                    .text_center()
-                    .child("Direct Noise IK · No cloud account"),
-            );
+        let body =
+            v_flex()
+                .p(px(24.0))
+                .gap(px(24.0))
+                .child(
+                    v_flex()
+                        .gap(px(12.0))
+                        .items_start()
+                        .child(ringed_mark(cx.theme().action, 44.0))
+                        .child(div().body_ink(cx).line().dim(cx).child(
+                            "Paste the pairing link from Kagan Desktop → Settings → Remote.",
+                        )),
+                )
+                .child(content)
+                .child(
+                    div()
+                        .cap_dim(cx)
+                        .text_center()
+                        .child("Direct Noise IK · No cloud account"),
+                );
         v_flex()
             .id("phone-pair")
             .flex_1()
@@ -916,7 +917,7 @@ impl PhoneApp {
                     .line()
                     .dim(cx)
                     .child(
-                        "Open Kagan Desktop → Settings → Phone companion and click Approve. This screen connects automatically.",
+                        "Open Kagan Desktop → Settings → Remote and click Approve. This screen connects automatically.",
                     ),
             )
             .child(

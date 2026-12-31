@@ -49,6 +49,7 @@ impl std::ops::Deref for InProcessHost {
 
 struct RemoteHost {
     client: NoiseClient,
+    alias: String,
     local_dir: PathBuf,
     prefs: RefCell<BTreeMap<String, Value>>,
     terminals: RefCell<HashMap<(ThreadId, Option<u32>), usize>>,
@@ -109,7 +110,7 @@ impl HostClient {
         });
     }
 
-    pub fn install_remote(cx: &mut App, client: NoiseClient, data_dir: PathBuf) {
+    pub fn install_remote(cx: &mut App, client: NoiseClient, data_dir: PathBuf, alias: String) {
         let events = cx.new(|cx| HostEvents::remote(&client, cx));
         let quit = client.clone();
         cx.on_app_quit(move |_| {
@@ -120,6 +121,7 @@ impl HostClient {
         cx.set_global(Self {
             link: HostLink::Remote(Rc::new(RemoteHost {
                 client,
+                alias,
                 local_dir: data_dir,
                 prefs: RefCell::new(BTreeMap::new()),
                 terminals: RefCell::new(HashMap::new()),
@@ -148,6 +150,28 @@ impl HostClient {
 
     fn is_remote_link(&self) -> bool {
         self.remote().is_some()
+    }
+
+    #[must_use]
+    pub fn is_remote(&self) -> bool {
+        self.is_remote_link()
+    }
+
+    #[must_use]
+    pub fn remote_alias(&self) -> Option<String> {
+        self.remote().map(|remote| remote.alias.clone())
+    }
+
+    #[must_use]
+    pub fn connection_state(&self) -> Option<kg_client::ConnectionState> {
+        self.remote().map(|remote| remote.client.connection_state())
+    }
+
+    pub(crate) fn reconnect(&self) -> Result<(), OpError> {
+        let Some(remote) = self.remote() else {
+            return Ok(());
+        };
+        remote.client.reconnect().map_err(op_error)
     }
 
     fn local_preference(&self, op: &Op, cx: &mut App) -> Option<Task<Result<OpResult, OpError>>> {

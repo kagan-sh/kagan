@@ -21,7 +21,7 @@ pub use events::{ClientEvent, EventStream};
 pub use kg_domain::HostProjection as HostSnapshot;
 pub use kg_protocol::{AnswerTarget, ApprovalReceipt};
 pub use noise::{NoiseConfig, PairOutcome};
-pub use state::{ClientState, PrefsSnapshot};
+pub use state::{ClientState, ConnectionState, PrefsSnapshot};
 
 fn shared_runtime() -> Result<&'static tokio::runtime::Runtime, ClientError> {
     static RUNTIME: OnceLock<Result<tokio::runtime::Runtime, String>> = OnceLock::new();

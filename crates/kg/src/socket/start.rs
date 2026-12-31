@@ -169,3 +169,27 @@ fn start_headless(location: &OsStr, safe_mode: bool) -> io::Result<()> {
         Start::Bare(mut command) => command.spawn().map(drop),
     }
 }
+
+#[cfg(feature = "desktop")]
+pub(crate) fn open_remote_window(alias: &str) -> io::Result<()> {
+    let mut command = Command::new(std::env::current_exe()?);
+    command
+        .arg("connect")
+        .arg(alias)
+        .arg("--app")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Threading::{CREATE_NO_WINDOW, DETACHED_PROCESS};
+        crate::pipe::stop_inheriting_std_handles();
+        std::os::windows::process::CommandExt::creation_flags(
+            &mut command,
+            DETACHED_PROCESS | CREATE_NO_WINDOW,
+        );
+    }
+    command.spawn().map(drop)
+}

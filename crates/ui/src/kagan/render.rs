@@ -209,7 +209,15 @@ impl Render for Kagan {
             .on_action(cx.listener(crate::kagan::font::bigger))
             .on_action(cx.listener(crate::kagan::font::smaller))
             .on_action(cx.listener(crate::kagan::font::actual_size))
-            .on_action(cx.listener(|_, _: &NewTheme, window, cx| {
+            .on_action(cx.listener(|this, _: &NewTheme, window, cx| {
+                if crate::HostClient::global(cx).is_remote() {
+                    this.note = Some(
+                        "Theme files live on the host; manage them from a window on that host."
+                            .into(),
+                    );
+                    cx.notify();
+                    return;
+                }
                 let id = crate::theme::copy_id(cx);
                 crate::kagan::files::open_answer(
                     Op::Theme(ThemeOp::New { id, from: None }),
@@ -217,7 +225,15 @@ impl Render for Kagan {
                     cx,
                 );
             }))
-            .on_action(cx.listener(|_, _: &OpenThemes, window, cx| {
+            .on_action(cx.listener(|this, _: &OpenThemes, window, cx| {
+                if crate::HostClient::global(cx).is_remote() {
+                    this.note = Some(
+                        "Theme files live on the host; manage them from a window on that host."
+                            .into(),
+                    );
+                    cx.notify();
+                    return;
+                }
                 crate::kagan::files::open_answer(Op::Theme(ThemeOp::Folder), window, cx);
             }))
             .on_action(cx.listener(|this, _: &DismissRightOverlay, window, cx| {
@@ -418,6 +434,7 @@ impl Kagan {
             .relative()
             .size_full()
             .min_w_0()
+            .children(super::remote::connection_banner(cx))
             .when_some(self.note.clone(), |main, note| {
                 main.child(
                     h_flex()

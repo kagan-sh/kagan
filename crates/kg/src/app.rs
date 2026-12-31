@@ -7,7 +7,9 @@ use async_channel::Receiver;
 
 use crate::data_folder::{data_dir_from_env, lock_data_dir, non_empty};
 use crate::socket;
-use crate::socket::host_listener::{Advertise, Listen, ListenerHandle};
+#[cfg(not(feature = "desktop"))]
+use crate::socket::host_listener::ListenerHandle;
+use crate::socket::host_listener::{Advertise, Listen};
 
 mod requests;
 
@@ -16,7 +18,6 @@ use requests::{AppHost, Request, serve_requests};
 #[cfg(feature = "desktop")]
 mod desktop {
     use std::path::PathBuf;
-    use std::sync::Arc;
 
     use anyhow::Result;
     use gpui::QuitMode;
@@ -226,6 +227,7 @@ mod desktop {
         presentation: kg_ui::Presentation,
         config: kg_client::NoiseConfig,
         data_dir: PathBuf,
+        alias: String,
     ) {
         run_app(presentation, move |cx| {
             cx.spawn(async move |cx| {
@@ -243,7 +245,7 @@ mod desktop {
                             })
                             .detach();
                             kg_kit::init(cx);
-                            kg_ui::HostClient::install_remote(cx, client, data_dir);
+                            kg_ui::HostClient::install_remote(cx, client, data_dir, alias.clone());
                             kg_ui::init(cx);
                             let subscription = subscribe_open(cx);
                             cx.set_global(Opened {
@@ -283,11 +285,8 @@ mod desktop {
             location,
             cli,
             incoming,
-            host,
-            auth,
-            listener,
+            remote_host,
         } = setup;
-        let phone_host = Arc::new(crate::phone_host::LivePhoneHost::new(host, auth, listener));
         let runtime = kg_core::tokio_runtime();
         let open_runtime = runtime.clone();
         let workspace =
@@ -322,7 +321,7 @@ mod desktop {
             kg_ui::HostClient::install_in_process(cx, workspace.clone());
             kg_ui::init(cx);
             kg_ui::install_updates(cx, std::sync::Arc::new(ui_updater));
-            kg_ui::install_phone_host(cx, phone_host);
+            kg_ui::install_remote_control(cx, remote_host);
             let subscription = subscribe_open(cx);
             cx.set_global(Opened {
                 _subscription: subscription,
@@ -374,9 +373,8 @@ struct HostSetup {
     cli: PathBuf,
     incoming: Receiver<Request>,
     #[cfg(feature = "desktop")]
-    host: Arc<dyn socket::v1::Host>,
-    #[cfg(feature = "desktop")]
-    auth: Arc<socket::v1::HostAuth>,
+    remote_host: Arc<crate::remote_host::LiveRemoteHost>,
+    #[cfg(not(feature = "desktop"))]
     listener: Option<ListenerHandle>,
 }
 
@@ -464,6 +462,17 @@ fn prepare(
     } else {
         None
     };
+    #[cfg(feature = "desktop")]
+    let remote_host = Arc::new(crate::remote_host::LiveRemoteHost::new(
+        Arc::clone(&host),
+        Arc::clone(&auth),
+        initial_listener,
+    ));
+    #[cfg(feature = "desktop")]
+    socket::serve_host_with_auth(listener, host, Some(auth));
+    #[cfg(not(feature = "desktop"))]
+    let host_listener = initial_listener;
+    #[cfg(not(feature = "desktop"))]
     socket::serve_host_with_auth(listener, Arc::clone(&host), Some(Arc::clone(&auth)));
     let cli = std::env::current_exe()?;
     kg_process::warm_user_path();
@@ -474,10 +483,9 @@ fn prepare(
             cli,
             incoming,
             #[cfg(feature = "desktop")]
-            host,
-            #[cfg(feature = "desktop")]
-            auth,
-            listener: initial_listener,
+            remote_host,
+            #[cfg(not(feature = "desktop"))]
+            listener: host_listener,
         },
         cleanup,
         data_folder,
@@ -490,13 +498,23 @@ pub(crate) fn run_headless(
     advertise: Option<Advertise>,
 ) -> Result<()> {
     let (setup, _cleanup, _data_folder) = prepare(host_port, advertise)?;
+    #[cfg(feature = "desktop")]
+    let HostSetup {
+        data_dir,
+        location,
+        cli,
+        incoming,
+        remote_host,
+    } = setup;
+    #[cfg(feature = "desktop")]
+    let _remote_host = remote_host;
+    #[cfg(not(feature = "desktop"))]
     let HostSetup {
         data_dir,
         location,
         cli,
         incoming,
         listener,
-        ..
     } = setup;
     let runtime = kg_core::tokio_runtime();
     let workspace = futures::executor::block_on(kg_core::open_workspace(
@@ -525,6 +543,7 @@ pub(crate) fn run_headless(
         futures::executor::block_on(host.quit());
     }
     workspace.end_programs();
+    #[cfg(not(feature = "desktop"))]
     if let Some(listener) = &listener {
         listener.stop();
     }

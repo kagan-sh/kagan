@@ -19,7 +19,7 @@ use crate::{
     error::ClientError,
     events::{ClientInner, Command, EventStream},
     noise::{NoiseConfig, PairOutcome, StoredConfig},
-    state::ClientState,
+    state::{ClientState, ConnectionState, connection_tag},
     transport,
 };
 
@@ -98,6 +98,9 @@ impl NoiseClient {
             events,
             shutdown,
             connected: AtomicBool::new(false),
+            connection: std::sync::atomic::AtomicU8::new(connection_tag(
+                ConnectionState::Disconnected,
+            )),
             session: Mutex::new(None),
         });
         let (ready, ready_rx) = oneshot::channel();
@@ -134,6 +137,11 @@ impl NoiseClient {
     #[must_use]
     pub fn is_connected(&self) -> bool {
         self.inner.connected.load(Ordering::Acquire)
+    }
+
+    #[must_use]
+    pub fn connection_state(&self) -> ConnectionState {
+        self.inner.connection_state()
     }
 
     #[must_use]
