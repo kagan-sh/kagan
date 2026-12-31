@@ -11,6 +11,7 @@
 - [Automations](automations.md)
 - [Review changes](review.md)
 - [The window](window.md)
+- [Remote sessions](remote.md)
 
 # Extending kagan
 
