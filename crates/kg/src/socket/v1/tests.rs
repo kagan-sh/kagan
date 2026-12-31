@@ -2435,24 +2435,24 @@ fn stopping_the_listener_during_subscribe_disconnects_after_registration() {
     use kg_ui::PhoneHostControl as _;
 
     let (dir, auth) = auth_dir();
-    let (entered_tx, entered_rx) = std::sync::mpsc::channel();
-    let (release_tx, release_rx) = std::sync::mpsc::channel();
-    let host = AuthHost::with_subscribe_gate(entered_tx, release_rx);
+    let (parked, parked_rx) = std::sync::mpsc::channel();
+    let (resume, resume_rx) = std::sync::mpsc::channel();
+    let host = AuthHost::with_subscribe_gate(parked, resume_rx);
     let (control, addr) = live_phone_host(&host, &auth);
-    let (key, _) = pair_for_test(&auth, "phone");
-    let auth_thread = Arc::clone(&auth);
-    let client = thread::spawn(move || {
-        let mut stream = noise_ik(addr, &key, &auth_thread.identity().verifying_key());
+    let (client_key, _) = pair_for_test(&auth, "listener-stop");
+    let client_auth = Arc::clone(&auth);
+    let dialer = thread::spawn(move || {
+        let mut stream = noise_ik(addr, &client_key, &client_auth.identity().verifying_key());
         let line = send_ui_hello(&mut stream);
         assert!(decode_line::<ServerHello>(&line).is_ok());
         stream
     });
-    entered_rx
+    parked_rx
         .recv_timeout(Duration::from_secs(5))
         .expect("server entered the subscribe barrier");
     assert!(!control.set_enabled(false).enabled);
-    release_tx.send(()).unwrap();
-    let mut stream = client.join().unwrap();
+    resume.send(()).unwrap();
+    let mut stream = dialer.join().unwrap();
     assert_eq!(stream.read_frame_line().unwrap(), None);
     drop(dir);
 }
