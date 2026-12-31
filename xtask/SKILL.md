@@ -30,7 +30,8 @@ cargo verify skill
 
 ## Output and exit codes
 
-- Quiet-on-green by default: passing steps buffer output and print compact `ok   <step>` lines. Failing steps print `FAIL <step>`, the exact command argv (`  cmd: ...`), and full captured stdout and stderr.
+- Quiet-on-green by default: passing steps buffer output and print compact `ok   <step>` lines, with explicit `passed`, `failed`, and `skipped` counts appended after nextest runs (for example `ok   cargo t (95 passed, 0 failed, 0 skipped)`). Failing steps print `FAIL <step>`, the exact command argv (`  cmd: ...`), nextest counts when present, and full captured stdout and stderr.
+- Non-TTY nextest runs (pipes, CI, agent tool calls) print only the run header and final `Summary` line plus slow or failing test details, not every passing test.
 - Exit `0` (`PASSED`): all executed steps passed and no uncovered non-doc files remain.
 - Exit `1` (`FAILED`): a step failed, or arguments / receipt validation failed.
 - Exit `3` (`INCOMPLETE`): all executed steps passed, but uncovered non-doc files remain.
