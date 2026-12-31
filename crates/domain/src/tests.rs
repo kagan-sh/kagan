@@ -1833,3 +1833,25 @@ fn plugin_and_thread_ids_are_plain_and_reverse_dns() {
     assert!(ThreadId("a".repeat(128)).plain());
     assert!(!ThreadId("a".repeat(129)).plain());
 }
+
+#[test]
+fn skill_disable_model_invocation_defaults_false_and_is_omitted_when_false() {
+    let old = json!({
+        "name": "demo",
+        "description": "Demo",
+        "hint": null,
+        "source": "bundled",
+        "path": null
+    });
+    let skill: crate::Skill = serde_json::from_value(old.clone()).unwrap();
+    assert!(!skill.disable_model_invocation);
+    assert_eq!(serde_json::to_value(&skill).unwrap(), old);
+    let enabled = crate::Skill {
+        disable_model_invocation: true,
+        ..skill
+    };
+    let value = serde_json::to_value(&enabled).unwrap();
+    assert_eq!(value["disableModelInvocation"], json!(true));
+    let back: crate::Skill = serde_json::from_value(value).unwrap();
+    assert_eq!(back, enabled);
+}

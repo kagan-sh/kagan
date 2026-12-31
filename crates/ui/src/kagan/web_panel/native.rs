@@ -186,6 +186,12 @@ pub(super) fn page(
     })
 }
 
+pub(crate) fn panel_closed(plugin: &PluginId, panel: &str, cx: &mut App) {
+    if let Some(host) = kg_plugins::PluginHost::try_global(cx) {
+        host.update(cx, |host, cx| host.deliver_panel_closed(plugin, panel, cx));
+    }
+}
+
 pub(crate) fn drop_plugin(plugin: &PluginId, cx: &mut App) {
     if !cx.has_global::<Pages>() {
         return;

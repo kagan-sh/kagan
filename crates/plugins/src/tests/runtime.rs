@@ -9,8 +9,8 @@ use std::time::Duration;
 use super::TestContext as TestAppContext;
 use kg_core::Workspace;
 use kg_domain::{
-    Event, EventKind, Op, OpError, OpResult, PluginId, ProjectId, ThreadOp, ThreadStatus,
-    Timestamp, TurnOutcome,
+    Event, EventKind, Op, OpError, OpResult, PluginId, ProjectId, Role, ThreadId, ThreadOp,
+    ThreadStatus, Timestamp, TurnOutcome,
 };
 use serde_json::{Value, json};
 
@@ -21,9 +21,9 @@ use super::{
     ID, IDLE_PLUGIN, QUIET_PLUGIN, THREAD, answer_standalone, answered, call, check_plugin,
     downloads_forwarding, emit_events, event_plugin, event_script, event_script_for, forward,
     forward_plugin, forwarded, forwarding, install, installed_at, job_seen, loaded_plugin, open,
-    open_kept, plugin_disable, plugin_loaded, plugin_op, plugin_record, real_host, real_load,
-    real_probe, real_script_plugin, run, run_op, sample_manifest, sleep_command,
-    standalone_approval, thread, write_plugin,
+    open_kept, plugin_disable, plugin_loaded, plugin_op, plugin_record, real_host,
+    real_host_with_thread, real_load, real_probe, real_script_plugin, run, run_op, sample_manifest,
+    sleep_command, standalone_approval, thread, write_plugin,
 };
 
 #[test]
@@ -402,6 +402,240 @@ fn turn_events_reach_a_subscribed_plugin() {
             json!({ "outcome": "completed", "error": null }),
             "{ended}"
         );
+    });
+}
+
+#[test]
+fn panel_closed_reaches_only_the_owning_subscribed_plugin() {
+    TestAppContext::run(|cx| {
+        let owner = event_plugin("dev.test.panel-owner", &["panel.closed"]);
+        let other = event_plugin("dev.test.panel-other", &["panel.closed"]);
+        open(
+            cx,
+            &[installed_at(owner.path()), installed_at(other.path())],
+        );
+        let data = cx.read(|cx| Workspace::global(cx).read(cx).data_dir().to_owned());
+        let seen = data
+            .join("plugins")
+            .join("dev.test.panel-owner")
+            .join("data")
+            .join("seen.json");
+        let missed = data
+            .join("plugins")
+            .join("dev.test.panel-other")
+            .join("data")
+            .join("seen.json");
+        std::fs::write(owner.path().join("main.js"), event_script(&seen)).unwrap();
+        std::fs::write(other.path().join("main.js"), event_script(&missed)).unwrap();
+        let host = cx.update(|cx| cx.global::<PluginHostGlobal>().0.clone());
+        host.update(cx, |host, cx| {
+            host.deliver_panel_closed(&PluginId("dev.test.panel-owner".into()), "board", cx);
+        });
+        let event = job_seen(cx, &seen, "panel.closed");
+        assert_eq!(
+            event,
+            json!({
+                "kind": "event",
+                "type": "panel.closed",
+                "threadId": null,
+                "projectId": null,
+                "data": { "panelId": "board" }
+            })
+        );
+        cx.run_until_parked();
+        assert!(!missed.exists(), "a non-owner plugin received panel.closed");
+    });
+}
+
+#[test]
+fn usage_reaches_a_subscribed_plugin_as_structured_counts() {
+    TestAppContext::run(|cx| {
+        let plugin = event_plugin("dev.test.usage", &["thread.usage"]);
+        open(cx, &[installed_at(plugin.path())]);
+        let data = cx.read(|cx| Workspace::global(cx).read(cx).data_dir().to_owned());
+        let seen = data
+            .join("plugins")
+            .join("dev.test.usage")
+            .join("data")
+            .join("seen.json");
+        std::fs::write(plugin.path().join("main.js"), event_script(&seen)).unwrap();
+        let persisted = kg_store::Store::open(data.join("kagan.sqlite3"))
+            .unwrap()
+            .append_events(
+                &thread(),
+                Timestamp(2),
+                [EventKind::Usage {
+                    used: 1234,
+                    size: 200_000,
+                }],
+            )
+            .unwrap();
+        emit_events(cx, persisted);
+        let seen = job_seen(cx, &seen, "usage");
+        assert_eq!(
+            seen,
+            json!({
+                "kind": "event",
+                "type": "usage",
+                "threadId": THREAD,
+                "projectId": "prj_test",
+                "data": { "used": 1234, "size": 200_000 }
+            })
+        );
+    });
+}
+
+const TURN_ENDED_SCRIPT: &str = r#"
+import { next, reply } from "kagan/jobs";
+import { writeFile } from "fs/promises";
+import process from "process";
+(async () => {
+  for (;;) {
+    const job = await next();
+    if (job.kind === "event") {
+      await writeFile(process.dataDir + "/seen.json", JSON.stringify({ type: job.type, data: job.data }));
+    }
+    reply(job.id, { text: "ok" });
+  }
+})();
+"#;
+
+fn tracked_agent_message(id: &ThreadId, seq: u64, text: &str) -> Event {
+    Event {
+        thread_id: id.clone(),
+        seq,
+        at: Timestamp(seq.cast_signed()),
+        kind: EventKind::Message {
+            role: Role::Agent,
+            text: text.into(),
+            message_id: Some("m1".into()),
+            origin: None,
+            attachments: Vec::new(),
+        },
+    }
+}
+
+#[test]
+fn turn_ended_carries_the_last_assistant_message_for_an_acp_thread() {
+    use kg_domain::Link;
+    let dir = real_script_plugin(
+        "dev.test.assistant",
+        &json!({ "events": ["thread.turn.ended"] }),
+        TURN_ENDED_SCRIPT,
+    );
+    let live = real_host_with_thread(&[installed_at(dir.path())]);
+    real_load(&live.host, "dev.test.assistant");
+    let id = ThreadId(THREAD.into());
+    let events = [
+        tracked_agent_message(&id, 1, "Hello "),
+        tracked_agent_message(&id, 2, "world"),
+        Event {
+            thread_id: id.clone(),
+            seq: 3,
+            at: Timestamp(3),
+            kind: EventKind::TurnEnded {
+                outcome: TurnOutcome::Completed,
+                error: None,
+            },
+        },
+    ];
+    assert_eq!(
+        live.host
+            .workspace()
+            .read(|workspace, _| workspace.thread(&id).unwrap().record().link)
+            .unwrap(),
+        Link::Acp
+    );
+    for event in events {
+        live.host.update(&mut (), |host, cx| {
+            host.deliver_workspace_event(&event, &ProjectId("prj_test".into()), cx);
+        });
+    }
+    let path = live
+        .host
+        .read(&())
+        .plugin_data(&PluginId("dev.test.assistant".into()));
+    let seen = path.join("seen.json");
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let value: Value = loop {
+        if let Ok(text) = std::fs::read_to_string(&seen)
+            && let Ok(value) = serde_json::from_str(&text)
+        {
+            break value;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the event never arrived"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert_eq!(value["type"], "turn.ended");
+    assert_eq!(
+        value["data"],
+        json!({
+            "outcome": "completed",
+            "error": null,
+            "lastAssistantMessage": { "text": "Hello world", "seq": 2 }
+        })
+    );
+}
+
+#[test]
+fn archived_clears_tracked_assistant_text() {
+    TestAppContext::run(|cx| {
+        let plugin = event_plugin("dev.test.archived-track", &["thread.turn.ended"]);
+        open(cx, &[installed_at(plugin.path())]);
+        let host = cx.update(|cx| cx.global::<PluginHostGlobal>().0.clone());
+        let id = ThreadId("thr_tracked".into());
+        let project = ProjectId("prj_test".into());
+        host.update(cx, |host, cx| {
+            host.deliver_workspace_event(&tracked_agent_message(&id, 1, "hello"), &project, cx);
+        });
+        assert!(host.read_with(cx, |host, _| host.turn_assistant.contains_key(&id)));
+        let archived = Event {
+            thread_id: id.clone(),
+            seq: 2,
+            at: Timestamp(2),
+            kind: EventKind::Archived,
+        };
+        host.update(cx, |host, cx| {
+            host.deliver_workspace_event(&archived, &project, cx);
+        });
+        assert!(!host.read_with(cx, |host, _| host.turn_assistant.contains_key(&id)));
+    });
+}
+
+#[test]
+fn unload_clears_tracked_assistant_text_when_no_turn_ended_subscriber_remains() {
+    TestAppContext::run(|cx| {
+        let plugin = event_plugin("dev.test.track-unload", &["thread.turn.ended"]);
+        open(cx, &[installed_at(plugin.path())]);
+        let host = cx.update(|cx| cx.global::<PluginHostGlobal>().0.clone());
+        let id = ThreadId("thr_tracked".into());
+        let project = ProjectId("prj_test".into());
+        host.update(cx, |host, cx| {
+            host.deliver_workspace_event(&tracked_agent_message(&id, 1, "hello"), &project, cx);
+        });
+        assert!(host.read_with(cx, |host, _| host.turn_assistant.contains_key(&id)));
+        host.update(cx, |host, cx| {
+            host.unload(&PluginId("dev.test.track-unload".into()), cx);
+        });
+        assert!(host.read_with(cx, |host, _| host.turn_assistant.is_empty()));
+    });
+}
+
+#[test]
+fn messages_are_not_tracked_without_a_turn_ended_subscriber() {
+    TestAppContext::run(|cx| {
+        let plugin = event_plugin("dev.test.idle-track", &["thread.idle"]);
+        open(cx, &[installed_at(plugin.path())]);
+        let host = cx.update(|cx| cx.global::<PluginHostGlobal>().0.clone());
+        let id = ThreadId("thr_tracked".into());
+        let project = ProjectId("prj_test".into());
+        host.update(cx, |host, cx| {
+            host.deliver_workspace_event(&tracked_agent_message(&id, 1, "hello"), &project, cx);
+        });
+        assert!(host.read_with(cx, |host, _| host.turn_assistant.is_empty()));
     });
 }
 
@@ -837,7 +1071,7 @@ const exported = [
   ["process", hostProcess, ["run"]],
   ["downloads", downloads, ["download"]],
   ["sidecar", sidecar, ["status", "start", "stop", "changed"]],
-  ["threads", threads, ["sidebar", "output", "get", "list", "stop", "startAgain", "send", "archive", "unarchive", "remove", "setPinned", "rename", "markRead", "metadata", "setMetadata", "events", "waitEvent", "wait", "ask", "projects", "project", "environment", "restoreEnvironment", "spawn", "changes", "diff"]],
+  ["threads", threads, ["sidebar", "output", "get", "list", "stop", "startAgain", "send", "sendIfIdle", "archive", "unarchive", "remove", "setPinned", "rename", "reparent", "markRead", "pendingInteractions", "metadata", "setMetadata", "events", "waitEvent", "wait", "ask", "projects", "project", "environment", "restoreEnvironment", "spawn", "changes", "diff"]],
   ["database", database, ["migrate", "query", "run", "transaction"]],
   ["browser", browser, ["open", "status", "snapshot", "goto", "back", "forward", "reload", "click", "fill", "type", "press", "select", "scroll", "close"]],
   ["programs", programs, ["list", "save", "remove"]],

@@ -346,8 +346,8 @@ fn assert_runtime_probe(runtime: &Value, opened: &Opened) {
     assert!(non_empty(&process["platform"]));
     assert!(non_empty(&process["arch"]));
     assert_eq!(
-        std::fs::canonicalize(process["dataDir"].as_str().unwrap()).unwrap(),
-        std::fs::canonicalize(opened.plugin_data()).unwrap()
+        dunce::canonicalize(process["dataDir"].as_str().unwrap()).unwrap(),
+        dunce::canonicalize(opened.plugin_data()).unwrap()
     );
     let log = std::fs::read_to_string(kg_core::plugin_log_file(
         &opened.data_dir,
@@ -516,12 +516,15 @@ fn the_threads_surface_answers_every_function() {
             "markRead",
             "metadata",
             "output",
+            "pendingInteractions",
             "project",
             "projects",
             "remove",
             "rename",
+            "reparent",
             "restoreEnvironment",
             "send",
+            "sendIfIdle",
             "setMetadata",
             "setPinned",
             "sidebar",
@@ -542,9 +545,11 @@ fn the_threads_surface_answers_every_function() {
             "list",
             "markRead",
             "metadata",
+            "pendingInteractions",
             "project",
             "projects",
             "rename",
+            "reparent",
             "setMetadata",
             "setPinned",
             "sidebar",
@@ -560,6 +565,8 @@ fn the_threads_surface_answers_every_function() {
         assert_eq!(threads["sidebar"]["value"]["indicators"], true);
         assert_eq!(threads["metadata"]["value"], json!({ "contract": true }));
         assert_eq!(threads["rename"]["value"]["title"], "Contract renamed");
+        assert_eq!(threads["reparent"]["value"]["parentThreadId"], Value::Null);
+        assert_eq!(threads["pendingInteractions"]["value"], json!([]));
         assert!(threads["events"]["value"].is_array(), "{threads}");
         assert_eq!(threads["waitEvent"]["value"]["type"], "idle");
         assert_eq!(threads["wait"]["value"], "exited");
@@ -572,6 +579,7 @@ fn the_threads_surface_answers_every_function() {
             "remove",
             "restoreEnvironment",
             "send",
+            "sendIfIdle",
             "spawn",
             "startAgain",
         ] {

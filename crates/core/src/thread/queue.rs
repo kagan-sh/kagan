@@ -183,6 +183,40 @@ pub(crate) fn draining(handle: &WorkspaceHandle, id: &ThreadId) -> bool {
         .unwrap_or(false)
 }
 
+pub(crate) enum Enqueue {
+    Idle,
+    Busy,
+    Queued,
+}
+
+pub(crate) fn enqueue_if_busy(
+    handle: &WorkspaceHandle,
+    id: &ThreadId,
+    text: String,
+    origin: Option<MessageOrigin>,
+    queue_if_busy: bool,
+) -> Result<Enqueue> {
+    if text.trim().is_empty() {
+        return Err(OpError::Invalid(
+            "a queued message needs text or a file".into(),
+        ));
+    }
+    handle.update(|workspace, _| {
+        if !workspace.thread_busy(id) {
+            return Ok(Enqueue::Idle);
+        }
+        if !queue_if_busy {
+            return Ok(Enqueue::Busy);
+        }
+        workspace
+            .run_mut(id)
+            .queue
+            .hold(text, Vec::new(), origin, At::End)
+            .ok_or_else(full)?;
+        Ok(Enqueue::Queued)
+    })?
+}
+
 pub(super) fn hold(
     handle: &WorkspaceHandle,
     id: &ThreadId,

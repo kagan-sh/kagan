@@ -312,6 +312,10 @@ impl WorkspaceHandle {
         self.events_at(id, at, kinds).await.map(|_| ())
     }
 
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "the event writer gates keep appended event order across the database call and workspace update"
+    )]
     pub(crate) async fn events_at(
         &self,
         id: ThreadId,

@@ -22,6 +22,13 @@ struct ListOptions {
 }
 
 #[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SendIfIdleOptions {
+    #[serde(default)]
+    queue_if_busy: bool,
+}
+
+#[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 struct EventsOptions {
     pub(crate) after_seq: Option<u64>,
@@ -37,7 +44,7 @@ fn id(args: &HostArguments) -> Result<ThreadId, HostError> {
     Ok(ThreadId(args.string(0)?.to_owned()))
 }
 
-pub(super) const CALLS: [(&str, Build); 24] = [
+pub(super) const CALLS: [(&str, Build); 27] = [
     ("get", |a, _| Ok(thread(ThreadOp::Get { id: id(a)? }))),
     ("list", |a, _| {
         let ListOptions {
@@ -64,6 +71,18 @@ pub(super) const CALLS: [(&str, Build); 24] = [
             file: None,
         }))
     }),
+    ("sendIfIdle", |a, _| {
+        let options = match a.get(2) {
+            None => SendIfIdleOptions::default(),
+            Some(value) if from_host(value) == Value::Null => SendIfIdleOptions::default(),
+            Some(_) => argument(a, 2)?,
+        };
+        Ok(thread(ThreadOp::SendIfIdle {
+            id: id(a)?,
+            text: a.string(1)?.to_owned(),
+            queue_if_busy: options.queue_if_busy,
+        }))
+    }),
     ("archive", |a, _| {
         Ok(thread(ThreadOp::Archive { id: id(a)? }))
     }),
@@ -88,8 +107,17 @@ pub(super) const CALLS: [(&str, Build); 24] = [
             title: a.string(1)?.to_owned(),
         }))
     }),
+    ("reparent", |a, _| {
+        Ok(thread(ThreadOp::SetParent {
+            id: id(a)?,
+            parent_thread_id: optional::<Option<ThreadId>>(a, 1)?,
+        }))
+    }),
     ("markRead", |a, _| {
         Ok(thread(ThreadOp::MarkRead { id: id(a)? }))
+    }),
+    ("pendingInteractions", |a, _| {
+        Ok(thread(ThreadOp::Interactions { id: id(a)? }))
     }),
     ("metadata", |a, plugin| {
         Ok(thread(ThreadOp::Metadata {

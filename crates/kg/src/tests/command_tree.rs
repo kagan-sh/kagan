@@ -1,5 +1,9 @@
+use std::path::{Path, PathBuf};
+
+use clap::CommandFactory as _;
 use clap::Subcommand as _;
 
+use crate::Cli;
 use crate::cli::op::{Op as CliOp, with_parent_clear, with_self};
 
 fn root_with_self() -> clap::Command {
@@ -34,6 +38,80 @@ fn every_kg_command_named_in_a_bundled_skill_exists() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+fn live_root() -> clap::Command {
+    let mut root = with_parent_clear(with_self(Cli::command()));
+    root.build();
+    root
+}
+
+fn fenced_kg_lines(text: &str) -> Vec<(usize, String)> {
+    let mut lines = Vec::new();
+    let mut open: Option<usize> = None;
+    for (index, line) in text.lines().enumerate() {
+        let trimmed = line.trim_start();
+        let ticks = trimmed.bytes().take_while(|byte| *byte == b'`').count();
+        if let Some(width) = open {
+            if ticks >= width && trimmed[ticks..].trim().is_empty() {
+                open = None;
+                continue;
+            }
+            let command = trimmed.trim_end();
+            if command.starts_with("kg ") {
+                lines.push((index + 1, command.to_owned()));
+            }
+        } else if ticks >= 3 {
+            open = Some(ticks);
+        }
+    }
+    lines
+}
+
+fn skill_markdown_files() -> Vec<PathBuf> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut files = Vec::new();
+    let skills = root.join("crates/core/skills");
+    let mut entries: Vec<_> = std::fs::read_dir(&skills)
+        .expect("skills folder")
+        .map(|entry| entry.expect("skill entry").path())
+        .collect();
+    entries.sort();
+    for entry in entries {
+        let file = entry.join("SKILL.md");
+        if file.is_file() {
+            files.push(file);
+        }
+    }
+    let xtask = root.join("xtask/SKILL.md");
+    assert!(xtask.is_file(), "missing {}", xtask.display());
+    files.push(xtask);
+    files
+}
+
+#[test]
+fn every_fenced_kg_example_in_a_skill_matches_the_cli() {
+    let root = live_root();
+    let mut failures = Vec::new();
+    let mut checked = 0;
+    let files = skill_markdown_files();
+    for path in &files {
+        let text = std::fs::read_to_string(path).expect("read SKILL.md");
+        for (line, command) in fenced_kg_lines(&text) {
+            let rest = command
+                .strip_prefix("kg ")
+                .expect("fenced line starts with kg");
+            checked += 1;
+            if let Err(unknown) = resolve(&root, rest) {
+                failures.push(format!("{}:{line}: {command} ({unknown})", path.display()));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    assert!(
+        checked >= 50,
+        "only {checked} fenced kg examples were checked"
+    );
 }
 
 #[test]

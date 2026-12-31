@@ -386,7 +386,7 @@ fn envs(
 #[test]
 fn a_linked_kg_starts_its_bundle_outside_the_callers_shell() {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let root = dunce::canonicalize(dir.path()).unwrap();
     let (link, app) = linked_bundle(&root);
 
     let started = socket::start::headless(&link, true);

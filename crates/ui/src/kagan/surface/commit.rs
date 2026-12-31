@@ -255,6 +255,10 @@ impl Kagan {
                     .as_ref()
                     .is_some_and(|slot| reuse(slot, &declared, cx))
                 {
+                    if let Some(prev) = &self.slots.tool {
+                        #[cfg(feature = "desktop")]
+                        crate::kagan::web_panel::panel_closed(&prev.plugin, &prev.contribution, cx);
+                    }
                     self.slots.tool = Some(mount(&declared, false, window, cx, warm));
                 }
             }
@@ -294,6 +298,8 @@ impl Kagan {
             return Err(OpError::Invalid(format!("{} is not open", declared.id)));
         }
         self.drop_page(declared, cx);
+        #[cfg(feature = "desktop")]
+        crate::kagan::web_panel::panel_closed(&declared.plugin, &declared.id, cx);
         match declared.placement {
             SurfacePlacement::Right => {
                 let surface = declared.surface_id();

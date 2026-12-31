@@ -3859,6 +3859,7 @@ dependencies = [
 name = "kg-script"
 version = "0.27.0"
 dependencies = [
+ "dunce",
  "getrandom 0.4.4",
  "libc",
  "rquickjs",

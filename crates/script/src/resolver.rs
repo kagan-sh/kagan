@@ -221,7 +221,7 @@ fn file_exists_in_root(root: &Path, components: &[String]) -> Result<bool, Strin
     if !metadata.is_file() {
         return Ok(false);
     }
-    let canonical = current.canonicalize().map_err(|error| error.to_string())?;
+    let canonical = dunce::canonicalize(&current).map_err(|error| error.to_string())?;
     if !canonical.starts_with(root) {
         return Err("outside the plugin root".into());
     }
@@ -345,7 +345,8 @@ fn open_module(root: &Path, components: &[&str]) -> std::io::Result<fs::File> {
     use std::os::windows::fs::MetadataExt as _;
     use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
 
-    let canonical = root.canonicalize()?;
+    let canonical = dunce::canonicalize(root)?;
+    let root_final = final_path(&open_no_follow(&canonical)?)?;
     let mut path = canonical.clone();
     for component in components {
         path.push(component);
@@ -365,7 +366,7 @@ fn open_module(root: &Path, components: &[&str]) -> std::io::Result<fs::File> {
         ));
     }
     let resolved = final_path(&file)?;
-    if !path_is_within(&canonical, &resolved) {
+    if !path_is_within(&root_final, &resolved) {
         return Err(std::io::Error::new(
             std::io::ErrorKind::PermissionDenied,
             "outside the plugin root",

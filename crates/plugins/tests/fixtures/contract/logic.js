@@ -476,13 +476,16 @@ async function threadsProbe(job) {
     "stop",
     "startAgain",
     "send",
+    "sendIfIdle",
     "output",
     "archive",
     "unarchive",
     "remove",
     "setPinned",
     "rename",
+    "reparent",
     "markRead",
+    "pendingInteractions",
     "metadata",
     "setMetadata",
     "events",
@@ -522,6 +525,8 @@ async function threadsProbe(job) {
   results.setPinned = await attempt(() => threads.setPinned(id, false));
   results.markRead = await attempt(() => threads.markRead(id));
   results.rename = await attempt(() => threads.rename(id, "Contract renamed"));
+  results.reparent = await attempt(() => threads.reparent(id, null));
+  results.pendingInteractions = await attempt(() => threads.pendingInteractions(id));
   results.events = await attempt(() => threads.events(id, { afterSeq: 0, limit: 1 }));
   results.waitEvent = await attempt(() =>
     threads.waitEvent(id, { type: "thread.idle", afterSeq: 0, timeoutMs: 1000 }),
@@ -541,6 +546,7 @@ async function threadsProbe(job) {
   results.startAgain = await attempt(() => threads.startAgain(id));
   results.stop = await attempt(() => threads.stop(id));
   results.send = await attempt(() => threads.send(id, "hello"));
+  results.sendIfIdle = await attempt(() => threads.sendIfIdle(id, "hello"));
   results.output = await attempt(() => threads.output(id));
   results.archive = await attempt(() => threads.archive(id));
   results.unarchive = await attempt(() => threads.unarchive(id));

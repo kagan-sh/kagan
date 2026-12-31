@@ -20,7 +20,7 @@ pub(super) fn body(slot: &Slot, window: &mut Window, cx: &mut App) -> AnyElement
 pub(crate) use drive::{
     action as evaluate_action, has_page, panel_for_node, panels, snapshot as evaluate_snapshot,
 };
-pub(crate) use native::{clear, deliver, forget, load, make_room, repaint, sync};
+pub(crate) use native::{clear, deliver, forget, load, make_room, panel_closed, repaint, sync};
 
 pub(crate) fn drop_plugin(plugin: &kg_domain::PluginId, cx: &mut App) {
     native::drop_plugin(plugin, cx);

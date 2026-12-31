@@ -87,6 +87,7 @@ fn thread_asks_person(op: &ThreadOp) -> bool {
         | ThreadOp::Report { .. }
         | ThreadOp::Paste { .. }
         | ThreadOp::Send { .. }
+        | ThreadOp::SendIfIdle { .. }
         | ThreadOp::Queue { .. }
         | ThreadOp::Unqueue { .. }
         | ThreadOp::EditQueued { .. }

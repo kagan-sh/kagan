@@ -27,5 +27,12 @@ impl PluginHost {
         if let Some(active) = self.active.get_mut(id) {
             active.close();
         }
+        if !self
+            .active
+            .iter()
+            .any(|(other, active)| other != id && active.subscribes("turn.ended"))
+        {
+            self.turn_assistant.clear();
+        }
     }
 }

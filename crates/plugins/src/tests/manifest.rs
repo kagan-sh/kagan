@@ -81,11 +81,27 @@ fn manifests_reject_unknown_keys_bad_ids_and_newer_requirements() {
     );
     let mut value = sample_manifest();
     value["powers"]["areas"] = json!(["threads"]);
-    value["events"] = json!(["thread.idle", "thread.turn.ended"]);
+    value["events"] = json!([
+        "thread.idle",
+        "thread.turn.ended",
+        "thread.usage",
+        "panel.closed"
+    ]);
     std::fs::write(dir.path().join(crate::manifest::FILE), value.to_string()).unwrap();
     let read = read_manifest(dir.path()).unwrap();
     assert!(read.events.contains("thread.idle"));
     assert!(read.events.contains("thread.turn.ended"));
+    assert!(read.events.contains("thread.usage"));
+    assert!(read.events.contains("panel.closed"));
+    let mut closed = sample_manifest();
+    closed["events"] = json!(["panel.closed"]);
+    std::fs::write(dir.path().join(crate::manifest::FILE), closed.to_string()).unwrap();
+    assert!(
+        read_manifest(dir.path())
+            .unwrap()
+            .events
+            .contains("panel.closed")
+    );
 }
 
 #[test]
@@ -346,6 +362,22 @@ fn thread_events_need_the_threads_area() {
     std::fs::write(dir.path().join(crate::manifest::FILE), value.to_string()).unwrap();
     let error = read_manifest(dir.path()).unwrap_err().to_string();
     assert!(error.contains("threads area"), "{error}");
+}
+
+#[test]
+fn adding_event_subscriptions_does_not_need_approval_again() {
+    let plugin = plugin_dir();
+    let mut value = sample_manifest();
+    value["powers"]["areas"] = json!(["threads"]);
+    value["events"] = json!(["thread.idle"]);
+    write_plugin(plugin.path(), &value);
+    let base = Grant::of(&read_manifest(plugin.path()).unwrap());
+    value["events"] = json!(["thread.idle", "thread.usage", "panel.closed"]);
+    write_plugin(plugin.path(), &value);
+    let grown = Grant::of(&read_manifest(plugin.path()).unwrap());
+    assert_eq!(grown, base);
+    assert!(grown.within(&base));
+    assert!(base.within(&grown));
 }
 
 #[test]

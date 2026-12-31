@@ -1,21 +1,21 @@
 # Per-crate product Rust ceilings, allow_expect, vendor ceiling and impl-file ceilings, ratcheted with --base.
 # Raise a crate ceiling only with a Cost: line in the PR body; max_impl ceilings only go down.
 # Lower ceilings in the same PR that removes lines; new/renamed files start at 0.
-allow_expect 57
+allow_expect 62
 vendor_ceiling 42261
 crate client 2470
-crate core 36124
-crate domain 6300
+crate core 36311
+crate domain 6322
 crate kg 14961
 crate phone 2333
-crate plugins 18249
+crate plugins 18520
 crate process 774
 crate protocol 2833
-crate script 3343
+crate script 3344
 crate store 3405
 crate terminal 3800
 crate test-macro 123
-crate ui 77070
+crate ui 77089
 crate ui-shared 14278
 crate webview 7171
 max_impl Kagan 57

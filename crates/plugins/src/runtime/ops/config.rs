@@ -94,6 +94,10 @@ pub(in crate::runtime::ops) async fn config(
     }
 }
 
+#[expect(
+    clippy::await_holding_invalid_type,
+    reason = "the setting writer serializes config writes across the commit and its workspace update"
+)]
 pub(in crate::runtime::ops) async fn write_setting(
     host: &PluginHostHandle,
     id: &PluginId,

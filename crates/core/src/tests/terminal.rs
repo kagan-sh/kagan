@@ -375,6 +375,78 @@ async fn send_and_expect_echo(id: &ThreadId, text: &str, cx: &mut TestAppContext
 
 #[cfg(unix)]
 #[kg_test]
+async fn send_if_idle_sends_when_idle(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let program = script(
+        fixture.dir.path(),
+        "idle-send",
+        "while IFS= read -r line; do printf 'got:%s\\n' \"$line\"; done",
+    );
+    let (id, _reap) = started(&fixture, &program, cx).await;
+    let result = op(
+        Op::Thread(ThreadOp::SendIfIdle {
+            id: id.clone(),
+            text: "hello".into(),
+            queue_if_busy: false,
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        result,
+        OpResult::SendIfIdle {
+            sent: true,
+            queued: false,
+            reason: None,
+        }
+    );
+    let frame = screen_with(&id, "got:hello", cx).await;
+    assert!(frame.contains("got:hello"), "{frame}");
+    assert_eq!(sent_text(&events(&id, cx).await), ["hello"]);
+}
+
+#[cfg(unix)]
+#[kg_test]
+async fn send_if_idle_refuses_a_busy_terminal(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let program = script(
+        fixture.dir.path(),
+        "busy-if-idle",
+        "spin=$(printf '\\342\\240\\213')\n\
+         printf '\\033]0;%s working\\007' \"$spin\"\n\
+         printf 'ready\\n'\n\
+         while IFS= read -r line; do printf 'got:%s\\n' \"$line\"; done\n",
+    );
+    let (id, _reap) = started(&fixture, &program, cx).await;
+    let _ = screen_with(&id, "ready", cx).await;
+    wait_until_busy(&fixture, &id, cx);
+    let before = events(&id, cx).await.len();
+    let busy = op(
+        Op::Thread(ThreadOp::SendIfIdle {
+            id: id.clone(),
+            text: "blocked".into(),
+            queue_if_busy: true,
+        }),
+        cx,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        busy,
+        OpResult::SendIfIdle {
+            sent: false,
+            queued: false,
+            reason: Some("busy".into()),
+        }
+    );
+    assert_eq!(events(&id, cx).await.len(), before);
+    assert!(!screen_of(&id, false, cx).await.contains("blocked"));
+    assert!(sent_text(&events(&id, cx).await).is_empty());
+}
+
+#[cfg(unix)]
+#[kg_test]
 async fn send_submits_a_line_and_records_the_user_message(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let program = script(
