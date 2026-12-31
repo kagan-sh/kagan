@@ -2457,6 +2457,38 @@ async fn socket_risky_mode_change_requires_person_approval(cx: &mut TestAppConte
 }
 
 #[kg_test]
+async fn plugin_set_option_refuses_a_mode_risky_by_its_offered_name(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_plugin_risky"], &[]);
+    agent.answering(
+        "new",
+        &modes("default", &[("default", "Manual"), ("none", "No approval")]),
+    );
+    let id = started(&fixture, &agent, cx).await;
+    wait_for(&id, |kinds| !options_of(kinds).is_empty(), cx).await;
+    let refused = cx
+        .update(|cx| {
+            Workspace::dispatch_with_origin(
+                choice(&id, "mode", "none"),
+                MessageOrigin::Plugin {
+                    plugin_id: PluginId("dev.test.mode".into()),
+                    user_gesture: false,
+                },
+                cx,
+            )
+        })
+        .await;
+    assert!(matches!(refused, Err(OpError::Invalid(_))), "{refused:?}");
+    send(&id, "hi", cx).await;
+    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    assert!(
+        !agent.path("set-mode").exists() && !agent.path("set-config-option").exists(),
+        "no set call reaches the agent"
+    );
+    stop(&id, cx).await;
+}
+
+#[kg_test]
 async fn socket_run_with_risky_options_requires_person_approval(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_run_risky"], &[]);

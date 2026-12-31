@@ -355,6 +355,12 @@ mod tests {
             "bypassPermissions",
             "full-access",
             "yolo",
+            "APPROVE_ALL",
+            " approve_all ",
+            "approve__all",
+            "  Bypass_Permissions  ",
+            "FULL ACCESS",
+            "  YoLo ",
         ] {
             let refused = try_build(
                 "setOption",
