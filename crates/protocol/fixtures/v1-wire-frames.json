@@ -1,0 +1,2310 @@
+{
+  "AnswerTarget::Standalone": {
+    "interaction_id": "i1",
+    "type": "standalone"
+  },
+  "AnswerTarget::Thread": {
+    "interaction_id": "i1",
+    "thread_id": "t1",
+    "type": "thread"
+  },
+  "Capabilities": {
+    "compact_grid": true,
+    "workspace_deltas": true
+  },
+  "ClientFrame::ApproveSetup": {
+    "payload": {
+      "hash": "abc",
+      "id": 5,
+      "project_id": "p1",
+      "receipt": {
+        "action": "answer",
+        "detail_digest": [
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6
+        ],
+        "device_id": "kgd1_aucqkbifaucqkbifaucqkbifaucqkbifaucqkbifaucqkbifaucvzol45e",
+        "fields_digest": [
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4
+        ],
+        "handshake_hash": [
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2
+        ],
+        "host_id": "kg1_aeaqcaibaeaqcaibaeaqcaibaeaqcaibaeaqcaibaeaqcaibaea34b67tq",
+        "interaction_id": "i1",
+        "option_id": "approve",
+        "prompt_digest": [
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3
+        ],
+        "signature": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "thread_id": "t1"
+      },
+      "run": true
+    },
+    "type": "approve_setup"
+  },
+  "ClientFrame::CancelQuestion": {
+    "payload": {
+      "id": 4,
+      "interaction_id": "i1",
+      "receipt": {
+        "action": "answer",
+        "detail_digest": [
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6
+        ],
+        "device_id": "kgd1_aucqkbifaucqkbifaucqkbifaucqkbifaucqkbifaucqkbifaucvzol45e",
+        "fields_digest": [
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4
+        ],
+        "handshake_hash": [
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2
+        ],
+        "host_id": "kg1_aeaqcaibaeaqcaibaeaqcaibaeaqcaibaeaqcaibaeaqcaibaea34b67tq",
+        "interaction_id": "i1",
+        "option_id": "approve",
+        "prompt_digest": [
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3
+        ],
+        "signature": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "thread_id": "t1"
+      },
+      "thread_id": "t1"
+    },
+    "type": "cancel_question"
+  },
+  "ClientFrame::Dispatch": {
+    "payload": {
+      "id": 1,
+      "op": "sidebar"
+    },
+    "type": "dispatch"
+  },
+  "ClientFrame::Grid": {
+    "payload": {
+      "id": 2,
+      "terminal": 1,
+      "thread_id": "t1"
+    },
+    "type": "grid"
+  },
+  "ClientFrame::PairConfirm": {
+    "payload": {
+      "code": "123456",
+      "id": 7
+    },
+    "type": "pair_confirm"
+  },
+  "ClientFrame::PairList": {
+    "payload": {
+      "id": 9
+    },
+    "type": "pair_list"
+  },
+  "ClientFrame::PairRedeem": {
+    "payload": {
+      "device_id": "kgd1_x",
+      "id": 10,
+      "label": "phone",
+      "signature": "abababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab",
+      "ticket": "00ff"
+    },
+    "type": "pair_redeem"
+  },
+  "ClientFrame::PairRevoke": {
+    "payload": {
+      "device_id": "kgd1_x",
+      "id": 8
+    },
+    "type": "pair_revoke"
+  },
+  "ClientFrame::PairStart": {
+    "payload": {
+      "advertise": "192.168.1.20:4312",
+      "auto_confirm": true,
+      "id": 6,
+      "label": "phone"
+    },
+    "type": "pair_start"
+  },
+  "ClientFrame::PersonAnswer": {
+    "payload": {
+      "fields": {
+        "answer": "yes"
+      },
+      "id": 3,
+      "option_id": "approve",
+      "receipt": {
+        "action": "answer",
+        "detail_digest": [
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6
+        ],
+        "device_id": "kgd1_aucqkbifaucqkbifaucqkbifaucqkbifaucqkbifaucqkbifaucvzol45e",
+        "fields_digest": [
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4
+        ],
+        "handshake_hash": [
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2
+        ],
+        "host_id": "kg1_aeaqcaibaeaqcaibaeaqcaibaeaqcaibaeaqcaibaeaqcaibaea34b67tq",
+        "interaction_id": "i1",
+        "option_id": "approve",
+        "prompt_digest": [
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3
+        ],
+        "signature": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "thread_id": "t1"
+      },
+      "target": {
+        "interaction_id": "i1",
+        "thread_id": "t1",
+        "type": "thread"
+      }
+    },
+    "type": "person_answer"
+  },
+  "ClientFrame::Ping": {
+    "payload": {
+      "seq": 11
+    },
+    "type": "ping"
+  },
+  "ClientFrame::Subscribe": {
+    "payload": {
+      "since_seq": 4,
+      "topics": [
+        {
+          "type": "workspace"
+        },
+        {
+          "thread_id": "t1",
+          "type": "thread_events"
+        }
+      ]
+    },
+    "type": "subscribe"
+  },
+  "ClientFrame::Unsubscribe": {
+    "payload": {
+      "topics": [
+        {
+          "type": "notifications"
+        }
+      ]
+    },
+    "type": "unsubscribe"
+  },
+  "ClientHello": {
+    "capabilities": {
+      "compact_grid": true,
+      "workspace_deltas": true
+    },
+    "client": "kg-test",
+    "protocol": 1,
+    "role": "ui",
+    "token": "secret"
+  },
+  "ClientHello::Cli": {
+    "capabilities": {},
+    "client": "kg",
+    "protocol": 1,
+    "role": "cli",
+    "token": null
+  },
+  "ClientRole::Cli": "cli",
+  "ClientRole::Ui": "ui",
+  "CompactGrid": {
+    "app_cursor": true,
+    "bracketed_paste": true,
+    "cursor": {
+      "column": 2,
+      "line": 1
+    },
+    "display_offset": 2,
+    "history_size": 10,
+    "hyperlinks": [
+      {
+        "end": 3,
+        "line": 1,
+        "start": 1,
+        "uri": "https://example.com"
+      }
+    ],
+    "mouse": {
+      "motion": "all",
+      "sgr": true
+    },
+    "rows": [
+      {
+        "spans": [
+          {
+            "text": "a",
+            "zerowidth": [
+              [
+                0,
+                [
+                  "́",
+                  "️"
+                ]
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "spans": [
+          {
+            "bg": {
+              "rgb": [
+                1,
+                2,
+                3
+              ]
+            },
+            "bold": true,
+            "fg": {
+              "ansi": "bright_cyan"
+            },
+            "italic": true,
+            "strikeout": true,
+            "text": "中",
+            "underline": true
+          }
+        ]
+      },
+      {
+        "spans": [
+          {
+            "bg": {
+              "ansi": "black"
+            },
+            "dim": true,
+            "fg": {
+              "ansi": "black"
+            },
+            "text": "x"
+          },
+          {
+            "bg": {
+              "ansi": "cyan"
+            },
+            "dim": true,
+            "fg": {
+              "ansi": "cyan"
+            },
+            "text": "x"
+          },
+          {
+            "bg": {
+              "ansi": "bright_black"
+            },
+            "dim": true,
+            "fg": {
+              "ansi": "bright_black"
+            },
+            "text": "x"
+          },
+          {
+            "bg": {
+              "ansi": "bright_white"
+            },
+            "dim": true,
+            "fg": {
+              "ansi": "bright_white"
+            },
+            "text": "x"
+          },
+          {
+            "text": " ",
+            "zerowidth": [
+              [
+                0,
+                [
+                  "́",
+                  "️"
+                ]
+              ]
+            ]
+          }
+        ]
+      }
+    ],
+    "selection": [
+      {
+        "end": 3,
+        "line": 1,
+        "start": 0
+      },
+      {
+        "end": 5,
+        "line": 2,
+        "start": 4
+      }
+    ],
+    "version": 7,
+    "wrapped": [
+      false,
+      true,
+      false
+    ]
+  },
+  "CompactRow": {
+    "spans": [
+      {
+        "text": ""
+      }
+    ]
+  },
+  "DeviceScope::Operator": "operator",
+  "DeviceScope::Owner": "owner",
+  "DeviceScope::Viewer": "viewer",
+  "FrameResult::Err": {
+    "err": {
+      "error": {
+        "kind": "invalid",
+        "message": "bad"
+      }
+    }
+  },
+  "FrameResult::Ok": {
+    "ok": "done"
+  },
+  "GridAnsi::Black": "black",
+  "GridAnsi::Blue": "blue",
+  "GridAnsi::BrightBlack": "bright_black",
+  "GridAnsi::BrightBlue": "bright_blue",
+  "GridAnsi::BrightCyan": "bright_cyan",
+  "GridAnsi::BrightGreen": "bright_green",
+  "GridAnsi::BrightMagenta": "bright_magenta",
+  "GridAnsi::BrightRed": "bright_red",
+  "GridAnsi::BrightWhite": "bright_white",
+  "GridAnsi::BrightYellow": "bright_yellow",
+  "GridAnsi::Cyan": "cyan",
+  "GridAnsi::Green": "green",
+  "GridAnsi::Magenta": "magenta",
+  "GridAnsi::Red": "red",
+  "GridAnsi::White": "white",
+  "GridAnsi::Yellow": "yellow",
+  "GridCell": {
+    "bg": {
+      "ansi": "blue"
+    },
+    "c": "a",
+    "fg": {
+      "rgb": [
+        1,
+        2,
+        3
+      ]
+    },
+    "italic": true,
+    "strikeout": true,
+    "underline": true,
+    "weight": "bold",
+    "zerowidth": [
+      "́"
+    ]
+  },
+  "GridColor::Ansi": {
+    "ansi": "cyan"
+  },
+  "GridColor::Background": "background",
+  "GridColor::Foreground": "foreground",
+  "GridColor::Rgb": {
+    "rgb": [
+      1,
+      2,
+      3
+    ]
+  },
+  "GridCursor": {
+    "column": 2,
+    "line": 1
+  },
+  "GridHyperlink": {
+    "end": 3,
+    "line": 1,
+    "start": 2,
+    "uri": "https://example.com"
+  },
+  "GridMeta": {
+    "app_cursor": true,
+    "bracketed_paste": true,
+    "cursor": {
+      "column": 2,
+      "line": 1
+    },
+    "display_offset": 1,
+    "history_size": 4,
+    "hyperlinks": [
+      {
+        "end": 3,
+        "line": 1,
+        "start": 2,
+        "uri": "https://example.com"
+      }
+    ],
+    "mouse": {
+      "motion": "drag",
+      "sgr": true
+    },
+    "selection": [
+      {
+        "end": 3,
+        "line": 1,
+        "start": 2
+      }
+    ],
+    "version": 5,
+    "wrapped": [
+      false,
+      true
+    ]
+  },
+  "GridMotion::All": "all",
+  "GridMotion::Click": "click",
+  "GridMotion::Drag": "drag",
+  "GridMouse": {
+    "motion": "all",
+    "sgr": true
+  },
+  "GridRowDiff": {
+    "row": 1,
+    "spans": [
+      {
+        "bg": {
+          "ansi": "blue"
+        },
+        "bold": true,
+        "dim": true,
+        "fg": {
+          "rgb": [
+            1,
+            2,
+            3
+          ]
+        },
+        "inverse": true,
+        "italic": true,
+        "strikeout": true,
+        "text": "hi",
+        "underline": true,
+        "zerowidth": [
+          [
+            0,
+            [
+              "́"
+            ]
+          ]
+        ]
+      }
+    ]
+  },
+  "GridSelection": {
+    "end": 3,
+    "line": 1,
+    "start": 2
+  },
+  "GridSnapshot": {
+    "app_cursor": true,
+    "bracketed_paste": true,
+    "cursor": {
+      "column": 2,
+      "line": 1
+    },
+    "display_offset": 2,
+    "history_size": 10,
+    "hyperlinks": [
+      {
+        "end": 3,
+        "line": 1,
+        "start": 1,
+        "uri": "https://example.com"
+      }
+    ],
+    "lines": [
+      [
+        {
+          "bg": "background",
+          "c": "a",
+          "fg": "foreground",
+          "italic": false,
+          "strikeout": false,
+          "underline": false,
+          "weight": "normal",
+          "zerowidth": [
+            "́",
+            "️"
+          ]
+        }
+      ],
+      [
+        {
+          "bg": {
+            "rgb": [
+              1,
+              2,
+              3
+            ]
+          },
+          "c": "中",
+          "fg": {
+            "ansi": "bright_cyan"
+          },
+          "italic": true,
+          "strikeout": true,
+          "underline": true,
+          "weight": "bold",
+          "zerowidth": []
+        }
+      ],
+      [
+        {
+          "bg": {
+            "ansi": "black"
+          },
+          "c": "x",
+          "fg": {
+            "ansi": "black"
+          },
+          "italic": false,
+          "strikeout": false,
+          "underline": false,
+          "weight": "dim",
+          "zerowidth": []
+        },
+        {
+          "bg": {
+            "ansi": "cyan"
+          },
+          "c": "x",
+          "fg": {
+            "ansi": "cyan"
+          },
+          "italic": false,
+          "strikeout": false,
+          "underline": false,
+          "weight": "dim",
+          "zerowidth": []
+        },
+        {
+          "bg": {
+            "ansi": "bright_black"
+          },
+          "c": "x",
+          "fg": {
+            "ansi": "bright_black"
+          },
+          "italic": false,
+          "strikeout": false,
+          "underline": false,
+          "weight": "dim",
+          "zerowidth": []
+        },
+        {
+          "bg": {
+            "ansi": "bright_white"
+          },
+          "c": "x",
+          "fg": {
+            "ansi": "bright_white"
+          },
+          "italic": false,
+          "strikeout": false,
+          "underline": false,
+          "weight": "dim",
+          "zerowidth": []
+        },
+        {
+          "bg": "background",
+          "c": " ",
+          "fg": "foreground",
+          "italic": false,
+          "strikeout": false,
+          "underline": false,
+          "weight": "normal",
+          "zerowidth": [
+            "́",
+            "️"
+          ]
+        }
+      ]
+    ],
+    "mouse": {
+      "motion": "all",
+      "sgr": true
+    },
+    "selection": [
+      {
+        "end": 3,
+        "line": 1,
+        "start": 0
+      },
+      {
+        "end": 5,
+        "line": 2,
+        "start": 4
+      }
+    ],
+    "version": 7,
+    "wrapped": [
+      false,
+      true,
+      false
+    ]
+  },
+  "GridUpdate": {
+    "display_offset": 1,
+    "history_size": 4,
+    "meta": {
+      "app_cursor": true,
+      "bracketed_paste": true,
+      "cursor": {
+        "column": 2,
+        "line": 1
+      },
+      "display_offset": 1,
+      "history_size": 4,
+      "hyperlinks": [
+        {
+          "end": 3,
+          "line": 1,
+          "start": 2,
+          "uri": "https://example.com"
+        }
+      ],
+      "mouse": {
+        "motion": "drag",
+        "sgr": true
+      },
+      "selection": [
+        {
+          "end": 3,
+          "line": 1,
+          "start": 2
+        }
+      ],
+      "version": 5,
+      "wrapped": [
+        false,
+        true
+      ]
+    },
+    "row_count": 3,
+    "rows": [
+      {
+        "row": 1,
+        "spans": [
+          {
+            "bg": {
+              "ansi": "blue"
+            },
+            "bold": true,
+            "dim": true,
+            "fg": {
+              "rgb": [
+                1,
+                2,
+                3
+              ]
+            },
+            "inverse": true,
+            "italic": true,
+            "strikeout": true,
+            "text": "hi",
+            "underline": true,
+            "zerowidth": [
+              [
+                0,
+                [
+                  "́"
+                ]
+              ]
+            ]
+          }
+        ]
+      }
+    ],
+    "terminal": 2,
+    "thread_id": "t1",
+    "version": 5
+  },
+  "GridWeight::Bold": "bold",
+  "GridWeight::Dim": "dim",
+  "GridWeight::Normal": "normal",
+  "HostEvent::GridUpdate": {
+    "display_offset": 1,
+    "history_size": 4,
+    "meta": {
+      "app_cursor": true,
+      "bracketed_paste": true,
+      "cursor": {
+        "column": 2,
+        "line": 1
+      },
+      "display_offset": 1,
+      "history_size": 4,
+      "hyperlinks": [
+        {
+          "end": 3,
+          "line": 1,
+          "start": 2,
+          "uri": "https://example.com"
+        }
+      ],
+      "mouse": {
+        "motion": "drag",
+        "sgr": true
+      },
+      "selection": [
+        {
+          "end": 3,
+          "line": 1,
+          "start": 2
+        }
+      ],
+      "version": 5,
+      "wrapped": [
+        false,
+        true
+      ]
+    },
+    "row_count": 3,
+    "rows": [
+      {
+        "row": 1,
+        "spans": [
+          {
+            "bg": {
+              "ansi": "blue"
+            },
+            "bold": true,
+            "dim": true,
+            "fg": {
+              "rgb": [
+                1,
+                2,
+                3
+              ]
+            },
+            "inverse": true,
+            "italic": true,
+            "strikeout": true,
+            "text": "hi",
+            "underline": true,
+            "zerowidth": [
+              [
+                0,
+                [
+                  "́"
+                ]
+              ]
+            ]
+          }
+        ]
+      }
+    ],
+    "terminal": 2,
+    "thread_id": "t1",
+    "type": "grid_update",
+    "version": 5
+  },
+  "HostEvent::Lagged": {
+    "skipped": 3,
+    "type": "lagged"
+  },
+  "HostEvent::Notification": {
+    "at": 6,
+    "body": "Program exited",
+    "kind": "failed",
+    "thread_id": "t2",
+    "title": "Needs you",
+    "type": "notification"
+  },
+  "HostEvent::PendingChanged": {
+    "pending": [
+      {
+        "createdAt": 10,
+        "id": "i1",
+        "options": [
+          {
+            "description": "Accept it",
+            "id": "ok",
+            "label": "OK"
+          }
+        ],
+        "threadId": "t1",
+        "title": "Approve?"
+      }
+    ],
+    "type": "pending_changed"
+  },
+  "HostEvent::PreferenceChanged": {
+    "key": "theme",
+    "type": "preference_changed",
+    "value": "light"
+  },
+  "HostEvent::Resync": {
+    "generation": 9,
+    "type": "resync"
+  },
+  "HostEvent::ScreenDirty": {
+    "terminal": 2,
+    "thread_id": "t1",
+    "type": "screen_dirty"
+  },
+  "HostEvent::ThreadEvent": {
+    "event": {
+      "at": 10,
+      "seq": 1,
+      "threadId": "t1",
+      "type": "created"
+    },
+    "thread_id": "t1",
+    "type": "thread_event"
+  },
+  "HostEvent::WorkspaceChanged": {
+    "environments": [
+      {
+        "baseBranch": "main",
+        "branch": "feat/protocol",
+        "error": "stale",
+        "id": "e1",
+        "path": "/tmp/kagan/worktree",
+        "projectId": "p1",
+        "provider": "worktree",
+        "retireAt": 30,
+        "status": "ready"
+      },
+      {
+        "baseBranch": "main",
+        "branch": "feat/protocol",
+        "error": "stale",
+        "id": "e3",
+        "path": "/tmp/kagan/worktree",
+        "projectId": "p1",
+        "provider": "worktree",
+        "retireAt": 30,
+        "status": "ready"
+      }
+    ],
+    "generation": 1,
+    "projects": [
+      {
+        "gitRemoteUrl": "git@example.com:kagan.git",
+        "id": "p1",
+        "kind": "standard",
+        "name": "kagan",
+        "path": "/tmp/kagan",
+        "program": "claude",
+        "sort": 2
+      },
+      {
+        "gitRemoteUrl": "git@example.com:kagan.git",
+        "id": "p3",
+        "kind": "standard",
+        "name": "kagan",
+        "path": "/tmp/kagan",
+        "program": "claude",
+        "sort": 2
+      }
+    ],
+    "queued": {
+      "t1": [
+        {
+          "id": 1,
+          "text": "waiting"
+        }
+      ]
+    },
+    "saved_programs": [
+      {
+        "line": "claude",
+        "name": "one",
+        "pinned": false
+      },
+      {
+        "line": "codex",
+        "name": "three",
+        "pinned": false
+      }
+    ],
+    "sections": [
+      {
+        "id": "sec1",
+        "name": "Todo"
+      },
+      {
+        "id": "sec3",
+        "name": "Old"
+      }
+    ],
+    "thread_runtimes": {
+      "t1": {
+        "busy": true,
+        "endLine": null,
+        "ended": false,
+        "extras": [],
+        "forks": 0,
+        "queued": 0,
+        "recovery": null,
+        "resting": false,
+        "stoppedLine": null
+      },
+      "t3": {
+        "busy": false,
+        "endLine": null,
+        "ended": false,
+        "extras": [],
+        "forks": 0,
+        "queued": 0,
+        "recovery": null,
+        "resting": false,
+        "stoppedLine": null
+      }
+    },
+    "threads": [
+      {
+        "archivedAt": null,
+        "createdAt": 1,
+        "environmentId": "e1",
+        "id": "t1",
+        "lastReadAt": 10,
+        "latestAttentionAt": 20,
+        "lifecycleOwnerThreadId": null,
+        "link": "acp",
+        "mark": "done",
+        "notify": "all",
+        "parentThreadId": null,
+        "pinned": true,
+        "projectId": "p1",
+        "provider": "claude",
+        "quiet": false,
+        "sectionId": null,
+        "status": "active",
+        "title": "Wire protocol",
+        "titleLocked": true,
+        "updatedAt": 2,
+        "visibility": "visible"
+      },
+      {
+        "archivedAt": null,
+        "createdAt": 1,
+        "environmentId": "e1",
+        "id": "t3",
+        "lastReadAt": 10,
+        "latestAttentionAt": 20,
+        "lifecycleOwnerThreadId": null,
+        "link": "acp",
+        "mark": "done",
+        "notify": "all",
+        "parentThreadId": null,
+        "pinned": true,
+        "projectId": "p1",
+        "provider": "claude",
+        "quiet": false,
+        "sectionId": null,
+        "status": "active",
+        "title": "Wire protocol",
+        "titleLocked": true,
+        "updatedAt": 2,
+        "visibility": "visible"
+      }
+    ],
+    "type": "workspace_changed"
+  },
+  "HostEvent::WorkspaceDelta": {
+    "generation": 2,
+    "removed_environments": [
+      "e3"
+    ],
+    "removed_projects": [
+      "p3"
+    ],
+    "removed_queued": [
+      "t1"
+    ],
+    "removed_saved_programs": [
+      "three"
+    ],
+    "removed_sections": [
+      "sec3"
+    ],
+    "removed_thread_runtimes": [
+      "t3"
+    ],
+    "removed_threads": [
+      "t3"
+    ],
+    "type": "workspace_delta",
+    "upserted_environments": [
+      {
+        "baseBranch": "main",
+        "branch": "feat/next",
+        "error": "stale",
+        "id": "e1",
+        "path": "/tmp/kagan/worktree",
+        "projectId": "p1",
+        "provider": "worktree",
+        "retireAt": 30,
+        "status": "ready"
+      }
+    ],
+    "upserted_projects": [
+      {
+        "gitRemoteUrl": "git@example.com:kagan.git",
+        "id": "p1",
+        "kind": "standard",
+        "name": "kagan-renamed",
+        "path": "/tmp/kagan",
+        "program": "claude",
+        "sort": 2
+      },
+      {
+        "gitRemoteUrl": "git@example.com:kagan.git",
+        "id": "p2",
+        "kind": "standard",
+        "name": "second",
+        "path": "/tmp/kagan",
+        "program": "claude",
+        "sort": 2
+      }
+    ],
+    "upserted_queued": {
+      "t2": [
+        {
+          "id": 1,
+          "text": "queued"
+        }
+      ]
+    },
+    "upserted_saved_programs": [
+      {
+        "line": "claude --verbose",
+        "name": "one",
+        "pinned": false
+      },
+      {
+        "line": "codex",
+        "name": "two",
+        "pinned": false
+      }
+    ],
+    "upserted_sections": [
+      {
+        "id": "sec1",
+        "name": "Renamed"
+      },
+      {
+        "id": "sec2",
+        "name": "New"
+      }
+    ],
+    "upserted_thread_runtimes": {
+      "t1": {
+        "busy": false,
+        "endLine": null,
+        "ended": false,
+        "extras": [],
+        "forks": 0,
+        "queued": 0,
+        "recovery": null,
+        "resting": true,
+        "stoppedLine": null
+      },
+      "t2": {
+        "busy": false,
+        "endLine": null,
+        "ended": false,
+        "extras": [],
+        "forks": 0,
+        "queued": 1,
+        "recovery": null,
+        "resting": false,
+        "stoppedLine": null
+      }
+    },
+    "upserted_threads": [
+      {
+        "archivedAt": null,
+        "createdAt": 1,
+        "environmentId": "e1",
+        "id": "t1",
+        "lastReadAt": 10,
+        "latestAttentionAt": 20,
+        "lifecycleOwnerThreadId": null,
+        "link": "acp",
+        "mark": "done",
+        "notify": "all",
+        "parentThreadId": null,
+        "pinned": true,
+        "projectId": "p1",
+        "provider": "claude",
+        "quiet": false,
+        "sectionId": null,
+        "status": "active",
+        "title": "Updated title",
+        "titleLocked": true,
+        "updatedAt": 2,
+        "visibility": "visible"
+      },
+      {
+        "archivedAt": null,
+        "createdAt": 1,
+        "environmentId": "e1",
+        "id": "t2",
+        "lastReadAt": 10,
+        "latestAttentionAt": 20,
+        "lifecycleOwnerThreadId": null,
+        "link": "acp",
+        "mark": "done",
+        "notify": "all",
+        "parentThreadId": null,
+        "pinned": true,
+        "projectId": "p1",
+        "provider": "claude",
+        "quiet": false,
+        "sectionId": null,
+        "status": "active",
+        "title": "Wire protocol",
+        "titleLocked": true,
+        "updatedAt": 2,
+        "visibility": "visible"
+      }
+    ]
+  },
+  "HostFrame::Event": {
+    "payload": {
+      "generation": 9,
+      "type": "resync"
+    },
+    "type": "event"
+  },
+  "HostFrame::Grid": {
+    "payload": {
+      "grid": {
+        "app_cursor": true,
+        "bracketed_paste": true,
+        "cursor": {
+          "column": 2,
+          "line": 1
+        },
+        "display_offset": 2,
+        "history_size": 10,
+        "hyperlinks": [
+          {
+            "end": 3,
+            "line": 1,
+            "start": 1,
+            "uri": "https://example.com"
+          }
+        ],
+        "lines": [
+          [
+            {
+              "bg": "background",
+              "c": "a",
+              "fg": "foreground",
+              "italic": false,
+              "strikeout": false,
+              "underline": false,
+              "weight": "normal",
+              "zerowidth": [
+                "́",
+                "️"
+              ]
+            }
+          ],
+          [
+            {
+              "bg": {
+                "rgb": [
+                  1,
+                  2,
+                  3
+                ]
+              },
+              "c": "中",
+              "fg": {
+                "ansi": "bright_cyan"
+              },
+              "italic": true,
+              "strikeout": true,
+              "underline": true,
+              "weight": "bold",
+              "zerowidth": []
+            }
+          ],
+          [
+            {
+              "bg": {
+                "ansi": "black"
+              },
+              "c": "x",
+              "fg": {
+                "ansi": "black"
+              },
+              "italic": false,
+              "strikeout": false,
+              "underline": false,
+              "weight": "dim",
+              "zerowidth": []
+            },
+            {
+              "bg": {
+                "ansi": "cyan"
+              },
+              "c": "x",
+              "fg": {
+                "ansi": "cyan"
+              },
+              "italic": false,
+              "strikeout": false,
+              "underline": false,
+              "weight": "dim",
+              "zerowidth": []
+            },
+            {
+              "bg": {
+                "ansi": "bright_black"
+              },
+              "c": "x",
+              "fg": {
+                "ansi": "bright_black"
+              },
+              "italic": false,
+              "strikeout": false,
+              "underline": false,
+              "weight": "dim",
+              "zerowidth": []
+            },
+            {
+              "bg": {
+                "ansi": "bright_white"
+              },
+              "c": "x",
+              "fg": {
+                "ansi": "bright_white"
+              },
+              "italic": false,
+              "strikeout": false,
+              "underline": false,
+              "weight": "dim",
+              "zerowidth": []
+            },
+            {
+              "bg": "background",
+              "c": " ",
+              "fg": "foreground",
+              "italic": false,
+              "strikeout": false,
+              "underline": false,
+              "weight": "normal",
+              "zerowidth": [
+                "́",
+                "️"
+              ]
+            }
+          ]
+        ],
+        "mouse": {
+          "motion": "all",
+          "sgr": true
+        },
+        "selection": [
+          {
+            "end": 3,
+            "line": 1,
+            "start": 0
+          },
+          {
+            "end": 5,
+            "line": 2,
+            "start": 4
+          }
+        ],
+        "version": 7,
+        "wrapped": [
+          false,
+          true,
+          false
+        ]
+      },
+      "id": 3
+    },
+    "type": "grid"
+  },
+  "HostFrame::PairRedeemed": {
+    "payload": {
+      "device_id": "kgd1_x",
+      "host_id": "kg1_x",
+      "id": 4,
+      "scope": "owner"
+    },
+    "type": "pair_redeemed"
+  },
+  "HostFrame::Pong": {
+    "payload": {
+      "seq": 5
+    },
+    "type": "pong"
+  },
+  "HostFrame::Reply": {
+    "payload": {
+      "id": 1,
+      "result": {
+        "ok": "done"
+      }
+    },
+    "type": "reply"
+  },
+  "HostFrame::Snapshot": {
+    "payload": {
+      "environments": [
+        {
+          "baseBranch": "main",
+          "branch": "feat/protocol",
+          "error": "stale",
+          "id": "e1",
+          "path": "/tmp/kagan/worktree",
+          "projectId": "p1",
+          "provider": "worktree",
+          "retireAt": 30,
+          "status": "ready"
+        },
+        {
+          "baseBranch": "main",
+          "branch": "feat/protocol",
+          "error": "stale",
+          "id": "e3",
+          "path": "/tmp/kagan/worktree",
+          "projectId": "p1",
+          "provider": "worktree",
+          "retireAt": 30,
+          "status": "ready"
+        }
+      ],
+      "generation": 1,
+      "pending": [
+        {
+          "createdAt": 10,
+          "id": "i1",
+          "options": [
+            {
+              "description": "Accept it",
+              "id": "ok",
+              "label": "OK"
+            }
+          ],
+          "threadId": "t1",
+          "title": "Approve?"
+        }
+      ],
+      "pending_interactions": [
+        {
+          "createdAt": 10,
+          "id": "i1",
+          "options": [
+            {
+              "description": "Accept it",
+              "id": "ok",
+              "label": "OK"
+            }
+          ],
+          "threadId": "t1",
+          "title": "Approve?"
+        }
+      ],
+      "projects": [
+        {
+          "gitRemoteUrl": "git@example.com:kagan.git",
+          "id": "p1",
+          "kind": "standard",
+          "name": "kagan",
+          "path": "/tmp/kagan",
+          "program": "claude",
+          "sort": 2
+        },
+        {
+          "gitRemoteUrl": "git@example.com:kagan.git",
+          "id": "p3",
+          "kind": "standard",
+          "name": "kagan",
+          "path": "/tmp/kagan",
+          "program": "claude",
+          "sort": 2
+        }
+      ],
+      "queued": {
+        "t1": [
+          {
+            "id": 1,
+            "text": "waiting"
+          }
+        ]
+      },
+      "saved_programs": [
+        {
+          "line": "claude",
+          "name": "one",
+          "pinned": false
+        },
+        {
+          "line": "codex",
+          "name": "three",
+          "pinned": false
+        }
+      ],
+      "sections": [
+        {
+          "id": "sec1",
+          "name": "Todo"
+        },
+        {
+          "id": "sec3",
+          "name": "Old"
+        }
+      ],
+      "standalone_approvals": [
+        {
+          "createdAt": 10,
+          "id": "i1",
+          "options": [
+            {
+              "description": "Accept it",
+              "id": "ok",
+              "label": "OK"
+            }
+          ],
+          "threadId": "t1",
+          "title": "Approve?"
+        }
+      ],
+      "thread_runtimes": {
+        "t1": {
+          "busy": true,
+          "endLine": null,
+          "ended": false,
+          "extras": [],
+          "forks": 0,
+          "queued": 0,
+          "recovery": null,
+          "resting": false,
+          "stoppedLine": null
+        },
+        "t3": {
+          "busy": false,
+          "endLine": null,
+          "ended": false,
+          "extras": [],
+          "forks": 0,
+          "queued": 0,
+          "recovery": null,
+          "resting": false,
+          "stoppedLine": null
+        }
+      },
+      "threads": [
+        {
+          "archivedAt": null,
+          "createdAt": 1,
+          "environmentId": "e1",
+          "id": "t1",
+          "lastReadAt": 10,
+          "latestAttentionAt": 20,
+          "lifecycleOwnerThreadId": null,
+          "link": "acp",
+          "mark": "done",
+          "notify": "all",
+          "parentThreadId": null,
+          "pinned": true,
+          "projectId": "p1",
+          "provider": "claude",
+          "quiet": false,
+          "sectionId": null,
+          "status": "active",
+          "title": "Wire protocol",
+          "titleLocked": true,
+          "updatedAt": 2,
+          "visibility": "visible"
+        },
+        {
+          "archivedAt": null,
+          "createdAt": 1,
+          "environmentId": "e1",
+          "id": "t3",
+          "lastReadAt": 10,
+          "latestAttentionAt": 20,
+          "lifecycleOwnerThreadId": null,
+          "link": "acp",
+          "mark": "done",
+          "notify": "all",
+          "parentThreadId": null,
+          "pinned": true,
+          "projectId": "p1",
+          "provider": "claude",
+          "quiet": false,
+          "sectionId": null,
+          "status": "active",
+          "title": "Wire protocol",
+          "titleLocked": true,
+          "updatedAt": 2,
+          "visibility": "visible"
+        }
+      ]
+    },
+    "type": "snapshot"
+  },
+  "HostFrame::Waiting": {
+    "payload": {
+      "id": 2,
+      "question": "Approve?"
+    },
+    "type": "waiting"
+  },
+  "NotificationEvent": {
+    "at": 5,
+    "body": "Finished",
+    "kind": "turn_ended",
+    "thread_id": "t1",
+    "title": "Done"
+  },
+  "PROTOCOL_VERSION": 1,
+  "PreferenceDelta": {
+    "key": "theme",
+    "value": "dark"
+  },
+  "ServerHello": {
+    "capabilities": [
+      "compact_grid"
+    ],
+    "host_id": "kg1_x",
+    "protocol": 1,
+    "version": "0.27.0"
+  },
+  "StyledSpan": {
+    "bg": {
+      "ansi": "blue"
+    },
+    "bold": true,
+    "dim": true,
+    "fg": {
+      "rgb": [
+        1,
+        2,
+        3
+      ]
+    },
+    "inverse": true,
+    "italic": true,
+    "strikeout": true,
+    "text": "hi",
+    "underline": true,
+    "zerowidth": [
+      [
+        0,
+        [
+          "́"
+        ]
+      ]
+    ]
+  },
+  "Topic::Interactions": {
+    "type": "interactions"
+  },
+  "Topic::Notifications": {
+    "type": "notifications"
+  },
+  "Topic::Preferences": {
+    "type": "preferences"
+  },
+  "Topic::TerminalScreen": {
+    "thread_id": "t1",
+    "type": "terminal_screen"
+  },
+  "Topic::ThreadEvents": {
+    "thread_id": "t1",
+    "type": "thread_events"
+  },
+  "Topic::Workspace": {
+    "type": "workspace"
+  },
+  "WorkspaceDelta": {
+    "generation": 2,
+    "removed_environments": [
+      "e3"
+    ],
+    "removed_projects": [
+      "p3"
+    ],
+    "removed_queued": [
+      "t1"
+    ],
+    "removed_saved_programs": [
+      "three"
+    ],
+    "removed_sections": [
+      "sec3"
+    ],
+    "removed_thread_runtimes": [
+      "t3"
+    ],
+    "removed_threads": [
+      "t3"
+    ],
+    "upserted_environments": [
+      {
+        "baseBranch": "main",
+        "branch": "feat/next",
+        "error": "stale",
+        "id": "e1",
+        "path": "/tmp/kagan/worktree",
+        "projectId": "p1",
+        "provider": "worktree",
+        "retireAt": 30,
+        "status": "ready"
+      }
+    ],
+    "upserted_projects": [
+      {
+        "gitRemoteUrl": "git@example.com:kagan.git",
+        "id": "p1",
+        "kind": "standard",
+        "name": "kagan-renamed",
+        "path": "/tmp/kagan",
+        "program": "claude",
+        "sort": 2
+      },
+      {
+        "gitRemoteUrl": "git@example.com:kagan.git",
+        "id": "p2",
+        "kind": "standard",
+        "name": "second",
+        "path": "/tmp/kagan",
+        "program": "claude",
+        "sort": 2
+      }
+    ],
+    "upserted_queued": {
+      "t2": [
+        {
+          "id": 1,
+          "text": "queued"
+        }
+      ]
+    },
+    "upserted_saved_programs": [
+      {
+        "line": "claude --verbose",
+        "name": "one",
+        "pinned": false
+      },
+      {
+        "line": "codex",
+        "name": "two",
+        "pinned": false
+      }
+    ],
+    "upserted_sections": [
+      {
+        "id": "sec1",
+        "name": "Renamed"
+      },
+      {
+        "id": "sec2",
+        "name": "New"
+      }
+    ],
+    "upserted_thread_runtimes": {
+      "t1": {
+        "busy": false,
+        "endLine": null,
+        "ended": false,
+        "extras": [],
+        "forks": 0,
+        "queued": 0,
+        "recovery": null,
+        "resting": true,
+        "stoppedLine": null
+      },
+      "t2": {
+        "busy": false,
+        "endLine": null,
+        "ended": false,
+        "extras": [],
+        "forks": 0,
+        "queued": 1,
+        "recovery": null,
+        "resting": false,
+        "stoppedLine": null
+      }
+    },
+    "upserted_threads": [
+      {
+        "archivedAt": null,
+        "createdAt": 1,
+        "environmentId": "e1",
+        "id": "t1",
+        "lastReadAt": 10,
+        "latestAttentionAt": 20,
+        "lifecycleOwnerThreadId": null,
+        "link": "acp",
+        "mark": "done",
+        "notify": "all",
+        "parentThreadId": null,
+        "pinned": true,
+        "projectId": "p1",
+        "provider": "claude",
+        "quiet": false,
+        "sectionId": null,
+        "status": "active",
+        "title": "Updated title",
+        "titleLocked": true,
+        "updatedAt": 2,
+        "visibility": "visible"
+      },
+      {
+        "archivedAt": null,
+        "createdAt": 1,
+        "environmentId": "e1",
+        "id": "t2",
+        "lastReadAt": 10,
+        "latestAttentionAt": 20,
+        "lifecycleOwnerThreadId": null,
+        "link": "acp",
+        "mark": "done",
+        "notify": "all",
+        "parentThreadId": null,
+        "pinned": true,
+        "projectId": "p1",
+        "provider": "claude",
+        "quiet": false,
+        "sectionId": null,
+        "status": "active",
+        "title": "Wire protocol",
+        "titleLocked": true,
+        "updatedAt": 2,
+        "visibility": "visible"
+      }
+    ]
+  },
+  "WorkspaceState": {
+    "environments": [
+      {
+        "baseBranch": "main",
+        "branch": "feat/protocol",
+        "error": "stale",
+        "id": "e1",
+        "path": "/tmp/kagan/worktree",
+        "projectId": "p1",
+        "provider": "worktree",
+        "retireAt": 30,
+        "status": "ready"
+      },
+      {
+        "baseBranch": "main",
+        "branch": "feat/protocol",
+        "error": "stale",
+        "id": "e3",
+        "path": "/tmp/kagan/worktree",
+        "projectId": "p1",
+        "provider": "worktree",
+        "retireAt": 30,
+        "status": "ready"
+      }
+    ],
+    "generation": 1,
+    "projects": [
+      {
+        "gitRemoteUrl": "git@example.com:kagan.git",
+        "id": "p1",
+        "kind": "standard",
+        "name": "kagan",
+        "path": "/tmp/kagan",
+        "program": "claude",
+        "sort": 2
+      },
+      {
+        "gitRemoteUrl": "git@example.com:kagan.git",
+        "id": "p3",
+        "kind": "standard",
+        "name": "kagan",
+        "path": "/tmp/kagan",
+        "program": "claude",
+        "sort": 2
+      }
+    ],
+    "queued": {
+      "t1": [
+        {
+          "id": 1,
+          "text": "waiting"
+        }
+      ]
+    },
+    "saved_programs": [
+      {
+        "line": "claude",
+        "name": "one",
+        "pinned": false
+      },
+      {
+        "line": "codex",
+        "name": "three",
+        "pinned": false
+      }
+    ],
+    "sections": [
+      {
+        "id": "sec1",
+        "name": "Todo"
+      },
+      {
+        "id": "sec3",
+        "name": "Old"
+      }
+    ],
+    "thread_runtimes": {
+      "t1": {
+        "busy": true,
+        "endLine": null,
+        "ended": false,
+        "extras": [],
+        "forks": 0,
+        "queued": 0,
+        "recovery": null,
+        "resting": false,
+        "stoppedLine": null
+      },
+      "t3": {
+        "busy": false,
+        "endLine": null,
+        "ended": false,
+        "extras": [],
+        "forks": 0,
+        "queued": 0,
+        "recovery": null,
+        "resting": false,
+        "stoppedLine": null
+      }
+    },
+    "threads": [
+      {
+        "archivedAt": null,
+        "createdAt": 1,
+        "environmentId": "e1",
+        "id": "t1",
+        "lastReadAt": 10,
+        "latestAttentionAt": 20,
+        "lifecycleOwnerThreadId": null,
+        "link": "acp",
+        "mark": "done",
+        "notify": "all",
+        "parentThreadId": null,
+        "pinned": true,
+        "projectId": "p1",
+        "provider": "claude",
+        "quiet": false,
+        "sectionId": null,
+        "status": "active",
+        "title": "Wire protocol",
+        "titleLocked": true,
+        "updatedAt": 2,
+        "visibility": "visible"
+      },
+      {
+        "archivedAt": null,
+        "createdAt": 1,
+        "environmentId": "e1",
+        "id": "t3",
+        "lastReadAt": 10,
+        "latestAttentionAt": 20,
+        "lifecycleOwnerThreadId": null,
+        "link": "acp",
+        "mark": "done",
+        "notify": "all",
+        "parentThreadId": null,
+        "pinned": true,
+        "projectId": "p1",
+        "provider": "claude",
+        "quiet": false,
+        "sectionId": null,
+        "status": "active",
+        "title": "Wire protocol",
+        "titleLocked": true,
+        "updatedAt": 2,
+        "visibility": "visible"
+      }
+    ]
+  }
+}

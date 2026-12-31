@@ -28,6 +28,7 @@ instead, and let a separate change add it once the case is proven.
 | Surface changed | Also update |
 | --- | --- |
 | CLI command, flag, or help text | `book/src/cli.md` (`KG_UPDATE_CLI=1 cargo t -p kg cli_reference_matches_help`), skill command examples, `docs/behaviour.md` when behaviour changes |
+| `kg-protocol` wire frames or plugin manifest schema | `crates/protocol/fixtures/v1-wire-frames.json` (`KG_UPDATE_SCHEMAS=1 cargo t -p kg-protocol`), `crates/plugins/fixtures/kagan-manifest.schema.json` (`KG_UPDATE_SCHEMAS=1 cargo t -p kg-plugins`), `docs/plugin-api.md` when the manifest changes |
 | `Op`, status, or user-visible behaviour | `docs/behaviour.md`; `docs/customize.md` for preference keys |
 | Skill frontmatter or lookup | `crates/core/skills/*/SKILL.md`, `docs/behaviour.md`, `docs/self-extend.md` |
 | Shared Clippy settings or lints | root `clippy.toml`, `crates/ui/clippy.toml`, `crates/ui-shared/clippy.toml`, workspace `Cargo.toml`; check with `python3 -I scripts/check.py clippy-sync` |

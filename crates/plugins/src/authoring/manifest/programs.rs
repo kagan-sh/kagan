@@ -3,7 +3,7 @@ use std::path::{Component, Path};
 
 use super::{Error, KG_REFUSAL, Program, ProgramSource, Sidecar, is_forbidden_child_env, is_kg};
 
-const MAX_ALLOW_ENV: usize = 16;
+pub(super) const MAX_ALLOW_ENV: usize = 16;
 
 const EXEC_PROGRAMS: &[&str] = &[
     "7z",

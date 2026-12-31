@@ -22,9 +22,9 @@ unset LC_ALL LC_CTYPE XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOM
 unset SEED ITERATIONS
 
 # A kagan thread exports its ids and socket; a test must not act on them.
-# KG_UPDATE_CLI and KG_UPDATE_KEYS are the developer's switches that rewrite the book.
+# KG_UPDATE_CLI, KG_UPDATE_KEYS and KG_UPDATE_SCHEMAS are the developer's switches that rewrite fixtures and the book.
 for name in $(env | sed -nE 's/^((KG|KAGAN)_[A-Za-z0-9_]*)=.*/\1/p'); do
-  case $name in KG_UPDATE_CLI | KG_UPDATE_KEYS) ;; *) unset "$name" ;; esac
+  case $name in KG_UPDATE_CLI | KG_UPDATE_KEYS | KG_UPDATE_SCHEMAS) ;; *) unset "$name" ;; esac
 done
 
 exec "$@"

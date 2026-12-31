@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 mod crypto;
 mod framing;
 mod noise;
+mod schema_freshness;
 mod wire;
 
 use crate::{
