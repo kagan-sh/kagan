@@ -637,6 +637,7 @@ fn preview(line: &str) -> String {
 }
 
 fn line_diff(expected: &str, actual: &str) -> String {
+    use std::fmt::Write as _;
     let expected_lines: Vec<&str> = expected.lines().collect();
     let actual_lines: Vec<&str> = actual.lines().collect();
     let total = expected_lines.len().max(actual_lines.len());
@@ -649,16 +650,17 @@ fn line_diff(expected: &str, actual: &str) -> String {
             continue;
         }
         if shown == 20 {
-            out.push_str(&format!("... {} more differences\n", total - index));
+            let _ = writeln!(out, "... {} more differences", total - index);
             break;
         }
         shown += 1;
-        out.push_str(&format!(
-            "line {}:\n- expected: {}\n+ actual:   {}\n",
+        let _ = writeln!(
+            out,
+            "line {}:\n- expected: {}\n+ actual:   {}",
             index + 1,
             preview(left),
             preview(right)
-        ));
+        );
     }
     out
 }

@@ -63,8 +63,8 @@ fn object_schema(properties: Value, required: &[&str]) -> Value {
     let mut schema = json!({
         "type": "object",
         "additionalProperties": false,
-        "properties": properties,
     });
+    schema["properties"] = properties;
     if !required.is_empty() {
         schema["required"] = json!(required);
     }
@@ -72,7 +72,9 @@ fn object_schema(properties: Value, required: &[&str]) -> Value {
 }
 
 fn array_schema(items: Value) -> Value {
-    json!({ "type": "array", "items": items })
+    let mut schema = json!({ "type": "array" });
+    schema["items"] = items;
+    schema
 }
 
 fn ref_schema(name: &str) -> Value {
@@ -618,10 +620,9 @@ fn manifest_schema_matches_fixture() {
     let on_disk = std::fs::read_to_string(&path)
         .unwrap_or_default()
         .replace("\r\n", "\n");
-    if on_disk != expected {
-        panic!(
-            "crates/plugins/fixtures/kagan-manifest.schema.json is stale; rerun with KG_UPDATE_SCHEMAS=1 cargo t -p kg-plugins\n{}",
-            stale_diff(&on_disk, &expected)
-        );
-    }
+    assert!(
+        on_disk == expected,
+        "crates/plugins/fixtures/kagan-manifest.schema.json is stale; rerun with KG_UPDATE_SCHEMAS=1 cargo t -p kg-plugins\n{}",
+        stale_diff(&on_disk, &expected)
+    );
 }
