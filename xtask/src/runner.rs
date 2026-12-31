@@ -1,6 +1,7 @@
 use crate::cli::OutputMode;
 use crate::git::GIT_HOOK_ENV;
 use std::ffi::{OsStr, OsString};
+use std::fmt;
 use std::io::{ErrorKind, Write};
 use std::path::Path;
 use std::process::Command;
@@ -165,6 +166,102 @@ fn read_double_quoted(
     Err("unterminated double quote in KAGAN_VERIFY_EXTRA".to_string())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TestSummary {
+    pub passed: u32,
+    pub failed: u32,
+    pub skipped: u32,
+}
+
+impl fmt::Display for TestSummary {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{} passed, {} failed, {} skipped",
+            self.passed, self.failed, self.skipped
+        )
+    }
+}
+
+fn strip_ansi(input: &str) -> String {
+    let mut output = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\u{1b}' && chars.peek() == Some(&'[') {
+            chars.next();
+            for next in chars.by_ref() {
+                if ('@'..='~').contains(&next) {
+                    break;
+                }
+            }
+        } else {
+            output.push(ch);
+        }
+    }
+    output
+}
+
+fn count_phrase(tokens: &[&str], phrase: &[&str]) -> u32 {
+    tokens
+        .windows(phrase.len() + 1)
+        .filter(|window| {
+            window[0].parse::<u32>().is_ok()
+                && window[1..]
+                    .iter()
+                    .zip(phrase.iter())
+                    .all(|(actual, wanted)| actual == wanted)
+        })
+        .filter_map(|window| window[0].parse::<u32>().ok())
+        .sum()
+}
+
+fn has_numbered_phrase(tokens: &[&str], phrase: &[&str]) -> bool {
+    tokens.windows(phrase.len() + 1).any(|window| {
+        window[0].parse::<u32>().is_ok()
+            && window[1..]
+                .iter()
+                .zip(phrase.iter())
+                .all(|(actual, wanted)| actual == wanted)
+    })
+}
+
+fn parse_summary_line(line: &str) -> Option<TestSummary> {
+    let line = line.trim();
+    if !line.starts_with("Summary [") || !line.contains(':') {
+        return None;
+    }
+    let tokens: Vec<&str> = line
+        .split(|ch: char| !ch.is_ascii_alphanumeric())
+        .filter(|token| !token.is_empty())
+        .collect();
+    let run_phrase = tokens
+        .windows(2)
+        .any(|window| matches!(window, ["tests" | "test", "run"]));
+    if !run_phrase || !has_numbered_phrase(&tokens, &["passed"]) {
+        return None;
+    }
+    let passed = count_phrase(&tokens, &["passed"]);
+    let failed = count_phrase(&tokens, &["failed"])
+        + count_phrase(&tokens, &["exec", "failed"])
+        + count_phrase(&tokens, &["timed", "out"]);
+    let skipped = count_phrase(&tokens, &["skipped"]);
+    Some(TestSummary {
+        passed,
+        failed,
+        skipped,
+    })
+}
+
+pub(crate) fn parse_nextest_summary(output: &str) -> Option<TestSummary> {
+    let clean = strip_ansi(output);
+    clean.lines().rev().find_map(parse_summary_line)
+}
+
+fn captured_summary(stdout: &[u8], stderr: &[u8]) -> Option<TestSummary> {
+    parse_nextest_summary(&String::from_utf8_lossy(stderr))
+        .or_else(|| parse_nextest_summary(&String::from_utf8_lossy(stdout)))
+}
+
 fn write_failure_header(label: &str, spec: &CommandSpec, err: &mut impl Write) {
     let _ = writeln!(err, "FAIL {label}");
     let _ = writeln!(err, "  cmd: {}", format_command(spec));
@@ -212,11 +309,22 @@ fn execute_spec(
         OutputMode::Quiet => {
             let output = cmd.output()?;
             let passed = output.status.success();
+            let summary = captured_summary(&output.stdout, &output.stderr);
             if passed {
-                let _ = writeln!(out, "ok   {label}");
+                match summary {
+                    Some(summary) => {
+                        let _ = writeln!(out, "ok   {label} ({summary})");
+                    }
+                    None => {
+                        let _ = writeln!(out, "ok   {label}");
+                    }
+                }
                 let _ = out.flush();
             } else {
                 write_failure_header(label, spec, err);
+                if let Some(summary) = summary {
+                    let _ = writeln!(err, "  tests: {summary}");
+                }
                 write_captured_stream(&output.stdout, err);
                 write_captured_stream(&output.stderr, err);
             }
@@ -396,24 +504,30 @@ mod tests {
     }
 
     #[cfg(unix)]
-    #[test]
-    fn buffers_passing_output_and_dumps_header_and_logs_on_failure() {
+    fn make_script(dir: &Path, name: &str, body: &str) -> std::path::PathBuf {
         use std::fs;
         use std::os::unix::fs::PermissionsExt;
+
+        let path = dir.join(name);
+        fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        let mut perms = fs::metadata(&path).unwrap().permissions();
+        perms.set_mode(0o755);
+        fs::set_permissions(&path, perms).unwrap();
+        path
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn buffers_passing_output_and_dumps_header_and_logs_on_failure() {
         use tempfile::TempDir;
 
         let dir = TempDir::new().unwrap();
-        let make_script = |name: &str, body: &str| {
-            let path = dir.path().join(name);
-            fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-            let mut perms = fs::metadata(&path).unwrap().permissions();
-            perms.set_mode(0o755);
-            fs::set_permissions(&path, perms).unwrap();
-            path
-        };
-
-        let ok_script = make_script("ok.sh", "echo noisy-out\necho noisy-err >&2");
-        let fail_script = make_script("fail.sh", "printf 'boom-out'\necho boom-err >&2\nexit 7");
+        let ok_script = make_script(dir.path(), "ok.sh", "echo noisy-out\necho noisy-err >&2");
+        let fail_script = make_script(
+            dir.path(),
+            "fail.sh",
+            "printf 'boom-out'\necho boom-err >&2\nexit 7",
+        );
         let quiet = RunOptions {
             cwd: dir.path(),
             output: OutputMode::Quiet,
@@ -451,6 +565,125 @@ mod tests {
         let err_text = String::from_utf8(err).unwrap();
         assert!(err_text.contains("FAIL verbose fail\n"));
         assert!(err_text.contains(&format!("  cmd: {}\n", format_command(&fail_spec))));
+    }
+
+    #[test]
+    fn parses_nextest_summary_counts_with_explicit_zeros() {
+        let passed = parse_nextest_summary(
+            "    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.11s\n\
+             \x1b[1m────────────\x1b[0m\n\
+             \x1b[1m     Summary\x1b[0m [   0.382s] 95 tests run: 95 passed, 0 skipped\n",
+        )
+        .unwrap();
+        assert_eq!(
+            passed,
+            TestSummary {
+                passed: 95,
+                failed: 0,
+                skipped: 0,
+            }
+        );
+        assert_eq!(passed.to_string(), "95 passed, 0 failed, 0 skipped");
+
+        let failed = parse_nextest_summary(
+            "     Summary [  15.750s] 8/10 tests run: 5 passed (1 slow, 1 flaky, 1 leaky), 2 failed, 1 exec failed, 1 timed out, 2 skipped\n",
+        )
+        .unwrap();
+        assert_eq!(
+            failed,
+            TestSummary {
+                passed: 5,
+                failed: 4,
+                skipped: 2,
+            }
+        );
+
+        let empty =
+            parse_nextest_summary("     Summary [   0.100s] 0 tests run: 0 passed, 0 skipped\n")
+                .unwrap();
+        assert_eq!(
+            empty,
+            TestSummary {
+                passed: 0,
+                failed: 0,
+                skipped: 0,
+            }
+        );
+        assert_eq!(parse_nextest_summary("check.py: ok\n"), None);
+    }
+
+    #[test]
+    fn nextest_config_prints_summary_without_pass_flood_in_non_tty() {
+        let config = include_str!("../../.config/nextest.toml");
+        assert!(
+            config
+                .lines()
+                .any(|line| line.trim() == r#"status-level = "none""#),
+            "nextest config must keep non-TTY runs to the summary line"
+        );
+        assert!(
+            config
+                .lines()
+                .any(|line| line.trim() == r#"final-status-level = "slow""#),
+            "nextest config must keep slow and failing test details in the final summary"
+        );
+    }
+
+    #[test]
+    fn cargo_t_alias_disables_nextest_progress_bar() {
+        let config = include_str!("../../.cargo/config.toml");
+        let alias = config
+            .lines()
+            .find_map(|line| line.trim().strip_prefix("t = "))
+            .expect("cargo config must define the t alias");
+        assert!(
+            alias.contains("--hide-progress-bar") || alias.contains("--show-progress=none"),
+            "cargo t must disable the nextest progress bar so PTY stdout pipes keep the summary line: {alias}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn quiet_mode_surfaces_nextest_summary_counts_on_pass_and_fail() {
+        use tempfile::TempDir;
+
+        let dir = TempDir::new().unwrap();
+        let ok_script = make_script(
+            dir.path(),
+            "nextest-ok.sh",
+            "echo '    Summary [   0.382s] 95 tests run: 95 passed, 0 skipped' >&2",
+        );
+        let fail_script = make_script(
+            dir.path(),
+            "nextest-fail.sh",
+            "echo '     Summary [   1.200s] 10 tests run: 9 passed, 1 failed, 0 skipped' >&2\nexit 1",
+        );
+        let quiet = RunOptions {
+            cwd: dir.path(),
+            output: OutputMode::Quiet,
+        };
+
+        let ok_spec = cargo_command(Some(ok_script.as_os_str()), None, &["t"]);
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let outcome = run_command("cargo t", &ok_spec, &quiet, &mut out, &mut err);
+        assert!(outcome.passed);
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "ok   cargo t (95 passed, 0 failed, 0 skipped)\n"
+        );
+        assert!(err.is_empty());
+
+        let fail_spec = cargo_command(Some(fail_script.as_os_str()), None, &["t"]);
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let outcome = run_command("cargo t", &fail_spec, &quiet, &mut out, &mut err);
+        assert!(!outcome.passed);
+        assert!(out.is_empty());
+        let err_text = String::from_utf8(err).unwrap();
+        assert!(err_text.contains("FAIL cargo t\n"));
+        assert!(err_text.contains("  tests: 9 passed, 1 failed, 0 skipped\n"));
+        assert!(
+            err_text.contains("Summary [   1.200s] 10 tests run: 9 passed, 1 failed, 0 skipped")
+        );
     }
 
     #[test]
