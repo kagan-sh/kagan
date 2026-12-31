@@ -83,6 +83,10 @@ fn refused(store: &kg_store::Store, root: &ThreadId) -> kg_store::Result<bool> {
 pub(crate) use purge::sweep_archived;
 pub(super) use purge::{delete_archived, delete_archived_many};
 
+#[expect(
+    clippy::await_holding_invalid_type,
+    reason = "the event writer gate keeps archive ordering across the database call and workspace update"
+)]
 pub(super) async fn archive(
     handle: &WorkspaceHandle,
     database: Database,
@@ -132,6 +136,10 @@ fn set_archived(handle: &WorkspaceHandle, events: Vec<Event>, at: Option<Timesta
     })
 }
 
+#[expect(
+    clippy::await_holding_invalid_type,
+    reason = "the event writer gate keeps unarchive ordering across the database call and workspace update"
+)]
 pub(super) async fn unarchive(
     handle: &WorkspaceHandle,
     database: Database,

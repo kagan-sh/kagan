@@ -5,14 +5,30 @@ experimental = ["wrapper-scripts"]
 [scripts.wrapper.seal]
 command = { command-line = "scripts/test-seal.sh", relative-to = "workspace-root" }
 
+[test-groups.socket_heavy]
+max-threads = 1
+
+[test-groups.subprocess_heavy]
+max-threads = 2
+
 # ClosePseudoConsole on Windows before build 26100 can block forever.
 # Warn about a test past 10 seconds and stop a stuck one after two minutes instead of the CI job cap.
 [profile.default]
+failure-output = "immediate-final"
+final-status-level = "slow"
 slow-timeout = { period = "10s", terminate-after = 12 }
 
 [[profile.default.overrides]]
 filter = 'test(three_failed_runs_in_a_row_pause_the_automation) | test(host_run_removes_its_socket_on_sigterm)'
 priority = 100
+
+[[profile.default.overrides]]
+filter = 'test(twenty_concurrent_socket_sessions_add_at_most_one_os_thread) | test(socket_round_trip) | test(loopback_listener_binds_127_0_0_1_and_checks_the_token) | test(loopback_refuses_a_ui_hello_with_a_valid_token_and_leaves_a_waiting_approval_unanswered) | test(connect_target_dials_loopback_v1_with_a_valid_token) | test(a_question_is_announced_then_the_reply_says_how_it_ended)'
+test-group = 'socket_heavy'
+
+[[profile.default.overrides]]
+filter = 'test(killing_a_tree_ends_a_grandchild_that_called_setsid) | test(killing_a_tree_ends_a_setsid_descendant_under_an_exited_session_child) | test(killing_the_process_kills_a_background_grandchild) | test(dropping_the_process_kills_a_background_grandchild) | test(a_finished_process_needs_a_signalled_handle) | test(closing_processes_kills_the_sidecar_tree_and_closes_finished) | test(unloading_a_plugin_ends_its_running_command_and_kills_the_process_tree) | test(quitting_the_app_ends_a_running_command_and_kills_the_process_tree) | test(a_busy_port_refuses_start_and_spawns_nothing) | test(a_bind_failure_during_restart_reports_port_busy_reason)'
+test-group = 'subprocess_heavy'
 
 [[profile.default.scripts]]
 platform = 'cfg(unix)'
@@ -23,3 +39,6 @@ run-wrapper = 'seal'
 fail-fast = false
 slow-timeout = { period = "10s", terminate-after = 12 }
 retries = { backoff = "fixed", count = 1, delay = "2s" }
+
+[profile.ci.junit]
+path = "junit.xml"

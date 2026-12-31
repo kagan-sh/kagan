@@ -6,6 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+dunce.workspace = true
 getrandom = "=0.4.4"
 rquickjs = { version = "=0.15.0", default-features = false, features = ["loader", "std"] }
 serde_json.workspace = true

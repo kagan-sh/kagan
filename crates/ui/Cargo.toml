@@ -46,6 +46,9 @@ tempfile.workspace = true
 image = { version = "=0.25.10", default-features = false, features = ["png"] }
 windows = { workspace = true, features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_Xps", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_UI_WindowsAndMessaging"] }
 
+[build-dependencies]
+dunce.workspace = true
+
 [dev-dependencies]
 kg-core = { workspace = true, features = ["test"] }
 kg-plugins = { workspace = true, features = ["test"] }

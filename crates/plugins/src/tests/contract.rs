@@ -346,8 +346,8 @@ fn assert_runtime_probe(runtime: &Value, opened: &Opened) {
     assert!(non_empty(&process["platform"]));
     assert!(non_empty(&process["arch"]));
     assert_eq!(
-        std::fs::canonicalize(process["dataDir"].as_str().unwrap()).unwrap(),
-        std::fs::canonicalize(opened.plugin_data()).unwrap()
+        dunce::canonicalize(process["dataDir"].as_str().unwrap()).unwrap(),
+        dunce::canonicalize(opened.plugin_data()).unwrap()
     );
     let log = std::fs::read_to_string(kg_core::plugin_log_file(
         &opened.data_dir,

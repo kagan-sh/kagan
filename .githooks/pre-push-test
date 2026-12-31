@@ -166,7 +166,7 @@ new_repo() {
   rm -rf "$repo"
   mkdir -p "$repo/.githooks" "$repo/scripts" \
     "$repo/crates/ui/src" "$repo/crates/phone/src" "$repo/crates/ui-shared/src" "$repo/crates/domain/src" "$repo/crates/client/src" "$repo/crates/test-macro/src" \
-    "$repo/.config" "$repo/assets" "$repo/docs" \
+    "$repo/xtask" "$repo/.config" "$repo/assets" "$repo/docs" \
     "$repo/.github/workflows" "$repo/book" "$repo/.agents/skills" \
     "$repo/crates/core/skills"
   cp "$root/.githooks/pre-push" "$repo/.githooks/pre-push"
@@ -180,6 +180,9 @@ new_repo() {
   cp "$root/scripts/ast-grep-version" "$repo/scripts/ast-grep-version"
   cp "$root/scripts/jscpd-version" "$repo/scripts/jscpd-version"
   cp "$root/scripts/cargo-mutants-version" "$repo/scripts/cargo-mutants-version"
+  cp "$root/clippy.toml" "$repo/clippy.toml"
+  cp "$root/crates/ui/clippy.toml" "$repo/crates/ui/clippy.toml"
+  cp "$root/crates/ui-shared/clippy.toml" "$repo/crates/ui-shared/clippy.toml"
   mkdir -p "$repo/scripts/smoke-scenes"
   cp "$root/scripts/smoke-scenes/threads.sh" "$repo/scripts/smoke-scenes/threads.sh"
   cat > "$repo/docs/CONTEXT.md" << 'EOF'
@@ -240,8 +243,9 @@ kg-test-macro ──►
 xtask ──►
 ```
 ARCH
-  printf '%s\n' '[package]' 'name = "kg-ui"' 'version = "0.0.0"' 'edition = "2024"' '' '[features]' 'default = ["desktop"]' 'desktop = ["dep:kg-plugins", "dep:kg-webview", "kg-ui-shared/desktop"]' > "$repo/crates/ui/Cargo.toml"
-  printf '%s\n' '[package]' 'name = "kg-domain"' 'version = "0.0.0"' 'edition = "2024"' > "$repo/crates/domain/Cargo.toml"
+  printf '%s\n' '[package]' 'name = "kg-ui"' 'version = "0.0.0"' 'edition.workspace = true' 'license.workspace = true' '' '[features]' 'default = ["desktop"]' 'desktop = ["dep:kg-plugins", "dep:kg-webview", "kg-ui-shared/desktop"]' '' '[lints]' 'workspace = true' > "$repo/crates/ui/Cargo.toml"
+  printf '%s\n' '[package]' 'name = "kg-domain"' 'version = "0.0.0"' 'edition.workspace = true' 'license.workspace = true' '' '[lints]' 'workspace = true' > "$repo/crates/domain/Cargo.toml"
+  printf '%s\n' '[package]' 'name = "xtask"' 'version = "0.0.0"' 'edition.workspace = true' 'license.workspace = true' '' '[lints]' 'workspace = true' > "$repo/xtask/Cargo.toml"
   printf '%s\n' '# base' > "$repo/README.md"
   git -C "$repo" init -q -b main
   git -C "$repo" config user.email t@example.com

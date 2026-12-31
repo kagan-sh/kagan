@@ -16,6 +16,25 @@ Before adding to the host or UI core, ask the **three-noes** test:
 
 Three noes mean it belongs in a plugin. A yes means it may belong in core, with a reason in review.
 
+## Rules hygiene
+
+An instruction in `AGENTS.md`, a crate `AGENTS.md`, or a skill earns its place only when it is
+**non-obvious**, **repeated**, and **actionable**. Do not edit those files inline during feature
+work to record a lesson from the change. Propose the rule in the pull request's `## Notes` section
+instead, and let a separate change add it once the case is proven.
+
+## Surfaces to keep in step
+
+| Surface changed | Also update |
+| --- | --- |
+| CLI command, flag, or help text | `book/src/cli.md` (`KG_UPDATE_CLI=1 cargo t -p kg cli_reference_matches_help`), skill command examples, `docs/behaviour.md` when behaviour changes |
+| `Op`, status, or user-visible behaviour | `docs/behaviour.md`; `docs/customize.md` for preference keys |
+| Skill frontmatter or lookup | `crates/core/skills/*/SKILL.md`, `docs/behaviour.md`, `docs/self-extend.md` |
+| Shared Clippy settings or lints | root `clippy.toml`, `crates/ui/clippy.toml`, `crates/ui-shared/clippy.toml`, workspace `Cargo.toml`; check with `python3 -I scripts/check.py clippy-sync` |
+| Pinned tool version | `scripts/<tool>-version` and the workflow that installs it; run `actionlint` on `.github/workflows/*.yml` |
+| Plugin API, powers, or manifest | `docs/plugin-api.md`, `crates/plugins` typings and contract tests |
+| View colours, spacing, or motion | design tokens, `docs/look.md`, `.config/design-baseline.txt` via `check.py view-colors --baseline` |
+
 ## Tests, fixes, and hand mutation
 
 - A fix names its cause. If you cannot reproduce a bug, say so and change no code for it.

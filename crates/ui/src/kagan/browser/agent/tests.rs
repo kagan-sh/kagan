@@ -1,7 +1,3 @@
-#![expect(
-    clippy::disallowed_methods,
-    reason = "temporary W0-B allowlist: UI filesystem and process call sites are cleaned up in W5"
-)]
 use super::{Agent, reuses_existing_page};
 use crate::kagan::Kagan;
 use crate::kagan::browser::act::EVAL_ASYNC;
@@ -713,8 +709,8 @@ fn a_browser_screenshot_writes_a_png_from_the_fake_page_host(cx: &mut TestAppCon
         panic!("browser screenshot answers with the saved path");
     };
     assert!(
-        std::fs::canonicalize(&path).unwrap().starts_with(
-            std::fs::canonicalize(data.path())
+        dunce::canonicalize(&path).unwrap().starts_with(
+            dunce::canonicalize(data.path())
                 .unwrap()
                 .join("screenshots")
         )

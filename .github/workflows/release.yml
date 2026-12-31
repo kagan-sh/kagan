@@ -57,7 +57,7 @@ jobs:
             | jq -r '[.[].check_runs[]] | map(select(.name == "linux" or .name == "macos" or .name == "windows")) | group_by(.name) | map(max_by(.id))[] | "\(.name) \(.conclusion)"')
           for name in linux macos windows; do
             states=$(printf '%s\n' "$results" | awk -v n="$name" '$1 == n { print $2 }')
-            if [ -z "$states" ] || printf '%s\n' "$states" | grep -qvxE 'success|skipped'; then
+            if [ -z "$states" ] || grep -qvxE 'success|skipped' <<< "$states"; then
               echo "::error::The $name check on $SHA is not green. Release from a commit whose CI passed."
               exit 1
             fi

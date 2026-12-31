@@ -371,3 +371,37 @@ fn skill_load_tool_lists_bundled_skills_in_name_enum() {
     }
     assert!(enum_values.contains(&"kg-browser"));
 }
+
+#[test]
+fn disable_model_invocation_defaults_false_and_parses_true() {
+    let (skill, _) = super::parse_skill("demo", SKILL, SkillSource::User, None).expect("a skill");
+    assert!(!skill.disable_model_invocation);
+    let hidden = SKILL.replace(
+        "argument-hint: <path>\n",
+        "argument-hint: <path>\ndisable-model-invocation: true\n",
+    );
+    let (skill, _) = super::parse_skill("demo", &hidden, SkillSource::User, None)
+        .expect("a skill that opts out");
+    assert!(skill.disable_model_invocation);
+}
+
+#[test]
+fn a_catalog_prompt_omits_disabled_skills_but_keeps_them_lookupable() {
+    let mut catalog = Catalog {
+        skills: BTreeMap::new(),
+        errors: Vec::new(),
+    };
+    let mut hidden = loaded("kg-hidden", None, Vec::new());
+    hidden.skill.disable_model_invocation = true;
+    catalog.skills.insert("kg-hidden".into(), hidden);
+    catalog
+        .skills
+        .insert("kg-cli".into(), loaded("kg-cli", None, Vec::new()));
+    let prompt = catalog.prompt();
+    assert!(prompt.contains("kg-cli: kg-cli does the thing"), "{prompt}");
+    assert!(!prompt.contains("kg-hidden"), "{prompt}");
+    let shown = catalog
+        .get("kg-hidden")
+        .expect("explicit lookup still works");
+    assert!(shown.skill.disable_model_invocation);
+}

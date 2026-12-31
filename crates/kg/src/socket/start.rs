@@ -96,8 +96,7 @@ impl Start {
 }
 
 pub(crate) fn headless(exe: &Path, safe_mode: bool) -> Start {
-    let bundle = exe
-        .canonicalize()
+    let bundle = dunce::canonicalize(exe)
         .ok()
         .and_then(|exe| crate::update::bundle(&exe));
     let mut start = match bundle {

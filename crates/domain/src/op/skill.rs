@@ -60,10 +60,20 @@ pub enum SkillTemplate {
 pub struct Skill {
     pub name: String,
     pub description: String,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub disable_model_invocation: bool,
     #[serde(default)]
     pub hint: Option<String>,
     pub source: SkillSource,
     pub path: Option<PathBuf>,
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if takes the field by reference"
+)]
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
