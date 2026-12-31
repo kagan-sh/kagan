@@ -64,13 +64,16 @@ fn save_address_alias(alias: &str, endpoint: &str, host_id: &str) -> Result<(), 
         .map_err(|error| OpError::Failed(format!("cannot save host alias: {error}")))
 }
 
-pub(crate) fn app_config(
-    target: &str,
-    alias: Option<&str>,
-) -> Result<(NoiseConfig, PathBuf), OpError> {
+pub(crate) struct AppConnection {
+    pub(crate) config: NoiseConfig,
+    pub(crate) data_dir: PathBuf,
+    pub(crate) alias: String,
+}
+
+pub(crate) fn app_config(target: &str, alias: Option<&str>) -> Result<AppConnection, OpError> {
     let data_dir = crate::data_folder::data_dir_from_env()
         .map_err(|error| OpError::Failed(format!("{error:#}")))?;
-    let (endpoint, host_id) = if target.starts_with("kagan://pair?") {
+    let (endpoint, host_id, label) = if target.starts_with("kagan://pair?") {
         let uri = PairingUri::parse(target)
             .map_err(|error| OpError::Invalid(format!("invalid pairing uri: {error}")))?;
         let outcome = Client::pair_with_uri(&uri, alias, "kg-desktop")?;
@@ -78,7 +81,8 @@ pub(crate) fn app_config(
             .host_id
             .parse::<HostId>()
             .map_err(|error| OpError::Invalid(format!("invalid host id: {error}")))?;
-        (outcome.endpoint, host_id)
+        let label = alias.map_or_else(|| outcome.host_id.chars().take(12).collect(), str::to_owned);
+        (outcome.endpoint, host_id, label)
     } else {
         let record = crate::socket::hosts::load_alias(&data_dir, target).map_err(|_| {
             OpError::Invalid(format!(
@@ -89,11 +93,15 @@ pub(crate) fn app_config(
             .host_id
             .parse::<HostId>()
             .map_err(|error| OpError::Invalid(format!("invalid host id: {error}")))?;
-        (record.endpoint, host_id)
+        (record.endpoint, host_id, target.to_owned())
     };
     let host_key = VerifyingPubkey::from_bytes(*host_id.as_pubkey_bytes());
     let device = crate::socket::identity::DeviceIdentity::load_or_create(&data_dir)
         .map_err(|error| OpError::Failed(format!("cannot load device identity: {error}")))?;
     let keypair = SigningKeypair::from_seed(*device.keypair().seed());
-    Ok((NoiseConfig::new(endpoint, keypair, host_key), data_dir))
+    Ok(AppConnection {
+        config: NoiseConfig::new(endpoint, keypair, host_key),
+        data_dir,
+        alias: label,
+    })
 }

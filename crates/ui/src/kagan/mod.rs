@@ -55,6 +55,7 @@ pub(super) mod preview;
 mod project_picker;
 mod question;
 pub(crate) mod quit;
+mod remote;
 mod review;
 mod right;
 mod rules;

@@ -1,6 +1,6 @@
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
-    sync::{Arc, atomic::Ordering},
+    sync::Arc,
 };
 
 use kg_domain::{HostProjection, OpResult, ThreadId};
@@ -19,6 +19,7 @@ use crate::{
         backoff_delay, base_topics, has_stale_receipt, recv_optional, replayable_frame,
         sleep_optional,
     },
+    state::ConnectionState,
 };
 
 pub(crate) const MAX_OUTBOX: usize = 64;
@@ -204,7 +205,7 @@ impl Supervisor {
             host_id,
             handshake_hash,
         });
-        self.inner.connected.store(true, Ordering::Release);
+        self.inner.set_connection(ConnectionState::Connected);
         self.reconnect_at = None;
         self.reconnect_attempt = 0;
         self.pending_ping = None;
@@ -395,6 +396,7 @@ impl Supervisor {
                 if self.connection.is_some() {
                     self.drop_connection("suspended".into(), false);
                 } else {
+                    self.inner.set_connection(ConnectionState::Disconnected);
                     self.reconnect_at = None;
                     self.outbox.clear();
                     for (_, pending) in std::mem::take(&mut self.pending) {
@@ -405,6 +407,7 @@ impl Supervisor {
             Command::Resume => {
                 self.suspended = false;
                 if self.connection.is_none() {
+                    self.inner.set_connection(ConnectionState::Reconnecting);
                     self.reconnect_attempt = 0;
                     self.reconnect_at = Some(Instant::now());
                 }
@@ -417,7 +420,11 @@ impl Supervisor {
             connection.reader.abort();
             connection.writer_task.abort();
         }
-        self.inner.connected.store(false, Ordering::Release);
+        self.inner.set_connection(if reconnect {
+            ConnectionState::Reconnecting
+        } else {
+            ConnectionState::Disconnected
+        });
         *self.inner.lock_session() = None;
         self.next_ping = None;
         self.pending_ping = None;
@@ -456,7 +463,7 @@ impl Supervisor {
             connection.reader.abort();
             connection.writer_task.abort();
         }
-        self.inner.connected.store(false, Ordering::Release);
+        self.inner.set_connection(ConnectionState::Disconnected);
         *self.inner.lock_session() = None;
         self.next_ping = None;
         self.pending_ping = None;

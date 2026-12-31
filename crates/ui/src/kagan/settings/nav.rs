@@ -23,6 +23,7 @@ impl Category {
     pub(super) fn key(&self) -> String {
         match self {
             Self::General => "general".into(),
+            Self::Remote => "remote".into(),
             Self::Appearance => "appearance".into(),
             Self::Keyboard => "keyboard".into(),
             Self::Installed => "installed".into(),
@@ -52,12 +53,13 @@ pub(super) enum Entry {
     },
 }
 
-const FIXED: [(Category, &str, IconName); 5] = [
+const FIXED: [(Category, &str, IconName); 6] = [
     (Category::General, "General", IconName::Settings),
     (Category::Appearance, "Appearance", IconName::Palette),
     (Category::Keyboard, "Keyboard", IconName::Keyboard),
     (Category::Installed, "Plugins", IconName::ListTree),
     (Category::Updates, "Updates", IconName::RotateCw),
+    (Category::Remote, "Remote", IconName::Globe),
 ];
 
 fn listed(cx: &App) -> Vec<Listed> {

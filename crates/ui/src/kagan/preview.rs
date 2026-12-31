@@ -36,6 +36,12 @@ impl Kagan {
             cx.notify();
             return;
         }
+        if crate::HostClient::global(cx).is_remote() {
+            self.note =
+                Some("Open a changed file from the thread to preview it on a remote host.".into());
+            cx.notify();
+            return;
+        }
         Self::pick_preview(window, cx);
     }
 

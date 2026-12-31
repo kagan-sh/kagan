@@ -129,7 +129,7 @@ struct HostSetup {
     location: OsString,
     cli: PathBuf,
     incoming: Receiver<Request>,
-    phone_host: Arc<crate::phone_host::LivePhoneHost>,
+    remote_host: Arc<crate::remote_host::LiveRemoteHost>,
 }
 
 struct SocketCleanup {
@@ -244,7 +244,7 @@ fn prepare(
     } else {
         None
     };
-    let phone_host = Arc::new(crate::phone_host::LivePhoneHost::new(
+    let remote_host = Arc::new(crate::remote_host::LiveRemoteHost::new(
         Arc::clone(&host),
         Arc::clone(&auth),
         initial_listener,
@@ -258,7 +258,7 @@ fn prepare(
             location,
             cli,
             incoming,
-            phone_host,
+            remote_host,
         },
         cleanup,
         data_folder,
@@ -323,6 +323,7 @@ pub(crate) fn run_remote(
     presentation: kg_ui::Presentation,
     config: kg_client::NoiseConfig,
     data_dir: PathBuf,
+    alias: String,
 ) {
     run_app(presentation, move |cx| {
         cx.spawn(async move |cx| {
@@ -340,7 +341,7 @@ pub(crate) fn run_remote(
                         })
                         .detach();
                         kg_kit::init(cx);
-                        kg_ui::HostClient::install_remote(cx, client, data_dir);
+                        kg_ui::HostClient::install_remote(cx, client, data_dir, alias.clone());
                         kg_ui::init(cx);
                         let subscription = subscribe_open(cx);
                         cx.set_global(Opened {
@@ -370,7 +371,7 @@ pub(crate) fn run_headless(
         location,
         cli,
         incoming,
-        phone_host: _,
+        remote_host: _,
     } = setup;
     let runtime = kg_core::tokio_runtime();
     let workspace = futures::executor::block_on(kg_core::open_workspace(
@@ -422,7 +423,7 @@ async fn run_session(
         location,
         cli,
         incoming,
-        phone_host,
+        remote_host,
     } = setup;
     let runtime = kg_core::tokio_runtime();
     let open_runtime = runtime.clone();
@@ -458,7 +459,7 @@ async fn run_session(
         kg_ui::HostClient::install_in_process(cx, workspace.clone());
         kg_ui::init(cx);
         kg_ui::install_updates(cx, std::sync::Arc::new(ui_updater));
-        kg_ui::install_phone_host(cx, phone_host);
+        kg_ui::install_remote_control(cx, remote_host);
         let subscription = subscribe_open(cx);
         cx.set_global(Opened {
             _subscription: subscription,

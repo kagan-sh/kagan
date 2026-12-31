@@ -7,6 +7,7 @@ mod layout;
 mod mode;
 mod plugins;
 mod presets;
+mod remote;
 mod rules;
 mod saves;
 mod sections;

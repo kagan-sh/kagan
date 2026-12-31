@@ -731,6 +731,13 @@ impl Kagan {
     }
 
     pub(super) fn pick_project(window: &mut Window, cx: &mut Context<Self>) {
+        if HostClient::global(cx).is_remote() {
+            let alias = HostClient::global(cx)
+                .remote_alias()
+                .unwrap_or_else(|| "this host".to_owned());
+            super::remote::open_project_dialog(cx.weak_entity(), &alias, window, cx);
+            return;
+        }
         let picked = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,

@@ -66,22 +66,39 @@ fn context_picker(
 }
 
 pub(super) fn group(window: &mut Window, cx: &mut Context<Kagan>) -> Group {
-    let export = button(
-        "keymap-export",
-        "export",
-        "Export…",
-        window,
-        cx,
-        move |_, _, cx| Kagan::export_keymap(cx),
-    );
-    let import = button(
-        "keymap-import",
-        "import",
-        "Import…",
-        window,
-        cx,
-        move |_, _, cx| Kagan::import_keymap(cx),
-    );
+    let remote = crate::HostClient::global(cx).is_remote();
+    let export = if remote {
+        let focus = crate::design::tab_stop(window, cx, "shortcut-keymap-export-export-focus");
+        crate::design::Button::quiet("shortcut-keymap-export-export", "Export…")
+            .focus(&focus)
+            .disabled("Keymap files live on your computer; this window controls a remote host.")
+            .into_any_element()
+    } else {
+        button(
+            "keymap-export",
+            "export",
+            "Export…",
+            window,
+            cx,
+            move |_, _, cx| Kagan::export_keymap(cx),
+        )
+    };
+    let import = if remote {
+        let focus = crate::design::tab_stop(window, cx, "shortcut-keymap-import-import-focus");
+        crate::design::Button::quiet("shortcut-keymap-import-import", "Import…")
+            .focus(&focus)
+            .disabled("Keymap files live on your computer; this window controls a remote host.")
+            .into_any_element()
+    } else {
+        button(
+            "keymap-import",
+            "import",
+            "Import…",
+            window,
+            cx,
+            move |_, _, cx| Kagan::import_keymap(cx),
+        )
+    };
     let reset = button(
         "keymap-reset",
         "reset",

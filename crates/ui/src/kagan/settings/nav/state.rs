@@ -4,6 +4,7 @@ use kg_domain::PluginId;
 pub(in crate::kagan::settings) enum Category {
     #[default]
     General,
+    Remote,
     Appearance,
     Keyboard,
     Installed,

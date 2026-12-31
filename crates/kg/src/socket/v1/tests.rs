@@ -470,10 +470,10 @@ fn auth_dir() -> (tempfile::TempDir, Arc<HostAuth>) {
     (dir, auth)
 }
 
-fn live_phone_host(
+fn live_remote_host(
     host: &Arc<AuthHost>,
     auth: &Arc<HostAuth>,
-) -> (crate::phone_host::LivePhoneHost, SocketAddr) {
+) -> (crate::remote_host::LiveRemoteHost, SocketAddr) {
     let handle = crate::socket::host_listener::start_stoppable(
         Listen::Port(0),
         Arc::clone(host) as Arc<dyn Host>,
@@ -482,7 +482,7 @@ fn live_phone_host(
     )
     .unwrap();
     let addr = handle.addr();
-    let control = crate::phone_host::LivePhoneHost::new(
+    let control = crate::remote_host::LiveRemoteHost::new(
         Arc::clone(host) as Arc<dyn Host>,
         Arc::clone(auth),
         Some(handle),
@@ -2432,13 +2432,13 @@ fn confirming_a_viewer_disconnects_it_and_reconnects_as_operator() {
 
 #[test]
 fn stopping_the_listener_during_subscribe_disconnects_after_registration() {
-    use kg_ui::PhoneHostControl as _;
+    use kg_ui::RemoteControl as _;
 
     let (dir, auth) = auth_dir();
     let (parked, parked_rx) = std::sync::mpsc::channel();
     let (resume, resume_rx) = std::sync::mpsc::channel();
     let host = AuthHost::with_subscribe_gate(parked, resume_rx);
-    let (control, addr) = live_phone_host(&host, &auth);
+    let (control, addr) = live_remote_host(&host, &auth);
     let (client_key, _) = pair_for_test(&auth, "listener-stop");
     let client_auth = Arc::clone(&auth);
     let dialer = thread::spawn(move || {
@@ -2636,12 +2636,12 @@ fn idle_preauth_connections_time_out_and_leave_paired_sessions_reachable() {
 }
 
 #[test]
-fn phone_host_status_surfaces_pending_device_and_confirm_requires_redemption() {
-    use kg_ui::PhoneHostControl as _;
+fn remote_host_status_surfaces_pending_device_and_confirm_requires_redemption() {
+    use kg_ui::RemoteControl as _;
 
     let (dir, auth) = auth_dir();
     let host = AuthHost::new();
-    let (control, addr) = live_phone_host(&host, &auth);
+    let (control, addr) = live_remote_host(&host, &auth);
     let status = control.refresh_pairing();
     let uri = kg_protocol::PairingUri::parse(status.pairing_uri.as_deref().unwrap()).unwrap();
     assert!(status.pending_device_id.is_none());
@@ -2673,6 +2673,47 @@ fn phone_host_status_surfaces_pending_device_and_confirm_requires_redemption() {
     assert!(confirmed.pending_device_id.is_none());
     let id: kg_protocol::DeviceId = device_id.parse().unwrap();
     assert!(auth.is_device_active(&id));
+    assert_eq!(confirmed.devices.len(), 1);
+    assert_eq!(confirmed.devices[0].id, device_id);
+    assert_eq!(confirmed.devices[0].label, "Remote device");
+    assert_eq!(confirmed.devices[0].scope, "operator");
+    assert_eq!(confirmed.devices[0].fingerprint.len(), 16);
+    let revoked = control.revoke_device(&device_id);
+    assert!(revoked.error.is_none());
+    assert!(revoked.devices.is_empty());
+    assert!(!auth.is_device_active(&id));
+    drop(dir);
+}
+
+#[test]
+fn remote_host_pairs_with_a_link_saves_an_alias_and_removes_it() {
+    use kg_ui::RemoteControl as _;
+
+    let (dir, auth) = auth_dir();
+    let host = AuthHost::new();
+    let (control, addr) = live_remote_host(&host, &auth);
+    let status = control.refresh_pairing();
+    let uri = status.pairing_uri.expect("pairing uri");
+    let pairing = control.pair_remote(&uri, "build-server");
+    assert_eq!(pairing.remote_pairing.as_deref(), Some("build-server"));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let status = loop {
+        let status = control.status();
+        if !status.remote_hosts.is_empty() || status.remote_error.is_some() {
+            break status;
+        }
+        assert!(Instant::now() < deadline, "pairing timed out");
+        thread::sleep(Duration::from_millis(10));
+    };
+    assert_eq!(status.remote_error, None);
+    assert_eq!(status.remote_hosts.len(), 1);
+    assert_eq!(status.remote_hosts[0].alias, "build-server");
+    assert_eq!(status.remote_hosts[0].host_id, auth.host_id().to_string());
+    assert_eq!(status.remote_hosts[0].endpoint, addr.to_string());
+    let removed = control.remove_remote("build-server");
+    assert_eq!(removed.remote_error, None);
+    assert!(removed.remote_hosts.is_empty());
+    assert!(crate::socket::hosts::load_alias(dir.path(), "build-server").is_err());
     drop(dir);
 }
 
@@ -2690,11 +2731,11 @@ fn host_alias_debug_redacts_its_token() {
 
 #[test]
 fn disabling_host_listener_disconnects_live_sessions() {
-    use kg_ui::PhoneHostControl as _;
+    use kg_ui::RemoteControl as _;
 
     let (dir, auth) = auth_dir();
     let host = AuthHost::new();
-    let (control, addr) = live_phone_host(&host, &auth);
+    let (control, addr) = live_remote_host(&host, &auth);
     let (key, _) = pair_for_test(&auth, "phone");
     let (mut stream, _, _) = paired_ui(addr, &auth, &key);
     let status = control.set_enabled(false);
