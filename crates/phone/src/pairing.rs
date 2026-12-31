@@ -51,12 +51,29 @@ impl DeviceCredentials {
     }
 
     #[must_use]
+    pub fn short_device_id(&self) -> String {
+        short_device_id(&self.device_id)
+    }
+
+    #[must_use]
     pub fn noise_config(&self, client_name: impl Into<String>) -> NoiseConfig {
         let device = SigningKeypair::from_seed(*self.device_seed);
         let host_key = VerifyingPubkey::from_bytes(self.host_pubkey);
         let mut config = NoiseConfig::new(self.endpoint.clone(), device, host_key);
         config.client_name = client_name.into();
         config
+    }
+}
+
+#[must_use]
+pub fn short_device_id(device_id: &str) -> String {
+    const PREFIX: &str = "kgd1_";
+    match device_id.strip_prefix(PREFIX) {
+        Some(rest) if rest.chars().count() > 8 => {
+            let head: String = rest.chars().take(8).collect();
+            format!("{PREFIX}{head}…")
+        }
+        _ => device_id.to_owned(),
     }
 }
 
@@ -98,5 +115,28 @@ pub enum PairingStatus {
     Idle,
     Redeeming,
     Paired(PairOutcome),
+    AwaitingApproval {
+        device_id: String,
+        host_id: String,
+    },
     Failed(String),
+}
+
+impl PairingStatus {
+    #[must_use]
+    pub fn awaiting_approval(credentials: &DeviceCredentials) -> Self {
+        Self::AwaitingApproval {
+            device_id: credentials.device_id.clone(),
+            host_id: credentials.host_id.clone(),
+        }
+    }
+
+    #[must_use]
+    pub fn is_awaiting_approval(&self) -> bool {
+        matches!(self, Self::AwaitingApproval { .. })
+    }
+
+    pub fn cancel(&mut self) {
+        *self = Self::Idle;
+    }
 }

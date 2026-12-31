@@ -370,3 +370,81 @@ fn phone_model_latches_ctrl_soft_key_for_one_press() {
         Some("\x1b")
     );
 }
+
+#[test]
+fn awaiting_approval_classification_separates_pending_devices_from_transport_errors() {
+    use crate::client::{PhoneError, is_awaiting_approval_error};
+    use kg_client::ClientError;
+    use kg_domain::OpError;
+
+    let pending = PhoneError::Client(ClientError::Host(OpError::Invalid(
+        "non-loopback sessions require noise ik with a paired device".into(),
+    )));
+    assert!(is_awaiting_approval_error(&pending));
+
+    let loopback_pending = PhoneError::Client(ClientError::Host(OpError::Invalid(
+        "the ui role requires a local ui nonce or a paired device key; window only".into(),
+    )));
+    assert!(is_awaiting_approval_error(&loopback_pending));
+
+    let other_refusal = PhoneError::Client(ClientError::Host(OpError::Invalid(
+        "invalid host token".into(),
+    )));
+    assert!(!is_awaiting_approval_error(&other_refusal));
+
+    let failed = PhoneError::Client(ClientError::Host(OpError::Failed(
+        "non-loopback sessions require noise ik with a paired device".into(),
+    )));
+    assert!(!is_awaiting_approval_error(&failed));
+
+    let timeout = PhoneError::Client(ClientError::Timeout);
+    assert!(!is_awaiting_approval_error(&timeout));
+
+    let io = PhoneError::Client(ClientError::Io(std::io::Error::new(
+        std::io::ErrorKind::ConnectionRefused,
+        "refused",
+    )));
+    assert!(!is_awaiting_approval_error(&io));
+}
+
+#[test]
+fn pairing_status_awaits_approval_and_cancels_cleanly() {
+    use crate::pairing::{PairingStatus, short_device_id};
+
+    let host = SigningKeypair::generate();
+    let device = SigningKeypair::generate();
+    let uri = PairingUri {
+        host_id: host.verifying_key().host_id(),
+        endpoints: vec!["127.0.0.1:4242".into()],
+        ticket: "0123456789abcdef0123456789abcdef".into(),
+    };
+    let outcome = kg_client::PairOutcome {
+        host_id: uri.host_id.to_string(),
+        device_id: device.verifying_key().device_id().to_string(),
+        scope: DeviceScope::Viewer,
+        endpoint: "127.0.0.1:4242".into(),
+    };
+    let credentials = DeviceCredentials::from_pairing(&uri, &outcome, &device);
+
+    let mut status = PairingStatus::awaiting_approval(&credentials);
+    assert!(status.is_awaiting_approval());
+    assert_eq!(
+        status,
+        PairingStatus::AwaitingApproval {
+            device_id: credentials.device_id.clone(),
+            host_id: credentials.host_id.clone(),
+        }
+    );
+    assert_eq!(
+        short_device_id(&credentials.device_id),
+        credentials.short_device_id()
+    );
+    assert!(credentials.short_device_id().ends_with('…'));
+
+    status.cancel();
+    assert_eq!(status, PairingStatus::Idle);
+    assert!(!status.is_awaiting_approval());
+
+    assert_eq!(short_device_id("kgd1_abcdefghijkl"), "kgd1_abcdefgh…");
+    assert_eq!(short_device_id("short"), "short");
+}
