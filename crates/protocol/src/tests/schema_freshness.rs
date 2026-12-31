@@ -629,6 +629,27 @@ fn entries() -> BTreeMap<String, Value> {
     entries
 }
 
+fn canonical(value: Value) -> Value {
+    match value {
+        Value::Object(map) => {
+            let sorted: BTreeMap<String, Value> = map
+                .into_iter()
+                .map(|(key, item)| (key, canonical(item)))
+                .collect();
+            Value::Object(sorted.into_iter().collect())
+        }
+        Value::Array(items) => Value::Array(items.into_iter().map(canonical).collect()),
+        other => other,
+    }
+}
+
+fn canonical_entries(entries: BTreeMap<String, Value>) -> BTreeMap<String, Value> {
+    entries
+        .into_iter()
+        .map(|(key, value)| (key, canonical(value)))
+        .collect()
+}
+
 fn preview(line: &str) -> String {
     if line.chars().count() <= 160 {
         return line.to_owned();
@@ -667,7 +688,8 @@ fn line_diff(expected: &str, actual: &str) -> String {
 
 #[test]
 fn v1_wire_frames_match_fixture() {
-    let expected = serde_json::to_string_pretty(&entries()).expect("render fixture") + "\n";
+    let expected =
+        serde_json::to_string_pretty(&canonical_entries(entries())).expect("render fixture") + "\n";
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/v1-wire-frames.json");
     if std::env::var_os("KG_UPDATE_SCHEMAS").is_some() {
         if let Some(parent) = path.parent() {
