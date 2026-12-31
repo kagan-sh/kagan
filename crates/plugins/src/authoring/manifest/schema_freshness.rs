@@ -555,38 +555,42 @@ fn sample_manifest() -> Value {
     })
 }
 
-fn preview(line: &str) -> String {
-    if line.chars().count() <= 160 {
-        return line.to_owned();
+fn clip(line: &str) -> String {
+    let chars: Vec<char> = line.chars().collect();
+    if chars.len() <= 160 {
+        chars.into_iter().collect()
+    } else {
+        let mut text: String = chars[..157].iter().collect();
+        text.push_str("...");
+        text
     }
-    line.chars().take(157).chain("...".chars()).collect()
 }
 
-fn line_diff(expected: &str, actual: &str) -> String {
-    let expected_lines: Vec<&str> = expected.lines().collect();
-    let actual_lines: Vec<&str> = actual.lines().collect();
-    let total = expected_lines.len().max(actual_lines.len());
-    let mut out = String::new();
-    let mut shown = 0;
-    for index in 0..total {
-        let left = expected_lines.get(index).copied().unwrap_or("<missing>");
-        let right = actual_lines.get(index).copied().unwrap_or("<missing>");
-        if left == right {
+fn stale_diff(old: &str, fresh: &str) -> String {
+    use std::fmt::Write as _;
+    let old_lines: Vec<_> = old.lines().collect();
+    let new_lines: Vec<_> = fresh.lines().collect();
+    let mut report = String::new();
+    let mut changes = 0;
+    for number in 1..=old_lines.len().max(new_lines.len()) {
+        let before = old_lines.get(number - 1).copied().unwrap_or("<missing>");
+        let after = new_lines.get(number - 1).copied().unwrap_or("<missing>");
+        if before == after {
             continue;
         }
-        if shown == 20 {
-            out.push_str(&format!("... {} more differences\n", total - index));
+        changes += 1;
+        if changes > 20 {
+            let _ = writeln!(report, "... more differing lines omitted");
             break;
         }
-        shown += 1;
-        out.push_str(&format!(
-            "line {}:\n- expected: {}\n+ actual:   {}\n",
-            index + 1,
-            preview(left),
-            preview(right)
-        ));
+        let _ = writeln!(
+            report,
+            "line {number}\n- expected: {}\n+ actual:   {}",
+            clip(before),
+            clip(after)
+        );
     }
-    out
+    report
 }
 
 #[test]
@@ -603,21 +607,21 @@ fn unknown_top_level_field_is_rejected() {
 
 #[test]
 fn manifest_schema_matches_fixture() {
-    let expected =
-        serde_json::to_string_pretty(&sorted(full_schema())).expect("render schema") + "\n";
+    let rendered = serde_json::to_string_pretty(&sorted(full_schema())).expect("render schema");
+    let expected = format!("{rendered}\n");
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/kagan-manifest.schema.json");
     if std::env::var_os("KG_UPDATE_SCHEMAS").is_some() {
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).expect("create fixture dir");
-        }
+        std::fs::create_dir_all(path.parent().expect("fixture folder"))
+            .expect("create fixture dir");
         std::fs::write(&path, &expected).expect("write fixture");
     }
-    let actual = std::fs::read_to_string(&path)
+    let on_disk = std::fs::read_to_string(&path)
         .unwrap_or_default()
         .replace("\r\n", "\n");
-    assert!(
-        actual == expected,
-        "crates/plugins/fixtures/kagan-manifest.schema.json is stale; rerun with KG_UPDATE_SCHEMAS=1 cargo t -p kg-plugins\n{}",
-        line_diff(&actual, &expected)
-    );
+    if on_disk != expected {
+        panic!(
+            "crates/plugins/fixtures/kagan-manifest.schema.json is stale; rerun with KG_UPDATE_SCHEMAS=1 cargo t -p kg-plugins\n{}",
+            stale_diff(&on_disk, &expected)
+        );
+    }
 }

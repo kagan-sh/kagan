@@ -1184,11 +1184,11 @@
     "type": "lagged"
   },
   "HostEvent::Notification": {
-    "at": 5,
-    "body": "Finished",
-    "kind": "turn_ended",
-    "thread_id": "t1",
-    "title": "Done",
+    "at": 6,
+    "body": "Program exited",
+    "kind": "failed",
+    "thread_id": "t2",
+    "title": "Needs you",
     "type": "notification"
   },
   "HostEvent::PendingChanged": {
@@ -1210,9 +1210,9 @@
     "type": "pending_changed"
   },
   "HostEvent::PreferenceChanged": {
-    "key": "density",
+    "key": "theme",
     "type": "preference_changed",
-    "value": "compact"
+    "value": "light"
   },
   "HostEvent::Resync": {
     "generation": 9,
