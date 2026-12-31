@@ -25,6 +25,23 @@ fn threads_forward() -> String {
     forward_script("import * as threads from \"kagan/threads\";", "threads")
 }
 
+fn sent_message(cx: &mut TestAppContext, id: &str) -> Value {
+    let events = forward(
+        cx,
+        "threads",
+        "events",
+        &json!([id, {"order": "desc", "limit": 8}]),
+    )
+    .unwrap();
+    events
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|event| event["type"] == "message")
+        .expect("the sent message")
+        .clone()
+}
+
 fn watch_echo(cx: &mut TestAppContext) -> kg_core::RuntimeTask<Result<OpResult, OpError>> {
     cx.update(|cx| {
         Workspace::dispatch(
@@ -951,6 +968,101 @@ fn threads_output_reads_scrollback_plain_text() {
 }
 
 #[test]
+fn reparent_moves_and_detaches_a_plugin_thread() {
+    TestAppContext::run(|cx| {
+        let plugin = forward_plugin(&threads_forward(), json!({ "areas": ["threads"] }));
+        open(cx, &[installed(plugin.path())]);
+        let data = cx.read(|cx| Workspace::global(cx).read(cx).data_dir().to_owned());
+        kg_store::Store::open(data.join("kagan.sqlite3"))
+            .unwrap()
+            .put_thread(&super::stored_thread(
+                "thr_parent",
+                "Parent",
+                kg_domain::Link::Terminal,
+                "sh",
+                kg_domain::Visibility::Visible,
+            ))
+            .unwrap();
+        let attached = forward(cx, "threads", "reparent", &json!([THREAD, "thr_parent"])).unwrap();
+        assert_eq!(attached["parentThreadId"], "thr_parent", "{attached}");
+        let detached = forward(cx, "threads", "reparent", &json!([THREAD, null])).unwrap();
+        assert_eq!(detached["parentThreadId"], Value::Null, "{detached}");
+    });
+}
+
+#[test]
+fn pending_interactions_reads_only_id_title_and_options() {
+    TestAppContext::run(|cx| {
+        let plugin = forward_plugin(&threads_forward(), json!({ "areas": ["threads"] }));
+        open(cx, &[installed(plugin.path())]);
+        let data = cx.read(|cx| Workspace::global(cx).read(cx).data_dir().to_owned());
+        let interaction = kg_domain::PendingInteraction {
+            id: kg_domain::PendingInteractionId("int_1".into()),
+            thread_id: thread(),
+            title: "Ship it?".into(),
+            options: vec![kg_domain::InteractionOption {
+                id: "yes".into(),
+                label: "Yes".into(),
+                description: Some("Take it".into()),
+                role: None,
+            }],
+            fields: None,
+            detail: Some(kg_domain::ApprovalDetail {
+                command: Some("rm -rf".into()),
+                ..kg_domain::ApprovalDetail::default()
+            }),
+            other: false,
+            created_at: kg_domain::Timestamp(1),
+        };
+        kg_store::Store::open(data.join("kagan.sqlite3"))
+            .unwrap()
+            .put_pending_interaction(&interaction)
+            .unwrap();
+        let listed = forward(cx, "threads", "pendingInteractions", &json!([THREAD])).unwrap();
+        assert_eq!(
+            listed,
+            json!([{
+                "id": "int_1",
+                "title": "Ship it?",
+                "options": [{
+                    "id": "yes",
+                    "label": "Yes",
+                    "description": "Take it",
+                }],
+            }])
+        );
+    });
+}
+
+#[test]
+fn threads_send_if_idle_sends_to_an_idle_terminal_and_refuses_elsewhere() {
+    TestAppContext::run(|cx| {
+        cx.executor().allow_parking();
+        let plugin = forward_plugin(&threads_forward(), json!({ "areas": ["threads"] }));
+        open(cx, &[installed(plugin.path())]);
+        let started = running_shell(cx, "IfIdle");
+        let result = forward(
+            cx,
+            "threads",
+            "sendIfIdle",
+            &json!([started.0, "echo if-idle", {}]),
+        )
+        .unwrap();
+        assert_eq!(result, json!({ "sent": true, "queued": false }));
+        let message = sent_message(cx, &started.0);
+        assert_eq!(message["data"]["text"], "echo if-idle");
+        let missing = forward(
+            cx,
+            "threads",
+            "sendIfIdle",
+            &json!(["thr_missing", "hello"]),
+        )
+        .unwrap_err();
+        assert!(missing.contains("not found"), "{missing}");
+    });
+}
+
+#[test]
 fn threads_send_stamps_its_plugin_id_and_ignores_forged_arguments() {
     TestAppContext::run(|cx| {
         cx.executor().allow_parking();
@@ -968,19 +1080,7 @@ fn threads_send_stamps_its_plugin_id_and_ignores_forged_arguments() {
             ]),
         )
         .unwrap();
-        let events = forward(
-            cx,
-            "threads",
-            "events",
-            &json!([started.0, {"order": "desc", "limit": 8}]),
-        )
-        .unwrap();
-        let message = events
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|event| event["type"] == "message")
-            .expect("the sent message");
+        let message = sent_message(cx, &started.0);
         assert_eq!(
             message["data"]["origin"],
             json!({"kind": "plugin", "pluginId": ID, "userGesture": false})

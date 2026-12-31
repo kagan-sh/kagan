@@ -238,6 +238,11 @@ pub(crate) async fn dispatch_thread(
             };
             type_text(handle, &id, &text, origin).await
         }
+        ThreadOp::SendIfIdle {
+            id,
+            text,
+            queue_if_busy,
+        } => send::send_if_idle(handle, &id, &text, queue_if_busy, origin).await,
         ThreadOp::Steer {
             id,
             text,

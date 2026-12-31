@@ -28,6 +28,8 @@ export interface Changes { files: DiffFile[]; added: number; removed: number; ba
 export interface DiffLine { kind: "context" | "add" | "remove"; old: number | null; new: number | null; text: string }
 export interface Diff { path: string; revision: string; binary: boolean; truncated: boolean; tooLarge: boolean; hunks: { oldStart: number; newStart: number; lines: DiffLine[] }[]; file: string | null; added: number; removed: number }
 export interface Event { threadId: string; seq: number; type: string; at: number; data?: unknown }
+export interface PendingInteractionOption { id: string; label: string; description?: string; role?: "primary" | "safe" | "destructive" }
+export interface PendingInteraction { id: string; title: string; options: PendingInteractionOption[] }
 export function get(id: string): Promise<Thread>;
 export function list(options?: { projectId?: string; archived?: boolean; limit?: number; before?: number }): Promise<Thread[]>;
 export function spawn(options: Spawn): Promise<Thread>;
@@ -36,6 +38,8 @@ export function stop(id: string): Promise<void>;
 export function startAgain(id: string): Promise<Thread>;
 /** Types `text` into the running program and presses Enter. At most 1 MiB. */
 export function send(id: string, text: string): Promise<void>;
+/** Sends only while idle; a busy ACP thread may queue when `queueIfBusy` is true. */
+export function sendIfIdle(id: string, text: string, options?: { queueIfBusy?: boolean }): Promise<{ sent: boolean; queued: boolean; reason?: string }>;
 /** The program's kept scrollback as plain text, at most 256 KiB. */
 export function output(id: string): Promise<{ output: string }>;
 export function archive(id: string): Promise<void>;
@@ -44,7 +48,11 @@ export function remove(id: string): Promise<void>;
 export function setPinned(id: string, pinned: boolean): Promise<void>;
 /** Stores the trimmed title once and returns the thread. A thread spawned with a title, or renamed already, keeps it and the call fails. */
 export function rename(id: string, title: string): Promise<Thread>;
+/** Moves the thread under `parentId`, or detaches it when null. */
+export function reparent(childId: string, parentId: string | null): Promise<Thread>;
 export function markRead(id: string): Promise<void>;
+/** Pending questions and approvals on this thread, read-only. */
+export function pendingInteractions(id: string): Promise<PendingInteraction[]>;
 export function metadata(id: string): Promise<unknown>;
 export function setMetadata(id: string, value: unknown): Promise<void>;
 export function events(id: string, options: { afterSeq?: number; limit?: number; order?: "asc" | "desc" }): Promise<Event[]>;

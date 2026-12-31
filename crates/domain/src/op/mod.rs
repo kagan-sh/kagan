@@ -160,6 +160,12 @@ pub enum OpResult {
         text: String,
     },
     Wait(WaitOutcome),
+    SendIfIdle {
+        sent: bool,
+        queued: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
+    },
     Diagnostics {
         path: PathBuf,
     },

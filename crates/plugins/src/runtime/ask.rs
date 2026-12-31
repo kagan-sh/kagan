@@ -105,8 +105,8 @@ enum OwnedJob {
     },
     Event {
         type_name: String,
-        thread_id: ThreadId,
-        project_id: ProjectId,
+        thread_id: Option<ThreadId>,
+        project_id: Option<ProjectId>,
         data: Value,
     },
     Command {
@@ -156,8 +156,8 @@ impl OwnedJob {
                 data,
             } => Self::Event {
                 type_name: (*type_name).to_owned(),
-                thread_id: (*thread_id).clone(),
-                project_id: (*project_id).clone(),
+                thread_id: thread_id.cloned(),
+                project_id: project_id.cloned(),
                 data: (*data).clone(),
             },
             Job::Command {
@@ -215,8 +215,8 @@ impl OwnedJob {
                 data,
             } => Job::Event {
                 type_name,
-                thread_id,
-                project_id,
+                thread_id: thread_id.as_ref(),
+                project_id: project_id.as_ref(),
                 data,
             },
             Self::Command {

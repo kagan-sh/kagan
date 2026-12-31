@@ -195,6 +195,14 @@ impl Workspace {
         self.thread_indicator_with(thread, asked)
     }
     #[must_use]
+    pub fn thread_busy(&self, id: &ThreadId) -> bool {
+        self.threads
+            .get(id)
+            .is_some_and(|thread| thread.busy() || thread.turn.open())
+            || self.runs.get(id).is_some_and(|run| run.queue.draining())
+    }
+
+    #[must_use]
     pub fn thread_runtime(&self, id: &ThreadId) -> Option<kg_domain::ThreadRuntime> {
         let thread = self.threads.get(id)?;
         let forks = match thread.forks() {

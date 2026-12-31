@@ -178,6 +178,21 @@ async fn send(
         .await
 }
 
+async fn send_if_idle(
+    handle: &WorkspaceHandle,
+    id: &ThreadId,
+    text: &str,
+    queue_if_busy: bool,
+) -> crate::host::database::Result<OpResult> {
+    handle
+        .dispatch(Op::Thread(ThreadOp::SendIfIdle {
+            id: id.clone(),
+            text: text.into(),
+            queue_if_busy,
+        }))
+        .await
+}
+
 fn events(store: &kg_store::Store, id: &ThreadId) -> Vec<kg_domain::Event> {
     store
         .events(
@@ -323,6 +338,115 @@ async fn concurrent_sends_serialize_so_only_one_turn_opens(cx: &mut TestAppConte
             .unwrap(),
         1,
         "the second message did not queue"
+    );
+    let _ = dispatch(Op::Thread(ThreadOp::Stop { id }), cx).await;
+}
+
+#[kg_test]
+async fn send_if_idle_sends_when_idle_and_queues_or_refuses_when_busy(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_if_idle"], &[json!({"chunks": [], "hold": true})]);
+    let id = start_acp(&fixture, &agent, cx).await;
+    let handle = fixture.handle();
+    assert_eq!(
+        send_if_idle(&handle, &id, "one", false).await.unwrap(),
+        OpResult::SendIfIdle {
+            sent: true,
+            queued: false,
+            reason: None,
+        }
+    );
+    assert_eq!(
+        send_if_idle(&handle, &id, "two", false).await.unwrap(),
+        OpResult::SendIfIdle {
+            sent: false,
+            queued: false,
+            reason: Some("busy".into()),
+        }
+    );
+    assert_eq!(
+        send_if_idle(&handle, &id, "three", true).await.unwrap(),
+        OpResult::SendIfIdle {
+            sent: false,
+            queued: true,
+            reason: None,
+        }
+    );
+    let store = kg_store::Store::open(fixture.sqlite()).unwrap();
+    assert_eq!(user_messages(&store, &id), ["one"]);
+    assert_eq!(
+        handle
+            .read(|workspace, _| workspace.queued(&id).to_vec())
+            .unwrap()
+            .iter()
+            .map(|row| row.text.as_str())
+            .collect::<Vec<_>>(),
+        ["three"]
+    );
+    let persisted = store.queued_messages().unwrap();
+    let saved = persisted
+        .iter()
+        .filter(|(thread, _)| thread == &id)
+        .map(|(_, row)| row.text.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(saved, ["three"]);
+    let _ = dispatch(Op::Thread(ThreadOp::Stop { id }), cx).await;
+}
+
+#[kg_test]
+async fn concurrent_send_if_idle_calls_leave_one_sent_and_one_queued(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(
+        &["ses_if_idle_race"],
+        &[json!({"chunks": [], "hold": true})],
+    );
+    let id = start_acp(&fixture, &agent, cx).await;
+    let (release, entered) = set_hold(&fixture.handle(), crate::workspace::Hold::Prompt);
+    let first = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::SendIfIdle {
+                id: id.clone(),
+                text: "one".into(),
+                queue_if_busy: true,
+            }),
+            cx,
+        )
+    });
+    let second = cx.update(|cx| {
+        Workspace::dispatch(
+            Op::Thread(ThreadOp::SendIfIdle {
+                id: id.clone(),
+                text: "two".into(),
+                queue_if_busy: true,
+            }),
+            cx,
+        )
+    });
+    let (one, two) = cx.foreground_executor().block_test(async {
+        entered.recv().await.unwrap();
+        release.try_send(()).ok();
+        release.try_send(()).ok();
+        futures::join!(first, second)
+    });
+    drop_hold(&fixture.handle(), crate::workspace::Hold::Prompt);
+    let results = vec![one.unwrap(), two.unwrap()];
+    let sent = results
+        .iter()
+        .filter(|result| matches!(result, OpResult::SendIfIdle { sent: true, .. }))
+        .count();
+    let queued = results
+        .iter()
+        .filter(|result| matches!(result, OpResult::SendIfIdle { queued: true, .. }))
+        .count();
+    assert_eq!((sent, queued), (1, 1), "{results:?}");
+    let handle = fixture.handle();
+    let store = kg_store::Store::open(fixture.sqlite()).unwrap();
+    assert_eq!(user_messages(&store, &id).len(), 1);
+    assert_eq!(
+        handle
+            .read(|workspace, _| workspace.queued(&id).len())
+            .unwrap(),
+        1
     );
     let _ = dispatch(Op::Thread(ThreadOp::Stop { id }), cx).await;
 }

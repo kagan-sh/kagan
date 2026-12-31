@@ -332,4 +332,58 @@ mod tests {
             matches!(op, kg_domain::Op::Thread(kg_domain::ThreadOp::StartAgain { id }) if id.0 == "thr_1")
         );
     }
+
+    #[test]
+    fn send_if_idle_defaults_and_options() {
+        let bare = build("sendIfIdle", vec!["thr_1".into(), "hi".into()]);
+        assert!(
+            matches!(bare, kg_domain::Op::Thread(kg_domain::ThreadOp::SendIfIdle { id, text, queue_if_busy }) if id.0 == "thr_1" && text == "hi" && !queue_if_busy)
+        );
+        let queued = build(
+            "sendIfIdle",
+            vec!["thr_1".into(), "hi".into(), json!({ "queueIfBusy": true })],
+        );
+        assert!(
+            matches!(queued, kg_domain::Op::Thread(kg_domain::ThreadOp::SendIfIdle { id, queue_if_busy: true, .. }) if id.0 == "thr_1")
+        );
+        let null = build("sendIfIdle", vec!["thr_1".into(), "hi".into(), json!(null)]);
+        assert!(matches!(
+            null,
+            kg_domain::Op::Thread(kg_domain::ThreadOp::SendIfIdle {
+                queue_if_busy: false,
+                ..
+            })
+        ));
+        assert!(
+            try_build(
+                "sendIfIdle",
+                vec!["thr_1".into(), "hi".into(), json!({ "other": true })],
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn reparent_sets_and_clears_the_parent() {
+        let set = build("reparent", vec!["thr_1".into(), "thr_2".into()]);
+        assert!(
+            matches!(set, kg_domain::Op::Thread(kg_domain::ThreadOp::SetParent { id, parent_thread_id: Some(parent) }) if id.0 == "thr_1" && parent.0 == "thr_2")
+        );
+        let clear = build("reparent", vec!["thr_1".into(), json!(null)]);
+        assert!(
+            matches!(clear, kg_domain::Op::Thread(kg_domain::ThreadOp::SetParent { id, parent_thread_id: None }) if id.0 == "thr_1")
+        );
+        let missing = build("reparent", vec!["thr_1".into()]);
+        assert!(
+            matches!(missing, kg_domain::Op::Thread(kg_domain::ThreadOp::SetParent { id, parent_thread_id: None }) if id.0 == "thr_1")
+        );
+    }
+
+    #[test]
+    fn pending_interactions_reads_the_thread() {
+        let op = build("pendingInteractions", vec!["thr_1".into()]);
+        assert!(
+            matches!(op, kg_domain::Op::Thread(kg_domain::ThreadOp::Interactions { id }) if id.0 == "thr_1")
+        );
+    }
 }

@@ -1090,6 +1090,138 @@ fn a_page_job_queued_before_close_does_not_reach_the_reopened_panel(cx: &mut Tes
     assert!(text.contains("fresh"), "{text}");
 }
 
+#[cfg(target_os = "macos")]
+const CLOSED: &str = "dev.test.web-closed";
+
+#[cfg(target_os = "macos")]
+fn install_closed(data: &Path) {
+    let dir = kg_core::plugin_data_dir(data, &PluginId(CLOSED.into()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let root = data.join("web-closed");
+    let ui = root.join("ui");
+    std::fs::create_dir_all(&ui).unwrap();
+    std::fs::write(ui.join("index.html"), "<p>page</p>").unwrap();
+    let ready = serde_json::to_string(&dir.join("ready").display().to_string()).unwrap();
+    let seen = serde_json::to_string(&dir.join("seen.json").display().to_string()).unwrap();
+    let script = format!(
+        r#"import {{ next, reply }} from "kagan/jobs";
+import {{ writeFile }} from "fs/promises";
+import process from "process";
+    (async () => {{
+      await writeFile({ready}, "ready");
+      for (;;) {{
+        const job = await next();
+        if (job.kind === "event") {{
+          await writeFile({seen}, JSON.stringify({{
+            type: job.type, data: job.data,
+            threadId: job.threadId ?? null, projectId: job.projectId ?? null
+          }}));
+        }}
+        reply(job.id, null);
+      }}
+    }})();
+"#
+    );
+    let mut value = manifest(
+        CLOSED,
+        "Web closed",
+        json!([
+            {"id": "board", "title": "Board", "web": "ui/index.html", "placement": "right"},
+            {"id": "stage", "title": "Stage", "web": "ui/index.html", "placement": "center"},
+            {"id": "other", "title": "Other", "web": "ui/index.html", "placement": "center"},
+            {"id": "side-one", "title": "Side One", "web": "ui/index.html", "placement": "left"},
+            {"id": "side-two", "title": "Side Two", "web": "ui/index.html", "placement": "left"}
+        ]),
+        false,
+    );
+    value["events"] = json!(["panel.closed"]);
+    write_plugin(data, "web-closed", &value, &script);
+}
+
+#[cfg(target_os = "macos")]
+fn open_closed(
+    cx: &mut TestAppContext,
+) -> (
+    gpui::Entity<crate::kagan::Kagan>,
+    AnyWindowHandle,
+    tempfile::TempDir,
+    std::path::PathBuf,
+) {
+    let (kagan, window, data) = open_with_plugins_then(cx, install_closed);
+    wide(cx, window);
+    let plugin = PluginId(CLOSED.into());
+    let task = cx.update(|cx| {
+        kg_plugins::PluginHost::global(cx).update(cx, |host, cx| host.load_plugin(&plugin, cx))
+    });
+    cx.foreground_executor().block_test(task).unwrap();
+    let dir = kg_core::plugin_data_dir(data.path(), &plugin);
+    wait_until(cx, |_| dir.join("ready").is_file());
+    (kagan, window, data, dir.join("seen.json"))
+}
+
+#[cfg(target_os = "macos")]
+#[gpui::test]
+fn closing_a_web_panel_emits_panel_closed_to_its_plugin(cx: &mut TestAppContext) {
+    let (kagan, window, _data, seen) = open_closed(cx);
+    open_surface(cx, CLOSED, "board").unwrap();
+    wait_until(cx, |cx| shows(cx, window, &web_panel_id(CLOSED, "board")));
+    close_surface(cx, CLOSED, "board").unwrap();
+    wait_until(cx, |_| {
+        std::fs::read_to_string(&seen)
+            .unwrap_or_default()
+            .contains("panel.closed")
+    });
+    let event: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&seen).unwrap()).unwrap();
+    assert_eq!(event["type"], "panel.closed");
+    assert_eq!(event["data"]["panelId"], "board");
+    assert_eq!(event["threadId"], serde_json::Value::Null);
+    assert_eq!(event["projectId"], serde_json::Value::Null);
+    drop(kagan);
+}
+
+#[cfg(target_os = "macos")]
+#[gpui::test]
+fn replacing_a_center_web_panel_emits_panel_closed(cx: &mut TestAppContext) {
+    let (_kagan, window, _data, seen) = open_closed(cx);
+    open_surface(cx, CLOSED, "stage").unwrap();
+    wait_until(cx, |cx| shows(cx, window, &web_panel_id(CLOSED, "stage")));
+    open_surface(cx, CLOSED, "other").unwrap();
+    wait_until(cx, |cx| shows(cx, window, &web_panel_id(CLOSED, "other")));
+    wait_until(cx, |_| {
+        std::fs::read_to_string(&seen)
+            .unwrap_or_default()
+            .contains("\"stage\"")
+    });
+    let event: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&seen).unwrap()).unwrap();
+    assert_eq!(event["type"], "panel.closed");
+    assert_eq!(event["data"]["panelId"], "stage");
+}
+
+#[cfg(target_os = "macos")]
+#[gpui::test]
+fn replacing_a_left_web_panel_emits_panel_closed(cx: &mut TestAppContext) {
+    let (_kagan, window, _data, seen) = open_closed(cx);
+    open_surface(cx, CLOSED, "side-one").unwrap();
+    wait_until(cx, |cx| {
+        shows(cx, window, &web_panel_id(CLOSED, "side-one"))
+    });
+    open_surface(cx, CLOSED, "side-two").unwrap();
+    wait_until(cx, |cx| {
+        shows(cx, window, &web_panel_id(CLOSED, "side-two"))
+    });
+    wait_until(cx, |_| {
+        std::fs::read_to_string(&seen)
+            .unwrap_or_default()
+            .contains("\"side-one\"")
+    });
+    let event: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&seen).unwrap()).unwrap();
+    assert_eq!(event["type"], "panel.closed");
+    assert_eq!(event["data"]["panelId"], "side-one");
+}
+
 #[gpui::test]
 fn a_hidden_web_panel_takes_post_and_a_closed_one_refuses(cx: &mut TestAppContext) {
     let (_kagan, _window, _data) = open_with_plugins_then(cx, |_| {});

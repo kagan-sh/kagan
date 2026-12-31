@@ -28,7 +28,7 @@ use link::AcpCommand;
 pub(crate) use link::{Acp, Edit, EditOutcome};
 pub(crate) use option::last_options;
 pub(super) use prompt::prompt;
-pub(crate) use prompt::queued_prompt;
+pub(crate) use prompt::{check_prompt, prompt_idle_locked, queued_prompt};
 use start::Opening;
 
 const NOT_A_TERMINAL: &str =
