@@ -1,7 +1,7 @@
 use super::{CliGroup, Error};
 use crate::contributions::forbidden_status_char;
 
-const USAGE_CAP: usize = 200;
+pub(super) const USAGE_CAP: usize = 200;
 
 pub(super) fn check(groups: &[CliGroup]) -> Result<(), Error> {
     for (index, group) in groups.iter().enumerate() {

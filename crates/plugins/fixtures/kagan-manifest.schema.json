@@ -1,0 +1,703 @@
+{
+  "$defs": {
+    "Area": {
+      "enum": [
+        "threads",
+        "database",
+        "process",
+        "browser",
+        "chat",
+        "programs"
+      ],
+      "type": "string"
+    },
+    "CliCommand": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "usage": {
+          "maxLength": 200,
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "CliGroup": {
+      "additionalProperties": false,
+      "properties": {
+        "commands": {
+          "items": {
+            "$ref": "#/$defs/CliCommand"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "commands"
+      ],
+      "type": "object"
+    },
+    "Clipboard": {
+      "additionalProperties": false,
+      "properties": {
+        "read": {
+          "type": "boolean"
+        },
+        "write": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "Command": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "maxLength": 200,
+          "type": "string"
+        },
+        "header": {
+          "type": "boolean"
+        },
+        "icon": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "action",
+            "toggle"
+          ],
+          "type": "string"
+        },
+        "menu": {
+          "type": "boolean"
+        },
+        "prompt": {
+          "type": "boolean"
+        },
+        "settings": {
+          "type": "boolean"
+        },
+        "title": {
+          "type": "string"
+        },
+        "when": {
+          "enum": [
+            "always",
+            "thread",
+            "project"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title"
+      ],
+      "type": "object"
+    },
+    "Contributions": {
+      "additionalProperties": false,
+      "properties": {
+        "panels": {
+          "items": {
+            "$ref": "#/$defs/PanelContribution"
+          },
+          "type": "array"
+        },
+        "status": {
+          "$ref": "#/$defs/StatusContribution"
+        }
+      },
+      "type": "object"
+    },
+    "Download": {
+      "additionalProperties": false,
+      "properties": {
+        "host": {
+          "type": "string"
+        },
+        "maxBytes": {
+          "maximum": 536870912,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "host",
+        "maxBytes"
+      ],
+      "type": "object"
+    },
+    "Event": {
+      "enum": [
+        "panel.closed",
+        "thread.created",
+        "thread.started",
+        "thread.exited",
+        "thread.stopped",
+        "thread.idle",
+        "thread.waiting",
+        "thread.failed",
+        "thread.archived",
+        "thread.unarchived",
+        "thread.deleted",
+        "thread.turn.started",
+        "thread.turn.ended",
+        "thread.message",
+        "thread.thought",
+        "thread.plan",
+        "thread.usage",
+        "thread.options",
+        "thread.commands",
+        "thread.notice",
+        "thread.answered",
+        "thread.tool",
+        "thread.tool.started",
+        "thread.tool.ended",
+        "thread.rewound"
+      ],
+      "type": "string"
+    },
+    "Fetch": {
+      "additionalProperties": false,
+      "properties": {
+        "host": {
+          "type": "string"
+        },
+        "methods": {
+          "items": {
+            "enum": [
+              "GET",
+              "POST"
+            ],
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "host",
+        "methods"
+      ],
+      "type": "object"
+    },
+    "PanelContribution": {
+      "additionalProperties": false,
+      "properties": {
+        "follows": {
+          "enum": [
+            "thread"
+          ],
+          "type": "string"
+        },
+        "icon": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "placement": {
+          "enum": [
+            "left",
+            "right",
+            "center",
+            "footer"
+          ],
+          "type": "string"
+        },
+        "replaces": {
+          "type": "string"
+        },
+        "store": {
+          "type": "boolean"
+        },
+        "title": {
+          "type": "string"
+        },
+        "web": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "placement"
+      ],
+      "type": "object"
+    },
+    "Powers": {
+      "additionalProperties": false,
+      "properties": {
+        "areas": {
+          "items": {
+            "enum": [
+              "threads",
+              "database",
+              "process",
+              "browser",
+              "chat",
+              "programs"
+            ],
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "clipboard": {
+          "$ref": "#/$defs/Clipboard"
+        },
+        "downloads": {
+          "items": {
+            "$ref": "#/$defs/Download"
+          },
+          "type": "array"
+        },
+        "fetch": {
+          "items": {
+            "$ref": "#/$defs/Fetch"
+          },
+          "type": "array"
+        },
+        "openUrl": {
+          "type": "boolean"
+        },
+        "read": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "run": {
+          "items": {
+            "$ref": "#/$defs/Program"
+          },
+          "type": "array"
+        },
+        "sidecar": {
+          "items": {
+            "$ref": "#/$defs/Sidecar"
+          },
+          "maxItems": 4,
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "Program": {
+      "additionalProperties": false,
+      "properties": {
+        "allowEnv": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 16,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "env": {
+          "enum": [
+            "inherit"
+          ],
+          "type": "string"
+        },
+        "from": {
+          "enum": [
+            "path",
+            "data"
+          ],
+          "type": "string"
+        },
+        "program": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "program"
+      ],
+      "type": "object"
+    },
+    "Schedule": {
+      "additionalProperties": false,
+      "properties": {
+        "every": {
+          "maximum": 1440,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "every"
+      ],
+      "type": "object"
+    },
+    "Setting": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "default": {
+              "type": "string"
+            },
+            "multiline": {
+              "type": "boolean"
+            },
+            "title": {
+              "type": "string"
+            },
+            "type": {
+              "const": "string"
+            }
+          },
+          "required": [
+            "type",
+            "title"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "default": {
+              "type": "boolean"
+            },
+            "title": {
+              "type": "string"
+            },
+            "type": {
+              "const": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "title"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "default": {
+              "type": "number"
+            },
+            "title": {
+              "type": "string"
+            },
+            "type": {
+              "const": "number"
+            }
+          },
+          "required": [
+            "type",
+            "title"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "default": {
+              "type": "string"
+            },
+            "options": {
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            "title": {
+              "type": "string"
+            },
+            "type": {
+              "const": "select"
+            }
+          },
+          "required": [
+            "type",
+            "title",
+            "options"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "title": {
+              "type": "string"
+            },
+            "type": {
+              "const": "folder"
+            }
+          },
+          "required": [
+            "type",
+            "title"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "title": {
+              "type": "string"
+            },
+            "type": {
+              "const": "project"
+            }
+          },
+          "required": [
+            "type",
+            "title"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "title": {
+              "type": "string"
+            },
+            "type": {
+              "const": "provider"
+            }
+          },
+          "required": [
+            "type",
+            "title"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "title": {
+              "type": "string"
+            },
+            "type": {
+              "const": "secret"
+            }
+          },
+          "required": [
+            "type",
+            "title"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Settings": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Setting"
+      },
+      "propertyNames": {
+        "maxLength": 64
+      },
+      "type": "object"
+    },
+    "Sidecar": {
+      "additionalProperties": false,
+      "properties": {
+        "allowEnv": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 16,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "ports": {
+          "items": {
+            "maximum": 65535,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "program": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "program",
+        "ports"
+      ],
+      "type": "object"
+    },
+    "StatusContribution": {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "icon": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "type": "object"
+    },
+    "Theme": {
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "file"
+      ],
+      "type": "object"
+    },
+    "Tool": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "input": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "scope": {
+          "enum": [
+            "all",
+            "tagged"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "description",
+        "input",
+        "scope"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://kagan.sh/schemas/plugin-manifest.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "cli": {
+      "items": {
+        "$ref": "#/$defs/CliGroup"
+      },
+      "type": "array"
+    },
+    "commands": {
+      "items": {
+        "$ref": "#/$defs/Command"
+      },
+      "type": "array"
+    },
+    "entry": {
+      "type": "string"
+    },
+    "events": {
+      "items": {
+        "$ref": "#/$defs/Event"
+      },
+      "type": "array",
+      "uniqueItems": true
+    },
+    "icon": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    },
+    "instruct": {
+      "type": "boolean"
+    },
+    "instructions": {
+      "type": "string"
+    },
+    "kagan": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "powers": {
+      "$ref": "#/$defs/Powers"
+    },
+    "schedules": {
+      "items": {
+        "$ref": "#/$defs/Schedule"
+      },
+      "type": "array"
+    },
+    "settings": {
+      "$ref": "#/$defs/Settings"
+    },
+    "skills": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "themes": {
+      "items": {
+        "$ref": "#/$defs/Theme"
+      },
+      "type": "array"
+    },
+    "tools": {
+      "items": {
+        "$ref": "#/$defs/Tool"
+      },
+      "type": "array"
+    },
+    "ui": {
+      "$ref": "#/$defs/Contributions"
+    },
+    "version": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "version",
+    "kagan",
+    "entry"
+  ],
+  "title": "kagan plugin manifest",
+  "type": "object"
+}

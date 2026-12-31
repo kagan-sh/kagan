@@ -13,6 +13,8 @@ pub(crate) mod fetch;
 mod grant;
 mod programs;
 mod roots;
+#[cfg(test)]
+mod schema_freshness;
 mod settings;
 
 pub(crate) use check::read;
