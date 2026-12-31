@@ -604,6 +604,26 @@ mod tests {
         });
     }
 
+    fn mode_in_modes_and_config() -> Options {
+        let modes = SessionModeState::new(
+            "default",
+            vec![
+                SessionMode::new("default", "Default"),
+                SessionMode::new("plan", "Plan"),
+            ],
+        );
+        let select = SessionConfigOption::select(
+            "mode",
+            "Mode",
+            "default",
+            vec![
+                SessionConfigSelectOption::new("default", "Default"),
+                SessionConfigSelectOption::new("plan", "Plan"),
+            ],
+        );
+        Options::new(Some(modes), Some(vec![select]))
+    }
+
     #[test]
     fn a_refused_mode_call_falls_back_to_the_config_call_and_publishes() {
         futures::executor::block_on(async {
@@ -611,23 +631,7 @@ mod tests {
             let (outbound, mut outbound_rx) = mpsc::unbounded();
             let (connection, mut updates, driver) = proto::link(inbound_rx, outbound);
             let (events, received) = async_channel::unbounded();
-            let modes = SessionModeState::new(
-                "default",
-                vec![
-                    SessionMode::new("default", "Default"),
-                    SessionMode::new("plan", "Plan"),
-                ],
-            );
-            let select = SessionConfigOption::select(
-                "mode",
-                "Mode",
-                "default",
-                vec![
-                    SessionConfigSelectOption::new("default", "Default"),
-                    SessionConfigSelectOption::new("plan", "Plan"),
-                ],
-            );
-            let mut options = Options::new(Some(modes), Some(vec![select]));
+            let mut options = mode_in_modes_and_config();
             let mut asking = Asking::default();
             let mut session = Active::new("ses_1".into(), &connection, &mut updates);
             let server = async move {
@@ -677,23 +681,7 @@ mod tests {
             let (mut inbound, inbound_rx) = mpsc::channel(8);
             let (outbound, mut outbound_rx) = mpsc::unbounded();
             let (connection, mut updates, driver) = proto::link(inbound_rx, outbound);
-            let modes = SessionModeState::new(
-                "default",
-                vec![
-                    SessionMode::new("default", "Default"),
-                    SessionMode::new("plan", "Plan"),
-                ],
-            );
-            let select = SessionConfigOption::select(
-                "mode",
-                "Mode",
-                "default",
-                vec![
-                    SessionConfigSelectOption::new("default", "Default"),
-                    SessionConfigSelectOption::new("plan", "Plan"),
-                ],
-            );
-            let options = Options::new(Some(modes), Some(vec![select]));
+            let options = mode_in_modes_and_config();
             let known = options.list[0].clone();
             let session = Active::new("ses_1".into(), &connection, &mut updates);
             let server = async move {
