@@ -4,132 +4,380 @@ use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
 use async_channel::Receiver;
-use gpui::QuitMode;
 
 use crate::data_folder::{data_dir_from_env, lock_data_dir, non_empty};
 use crate::socket;
-use crate::socket::host_listener::{Advertise, Listen};
+use crate::socket::host_listener::{Advertise, Listen, ListenerHandle};
 
 mod requests;
 
-use requests::{AppHost, Request, refuse_requests, serve_requests};
+use requests::{AppHost, Request, serve_requests};
 
-struct Opened {
-    _subscription: gpui::Subscription,
-}
-impl gpui::Global for Opened {}
+#[cfg(feature = "desktop")]
+mod desktop {
+    use std::path::PathBuf;
+    use std::sync::Arc;
 
-// Offscreen windows need no display, so they run on the headless platform on every OS.
-fn desktop(presentation: kg_ui::Presentation) -> gpui::Application {
-    match presentation {
-        kg_ui::Presentation::Offscreen => {
-            gpui::Application::with_platform(gpui_fast_platform::current_platform(true))
+    use anyhow::Result;
+    use gpui::QuitMode;
+
+    use super::HostSetup;
+    use super::requests::{refuse_requests, serve_requests};
+
+    use crate::socket::host_listener::Listen;
+    #[cfg(any(target_os = "linux", test))]
+    use std::ffi::OsStr;
+
+    pub(super) struct Opened {
+        _subscription: gpui::Subscription,
+    }
+    impl gpui::Global for Opened {}
+
+    // Offscreen windows need no display, so they run on the headless platform on every OS.
+    fn desktop(presentation: kg_ui::Presentation) -> gpui::Application {
+        match presentation {
+            kg_ui::Presentation::Offscreen => {
+                gpui::Application::with_platform(gpui_fast_platform::current_platform(true))
+            }
+            kg_ui::Presentation::Window => windowed(),
         }
-        kg_ui::Presentation::Window => windowed(),
     }
-}
 
-// WebKitGTK embeds only in an X11 window, so DISPLAY with an x11 allowed GDK_BACKEND forces X11;
-// Wayland-only GDK_BACKEND stays Wayland, XWayland drops inherited GDK_SCALE, and KG_SCALE overrides it.
-#[cfg(any(test, target_os = "linux"))]
-fn gdk_allows_x11(value: Option<&OsStr>) -> bool {
-    let Some(value) = value.and_then(|value| value.to_str()) else {
-        return true;
-    };
-    let mut tokens = value
-        .split(',')
-        .map(str::trim)
-        .filter(|token| !token.is_empty())
-        .peekable();
-    tokens.peek().is_none() || tokens.any(|token| token.eq_ignore_ascii_case("x11") || token == "*")
-}
-
-#[cfg(any(test, target_os = "linux"))]
-fn force_x11(display: Option<&OsStr>, gdk: Option<&OsStr>) -> bool {
-    display.is_some_and(|value| !value.is_empty()) && gdk_allows_x11(gdk)
-}
-
-#[cfg(any(test, target_os = "linux"))]
-fn scale_override(value: Option<&OsStr>) -> Option<&str> {
-    let value = value?.to_str()?.trim();
-    let scale = value.parse::<f32>().ok()?;
-    (scale.is_normal() && scale > 0.0).then_some(value)
-}
-
-#[cfg(any(test, target_os = "linux"))]
-fn drop_gdk_scale(
-    wayland_display: Option<&OsStr>,
-    gdk_scale: Option<&OsStr>,
-    kg_scale: Option<&OsStr>,
-) -> bool {
-    let gdk_scale = gdk_scale.filter(|value| !value.is_empty());
-    if gdk_scale.is_none() {
-        return false;
+    // WebKitGTK embeds only in an X11 window, so DISPLAY with an x11 allowed GDK_BACKEND forces X11;
+    // Wayland-only GDK_BACKEND stays Wayland, XWayland drops inherited GDK_SCALE, and KG_SCALE overrides it.
+    #[cfg(any(target_os = "linux", test))]
+    pub(super) fn gdk_allows_x11(value: Option<&OsStr>) -> bool {
+        let Some(value) = value.and_then(|value| value.to_str()) else {
+            return true;
+        };
+        let mut tokens = value
+            .split(',')
+            .map(str::trim)
+            .filter(|token| !token.is_empty())
+            .peekable();
+        tokens.peek().is_none()
+            || tokens.any(|token| token.eq_ignore_ascii_case("x11") || token == "*")
     }
-    if scale_override(kg_scale).is_some() {
-        return true;
+
+    #[cfg(any(target_os = "linux", test))]
+    pub(super) fn force_x11(display: Option<&OsStr>, gdk: Option<&OsStr>) -> bool {
+        display.is_some_and(|value| !value.is_empty()) && gdk_allows_x11(gdk)
     }
-    let inherited = gdk_scale
-        .and_then(|value| value.to_str())
-        .is_some_and(|value| {
-            let value = value.trim();
-            !value.is_empty() && value != "1"
+
+    #[cfg(any(target_os = "linux", test))]
+    pub(super) fn scale_override(value: Option<&OsStr>) -> Option<&str> {
+        let value = value?.to_str()?.trim();
+        let scale = value.parse::<f32>().ok()?;
+        (scale.is_normal() && scale > 0.0).then_some(value)
+    }
+
+    #[cfg(any(target_os = "linux", test))]
+    pub(super) fn drop_gdk_scale(
+        wayland_display: Option<&OsStr>,
+        gdk_scale: Option<&OsStr>,
+        kg_scale: Option<&OsStr>,
+    ) -> bool {
+        let gdk_scale = gdk_scale.filter(|value| !value.is_empty());
+        if gdk_scale.is_none() {
+            return false;
+        }
+        if scale_override(kg_scale).is_some() {
+            return true;
+        }
+        let inherited = gdk_scale
+            .and_then(|value| value.to_str())
+            .is_some_and(|value| {
+                let value = value.trim();
+                !value.is_empty() && value != "1"
+            });
+        wayland_display.is_some_and(|value| !value.is_empty()) && inherited
+    }
+
+    #[cfg(target_os = "linux")]
+    fn prepare_window_env() {
+        if !force_x11(
+            std::env::var_os("DISPLAY").as_deref(),
+            std::env::var_os("GDK_BACKEND").as_deref(),
+        ) {
+            return;
+        }
+        let kg_scale = std::env::var_os("KG_SCALE");
+        let drop_scale = drop_gdk_scale(
+            std::env::var_os("WAYLAND_DISPLAY").as_deref(),
+            std::env::var_os("GDK_SCALE").as_deref(),
+            kg_scale.as_deref(),
+        );
+        let scale = scale_override(kg_scale.as_deref()).filter(|_| {
+            std::env::var_os("GPUI_X11_SCALE_FACTOR").is_none_or(|value| value.is_empty())
         });
-    wayland_display.is_some_and(|value| !value.is_empty()) && inherited
-}
+        // SAFETY: called once at the start of app::run while the process is still single-threaded, before any worker, signal, or UI threads are spawned.
+        unsafe {
+            if drop_scale {
+                std::env::remove_var("GDK_SCALE");
+            }
+            if let Some(scale) = scale {
+                std::env::set_var("GPUI_X11_SCALE_FACTOR", scale);
+            }
+        }
+    }
 
-#[cfg(target_os = "linux")]
-fn prepare_window_env() {
-    if !force_x11(
-        std::env::var_os("DISPLAY").as_deref(),
-        std::env::var_os("GDK_BACKEND").as_deref(),
+    #[cfg(target_os = "linux")]
+    fn windowed() -> gpui::Application {
+        let force = force_x11(
+            std::env::var_os("DISPLAY").as_deref(),
+            std::env::var_os("GDK_BACKEND").as_deref(),
+        );
+        let modes = if force {
+            gpui::WindowingModes::X11 | gpui::WindowingModes::HEADLESS
+        } else {
+            gpui::WindowingModes::all()
+        };
+        gpui_fast_platform::linux(modes)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn windowed() -> gpui::Application {
+        gpui_fast_platform::application()
+    }
+
+    fn open_window_soon(cx: &mut gpui::App) {
+        let task = kg_ui::open_window(cx);
+        cx.spawn(async move |_| {
+            if let Err(error) = task.await {
+                eprintln!("kg: {error}");
+            }
+        })
+        .detach();
+    }
+
+    fn subscribe_open(cx: &mut gpui::App) -> gpui::Subscription {
+        kg_ui::HostClient::global(cx).subscribe_workspace_app(cx, |event, cx| {
+            if matches!(event, kg_core::WorkspaceEvent::Open) {
+                open_window_soon(cx);
+            }
+        })
+    }
+
+    fn release_remote(client: &kg_client::NoiseClient) {
+        for thread in &client.snapshot().threads {
+            let _ = client.unsubscribe_thread(thread.id.clone());
+        }
+        for (thread, terminal) in client.state().grid_keys() {
+            let _ = client.unsubscribe_terminal(thread, terminal);
+        }
+        let _ = client.suspend();
+    }
+
+    pub(crate) fn run(
+        presentation: kg_ui::Presentation,
+        safe_mode: bool,
+        open_window: bool,
+    ) -> Result<()> {
+        run_with_host_port(presentation, safe_mode, None, open_window)
+    }
+
+    fn run_app(presentation: kg_ui::Presentation, on_start: impl FnOnce(&mut gpui::App) + 'static) {
+        #[cfg(target_os = "linux")]
+        if presentation == kg_ui::Presentation::Window {
+            prepare_window_env();
+        }
+        let app = desktop(presentation)
+            .with_assets(kg_ui::Assets)
+            .with_quit_mode(QuitMode::Explicit);
+        app.on_reopen(|cx| {
+            // Before the workspace opens there is no window to show, only the start failure.
+            if cx.has_global::<Opened>() {
+                open_window_soon(cx);
+            }
+        });
+        app.run(move |cx| {
+            kg_ui::set_presentation(cx, presentation);
+            #[cfg(target_os = "macos")]
+            crate::icon::install();
+            on_start(cx);
+        });
+    }
+
+    fn run_with_host_port(
+        presentation: kg_ui::Presentation,
+        safe_mode: bool,
+        host_port: Option<Listen>,
+        open_window: bool,
+    ) -> Result<()> {
+        let (setup, _cleanup, _data_folder) = super::prepare(host_port, None)?;
+        #[cfg(unix)]
+        let quit_socket_path = PathBuf::from(&setup.location);
+        run_app(presentation, move |cx| {
+            #[cfg(unix)]
+            cx.on_app_quit(move |_| {
+                let _ = std::fs::remove_file(&quit_socket_path);
+                async {}
+            })
+            .detach();
+            cx.spawn(async move |cx| {
+                run_session(setup, safe_mode, open_window, cx).await;
+            })
+            .detach();
+        });
+        Ok(())
+    }
+
+    pub(crate) fn run_remote(
+        presentation: kg_ui::Presentation,
+        config: kg_client::NoiseConfig,
+        data_dir: PathBuf,
     ) {
-        return;
+        run_app(presentation, move |cx| {
+            cx.spawn(async move |cx| {
+                let runtime = kg_core::tokio_runtime();
+                let connected = runtime
+                    .spawn(async move { kg_client::NoiseClient::connect_noise(config).await })
+                    .await;
+                match connected {
+                    Ok(client) => {
+                        cx.update(|cx| {
+                            let quit = client.clone();
+                            cx.on_app_quit(move |_| {
+                                release_remote(&quit);
+                                async {}
+                            })
+                            .detach();
+                            kg_kit::init(cx);
+                            kg_ui::HostClient::install_remote(cx, client, data_dir);
+                            kg_ui::init(cx);
+                            let subscription = subscribe_open(cx);
+                            cx.set_global(Opened {
+                                _subscription: subscription,
+                            });
+                            open_window_soon(cx);
+                        });
+                    }
+                    Err(error) => {
+                        eprintln!("kg: cannot connect to the host: {error}");
+                        cx.update(|cx| cx.quit());
+                    }
+                }
+            })
+            .detach();
+        });
     }
-    let kg_scale = std::env::var_os("KG_SCALE");
-    let drop_scale = drop_gdk_scale(
-        std::env::var_os("WAYLAND_DISPLAY").as_deref(),
-        std::env::var_os("GDK_SCALE").as_deref(),
-        kg_scale.as_deref(),
-    );
-    let scale = scale_override(kg_scale.as_deref())
-        .filter(|_| std::env::var_os("GPUI_X11_SCALE_FACTOR").is_none_or(|value| value.is_empty()));
-    // SAFETY: called once at the start of app::run while the process is still single-threaded, before any worker, signal, or UI threads are spawned.
-    unsafe {
-        if drop_scale {
-            std::env::remove_var("GDK_SCALE");
+
+    fn install_updater(workspace: &kg_core::WorkspaceHandle) -> Option<crate::update::Updater> {
+        match crate::update::Updater::install(workspace) {
+            Ok(updater) => Some(updater),
+            Err(error) => {
+                eprintln!("kg: updater: {error}");
+                None
+            }
         }
-        if let Some(scale) = scale {
-            std::env::set_var("GPUI_X11_SCALE_FACTOR", scale);
-        }
+    }
+
+    async fn run_session(
+        setup: HostSetup,
+        safe_mode: bool,
+        open_window: bool,
+        cx: &mut gpui::AsyncApp,
+    ) {
+        let HostSetup {
+            data_dir,
+            location,
+            cli,
+            incoming,
+            host,
+            auth,
+            listener,
+        } = setup;
+        let phone_host = Arc::new(crate::phone_host::LivePhoneHost::new(host, auth, listener));
+        let runtime = kg_core::tokio_runtime();
+        let open_runtime = runtime.clone();
+        let workspace =
+            match kg_core::open_workspace(data_dir, cli, Some(location), open_runtime).await {
+                Ok(workspace) => workspace,
+                Err(error) => {
+                    eprintln!("kg: {error}");
+                    cx.update(|cx| {
+                        let shown = kg_ui::show_start_failure(error.to_string(), cx);
+                        cx.spawn(async move |cx| {
+                            if let Err(shown) = shown.await {
+                                eprintln!("kg: {shown}");
+                                cx.update(|cx| cx.quit());
+                            }
+                        })
+                        .detach();
+                    });
+                    if refuse_requests(incoming, error).await {
+                        cx.update(|cx| cx.quit());
+                    }
+                    return;
+                }
+            };
+        let Some(updater) = install_updater(&workspace) else {
+            return;
+        };
+        let request_workspace = workspace.clone();
+        let request_runtime = runtime.clone();
+        let ui_updater = updater.clone();
+        let plugins = cx.update(|cx| {
+            kg_kit::init(cx);
+            kg_ui::HostClient::install_in_process(cx, workspace.clone());
+            kg_ui::init(cx);
+            kg_ui::install_updates(cx, std::sync::Arc::new(ui_updater));
+            kg_ui::install_phone_host(cx, phone_host);
+            let subscription = subscribe_open(cx);
+            cx.set_global(Opened {
+                _subscription: subscription,
+            });
+            let plugins = if safe_mode {
+                kg_plugins::init_safe_mode(workspace.clone(), runtime.clone())
+            } else {
+                kg_plugins::init(workspace.clone(), runtime.clone())
+            };
+            if let Some(host) = kg_plugins::PluginHost::try_global(cx) {
+                cx.on_app_quit(move |_| {
+                    let host = host.clone();
+                    async move {
+                        host.quit().await;
+                    }
+                })
+                .detach();
+            }
+            kg_ui::plugins_ready(cx);
+            if open_window {
+                open_window_soon(cx);
+            }
+            plugins
+        });
+        cx.spawn(async move |_| {
+            if let Err(error) = plugins.await {
+                eprintln!("kg: plugins: {error}");
+            }
+        })
+        .detach();
+        std::thread::spawn(move || {
+            serve_requests(
+                &incoming,
+                &request_workspace,
+                &request_runtime,
+                false,
+                Some(&updater),
+            );
+        });
     }
 }
 
-#[cfg(target_os = "linux")]
-fn windowed() -> gpui::Application {
-    let force = force_x11(
-        std::env::var_os("DISPLAY").as_deref(),
-        std::env::var_os("GDK_BACKEND").as_deref(),
-    );
-    let modes = if force {
-        gpui::WindowingModes::X11 | gpui::WindowingModes::HEADLESS
-    } else {
-        gpui::WindowingModes::all()
-    };
-    gpui_fast_platform::linux(modes)
-}
-
-#[cfg(not(target_os = "linux"))]
-fn windowed() -> gpui::Application {
-    gpui_fast_platform::application()
-}
+#[cfg(feature = "desktop")]
+pub(crate) use desktop::{run, run_remote};
 
 struct HostSetup {
     data_dir: PathBuf,
     location: OsString,
     cli: PathBuf,
     incoming: Receiver<Request>,
-    phone_host: Arc<crate::phone_host::LivePhoneHost>,
+    #[cfg(feature = "desktop")]
+    host: Arc<dyn socket::v1::Host>,
+    #[cfg(feature = "desktop")]
+    auth: Arc<socket::v1::HostAuth>,
+    listener: Option<ListenerHandle>,
 }
 
 struct SocketCleanup {
@@ -155,34 +403,6 @@ impl Drop for SocketCleanup {
         #[cfg(unix)]
         let _ = std::fs::remove_file(&self.path);
     }
-}
-
-fn open_window_soon(cx: &mut gpui::App) {
-    let task = kg_ui::open_window(cx);
-    cx.spawn(async move |_| {
-        if let Err(error) = task.await {
-            eprintln!("kg: {error}");
-        }
-    })
-    .detach();
-}
-
-fn subscribe_open(cx: &mut gpui::App) -> gpui::Subscription {
-    kg_ui::HostClient::global(cx).subscribe_workspace_app(cx, |event, cx| {
-        if matches!(event, kg_core::WorkspaceEvent::Open) {
-            open_window_soon(cx);
-        }
-    })
-}
-
-fn release_remote(client: &kg_client::NoiseClient) {
-    for thread in &client.snapshot().threads {
-        let _ = client.unsubscribe_thread(thread.id.clone());
-    }
-    for (thread, terminal) in client.state().grid_keys() {
-        let _ = client.unsubscribe_terminal(thread, terminal);
-    }
-    let _ = client.suspend();
 }
 
 fn prepare(
@@ -244,12 +464,7 @@ fn prepare(
     } else {
         None
     };
-    let phone_host = Arc::new(crate::phone_host::LivePhoneHost::new(
-        Arc::clone(&host),
-        Arc::clone(&auth),
-        initial_listener,
-    ));
-    socket::serve_host_with_auth(listener, host, Some(auth));
+    socket::serve_host_with_auth(listener, Arc::clone(&host), Some(Arc::clone(&auth)));
     let cli = std::env::current_exe()?;
     kg_process::warm_user_path();
     Ok((
@@ -258,105 +473,15 @@ fn prepare(
             location,
             cli,
             incoming,
-            phone_host,
+            #[cfg(feature = "desktop")]
+            host,
+            #[cfg(feature = "desktop")]
+            auth,
+            listener: initial_listener,
         },
         cleanup,
         data_folder,
     ))
-}
-
-pub(crate) fn run(
-    presentation: kg_ui::Presentation,
-    safe_mode: bool,
-    open_window: bool,
-) -> Result<()> {
-    run_with_host_port(presentation, safe_mode, None, open_window)
-}
-
-fn run_app(presentation: kg_ui::Presentation, on_start: impl FnOnce(&mut gpui::App) + 'static) {
-    #[cfg(target_os = "linux")]
-    if presentation == kg_ui::Presentation::Window {
-        prepare_window_env();
-    }
-    let app = desktop(presentation)
-        .with_assets(kg_ui::Assets)
-        .with_quit_mode(QuitMode::Explicit);
-    app.on_reopen(|cx| {
-        // Before the workspace opens there is no window to show, only the start failure.
-        if cx.has_global::<Opened>() {
-            open_window_soon(cx);
-        }
-    });
-    app.run(move |cx| {
-        kg_ui::set_presentation(cx, presentation);
-        #[cfg(target_os = "macos")]
-        crate::icon::install();
-        on_start(cx);
-    });
-}
-
-pub(crate) fn run_with_host_port(
-    presentation: kg_ui::Presentation,
-    safe_mode: bool,
-    host_port: Option<Listen>,
-    open_window: bool,
-) -> Result<()> {
-    let (setup, _cleanup, _data_folder) = prepare(host_port, None)?;
-    #[cfg(unix)]
-    let quit_socket_path = PathBuf::from(&setup.location);
-    run_app(presentation, move |cx| {
-        #[cfg(unix)]
-        cx.on_app_quit(move |_| {
-            let _ = std::fs::remove_file(&quit_socket_path);
-            async {}
-        })
-        .detach();
-        cx.spawn(async move |cx| {
-            run_session(setup, safe_mode, open_window, cx).await;
-        })
-        .detach();
-    });
-    Ok(())
-}
-
-pub(crate) fn run_remote(
-    presentation: kg_ui::Presentation,
-    config: kg_client::NoiseConfig,
-    data_dir: PathBuf,
-) {
-    run_app(presentation, move |cx| {
-        cx.spawn(async move |cx| {
-            let runtime = kg_core::tokio_runtime();
-            let connected = runtime
-                .spawn(async move { kg_client::NoiseClient::connect_noise(config).await })
-                .await;
-            match connected {
-                Ok(client) => {
-                    cx.update(|cx| {
-                        let quit = client.clone();
-                        cx.on_app_quit(move |_| {
-                            release_remote(&quit);
-                            async {}
-                        })
-                        .detach();
-                        kg_kit::init(cx);
-                        kg_ui::HostClient::install_remote(cx, client, data_dir);
-                        kg_ui::init(cx);
-                        let subscription = subscribe_open(cx);
-                        cx.set_global(Opened {
-                            _subscription: subscription,
-                        });
-                        open_window_soon(cx);
-                    });
-                }
-                Err(error) => {
-                    eprintln!("kg: cannot connect to the host: {error}");
-                    cx.update(|cx| cx.quit());
-                }
-            }
-        })
-        .detach();
-    });
 }
 
 pub(crate) fn run_headless(
@@ -370,7 +495,8 @@ pub(crate) fn run_headless(
         location,
         cli,
         incoming,
-        phone_host: _,
+        listener,
+        ..
     } = setup;
     let runtime = kg_core::tokio_runtime();
     let workspace = futures::executor::block_on(kg_core::open_workspace(
@@ -379,6 +505,7 @@ pub(crate) fn run_headless(
         Some(location),
         runtime.clone(),
     ))?;
+    #[cfg(feature = "desktop")]
     kg_ui::keymap::install(&workspace);
     let updater = crate::update::Updater::install(&workspace)?;
     let plugins = if safe_mode {
@@ -398,106 +525,10 @@ pub(crate) fn run_headless(
         futures::executor::block_on(host.quit());
     }
     workspace.end_programs();
-    Ok(())
-}
-
-fn install_updater(workspace: &kg_core::WorkspaceHandle) -> Option<crate::update::Updater> {
-    match crate::update::Updater::install(workspace) {
-        Ok(updater) => Some(updater),
-        Err(error) => {
-            eprintln!("kg: updater: {error}");
-            None
-        }
+    if let Some(listener) = &listener {
+        listener.stop();
     }
-}
-
-async fn run_session(
-    setup: HostSetup,
-    safe_mode: bool,
-    open_window: bool,
-    cx: &mut gpui::AsyncApp,
-) {
-    let HostSetup {
-        data_dir,
-        location,
-        cli,
-        incoming,
-        phone_host,
-    } = setup;
-    let runtime = kg_core::tokio_runtime();
-    let open_runtime = runtime.clone();
-    let workspace = match kg_core::open_workspace(data_dir, cli, Some(location), open_runtime).await
-    {
-        Ok(workspace) => workspace,
-        Err(error) => {
-            eprintln!("kg: {error}");
-            cx.update(|cx| {
-                let shown = kg_ui::show_start_failure(error.to_string(), cx);
-                cx.spawn(async move |cx| {
-                    if let Err(shown) = shown.await {
-                        eprintln!("kg: {shown}");
-                        cx.update(|cx| cx.quit());
-                    }
-                })
-                .detach();
-            });
-            if refuse_requests(incoming, error).await {
-                cx.update(|cx| cx.quit());
-            }
-            return;
-        }
-    };
-    let Some(updater) = install_updater(&workspace) else {
-        return;
-    };
-    let request_workspace = workspace.clone();
-    let request_runtime = runtime.clone();
-    let ui_updater = updater.clone();
-    let plugins = cx.update(|cx| {
-        kg_kit::init(cx);
-        kg_ui::HostClient::install_in_process(cx, workspace.clone());
-        kg_ui::init(cx);
-        kg_ui::install_updates(cx, std::sync::Arc::new(ui_updater));
-        kg_ui::install_phone_host(cx, phone_host);
-        let subscription = subscribe_open(cx);
-        cx.set_global(Opened {
-            _subscription: subscription,
-        });
-        let plugins = if safe_mode {
-            kg_plugins::init_safe_mode(workspace.clone(), runtime.clone())
-        } else {
-            kg_plugins::init(workspace.clone(), runtime.clone())
-        };
-        if let Some(host) = kg_plugins::PluginHost::try_global(cx) {
-            cx.on_app_quit(move |_| {
-                let host = host.clone();
-                async move {
-                    host.quit().await;
-                }
-            })
-            .detach();
-        }
-        kg_ui::plugins_ready(cx);
-        if open_window {
-            open_window_soon(cx);
-        }
-        plugins
-    });
-    cx.spawn(async move |_| {
-        if let Err(error) = plugins.await {
-            eprintln!("kg: plugins: {error}");
-        }
-    })
-    .detach();
-    std::thread::spawn(move || {
-        serve_requests(
-            &incoming,
-            &request_workspace,
-            &request_runtime,
-            false,
-            Some(&updater),
-        );
-    });
+    Ok(())
 }
 
 pub(crate) fn no_app_listening() -> bool {
@@ -510,6 +541,9 @@ pub(crate) fn no_app_listening() -> bool {
         Err(_) => true,
     }
 }
+
+#[cfg(all(test, feature = "desktop"))]
+use desktop::{drop_gdk_scale, force_x11, gdk_allows_x11, scale_override};
 
 #[cfg(test)]
 #[path = "app_test.rs"]

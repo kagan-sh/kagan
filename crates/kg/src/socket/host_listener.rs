@@ -1,6 +1,8 @@
+#[cfg(feature = "desktop")]
+use std::net::UdpSocket;
 use std::{
     fmt, io,
-    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, UdpSocket},
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener},
     str::FromStr,
     sync::Arc,
 };
@@ -204,6 +206,7 @@ impl ListenerHandle {
     }
 }
 
+#[cfg(feature = "desktop")]
 pub(crate) fn detect_lan_ipv4() -> Ipv4Addr {
     UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))
         .and_then(|socket| {

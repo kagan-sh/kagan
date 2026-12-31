@@ -8,11 +8,12 @@ mod cli;
 mod data_folder;
 mod folder;
 mod host;
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", feature = "desktop"))]
 mod icon;
 mod local_socket;
 mod mcp;
 mod out;
+#[cfg(feature = "desktop")]
 mod phone_host;
 #[cfg(windows)]
 mod pipe;
@@ -401,29 +402,11 @@ fn main() -> ExitCode {
         Ok(cli) => cli,
         Err(error) => return refuse(&error),
     };
-    if let Some(Command::Connect {
-        target,
-        alias,
-        app: true,
-    }) = &cli.command
-    {
-        return connect_app(&cli, target, alias.as_deref());
+    if let Some(code) = app_connect(&cli) {
+        return code;
     }
-    match launch_mode(&cli, app::no_app_listening) {
-        LaunchMode::Headless => {
-            return finish(app::run(kg_ui::Presentation::Window, cli.safe_mode, false));
-        }
-        LaunchMode::Offscreen => {
-            return finish(app::run(
-                kg_ui::Presentation::Offscreen,
-                cli.safe_mode,
-                false,
-            ));
-        }
-        LaunchMode::Window => {
-            return finish(app::run(kg_ui::Presentation::Window, cli.safe_mode, true));
-        }
-        LaunchMode::Socket => {}
+    if let Some(code) = launch(&cli) {
+        return code;
     }
     if let Err(error) = thread_target(&matches).and_then(|()| parent_target(&matches)) {
         return report(&error, cli.json);
@@ -490,6 +473,74 @@ fn main() -> ExitCode {
     }
 }
 
+#[cfg(feature = "desktop")]
+fn app_connect(cli: &Cli) -> Option<ExitCode> {
+    let Command::Connect {
+        target,
+        alias,
+        app: true,
+    } = cli.command.as_ref()?
+    else {
+        return None;
+    };
+    Some(connect_app(cli, target, alias.as_deref()))
+}
+
+#[cfg(not(feature = "desktop"))]
+fn app_connect(cli: &Cli) -> Option<ExitCode> {
+    matches!(&cli.command, Some(Command::Connect { app: true, .. })).then(|| refuse_headless(cli))
+}
+
+#[cfg(feature = "desktop")]
+fn launch(cli: &Cli) -> Option<ExitCode> {
+    match launch_mode(cli, app::no_app_listening) {
+        LaunchMode::Headless => Some(finish(app::run(
+            kg_ui::Presentation::Window,
+            cli.safe_mode,
+            false,
+        ))),
+        LaunchMode::Offscreen => Some(finish(app::run(
+            kg_ui::Presentation::Offscreen,
+            cli.safe_mode,
+            false,
+        ))),
+        LaunchMode::Window => Some(finish(app::run(
+            kg_ui::Presentation::Window,
+            cli.safe_mode,
+            true,
+        ))),
+        LaunchMode::Socket => None,
+    }
+}
+
+#[cfg(not(feature = "desktop"))]
+fn launch(cli: &Cli) -> Option<ExitCode> {
+    if cli.launch.headless {
+        return Some(finish(app::run_headless(cli.safe_mode, None, None)));
+    }
+    let bare = cli.command.is_none() && cli.connect.is_none() && cli.host_alias.is_none();
+    if bare || cli.launch.offscreen || opens_desktop(cli) {
+        return Some(refuse_headless(cli));
+    }
+    match launch_mode(cli, app::no_app_listening) {
+        LaunchMode::Headless | LaunchMode::Offscreen | LaunchMode::Window => {
+            Some(refuse_headless(cli))
+        }
+        LaunchMode::Socket => None,
+    }
+}
+
+#[cfg(not(feature = "desktop"))]
+fn refuse_headless(cli: &Cli) -> ExitCode {
+    report(
+        &OpError::Invalid(
+            "this is the headless kagan build without the desktop app; start the host with `kg host run` or install it with `kg host install`, and talk to a paired host with `kg --host <alias>`".into(),
+        ),
+        cli.json,
+    )
+}
+
+#[cfg(feature = "desktop")]
 fn connect_app(cli: &Cli, target: &str, alias: Option<&str>) -> ExitCode {
     if cli.connect.is_some() || cli.host_alias.is_some() {
         return report(

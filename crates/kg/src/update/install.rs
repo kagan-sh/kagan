@@ -1,9 +1,14 @@
-#![expect(
-    clippy::disallowed_types,
-    reason = "temporary W0-B allowlist: std::process::Command call sites are cleaned up in W1 and W2"
+#![cfg_attr(
+    feature = "desktop",
+    expect(
+        clippy::disallowed_types,
+        reason = "temporary W0-B allowlist: std::process::Command call sites are cleaned up in W1 and W2"
+    )
 )]
+#[cfg(feature = "desktop")]
 use std::io;
 use std::path::{Path, PathBuf};
+#[cfg(feature = "desktop")]
 use std::process::{Command, Stdio};
 
 use kg_domain::InstallKind;
@@ -12,6 +17,7 @@ use kg_domain::InstallKind;
 pub(super) struct Target {
     pub(crate) install: InstallKind,
     path: PathBuf,
+    #[cfg(feature = "desktop")]
     staged: PathBuf,
 }
 
@@ -60,6 +66,7 @@ impl Target {
             },
             _ => (InstallKind::Other, exe.to_path_buf()),
         };
+        #[cfg(feature = "desktop")]
         let staged = if install == InstallKind::Installer {
             updates_dir()
         } else {
@@ -68,6 +75,7 @@ impl Target {
         Self {
             install,
             path,
+            #[cfg(feature = "desktop")]
             staged,
         }
     }
@@ -86,6 +94,7 @@ impl Target {
         }
     }
 
+    #[cfg(feature = "desktop")]
     pub(super) fn prepare(&mut self) -> io::Result<()> {
         if self.install == InstallKind::Installer {
             let Some(parent) = self.staging_parent() else {
@@ -139,12 +148,14 @@ impl Target {
         })
     }
 
+    #[cfg(feature = "desktop")]
     pub(super) fn download_file(&self) -> io::Result<tempfile::NamedTempFile> {
         tempfile::Builder::new()
             .prefix(".kagan-download-")
             .tempfile_in(&self.staged)
     }
 
+    #[cfg(feature = "desktop")]
     pub(super) fn stage(&mut self, downloaded: &Path) -> io::Result<PathBuf> {
         let staged = match self.install {
             InstallKind::App => {
@@ -200,6 +211,7 @@ impl Target {
         Ok(self.staged.clone())
     }
 
+    #[cfg(feature = "desktop")]
     pub(super) fn replace(&self, staged: &Path) -> io::Result<()> {
         match self.install {
             InstallKind::App => swap(staged, &self.path),
@@ -208,6 +220,7 @@ impl Target {
         }
     }
 
+    #[cfg(feature = "desktop")]
     pub(super) fn relaunch(&self) -> io::Result<()> {
         let mut command = match self.install {
             InstallKind::Installer => {
@@ -230,6 +243,7 @@ impl Target {
     }
 }
 
+#[cfg(feature = "desktop")]
 fn waiting(then: &str) -> Command {
     let mut command = Command::new("/bin/sh");
     command
@@ -242,6 +256,7 @@ fn waiting(then: &str) -> Command {
     command
 }
 
+#[cfg(feature = "desktop")]
 fn reopen(bundle: &Path) -> Command {
     let mut command = waiting(r#"exec /usr/bin/open -n "$@""#);
     command.arg(bundle);
@@ -256,8 +271,10 @@ fn reopen(bundle: &Path) -> Command {
     command
 }
 
+#[cfg(feature = "desktop")]
 const WINDOWS_WAIT: &str = "Wait-Process -Id $env:KAGAN_UPDATE_PID -Timeout 120 -ErrorAction SilentlyContinue; Start-Process -FilePath $env:KAGAN_UPDATE_SETUP -ArgumentList $env:KAGAN_UPDATE_ARGS";
 
+#[cfg(feature = "desktop")]
 fn windows_setup(setup: &Path, restart: bool) -> Command {
     let mut command = Command::new(powershell());
     command
@@ -280,6 +297,7 @@ fn windows_setup(setup: &Path, restart: bool) -> Command {
     command
 }
 
+#[cfg(feature = "desktop")]
 fn powershell() -> PathBuf {
     const FALLBACK: &str = r"C:\Windows";
     let root = std::env::var_os("SystemRoot")
@@ -324,7 +342,7 @@ fn updates_dir() -> PathBuf {
         .join("updates")
 }
 
-#[cfg(unix)]
+#[cfg(all(feature = "desktop", unix))]
 fn ensure_private_dir(dir: &Path) -> io::Result<()> {
     use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
 
@@ -335,7 +353,7 @@ fn ensure_private_dir(dir: &Path) -> io::Result<()> {
     std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
 }
 
-#[cfg(not(unix))]
+#[cfg(all(feature = "desktop", not(unix)))]
 fn ensure_private_dir(dir: &Path) -> io::Result<()> {
     match std::fs::symlink_metadata(dir) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
@@ -390,18 +408,18 @@ fn owned_dir(path: &Path) -> bool {
         .is_ok_and(|meta| !meta.file_type().is_symlink() && meta.is_dir() && meta.uid() == owner)
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(all(feature = "desktop", target_os = "macos"))]
 fn unpack(file: &Path, into: &Path) -> io::Result<()> {
     let file = std::fs::File::open(file)?;
     tar::Archive::new(flate2::read::GzDecoder::new(file)).unpack(into)
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(feature = "desktop", not(target_os = "macos")))]
 fn unpack(_: &Path, _: &Path) -> io::Result<()> {
     Err(io::Error::other("an .app update needs macOS"))
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(all(feature = "desktop", target_os = "macos"))]
 fn swap(from: &Path, to: &Path) -> io::Result<()> {
     use std::os::unix::ffi::OsStrExt as _;
     let from = std::ffi::CString::new(from.as_os_str().as_bytes())?;
@@ -414,7 +432,7 @@ fn swap(from: &Path, to: &Path) -> io::Result<()> {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(feature = "desktop", not(target_os = "macos")))]
 fn swap(_: &Path, _: &Path) -> io::Result<()> {
     Err(io::Error::other("an .app update needs macOS"))
 }

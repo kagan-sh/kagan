@@ -226,6 +226,7 @@ impl HostTrustStore {
         Ok(device)
     }
 
+    #[cfg(feature = "desktop")]
     pub(crate) fn pending_device(&self, code: &str, now: Instant) -> Option<PairedDevice> {
         self.pending
             .iter()
@@ -336,6 +337,7 @@ impl HostTrustStore {
         })
     }
 
+    #[cfg(feature = "desktop")]
     pub(crate) fn clear_pending_pairings(&mut self) {
         self.challenges.clear();
         self.pending.clear();

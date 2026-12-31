@@ -331,6 +331,7 @@ impl ActiveSessions {
         }
     }
 
+    #[cfg(feature = "desktop")]
     pub(crate) fn disconnect_all(&self) {
         let sessions: Vec<Arc<Session>> = {
             let mut map = kg_process::lock(&self.sessions);
