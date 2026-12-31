@@ -1,6 +1,6 @@
 use kg_domain::{
-    EnvironmentId, OpResult, Project, ProjectId, Section, SectionId, ThreadId, ThreadIndicator,
-    ThreadStatus, Timestamp, Visibility, agent_mark,
+    EnvironmentId, InteractionOption, OpResult, PendingInteractionId, Project, ProjectId, Section,
+    SectionId, ThreadId, ThreadIndicator, ThreadStatus, Timestamp, Visibility, agent_mark,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -12,11 +12,29 @@ pub(crate) fn shown(result: OpResult) -> serde_json::Result<Value> {
             serde_json::to_value(threads.iter().map(PluginThread::from).collect::<Vec<_>>())
         }
         OpResult::Sidebar(sidebar) => serde_json::to_value(PluginSidebar::from(sidebar)),
+        OpResult::Interactions(items) => serde_json::to_value(
+            items
+                .iter()
+                .map(|item| PluginInteraction {
+                    id: &item.id,
+                    title: &item.title,
+                    options: &item.options,
+                })
+                .collect::<Vec<_>>(),
+        ),
         _ => Ok(match serde_json::to_value(result)? {
             Value::Object(fields) => fields.into_values().next().unwrap_or(Value::Null),
             _ => Value::Null,
         }),
     }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PluginInteraction<'a> {
+    id: &'a PendingInteractionId,
+    title: &'a str,
+    options: &'a [InteractionOption],
 }
 
 #[derive(Serialize)]

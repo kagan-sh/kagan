@@ -85,6 +85,7 @@ fn validate(op: &Op) -> Result<(), String> {
                 ThreadOp::Events { limit, all, .. } => events_page(*limit, *all),
                 ThreadOp::Paste { text, file, .. } => carried_text(text.as_ref(), file.as_ref()),
                 ThreadOp::Send { text, file, .. } => carried_text(text.as_ref(), file.as_ref()),
+                ThreadOp::SendIfIdle { text, .. } if text.len() > TEXT_MAX => Err(over_cap()),
                 ThreadOp::Input { text, .. } if text.len() > TEXT_MAX => Err(over_cap()),
                 ThreadOp::Report { bytes, .. } if bytes.len() > TEXT_MAX => Err(over_cap()),
                 _ => Ok(()),
@@ -433,6 +434,7 @@ fn thread_ids(op: &ThreadOp) -> Vec<&ThreadId> {
         | ThreadOp::Copy { id, .. }
         | ThreadOp::Paste { id, .. }
         | ThreadOp::Send { id, .. }
+        | ThreadOp::SendIfIdle { id, .. }
         | ThreadOp::Steer { id, .. }
         | ThreadOp::EditSent { id, .. }
         | ThreadOp::Continue { id, .. }

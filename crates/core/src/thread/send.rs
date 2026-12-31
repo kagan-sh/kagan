@@ -86,12 +86,7 @@ fn nothing_to_steer() -> OpError {
     OpError::Invalid("steer needs text or a waiting message".into())
 }
 
-pub(crate) async fn type_text(
-    handle: &WorkspaceHandle,
-    id: &ThreadId,
-    text: &str,
-    origin: Option<MessageOrigin>,
-) -> Result<OpResult> {
+fn check_text(text: &str) -> Result<()> {
     if text.is_empty() {
         return Err(OpError::Invalid("send needs text".into()));
     }
@@ -102,11 +97,81 @@ pub(crate) async fn type_text(
             kg_domain::TEXT_MAX >> 20
         )));
     }
+    Ok(())
+}
+
+pub(crate) async fn type_text(
+    handle: &WorkspaceHandle,
+    id: &ThreadId,
+    text: &str,
+    origin: Option<MessageOrigin>,
+) -> Result<OpResult> {
+    check_text(text)?;
     if handle.link(id)? == kg_domain::Link::Acp {
         return prompt(handle, id, text, Vec::new(), origin).await;
     }
     let _order = wake_ready(handle, id).await?;
     terminal::send(handle, id.clone(), text, origin).await
+}
+
+pub(crate) async fn send_if_idle(
+    handle: &WorkspaceHandle,
+    id: &ThreadId,
+    text: &str,
+    queue_if_busy: bool,
+    origin: Option<MessageOrigin>,
+) -> Result<OpResult> {
+    check_text(text)?;
+    if handle.link(id)? == kg_domain::Link::Acp {
+        let sends = handle.read_thread(id, |thread| thread.sends.clone())?;
+        let order = sends.lock_owned().await;
+        if resting::is_resting(handle, id)? {
+            resting::wake(handle, id).await?;
+        }
+        acp::check_prompt(handle, id, text, &[])?;
+        match queue::enqueue_if_busy(handle, id, text.to_owned(), origin.clone(), queue_if_busy)? {
+            queue::Enqueue::Busy => Ok(OpResult::SendIfIdle {
+                sent: false,
+                queued: false,
+                reason: Some("busy".into()),
+            }),
+            queue::Enqueue::Queued => {
+                queue::save(handle, id).await?;
+                queue::changed(handle, id)?;
+                Ok(OpResult::SendIfIdle {
+                    sent: false,
+                    queued: true,
+                    reason: None,
+                })
+            }
+            queue::Enqueue::Idle => {
+                acp::prompt_idle_locked(handle, id, text, origin, order).await?;
+                Ok(OpResult::SendIfIdle {
+                    sent: true,
+                    queued: false,
+                    reason: None,
+                })
+            }
+        }
+    } else {
+        let _order = wake_ready(handle, id).await?;
+        if terminal::send_if_idle(handle, id.clone(), text, origin)
+            .await?
+            .is_some()
+        {
+            Ok(OpResult::SendIfIdle {
+                sent: true,
+                queued: false,
+                reason: None,
+            })
+        } else {
+            Ok(OpResult::SendIfIdle {
+                sent: false,
+                queued: false,
+                reason: Some("busy".into()),
+            })
+        }
+    }
 }
 
 pub(super) async fn terminal_op(

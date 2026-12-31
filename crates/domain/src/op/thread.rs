@@ -100,6 +100,12 @@ pub enum ThreadOp {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         file: Option<PathBuf>,
     },
+    SendIfIdle {
+        id: ThreadId,
+        text: String,
+        #[serde(default)]
+        queue_if_busy: bool,
+    },
     Queue {
         id: ThreadId,
     },

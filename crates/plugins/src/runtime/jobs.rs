@@ -43,8 +43,8 @@ pub(crate) enum Job<'a> {
     Event {
         #[serde(rename = "type")]
         type_name: &'a str,
-        thread_id: &'a ThreadId,
-        project_id: &'a ProjectId,
+        thread_id: Option<&'a ThreadId>,
+        project_id: Option<&'a ProjectId>,
         data: &'a Value,
     },
     Command {

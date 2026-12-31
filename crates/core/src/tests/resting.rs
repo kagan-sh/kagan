@@ -9,7 +9,9 @@ use crate::Workspace;
 use crate::host::database::Result;
 use crate::thread::resting::resume_threads;
 
-use super::acp::{Agent, holding, said, send, started as started_chat, steer_text, turn, users};
+use super::acp::{
+    Agent, holding, rows, said, send, started as started_chat, steer_text, turn, users,
+};
 use super::{
     Fixture, answer_approve, archive, dispatch_delete, dispatch_send, drive, events, finish_quit,
     first_approval, kinds_of, op, pid_of, program, script, sent_text, started, stop, stop_and_wait,
@@ -459,6 +461,68 @@ async fn a_resting_chat_wakes_on_send_and_delivers_in_order(cx: &mut TestAppCont
         .unwrap();
     wait_for(&id, |kinds| users(kinds) == ["first", "second"], cx).await;
     assert_eq!(started_count(&kinds_of(&id, cx).await), 2);
+    stop_and_wait(&id, cx).await;
+    drop(fixture);
+}
+
+#[kg_test]
+async fn concurrent_send_if_idle_on_a_resting_chat_sends_one_and_refuses_the_other(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(
+        &["ses_if_idle_wake"],
+        &[holding(), turn(&["reply"], "end_turn")],
+    );
+    let id = started_chat(&fixture, &agent, cx).await;
+    let fixture = crash_restart(fixture, cx).await;
+    assert_eq!(thread(&id, cx).await.status, ThreadStatus::Idle);
+    let (release, entered) = super::acp::hold_step(&fixture, crate::workspace::Hold::Restart, cx);
+    let send_if_idle = |text: &str, cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            Workspace::dispatch(
+                Op::Thread(ThreadOp::SendIfIdle {
+                    id: id.clone(),
+                    text: text.into(),
+                    queue_if_busy: false,
+                }),
+                cx,
+            )
+        })
+    };
+    let first = send_if_idle("one", cx);
+    entered.recv().await.unwrap();
+    let second = send_if_idle("two", cx);
+    cx.run_until_parked();
+    release.try_send(()).ok();
+    let (first, second) = futures::future::join(first, second).await;
+    let results = [first.unwrap(), second.unwrap()];
+    let sent = results
+        .iter()
+        .filter(|result| matches!(result, OpResult::SendIfIdle { sent: true, .. }))
+        .count();
+    let queued = results
+        .iter()
+        .filter(|result| matches!(result, OpResult::SendIfIdle { queued: true, .. }))
+        .count();
+    let busy = results
+        .iter()
+        .filter(|result| {
+            matches!(
+                result,
+                OpResult::SendIfIdle {
+                    reason: Some(reason),
+                    ..
+                } if reason == "busy"
+            )
+        })
+        .count();
+    assert_eq!((sent, queued, busy), (1, 0, 1), "{results:?}");
+    assert_eq!(users(&kinds_of(&id, cx).await), ["one"]);
+    assert!(
+        rows(&id, cx).await.is_empty(),
+        "the refused message was queued"
+    );
     stop_and_wait(&id, cx).await;
     drop(fixture);
 }

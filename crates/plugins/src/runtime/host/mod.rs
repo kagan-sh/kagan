@@ -91,6 +91,7 @@ pub struct PluginHost {
     pub(crate) started: bool,
     started_waiters: Vec<futures::channel::oneshot::Sender<()>>,
     pub(crate) active: BTreeMap<PluginId, Active>,
+    pub(crate) turn_assistant: BTreeMap<ThreadId, events::LastAssistant>,
     pub(crate) next_activation: u64,
     pub(crate) next_generation: u64,
     pub(crate) permits: BTreeMap<PluginId, Arc<Mutex<Option<u64>>>>,
@@ -181,7 +182,7 @@ impl Active {
         self.manifest
             .events
             .iter()
-            .any(|sub| sub.strip_prefix("thread.") == Some(kind))
+            .any(|sub| sub.strip_prefix("thread.") == Some(kind) || sub == kind)
     }
 }
 pub(crate) struct Loading {

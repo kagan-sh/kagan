@@ -316,15 +316,20 @@ impl Manifest {
     }
 
     fn check_events(&self) -> Result<(), Error> {
+        let mut threads = false;
         for event in &self.events {
+            if event == "panel.closed" {
+                continue;
+            }
             let Some(kind) = event.strip_prefix("thread.") else {
                 return Err(Error::Invalid(format!("unknown event {event:?}")));
             };
             if !kg_domain::EventKind::LIVE_TYPES.contains(&kind) {
                 return Err(Error::Invalid(format!("unknown event {event:?}")));
             }
+            threads = true;
         }
-        if !self.events.is_empty() && !self.powers.areas.contains(&Area::Threads) {
+        if threads && !self.powers.areas.contains(&Area::Threads) {
             return Err(Error::Invalid("thread events need the threads area".into()));
         }
         Ok(())
