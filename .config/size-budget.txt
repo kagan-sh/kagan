@@ -5,9 +5,9 @@ allow_expect 62
 vendor_ceiling 42261
 crate client 2404
 crate core 36330
-crate domain 6405
+crate domain 6441
 crate kg 15345
-crate phone 3266
+crate phone 3485
 crate plugins 19150
 crate process 774
 crate protocol 2733
