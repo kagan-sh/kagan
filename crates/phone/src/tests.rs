@@ -7,6 +7,7 @@ use kg_domain::{
     ThreadMark, ThreadNotify, ThreadStatus, Timestamp, Visibility,
 };
 use kg_protocol::{DeviceScope, PairingUri, SigningKeypair};
+use kg_ui_shared::approval::{Fill, answers};
 use kg_ui_shared::chat::rail::Step;
 use kg_ui_shared::terminal::soft_keys::SoftKey;
 
@@ -278,6 +279,31 @@ fn ios_release_bundle_metadata_and_packaging_script_stay_in_step() {
     ] {
         assert!(script.contains(needle), "phone-ios.sh is missing {needle}");
     }
+}
+
+#[test]
+fn permission_prompt_styles_approve_as_primary_and_cancel_or_deny_as_secondary() {
+    let option = |id: &str, label: &str| InteractionOption {
+        id: id.into(),
+        label: label.into(),
+        description: None,
+        role: None,
+    };
+    let options = vec![
+        option("approve", "Approve"),
+        option("cancel", "Cancel"),
+        option("deny", "Deny"),
+    ];
+    let styled = answers(&options, true);
+    let fill = |id: &str| {
+        styled
+            .iter()
+            .find(|(option, _)| option.id == id)
+            .map(|(_, fill)| *fill)
+    };
+    assert_eq!(fill(InteractionOption::APPROVE), Some(Fill::Action));
+    assert_eq!(fill("cancel"), Some(Fill::Quiet));
+    assert_eq!(fill("deny"), Some(Fill::Quiet));
 }
 
 #[test]

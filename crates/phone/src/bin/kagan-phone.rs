@@ -26,16 +26,20 @@ fn load_fonts(cx: &mut App) {
 }
 
 fn main() {
-    gpui_fast_platform::application().run(|cx| {
-        load_fonts(cx);
-        kg_kit::init(cx);
-        let source = PhoneThemeSource::new(PhoneThemeId::Night, ThemeMode::Dark);
-        source.install(cx);
-        cx.open_window(WindowOptions::default(), move |window, cx| {
-            let source = source.clone();
-            cx.new(|cx| PhoneApp::with_theme(None, Some(source), window, cx))
-        })
-        .detach();
-        cx.activate(true);
-    });
+    gpui_fast_platform::application()
+        .with_assets(kg_ui_shared::brand::Assets)
+        .run(|cx| {
+            load_fonts(cx);
+            kg_kit::init(cx);
+            let source = PhoneThemeSource::new(PhoneThemeId::Night, ThemeMode::Dark);
+            source.install(cx);
+            cx.open_window(WindowOptions::default(), move |window, cx| {
+                let source = source.clone();
+                let mode = ThemeMode::from(window.appearance());
+                source.apply(PhoneThemeId::Night, mode, cx);
+                cx.new(|cx| PhoneApp::with_theme(None, Some(source), window, cx))
+            })
+            .detach();
+            cx.activate(true);
+        });
 }
