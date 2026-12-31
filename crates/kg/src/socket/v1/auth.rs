@@ -75,6 +75,7 @@ impl HostAuth {
         Ok(device)
     }
 
+    #[cfg(feature = "desktop")]
     pub(crate) fn pending_device(&self, code: &str) -> Option<PairedDevice> {
         kg_process::lock(&self.paired).pending_device(code, Instant::now())
     }
@@ -132,6 +133,7 @@ impl HostAuth {
         kg_process::lock(&self.paired).list().to_vec()
     }
 
+    #[cfg(feature = "desktop")]
     pub(crate) fn data_dir(&self) -> &std::path::Path {
         &self.data_dir
     }
@@ -147,10 +149,12 @@ impl HostAuth {
         }
     }
 
+    #[cfg(feature = "desktop")]
     pub(crate) fn clear_endpoints(&self) {
         kg_process::lock(&self.endpoints).clear();
     }
 
+    #[cfg(feature = "desktop")]
     pub(crate) fn clear_pending_pairings(&self) {
         kg_process::lock(&self.paired).clear_pending_pairings();
     }

@@ -288,10 +288,12 @@ impl v1::Host for AppHost {
     }
 }
 
+#[cfg(feature = "desktop")]
 async fn reject<T>(reply: Sender<Result<T, OpError>>, error: &OpError) {
     let _ = reply.send(Err(error.clone())).await;
 }
 
+#[cfg(feature = "desktop")]
 pub(super) async fn refuse_requests(incoming: Receiver<Request>, error: OpError) -> bool {
     while let Ok(request) = incoming.recv().await {
         match request {

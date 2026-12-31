@@ -51,6 +51,7 @@ pub(crate) fn save_alias(data_dir: &Path, alias: &str, record: HostAlias) -> io:
     write_aliases(data_dir, &aliases)
 }
 
+#[cfg(feature = "desktop")]
 pub(crate) fn remove_alias(data_dir: &Path, alias: &str) -> io::Result<bool> {
     let mut aliases = load(data_dir)?;
     let removed = aliases.remove(alias).is_some();
