@@ -1146,6 +1146,7 @@ def cmd_test_env(root, out, err):
         "KG_NO_START": "saved before a test sets it, then restored",
         "KG_UPDATE_CLI": "the developer's switch that rewrites book/src/cli.md",
         "KG_UPDATE_KEYS": "the developer's switch that rewrites book/src/keys.md",
+        "KG_UPDATE_SCHEMAS": "the developer's switch that rewrites wire-frame and manifest-schema fixtures",
     }
     dynamic_reviewed = {
         ("crates/core/src/host/program_test.rs", "std::env::var_os(super::home_variable())"): (
