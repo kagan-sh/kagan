@@ -16,7 +16,7 @@ use kg_kit::component::input::{Input, InputEvent, InputState};
 use kg_kit::component::{
     ActiveTheme as _, Icon, IconName, Sizable as _, ThemeMode, h_flex, v_flex,
 };
-use kg_ui_shared::approval::{CardStyle, card_chrome, opening_option};
+use kg_ui_shared::approval::{CardStyle, Fill, answers, card_chrome};
 use kg_ui_shared::brand::ringed_mark;
 use kg_ui_shared::chat::part::model::{Row as ChatRow, RowKind};
 use kg_ui_shared::chat::rail::Step;
@@ -26,7 +26,7 @@ use kg_ui_shared::design::{Button, Segment, Segmented, radius};
 use kg_ui_shared::terminal::render::{GridRenderer, TerminalPaint};
 use kg_ui_shared::terminal::soft_keys::SoftKey;
 use kg_ui_shared::terminal::{cell_size_from, dimensions};
-use kg_ui_shared::theme::{Tone, TypeScale as _, added, type_mono};
+use kg_ui_shared::theme::{Tone, TypeScale as _, added, token_color, type_mono};
 use kg_ui_shared::thread_list::view::indicator_tone;
 use kg_ui_shared::thread_list::{Kind as ListKind, Row as ListRow};
 use kg_ui_shared::ui_observe::UiObserveExt as _;
@@ -572,7 +572,7 @@ impl PhoneApp {
     fn render_banner(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let route = self.model.navigation.current();
         if self.notice.is_none()
-            && (matches!(route, Route::Pair)
+            && (matches!(route, Route::Pair | Route::Root(RootTab::Host))
                 || self.model.connection.is_connected()
                 || (matches!(route, Route::Threads | Route::Root(RootTab::Threads))
                     && self.model.snapshot.threads.is_empty()))
@@ -885,24 +885,31 @@ impl PhoneApp {
                 }),
             ));
         }
-        let mut themes = Segmented::new("phone-theme", "Theme")
-            .full_width()
-            .height(52.0);
-        for id in PhoneThemeId::ALL {
-            themes = themes.segment(Segment::new(
-                format!("phone-theme-{}", id.short()),
-                id.short(),
-                id == self.model.theme_id,
-                cx.listener(move |this, _, window, cx| {
+        let resolved = self
+            .model
+            .theme_choice
+            .resolve(ThemeMode::from(window.appearance()));
+        let rows = PhoneThemeId::ALL
+            .into_iter()
+            .map(|id| {
+                theme_row(
+                    format!("phone-theme-{}", id.short()),
+                    id,
+                    id == self.model.theme_id,
+                    resolved,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
                     this.select_theme(id, this.model.theme_choice, window, cx);
-                }),
-            ));
-        }
+                }))
+                .into_any_element()
+            })
+            .collect();
         v_flex()
             .gap(px(8.0))
             .child(section_label("Appearance", cx))
             .child(mode.render(window, cx))
-            .child(themes.render(window, cx))
+            .child(grouped("phone-theme", stacked(rows, cx), cx))
             .into_any_element()
     }
 
@@ -1314,7 +1321,6 @@ impl PhoneApp {
                     .map_or_else(|| "Thread".to_owned(), |thread| thread.title.clone())
             }
         });
-        let opener = opening_option(&asked.options, asked.is_permission());
         let busy = self
             .answering
             .as_ref()
@@ -1323,35 +1329,35 @@ impl PhoneApp {
             .detail
             .as_ref()
             .map(|detail| approval_detail(detail, cx));
-        let options = asked.options.iter().map(|option| {
-            let thread_id = (!standalone).then(|| asked.thread_id.clone());
-            let interaction_id = asked.id.clone();
-            let option_id = option.id.clone();
-            let primary = opener.is_some_and(|chosen| chosen.id == option.id);
-            let current = self
-                .answering
-                .as_ref()
-                .is_some_and(|(id, picked)| id == &asked.id && picked == &option.id);
-            let id = format!("phone-answer-{}-{}", asked.id.0, option.id);
-            let button = if primary {
-                Button::primary(id, option.label.clone())
-            } else {
-                Button::secondary(id, option.label.clone())
-            };
-            button
-                .fill()
-                .h(px(TAP))
-                .when(current, Button::loading)
-                .when(busy, |button| button.disabled("Sending answer…"))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.answer_approval(
-                        thread_id.clone(),
-                        interaction_id.clone(),
-                        option_id.clone(),
-                        cx,
-                    );
-                }))
-        });
+        let options = answers(&asked.options, asked.is_permission())
+            .into_iter()
+            .map(|(option, fill)| {
+                let thread_id = (!standalone).then(|| asked.thread_id.clone());
+                let interaction_id = asked.id.clone();
+                let option_id = option.id.clone();
+                let current = self
+                    .answering
+                    .as_ref()
+                    .is_some_and(|(id, picked)| id == &asked.id && picked == &option.id);
+                let id = format!("phone-answer-{}-{}", asked.id.0, option.id);
+                let button = match fill {
+                    Fill::Action => Button::primary(id, option.label.clone()),
+                    Fill::Quiet => Button::secondary(id, option.label.clone()),
+                };
+                button
+                    .fill()
+                    .h(px(TAP))
+                    .when(current, Button::loading)
+                    .when(busy, |button| button.disabled("Sending answer…"))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.answer_approval(
+                            thread_id.clone(),
+                            interaction_id.clone(),
+                            option_id.clone(),
+                            cx,
+                        );
+                    }))
+            });
         let mut card = card_chrome(
             ElementId::Name(format!("phone-approval-{}", asked.id.0).into()),
             CardStyle::Question,
@@ -1824,6 +1830,46 @@ fn stacked(items: Vec<AnyElement>, cx: &App) -> Vec<AnyElement> {
     out
 }
 
+fn theme_row(
+    id: impl Into<SharedString>,
+    theme: PhoneThemeId,
+    selected: bool,
+    mode: ThemeMode,
+    cx: &App,
+) -> Observed<Stateful<Div>> {
+    let palette = theme.palette(mode);
+    h_flex()
+        .id(ElementId::Name(id.into()))
+        .w_full()
+        .min_h(px(52.0))
+        .px(px(16.0))
+        .gap(px(12.0))
+        .items_center()
+        .cursor_pointer()
+        .ui_observe_as(Facts::button(theme.label()))
+        .child(
+            div()
+                .size(px(28.0))
+                .rounded(px(8.0))
+                .border_1()
+                .border_color(token_color(palette.line))
+                .bg(token_color(palette.bg))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    div()
+                        .size(px(10.0))
+                        .rounded_full()
+                        .bg(token_color(palette.action.unwrap_or(palette.accent))),
+                ),
+        )
+        .child(div().grow().body_ink(cx).ellipsis().child(theme.label()))
+        .when(selected, |row| {
+            row.child(icon(IconName::Check, 18.0, cx.theme().action))
+        })
+}
+
 fn settings_row(
     id: impl Into<SharedString>,
     title: &'static str,
@@ -1909,6 +1955,33 @@ fn approval_detail(detail: &kg_domain::ApprovalDetail, cx: &App) -> AnyElement {
     }
     if let Some(path) = &detail.path {
         col = col.child(div().cap_dim(cx).child(path.clone()));
+    }
+    if !detail.powers.is_empty() {
+        let powers = detail
+            .powers
+            .iter()
+            .map(|power| {
+                h_flex()
+                    .gap(px(6.0))
+                    .items_start()
+                    .child(div().cap_dim(cx).child("•"))
+                    .child(
+                        div()
+                            .grow()
+                            .type_caption(cx)
+                            .line()
+                            .ink(cx)
+                            .child(power.clone()),
+                    )
+                    .into_any_element()
+            })
+            .collect::<Vec<_>>();
+        col = col.child(
+            v_flex()
+                .gap(px(4.0))
+                .child(div().cap_dim(cx).strong().child("Powers"))
+                .children(powers),
+        );
     }
     if let Some(caution) = &detail.caution {
         col = col.child(
