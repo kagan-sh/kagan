@@ -3,6 +3,9 @@ use serde::Deserialize;
 
 use super::act;
 
+mod diff;
+pub(crate) use diff::incremental;
+
 pub(crate) const UNREADABLE: &str = "the page could not be read; take the page over or try again";
 
 const CONSOLE_ENTRIES_MAX: usize = 200;
@@ -40,6 +43,8 @@ struct WireControl {
     role: String,
     #[serde(default)]
     name: String,
+    #[serde(default)]
+    context: Option<String>,
     #[serde(default)]
     value: Option<String>,
     #[serde(default)]
@@ -90,6 +95,10 @@ pub(crate) fn parse_snapshot(raw: &str) -> Result<BrowserSnapshot, OpError> {
                 ref_id: control.ref_id,
                 role: control.role,
                 name: control.name,
+                context: control
+                    .context
+                    .map(|context| context.trim().to_owned())
+                    .filter(|context| !context.is_empty()),
                 value: control.value.filter(|_| !password),
                 focused: control.focused,
                 disabled: control.disabled,
@@ -149,10 +158,11 @@ pub(super) const INFO: &str = r#"(() => {
 })()"#;
 
 pub(crate) const SNAPSHOT: &str = r#"(() => {
-  const LIMIT = { controls: 300, name: 120, value: 200, text: 8192, json: 24576 };
+  const LIMIT = { controls: 300, name: 120, context: 80, value: 200, text: 8192, json: 24576 };
+  const flat = (text) => String(text == null ? "" : text).replace(/\s+/g, " ").trim();
   const clip = (text, limit) => {
-    const flat = String(text == null ? "" : text).replace(/\s+/g, " ").trim();
-    return flat.length > limit ? flat.slice(0, limit) + "\u2026" : flat;
+    const value = flat(text);
+    return value.length > limit ? value.slice(0, limit) + "\u2026" : value;
   };
   const marker = (count) => "\u2026 " + count + " more controls not shown";
   const size = (value) => new TextEncoder().encode(JSON.stringify(value)).length;
@@ -230,15 +240,74 @@ pub(crate) const SNAPSHOT: &str = r#"(() => {
       found.push(element);
     }
     let cut = Math.max(0, found.length - LIMIT.controls);
-    const controls = found.slice(0, LIMIT.controls).map((element, index) => {
+    const shown = found.slice(0, LIMIT.controls);
+    const names = new Map();
+    const nameFor = (element) => {
+      if (!names.has(element)) names.set(element, clip(nameOf(element), LIMIT.name));
+      return names.get(element);
+    };
+    const counts = new Map();
+    for (const element of shown) {
+      const name = nameFor(element);
+      if (name) counts.set(name, (counts.get(name) || 0) + 1);
+    }
+    const landmarkRoles = new Set(["main", "navigation", "banner", "contentinfo", "complementary", "form", "region", "search", "dialog"]);
+    const landmarkHint = (node) => {
+      const labelledBy = (node.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean)
+        .map((id) => { const target = document.getElementById(id); return target ? (target.innerText || target.textContent || "") : ""; })
+        .join(" ");
+      const label = clip(node.getAttribute("aria-label") || labelledBy, LIMIT.context);
+      if (label) return label;
+      const role = (node.getAttribute("role") || "").trim().split(/\s+/)[0].toLowerCase();
+      const tag = node.tagName.toLowerCase();
+      if (landmarkRoles.has(role)) return role;
+      const tags = { main: "main", nav: "navigation", header: "banner", footer: "contentinfo", aside: "complementary", form: "form", dialog: "dialog" };
+      if (tags[tag]) return tags[tag];
+      if (tag === "section" && (node.getAttribute("aria-label") || node.getAttribute("aria-labelledby"))) return "region";
+      return "";
+    };
+    const headingHint = (node) => {
+      const tag = node.tagName.toLowerCase();
+      const role = (node.getAttribute("role") || "").trim().toLowerCase();
+      if (!/^h[1-6]$/.test(tag) && role !== "heading") return "";
+      return clip(node.innerText || node.textContent || "", LIMIT.context);
+    };
+    const contextOf = (element) => {
+      const parts = [];
+      const add = (value) => {
+        const text = clip(value, LIMIT.context);
+        if (text && !parts.includes(text)) parts.push(text);
+      };
+      let node = element;
+      for (let depth = 0; node && depth < 6; depth++) {
+        let sibling = node.previousElementSibling;
+        while (sibling) {
+          const heading = headingHint(sibling);
+          if (heading) { add(heading); break; }
+          sibling = sibling.previousElementSibling;
+        }
+        if (parts.length) break;
+        node = node.parentElement;
+      }
+      let ancestor = element.parentElement;
+      for (let depth = 0; ancestor && depth < 6; depth++) {
+        const hint = landmarkHint(ancestor);
+        if (hint && hint !== nameFor(element)) { add(hint); break; }
+        ancestor = ancestor.parentElement;
+      }
+      return clip(parts.join(" / "), LIMIT.context);
+    };
+    const controls = shown.map((element, index) => {
       const role = roleOf(element);
       const secret = secretOf(element);
-      const name = clip(nameOf(element), LIMIT.name);
+      const name = nameFor(element);
+      const context = (counts.get(name) || 0) > 1 ? contextOf(element) : "";
       refs.push(element);
       return {
         ref: index + 1,
         role,
         name: role === "iframe" ? name + " (not inspected)" : name,
+        context: context || null,
         value: valueOf(element, role, secret),
         secret,
         focused: document.activeElement === element,
@@ -246,9 +315,33 @@ pub(crate) const SNAPSHOT: &str = r#"(() => {
         checked: checkedOf(element, role),
       };
     });
-    const whole = String((document.body && document.body.innerText) || "").replace(/\s+/g, " ").trim();
-    let text = whole.slice(0, LIMIT.text);
-    const result = { ok: true, url: location.href, title: document.title || "", controls, text, truncated: cut > 0 || whole.length > LIMIT.text };
+    const redundant = new Set();
+    for (const element of shown) {
+      const role = roleOf(element);
+      if (role === "iframe" || role === "generic") continue;
+      if (element.children && element.children.length > 0) continue;
+      const text = flat(element.innerText || element.textContent || "");
+      if (text && text === nameFor(element)) redundant.add(element);
+    }
+    const walkText = (node) => {
+      if (!node) return "";
+      if (node.nodeType === 3) return node.nodeValue || "";
+      if (node.nodeType !== 1) return "";
+      const tag = node.tagName.toLowerCase();
+      if (tag === "script" || tag === "style" || tag === "noscript" || tag === "template") return "";
+      if (node.getAttribute("aria-hidden") === "true") return "";
+      if (typeof node.getClientRects === "function" && node.getClientRects().length === 0) return "";
+      if (redundant.has(node)) return "";
+      const children = Array.from(node.childNodes || []);
+      if (!children.length) return node.innerText || node.textContent || "";
+      return children.map((child) => walkText(child)).join(" ");
+    };
+    const body = document.body;
+    const raw = body
+      ? flat(body.childNodes && body.childNodes.length ? walkText(body) : (body.innerText || body.textContent || ""))
+      : "";
+    let text = raw.slice(0, LIMIT.text);
+    const result = { ok: true, url: location.href, title: document.title || "", controls, text, truncated: cut > 0 || raw.length > LIMIT.text };
     let shortened = false;
     while (size(result) > LIMIT.json) {
       if (result.text.length > 0) {

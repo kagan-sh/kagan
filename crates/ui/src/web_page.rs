@@ -141,6 +141,11 @@ impl WebPage {
     }
 
     pub(crate) fn load_url(&self, url: &str, cx: &mut App) {
+        #[cfg(test)]
+        if self.view.is_none() {
+            let _ = self.loads.try_send(self.mark.armed.load(Relaxed));
+            return;
+        }
         self.native().update(cx, |view, _| view.load_url(url));
     }
 
@@ -208,6 +213,11 @@ impl WebPage {
     }
 
     pub(crate) fn reload(&self, cx: &App) -> Result<(), String> {
+        #[cfg(test)]
+        if self.view.is_none() {
+            let _ = self.loads.try_send(self.mark.armed.load(Relaxed));
+            return Ok(());
+        }
         self.native()
             .read(cx)
             .reload()

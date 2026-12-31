@@ -464,6 +464,7 @@ fn cli_browser_text_omits_an_empty_title_and_text() {
             ref_id: 2,
             role: "textbox".into(),
             name: "Email".into(),
+            context: None,
             value: Some("ada@example.com".into()),
             focused: false,
             disabled: false,

@@ -319,6 +319,7 @@ fn another_threads_open_and_snapshot_do_not_conflict_with_a_drive(cx: &mut TestA
             dispatch(
                 cx,
                 BrowserOp::Snapshot {
+                    diff: false,
                     tab: None,
                     thread_id: id.clone()
                 }
@@ -562,6 +563,270 @@ fn wait_ends_when_the_page_is_closed_or_taken_back_mid_wait(cx: &mut TestAppCont
         answer.is_some()
     });
     assert_eq!(answer.unwrap(), Err(OpError::NotFound(ENDED.into())));
+}
+
+fn snapshot_reply(url: &str, controls: &[(&str, &str, Option<&str>)], text: &str) -> String {
+    let controls: Vec<serde_json::Value> = controls
+        .iter()
+        .enumerate()
+        .map(|(index, (role, name, value))| {
+            serde_json::json!({
+                "ref": index + 1,
+                "role": role,
+                "name": name,
+                "value": value,
+                "focused": false,
+                "disabled": false,
+                "checked": null,
+            })
+        })
+        .collect();
+    serde_json::json!({
+        "ok": true,
+        "url": url,
+        "title": "",
+        "controls": controls,
+        "text": text,
+        "truncated": false,
+    })
+    .to_string()
+}
+
+#[gpui::test]
+fn snapshot_diff_uses_the_previous_tab_snapshot_and_resets_on_url_change(cx: &mut TestAppContext) {
+    let (kagan, _window, owner) = harness(cx);
+    fake_page_session(cx, &kagan, &owner);
+    let controls: Vec<(&str, &str, Option<&str>)> = (1..=12)
+        .map(|index| {
+            (
+                "button",
+                Box::leak(format!("Item {index}").into_boxed_str()) as &str,
+                None,
+            )
+        })
+        .collect();
+    let mut changed = controls.clone();
+    changed[1].2 = Some("changed");
+    let replies = Rc::new(RefCell::new(Vec::new()));
+    {
+        let mut queue = replies.borrow_mut();
+        queue.push(snapshot_reply("https://example.test/", &controls, "same"));
+        queue.push(snapshot_reply("https://example.test/", &changed, "same"));
+        queue.push(snapshot_reply(
+            "https://example.test/next",
+            &controls,
+            "same",
+        ));
+    }
+    let queue = replies.clone();
+    fake_page_eval(&owner, move |script, _| {
+        if script.contains("refs.push(element)") {
+            Ok(queue.borrow_mut().remove(0))
+        } else {
+            Ok(READY.into())
+        }
+    });
+    let snap = |diff| BrowserOp::Snapshot {
+        diff,
+        tab: None,
+        thread_id: owner.clone(),
+    };
+    assert_eq!(
+        dispatch(cx, snap(false)),
+        Ok(OpResult::BrowserSnapshot(
+            crate::kagan::browser::snapshot::parse_snapshot(&snapshot_reply(
+                "https://example.test/",
+                &controls,
+                "same"
+            ))
+            .expect("full snapshot")
+        ))
+    );
+    let Ok(OpResult::BrowserSnapshot(diff)) = dispatch(cx, snap(true)) else {
+        panic!("a diff snapshot");
+    };
+    assert_eq!(diff.controls.len(), 1);
+    assert_eq!(diff.controls[0].ref_id, 2);
+    assert_eq!(diff.controls[0].value.as_deref(), Some("changed"));
+    assert!(
+        diff.text.contains("... 11 unchanged controls"),
+        "{}",
+        diff.text
+    );
+    let Ok(OpResult::BrowserSnapshot(full)) = dispatch(cx, snap(true)) else {
+        panic!("a full snapshot on URL change");
+    };
+    assert_eq!(full.controls.len(), 12);
+    assert_eq!(full.text, "same");
+}
+
+fn repeated_controls_reply(url: &str, text: &str) -> String {
+    let names: Vec<String> = (1..=12).map(|index| format!("Item {index}")).collect();
+    let controls: Vec<(&str, &str, Option<&str>)> = names
+        .iter()
+        .map(|name| ("button", name.as_str(), None))
+        .collect();
+    snapshot_reply(url, &controls, text)
+}
+
+#[gpui::test]
+fn reload_and_open_reset_the_same_url_snapshot_baseline(cx: &mut TestAppContext) {
+    let (kagan, window, owner) = harness(cx);
+    fake_page_session(cx, &kagan, &owner);
+    let reply = repeated_controls_reply("https://example.test/", "same");
+    fake_page_eval(&owner, move |_, _| Ok(reply.clone()));
+    let snap = |diff| BrowserOp::Snapshot {
+        diff,
+        tab: None,
+        thread_id: owner.clone(),
+    };
+    let Ok(OpResult::BrowserSnapshot(full)) = dispatch(cx, snap(false)) else {
+        panic!("a full snapshot");
+    };
+    assert_eq!(full.controls.len(), 12);
+
+    assert_eq!(
+        dispatch(
+            cx,
+            BrowserOp::Reload {
+                tab: None,
+                thread_id: owner.clone(),
+            }
+        ),
+        Ok(OpResult::Done)
+    );
+    let Ok(OpResult::BrowserSnapshot(after_reload)) = dispatch(cx, snap(true)) else {
+        panic!("a snapshot after reload");
+    };
+    assert_eq!(after_reload, full);
+
+    let opened = cx
+        .update_window(window, |_, window, cx| {
+            kagan.update(cx, |kagan, cx| {
+                kagan
+                    .begin_open(
+                        &owner,
+                        None,
+                        &page_url("https://example.test/").expect("a URL"),
+                        Instant::now(),
+                        window,
+                        cx,
+                    )
+                    .map(|_| ())
+            })
+        })
+        .expect("a window");
+    assert_eq!(opened, Ok(()));
+    let Ok(OpResult::BrowserSnapshot(after_open)) = dispatch(cx, snap(true)) else {
+        panic!("a snapshot after open");
+    };
+    assert_eq!(after_open, full);
+}
+
+#[gpui::test]
+fn tab_close_and_session_end_evict_cached_snapshots(cx: &mut TestAppContext) {
+    let (kagan, window, owner) = harness(cx);
+    cx.update_window(window, |_, window, cx| {
+        kagan.update(cx, |kagan, cx| kagan.select(owner.clone(), window, cx));
+    })
+    .expect("a window");
+    fake_page_session(cx, &kagan, &owner);
+    let reply = repeated_controls_reply("https://example.test/", "same");
+    fake_page_eval(&owner, move |_, _| Ok(reply.clone()));
+    assert!(matches!(
+        dispatch(
+            cx,
+            BrowserOp::Snapshot {
+                diff: false,
+                tab: None,
+                thread_id: owner.clone(),
+            }
+        ),
+        Ok(OpResult::BrowserSnapshot(_))
+    ));
+    let cached = |cx: &mut TestAppContext, id: &ThreadId| {
+        cx.update(|cx| {
+            kagan
+                .read(cx)
+                .browser
+                .sessions
+                .get(id)
+                .is_some_and(|session| !session.snapshots.is_empty())
+        })
+    };
+    assert!(cached(cx, &owner));
+    assert_eq!(
+        dispatch(
+            cx,
+            BrowserOp::TabClose {
+                tab: None,
+                thread_id: owner.clone(),
+            }
+        ),
+        Ok(OpResult::Done)
+    );
+    assert!(
+        !cached(cx, &owner),
+        "closing a shown tab evicts its snapshot"
+    );
+
+    let hidden = thread("thr_hidden_close");
+    fake_page_session(cx, &kagan, &hidden);
+    let reply = repeated_controls_reply("https://example.test/", "same");
+    fake_page_eval(&hidden, move |_, _| Ok(reply.clone()));
+    assert!(matches!(
+        dispatch(
+            cx,
+            BrowserOp::Snapshot {
+                diff: false,
+                tab: None,
+                thread_id: hidden.clone(),
+            }
+        ),
+        Ok(OpResult::BrowserSnapshot(_))
+    ));
+    assert!(cached(cx, &hidden));
+    assert_eq!(
+        dispatch(
+            cx,
+            BrowserOp::TabClose {
+                tab: None,
+                thread_id: hidden.clone(),
+            }
+        ),
+        Ok(OpResult::Done)
+    );
+    assert!(
+        !cached(cx, &hidden),
+        "closing a hidden tab evicts its snapshot"
+    );
+
+    let ended = thread("thr_session_end");
+    fake_page_session(cx, &kagan, &ended);
+    let reply = repeated_controls_reply("https://example.test/", "same");
+    fake_page_eval(&ended, move |_, _| Ok(reply.clone()));
+    assert!(matches!(
+        dispatch(
+            cx,
+            BrowserOp::Snapshot {
+                diff: false,
+                tab: None,
+                thread_id: ended.clone(),
+            }
+        ),
+        Ok(OpResult::BrowserSnapshot(_))
+    ));
+    assert!(cached(cx, &ended));
+    assert_eq!(
+        dispatch(
+            cx,
+            BrowserOp::Close {
+                thread_id: ended.clone(),
+            }
+        ),
+        Ok(OpResult::Done)
+    );
+    assert!(!cached(cx, &ended), "ending the drive evicts snapshots");
 }
 
 #[gpui::test]

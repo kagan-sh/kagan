@@ -219,6 +219,7 @@ impl Kagan {
                 session.sync_page(false, cx);
             }
             session.tabs.close(id);
+            session.snapshots.remove(&id);
             was_active
         };
         self.browser.menu = None;

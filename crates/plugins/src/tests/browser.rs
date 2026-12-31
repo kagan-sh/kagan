@@ -35,6 +35,7 @@ fn a_call_with_only_a_thread_builds_its_own_operation() {
         (
             "snapshot",
             Snapshot {
+                diff: false,
                 thread_id: id(),
                 tab: None,
             },

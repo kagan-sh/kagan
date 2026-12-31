@@ -1549,6 +1549,7 @@ async fn a_surface_page_verb_reaches_the_window_driver(cx: &mut TestAppContext) 
             Op::Surface(SurfaceOp::Snapshot {
                 plugin,
                 id: "board".into(),
+                diff: false,
             }),
             cx
         )

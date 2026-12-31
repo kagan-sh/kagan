@@ -3927,7 +3927,7 @@ Options:
 ```text
 Controls and text on a web panel's page, each control with a ref for the next command
 
-Usage: kg surface snapshot <PLUGIN> <ID>
+Usage: kg surface snapshot [OPTIONS] <PLUGIN> <ID>
 
 Arguments:
   <PLUGIN>
@@ -3937,6 +3937,9 @@ Arguments:
           
 
 Options:
+      --diff
+          Show only controls changed since the previous snapshot of this panel
+
   -h, --help
           Print help
 ```
@@ -4849,6 +4852,9 @@ Arguments:
           [env: KG_THREAD_ID=]
 
 Options:
+      --diff
+          Show only controls changed since the previous snapshot of this page
+
       --tab <ID>
           
 

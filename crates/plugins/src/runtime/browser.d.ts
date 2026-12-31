@@ -9,6 +9,7 @@ export interface Control {
   ref: number;
   role: string;
   name: string;
+  context?: string;
   value?: string;
   focused: boolean;
   disabled: boolean;

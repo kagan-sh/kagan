@@ -189,6 +189,9 @@ pub(crate) struct Kagan {
     #[cfg(feature = "desktop")]
     browser: Browser,
     #[cfg(feature = "desktop")]
+    panel_snapshots:
+        std::collections::HashMap<(kg_domain::PluginId, String), kg_domain::BrowserSnapshot>,
+    #[cfg(feature = "desktop")]
     link_menu: Option<LinkMenu>,
     _subscriptions: Vec<Subscription>,
     setup_replay: bool,

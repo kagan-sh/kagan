@@ -963,6 +963,7 @@ fn a_browser_op_needs_a_plain_thread_and_a_web_address() {
         kg_core::check(&Op::Browser(BrowserOp::Snapshot {
             thread_id: ThreadId("thr_1".into()),
             tab: None,
+            diff: false,
         })),
         Ok(())
     );

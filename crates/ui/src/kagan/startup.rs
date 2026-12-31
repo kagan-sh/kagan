@@ -135,6 +135,8 @@ impl Kagan {
             #[cfg(feature = "desktop")]
             browser: Browser::new(window, cx),
             #[cfg(feature = "desktop")]
+            panel_snapshots: std::collections::HashMap::new(),
+            #[cfg(feature = "desktop")]
             link_menu: None,
             _subscriptions: subscriptions,
             setup_replay: false,

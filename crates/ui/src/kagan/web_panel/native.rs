@@ -125,6 +125,7 @@ pub(crate) fn load(
     plugin: &PluginId,
     panel: &str,
     url: Option<&str>,
+    kagan: &mut Kagan,
     cx: &mut App,
 ) -> Result<(), String> {
     let Some((file, view)) = cx.try_global::<Pages>().and_then(|pages| {
@@ -136,6 +137,9 @@ pub(crate) fn load(
     }) else {
         return Err("the web panel is not open".into());
     };
+    kagan
+        .panel_snapshots
+        .remove(&(plugin.clone(), panel.to_owned()));
     let Some(view) = view else {
         return Err("the page could not load the address: it is not open".into());
     };
@@ -146,7 +150,8 @@ pub(crate) fn load(
     Ok(())
 }
 
-pub(crate) fn clear(cx: &mut App) {
+pub(crate) fn clear(kagan: &mut Kagan, cx: &mut App) {
+    kagan.panel_snapshots.clear();
     if cx.has_global::<Pages>() {
         cx.default_global::<Pages>().pages.clear();
     }
@@ -188,6 +193,11 @@ pub(crate) fn panel_closed(plugin: &PluginId, panel: &str, cx: &mut App) {
 }
 
 pub(crate) fn drop_plugin(plugin: &PluginId, cx: &mut App) {
+    if let Some((_, kagan)) = crate::kagan::front(cx) {
+        kagan.update(cx, |kagan, _| {
+            kagan.panel_snapshots.retain(|(id, _), _| id != plugin);
+        });
+    }
     if !cx.has_global::<Pages>() {
         return;
     }

@@ -169,6 +169,7 @@ pub(super) fn close(
                 session.sync_page(false, cx);
             }
             session.tabs.close(id);
+            session.snapshots.remove(&id);
         }
         {
             let session = kagan.browser.session_mut(thread_id);

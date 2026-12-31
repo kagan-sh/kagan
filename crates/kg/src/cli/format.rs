@@ -53,6 +53,9 @@ pub(crate) fn browser_snapshot(snapshot: &BrowserSnapshot) -> String {
             "[{}] {} {:?}",
             control.ref_id, control.role, control.name
         );
+        if let Some(context) = &control.context {
+            let _ = write!(out, " in={context:?}");
+        }
         if let Some(value) = &control.value {
             let _ = write!(out, " value={value:?}");
         }

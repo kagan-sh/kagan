@@ -40,6 +40,8 @@ pub enum SurfaceOp {
         id: String,
     },
     Snapshot {
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        diff: bool,
         plugin: PluginId,
         id: String,
     },
@@ -95,7 +97,7 @@ impl SurfaceOp {
     #[must_use]
     pub fn act(&self) -> Option<SurfaceAct<'_>> {
         let (plugin, id) = match self {
-            Self::Snapshot { plugin, id }
+            Self::Snapshot { plugin, id, .. }
             | Self::Click { plugin, id, .. }
             | Self::Fill { plugin, id, .. }
             | Self::Type { plugin, id, .. }

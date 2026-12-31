@@ -558,6 +558,7 @@ fn a_kg_ui_snapshot_lists_a_web_panels_controls_with_refs(cx: &mut TestAppContex
         Op::Surface(SurfaceOp::Snapshot {
             plugin: PluginId(WEB_PANEL.into()),
             id: "board".into(),
+            diff: false,
         }),
     )
     .unwrap() else {
@@ -657,6 +658,116 @@ fn a_kg_ui_page_drag_is_refused_while_a_native_drag_is_held(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+fn a_surface_snapshot_diff_uses_the_previous_panel_snapshot(cx: &mut TestAppContext) {
+    use crate::kagan::web_panel::FakeControl;
+
+    let controls: Vec<FakeControl> = (1..=12)
+        .map(|index| FakeControl::new("button", &format!("Item {index} padding padding")))
+        .collect();
+    let (page, _window, _data) = open_board(cx, controls);
+    let plugin = PluginId(WEB_PANEL.into());
+    let mut snapshot = |diff| {
+        let plugin = plugin.clone();
+        run(
+            cx,
+            Op::Surface(SurfaceOp::Snapshot {
+                plugin,
+                id: "board".into(),
+                diff,
+            }),
+        )
+    };
+    let Ok(OpResult::SurfaceSnapshot(full)) = snapshot(false) else {
+        panic!("a full snapshot");
+    };
+    assert_eq!(full.controls.len(), 12);
+    let mut changed: Vec<FakeControl> = (1..=12)
+        .map(|index| FakeControl::new("button", &format!("Item {index} padding padding")))
+        .collect();
+    changed[1] = FakeControl::new("button", "Item 2 padding padding").value("changed");
+    page.controls(changed);
+    let Ok(OpResult::SurfaceSnapshot(diff)) = snapshot(true) else {
+        panic!("a diff snapshot");
+    };
+    let only = diff.controls.as_slice();
+    assert_eq!(only.len(), 1);
+    assert_eq!(
+        (only[0].ref_id, only[0].value.as_deref()),
+        (2, Some("changed"))
+    );
+    assert!(
+        diff.text.starts_with("... 11 unchanged controls"),
+        "{}",
+        diff.text
+    );
+}
+
+#[gpui::test]
+fn closing_reloading_or_unloading_a_web_panel_resets_its_snapshot_baseline(
+    cx: &mut TestAppContext,
+) {
+    use crate::kagan::web_panel::FakeControl;
+
+    let controls: Vec<FakeControl> = (1..=12)
+        .map(|index| FakeControl::new("button", &format!("Item {index} padding padding")))
+        .collect();
+    let (_page, window, _data) = open_board(cx, controls);
+    let plugin = PluginId(WEB_PANEL.into());
+    let snapshot = |cx: &mut TestAppContext, diff| {
+        run(
+            cx,
+            Op::Surface(SurfaceOp::Snapshot {
+                plugin: plugin.clone(),
+                id: "board".into(),
+                diff,
+            }),
+        )
+    };
+    let Ok(OpResult::SurfaceSnapshot(full)) = snapshot(cx, false) else {
+        panic!("a full snapshot");
+    };
+    assert_eq!(full.controls.len(), 12);
+
+    let kagan = cx.update(|cx| crate::kagan::front(cx).expect("a window").1);
+    cx.update(|cx| {
+        kagan.update(cx, |kagan, cx| {
+            let result = crate::kagan::web_panel::load(&plugin, "board", None, kagan, cx);
+            assert!(result.is_err(), "the simulated page has no native view");
+        });
+    });
+    let Ok(OpResult::SurfaceSnapshot(after_reload)) = snapshot(cx, true) else {
+        panic!("a snapshot after reload");
+    };
+    assert_eq!(after_reload, full);
+
+    close_surface(cx, WEB_PANEL, "board").unwrap();
+    open_surface(cx, WEB_PANEL, "board").unwrap();
+    let right = web_panel_id(WEB_PANEL, "board");
+    wait_until(cx, |cx| shows(cx, window, &right));
+    let slot = format!("panel-{WEB_PANEL}-board");
+    cx.update(|cx| {
+        crate::kagan::testing_page(&plugin, "board", "ui/index.html", &slot, true, cx);
+    });
+    cx.update_window(window, |_, window, cx| {
+        crate::ui_dispatch::render_frame(window, cx);
+    })
+    .unwrap();
+    let Ok(OpResult::SurfaceSnapshot(after_close)) = snapshot(cx, true) else {
+        panic!("a snapshot after close");
+    };
+    assert_eq!(after_close, full);
+
+    cx.update(|cx| crate::kagan::drop_web_panel(&plugin, cx));
+    cx.update(|cx| {
+        crate::kagan::testing_page(&plugin, "board", "ui/index.html", &slot, true, cx);
+    });
+    let Ok(OpResult::SurfaceSnapshot(after_unload)) = snapshot(cx, true) else {
+        panic!("a snapshot after unload");
+    };
+    assert_eq!(after_unload, full);
+}
+
+#[gpui::test]
 fn a_normal_window_refuses_page_actions_but_reads_the_snapshot(cx: &mut TestAppContext) {
     use crate::kagan::web_panel::FakeControl;
 
@@ -681,6 +792,7 @@ fn a_normal_window_refuses_page_actions_but_reads_the_snapshot(cx: &mut TestAppC
         Op::Surface(SurfaceOp::Snapshot {
             plugin: plugin.clone(),
             id: "board".into(),
+            diff: false,
         }),
     );
     assert!(
@@ -797,6 +909,7 @@ fn a_surface_cannot_reach_another_plugins_panel(cx: &mut TestAppContext) {
         Op::Surface(SurfaceOp::Snapshot {
             plugin: other.clone(),
             id: "board".into(),
+            diff: false,
         }),
     );
     assert!(
