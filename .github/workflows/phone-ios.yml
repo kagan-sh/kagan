@@ -1,0 +1,183 @@
+name: Phone iOS
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/phone-ios.yml
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
+      - assets/fonts/**
+      - crates/client/**
+      - crates/domain/**
+      - crates/phone/**
+      - crates/protocol/**
+      - crates/ui-shared/**
+      - phone/ios/**
+      - scripts/phone-ios.sh
+      - vendor/kit/**
+  workflow_dispatch:
+    inputs:
+      upload_testflight:
+        description: Sign the release IPA and upload it to TestFlight
+        type: boolean
+        default: false
+      build_number:
+        description: CFBundleVersion override (empty uses the workflow run number)
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phone-ios-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - name: Require TestFlight secrets
+        if: github.event_name == 'workflow_dispatch' && inputs.upload_testflight
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          IOS_SIGNING_CERTIFICATE_P12: ${{ secrets.IOS_SIGNING_CERTIFICATE_P12 }}
+          IOS_SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.IOS_SIGNING_CERTIFICATE_PASSWORD }}
+          IOS_PROVISIONING_PROFILE: ${{ secrets.IOS_PROVISIONING_PROFILE }}
+        run: |
+          missing=""
+          for name in \
+            ASC_KEY_ID \
+            ASC_ISSUER_ID \
+            ASC_KEY_P8 \
+            IOS_SIGNING_CERTIFICATE_P12 \
+            IOS_SIGNING_CERTIFICATE_PASSWORD \
+            IOS_PROVISIONING_PROFILE; do
+            if [ -z "${!name:-}" ]; then
+              missing="$missing $name"
+            fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::upload_testflight=true requires secrets:$missing" >&2
+            exit 1
+          fi
+      - name: Validate inputs
+        if: github.event_name == 'workflow_dispatch' && inputs.build_number != ''
+        env:
+          BUILD_NUMBER: ${{ inputs.build_number }}
+        run: |
+          if [[ ! "$BUILD_NUMBER" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]; then
+            echo "::error::build_number must be up to three dot-separated integers, got: $BUILD_NUMBER" >&2
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install --profile minimal
+      - run: rustup target add aarch64-apple-ios
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: phone-ios
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install signing identity and provisioning profile
+        if: github.event_name == 'workflow_dispatch' && inputs.upload_testflight
+        env:
+          P12_BASE64: ${{ secrets.IOS_SIGNING_CERTIFICATE_P12 }}
+          P12_PASSWORD: ${{ secrets.IOS_SIGNING_CERTIFICATE_PASSWORD }}
+          PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE }}
+        run: |
+          set -euo pipefail
+          keychain="$RUNNER_TEMP/phone-ios-signing.keychain-db"
+          keychain_password="$(openssl rand -hex 24)"
+          cert="$RUNNER_TEMP/phone-ios-cert.p12"
+          profile="$RUNNER_TEMP/phone-ios.mobileprovision"
+          printf '%s' "$P12_BASE64" | base64 -D > "$cert"
+          printf '%s' "$PROFILE_BASE64" | base64 -D > "$profile"
+          chmod 600 "$cert" "$profile"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$cert" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" >/dev/null
+          existing=()
+          while IFS= read -r line; do
+            existing+=("$(printf '%s' "$line" | tr -d '"' | sed 's/^[[:space:]]*//')")
+          done < <(security list-keychains -d user)
+          security list-keychains -d user -s "$keychain" "${existing[@]}"
+          identities="$(security find-identity -v -p codesigning "$keychain" | sed -n 's/^ *[0-9]*) [0-9A-F]\{40\} "\(.*\)"/\1/p')"
+          identity="$(printf '%s\n' "$identities" | grep '^Apple Distribution' | head -n 1 || true)"
+          if [ -z "$identity" ]; then
+            identity="$(printf '%s\n' "$identities" | head -n 1)"
+          fi
+          if [ -z "$identity" ]; then
+            echo "::error::No codesigning identity found in IOS_SIGNING_CERTIFICATE_P12" >&2
+            exit 1
+          fi
+          rm -f "$cert"
+          {
+            echo "KAGAN_IOS_SIGN_IDENTITY=$identity"
+            echo "KAGAN_IOS_PROVISIONING_PROFILE=$profile"
+          } >> "$GITHUB_ENV"
+      - name: Build release IPA
+        env:
+          KAGAN_IOS_TARGET: aarch64-apple-ios
+          KAGAN_IOS_PROFILE: release
+          KAGAN_IOS_BUILD_NUMBER: ${{ (github.event_name == 'workflow_dispatch' && inputs.build_number) || github.run_number }}
+        run: bash scripts/phone-ios.sh --locked
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: phone-ios-ipa
+          path: target/phone-ios/KaganPhone.ipa
+          if-no-files-found: error
+          retention-days: 14
+      - name: Validate IPA with App Store Connect
+        if: github.event_name == 'workflow_dispatch' && inputs.upload_testflight
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          key_dir="$HOME/.appstoreconnect/private_keys"
+          key_path="$key_dir/AuthKey_${ASC_KEY_ID}.p8"
+          mkdir -p "$key_dir"
+          printf '%s\n' "$ASC_KEY_P8" > "$key_path"
+          chmod 600 "$key_path"
+          xcrun altool --validate-app \
+            --type ios \
+            --file target/phone-ios/KaganPhone.ipa \
+            --apiKey "$ASC_KEY_ID" \
+            --apiIssuer "$ASC_ISSUER_ID"
+      - name: Upload to TestFlight
+        if: github.event_name == 'workflow_dispatch' && inputs.upload_testflight
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          xcrun altool --upload-app \
+            --type ios \
+            --file target/phone-ios/KaganPhone.ipa \
+            --apiKey "$ASC_KEY_ID" \
+            --apiIssuer "$ASC_ISSUER_ID"
+      - name: Remove signing keychain and API key
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.upload_testflight
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+        run: |
+          rm -f \
+            "$RUNNER_TEMP/phone-ios-cert.p12" \
+            "$RUNNER_TEMP/phone-ios.mobileprovision" \
+            "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          keychain="$RUNNER_TEMP/phone-ios-signing.keychain-db"
+          if [ -f "$keychain" ]; then
+            security delete-keychain "$keychain" || true
+          fi

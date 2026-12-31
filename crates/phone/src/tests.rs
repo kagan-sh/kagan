@@ -253,6 +253,32 @@ fn phone_themes_cover_dark_and_light_modes() {
 }
 
 #[test]
+fn ios_release_bundle_metadata_and_packaging_script_stay_in_step() {
+    let plist = include_str!("../../../phone/ios/Info.plist");
+    for needle in [
+        "<key>CFBundleIdentifier</key>\n\t<string>sh.kagan.phone</string>",
+        "<key>DTPlatformName</key>\n\t<string>iphoneos</string>",
+        "<key>LSRequiresIPhoneOS</key>\n\t<true/>",
+        "<key>UIDeviceFamily</key>",
+        "<key>UIRequiredDeviceCapabilities</key>",
+    ] {
+        assert!(plist.contains(needle), "Info.plist is missing {needle}");
+    }
+
+    let script = include_str!("../../../scripts/phone-ios.sh");
+    for needle in [
+        "aarch64-apple-ios",
+        "KAGAN_IOS_SIGN_IDENTITY",
+        "KAGAN_IOS_PROVISIONING_PROFILE",
+        "KAGAN_IOS_BUILD_NUMBER",
+        "KaganPhone.ipa",
+        "Payload/KaganPhone.app",
+    ] {
+        assert!(script.contains(needle), "phone-ios.sh is missing {needle}");
+    }
+}
+
+#[test]
 fn phone_model_latches_ctrl_soft_key_for_one_press() {
     let mut model = PhoneModel::new();
     assert_eq!(model.handle_soft_key(SoftKey::Ctrl, false), None);
