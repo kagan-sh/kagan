@@ -134,15 +134,7 @@ fn plugin_cli(arguments: Vec<OsString>) -> Result<Op, OpError> {
             .map_err(|_| OpError::Invalid("plugin command arguments need UTF-8".into()))
     });
     let name = words.next().transpose()?.unwrap_or_default();
-    let command = words.next().transpose()?.ok_or_else(|| {
-        let hint = match suggestion(&[OsString::from(&name)]) {
-            Some(nearest) => format!("Did you mean `kg {nearest}`?"),
-            None => "Run kg --help.".to_owned(),
-        };
-        OpError::Invalid(format!(
-            "kg {name} needs a command after it, or is not a kg command. {hint}"
-        ))
-    })?;
+    let command = words.next().transpose()?.unwrap_or_default();
     Ok(Op::Plugin(PluginOp::Cli {
         name,
         command,
@@ -475,18 +467,32 @@ fn main() -> ExitCode {
             let typed = arguments.clone();
             plugin_cli(arguments)
                 .and_then(|op| cli::run_with_host(op, cli.json, cli.safe_mode, connect, host_alias))
-                .map_err(|error| match error {
-                    OpError::NotFound(message) => OpError::NotFound(match suggestion(&typed) {
-                        Some(name) => format!("{message}; did you mean {name}?"),
-                        None => message,
-                    }),
-                    other => other,
-                })
+                .map_err(|error| plugin_error(&typed, error))
         }
     };
     match reply {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => report(&error, cli.json),
+    }
+}
+
+fn plugin_error(typed: &[OsString], error: OpError) -> OpError {
+    match error {
+        OpError::NotFound(_) if typed.len() == 1 => {
+            let name = typed[0].to_string_lossy();
+            let hint = suggestion(typed).map_or_else(
+                || "Run kg --help.".to_owned(),
+                |nearest| format!("Did you mean `kg {nearest}`?"),
+            );
+            OpError::Invalid(format!(
+                "kg {name} needs a command after it, or is not a kg command. {hint}"
+            ))
+        }
+        OpError::NotFound(message) => OpError::NotFound(match suggestion(typed) {
+            Some(name) => format!("{message}; did you mean {name}?"),
+            None => message,
+        }),
+        other => other,
     }
 }
 

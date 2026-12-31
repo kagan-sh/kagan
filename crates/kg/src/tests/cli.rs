@@ -390,6 +390,11 @@ fn unknown_subcommands_go_to_plugins() {
         panic!("plugin command")
     };
     assert_eq!(words, ["probe", "say", "a", "b"]);
+    let cli = Cli::try_parse_from(["kg", "probe", "--help"]).unwrap();
+    let Some(Command::Plugin(words)) = cli.command else {
+        panic!("plugin help")
+    };
+    assert_eq!(words, ["probe", "--help"]);
 }
 
 #[test]
@@ -552,13 +557,40 @@ fn parent_takes_a_parent_id_or_clear_but_not_both() {
         assert_eq!(crate::parent_target(&matches), Ok(()), "{words:?}");
     }
 }
-#[test]
-fn an_unknown_word_says_it_is_not_a_command() {
-    let Err(OpError::Invalid(text)) = crate::plugin_cli(vec!["nosuch".into()]) else {
-        panic!("expected an invalid-command error");
+fn plugin_cli_call(words: &[&str]) -> (String, String, Vec<String>) {
+    let arguments = words.iter().map(std::ffi::OsString::from).collect();
+    let Ok(Op::Plugin(PluginOp::Cli {
+        name,
+        command,
+        argv,
+        ..
+    })) = crate::plugin_cli(arguments)
+    else {
+        panic!("{words:?} is not a plugin cli call");
     };
+    (name, command, argv)
+}
+
+#[test]
+fn plugin_cli_routes_help_bare_and_subcommand_help_unchanged() {
     assert_eq!(
-        text,
-        "kg nosuch needs a command after it, or is not a kg command. Run kg --help."
+        plugin_cli_call(&["probe", "--help"]),
+        ("probe".into(), "--help".into(), vec![])
+    );
+    assert_eq!(
+        plugin_cli_call(&["probe", "-h"]),
+        ("probe".into(), "-h".into(), vec![])
+    );
+    assert_eq!(
+        plugin_cli_call(&["probe"]),
+        ("probe".into(), String::new(), vec![])
+    );
+    assert_eq!(
+        plugin_cli_call(&["probe", "say", "--help"]),
+        ("probe".into(), "say".into(), vec!["--help".into()])
+    );
+    assert_eq!(
+        plugin_cli_call(&["nosuch", "--help"]),
+        ("nosuch".into(), "--help".into(), vec![])
     );
 }

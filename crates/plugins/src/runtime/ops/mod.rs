@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use kg_core::Requester;
@@ -124,6 +125,9 @@ async fn cli(host: &PluginHostHandle, call: CliCall) -> Result<OpResult> {
         thread_id,
         project_id,
     } = call;
+    if matches!(command.as_str(), "" | "--help" | "-h") {
+        return cli_help(host, &name, &command);
+    }
     let mut providers: Vec<PluginId> = host
         .read(&())
         .active
@@ -196,4 +200,43 @@ async fn cli(host: &PluginHostHandle, call: CliCall) -> Result<OpResult> {
         stdout: text("stdout"),
         stderr: text("stderr"),
     })
+}
+
+fn cli_help(host: &PluginHostHandle, name: &str, command: &str) -> Result<OpResult> {
+    let read = host.read(&());
+    let mut providers: Vec<(&PluginId, &str, &crate::manifest::CliGroup)> = read
+        .active
+        .iter()
+        .filter_map(|(id, active)| {
+            let group = active
+                .manifest
+                .cli
+                .iter()
+                .find(|group| group.name == name)?;
+            Some((id, active.manifest.name.as_str(), group))
+        })
+        .collect();
+    if providers.len() > 1 {
+        let names: Vec<_> = providers.iter().map(|(id, ..)| id.0.as_str()).collect();
+        return Err(OpError::Invalid(format!(
+            "kg {name} is provided by more than one plugin: {}",
+            names.join(", ")
+        )));
+    }
+    let Some((id, plugin, group)) = providers.pop() else {
+        let suffix = if command.is_empty() {
+            String::new()
+        } else {
+            format!(" {command}")
+        };
+        return Err(OpError::NotFound(format!(
+            "no enabled plugin provides kg {name}{suffix}"
+        )));
+    };
+    let mut text = format!("Usage: kg {name} <command> [args]\n\nCommands from {plugin} ({id}):\n");
+    for command in &group.commands {
+        let usage = command.usage.as_deref().unwrap_or(&command.name);
+        let _ = writeln!(text, "  kg {name} {usage}");
+    }
+    Ok(OpResult::Text(text))
 }
