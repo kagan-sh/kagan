@@ -95,18 +95,35 @@ cp "$ROOT/phone/ios/Info.plist" "$APP_DIR/Info.plist"
 rm -f "$APP_DIR/embedded.mobileprovision" "$ENTITLEMENTS_OUT"
 mkdir -p "$(dirname "$ENTITLEMENTS_OUT")"
 
-RM_SIGN_IDENTITY="$SIGN_IDENTITY" RM_PROFILE_PATH="$PROVISIONING_PROFILE" \
+ACT_PLATFORM="iphonesimulator"
+if [[ "$IS_DEVICE" == 1 ]]; then
+  ACT_PLATFORM="iphoneos"
+fi
+PARTIAL_PLIST="$TMP_DIR/actool-partial-info.plist"
+xcrun actool "$ROOT/phone/ios/Assets.xcassets" \
+  --compile "$APP_DIR" \
+  --platform "$ACT_PLATFORM" \
+  --minimum-deployment-target 15.0 \
+  --app-icon AppIcon \
+  --output-partial-info-plist "$PARTIAL_PLIST"
+
+RM_PROFILE_PATH="$PROVISIONING_PROFILE" \
   RM_ENTITLEMENTS_PATH="$ENTITLEMENTS_OUT" \
-  python3 - "$APP_DIR/Info.plist" "$IS_DEVICE" "$MARKETING_VERSION" "$BUILD_NUMBER" "$ROOT" <<'PY'
+  python3 - "$APP_DIR/Info.plist" "$IS_DEVICE" "$MARKETING_VERSION" "$BUILD_NUMBER" "$PARTIAL_PLIST" <<'PY'
 import os
 import plistlib
 import subprocess
 import sys
 
-plist_path, is_device, version, build, root = sys.argv[1:]
+plist_path, is_device, version, build, partial_plist_path = sys.argv[1:]
 is_device = is_device == "1"
 with open(plist_path, "rb") as fh:
     info = plistlib.load(fh)
+with open(partial_plist_path, "rb") as fh:
+    partial = plistlib.load(fh)
+for key in ("CFBundleIcons", "CFBundleIconName"):
+    if key in partial:
+        info[key] = partial[key]
 
 info["CFBundleIdentifier"] = "sh.kagan.phone"
 info["CFBundleExecutable"] = "kagan-phone"
