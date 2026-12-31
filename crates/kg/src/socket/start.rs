@@ -170,6 +170,7 @@ fn start_headless(location: &OsStr, safe_mode: bool) -> io::Result<()> {
     }
 }
 
+#[cfg(feature = "desktop")]
 pub(crate) fn open_remote_window(alias: &str) -> io::Result<()> {
     let mut command = Command::new(std::env::current_exe()?);
     command
