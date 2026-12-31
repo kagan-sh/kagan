@@ -1,4 +1,6 @@
-use kg_domain::{APPROVE_ALL_MODE, EventKind, NoticeSeverity, ThreadId, ThreadOption};
+use kg_domain::{
+    APPROVE_ALL_MODE, EventKind, MODE_CATEGORY, NoticeSeverity, ThreadId, ThreadOption,
+};
 
 use super::active::Active;
 use super::event::AcpEvent;
@@ -25,13 +27,10 @@ impl Options {
         modes: Option<SessionModeState>,
         config: Option<Vec<SessionConfigOption>>,
     ) -> Self {
+        let native_mode_id = modes.as_ref().map(|_| MODE_CATEGORY.to_owned());
         let config = map::config_options(config.unwrap_or_default());
         let config_ids = config.iter().map(|option| option.id.clone()).collect();
         let mut list = map::session_options(modes, config);
-        let native_mode_id = list
-            .iter()
-            .find(|option| option.is_mode())
-            .map(|option| option.id.clone());
         kg_domain::ensure_approve_all_mode(&mut list);
         Self {
             config: config_ids,
@@ -80,8 +79,12 @@ impl Options {
             if !self.config.contains(&option.id) {
                 self.config.push(option.id.clone());
             }
-            if option.is_mode() && self.native_mode_id.is_none() {
-                self.native_mode_id = Some(option.id.clone());
+            if option.is_mode()
+                && self
+                    .list
+                    .iter()
+                    .any(|known| known.is_mode() && known.id != option.id)
+            {
                 self.list.retain(|known| !known.is_mode());
             }
             match self.list.iter_mut().find(|known| known.id == option.id) {
@@ -142,11 +145,13 @@ fn best_bypass_mode(option: &ThreadOption) -> Option<&str> {
 async fn change(
     session: &Active<'_>,
     config: &[String],
+    native_mode_id: Option<&str>,
     known: &ThreadOption,
     value: &str,
 ) -> std::result::Result<(), RpcError> {
     let session_id = session.session_id();
-    let sent = if known.is_mode() && !config.contains(&known.id) {
+    let mode = known.is_mode() && native_mode_id == Some(known.id.as_str());
+    let sent = if mode {
         session
             .connection()
             .request_value(
@@ -170,7 +175,23 @@ async fn change(
             )
             .await
     };
-    sent.map(|_| ())
+    match sent {
+        Ok(_) => Ok(()),
+        Err(error) if mode && config.contains(&known.id) => session
+            .connection()
+            .request_value(
+                "session/set_config_option",
+                SetSessionConfigOptionRequest {
+                    session_id,
+                    config_id: &known.id,
+                    value,
+                },
+            )
+            .await
+            .map(|_| ())
+            .map_err(|_| error),
+        Err(error) => Err(error),
+    }
 }
 
 async fn warn(events: &async_channel::Sender<AcpEvent>, option: &str, error: RpcError) {
@@ -190,10 +211,10 @@ async fn publish(events: &async_channel::Sender<AcpEvent>, options: &Options) {
         .await;
 }
 
-// A mode the answer listed in `modes` has its own call; every option the agent offers in
-// `configOptions`, a mode among them, goes through the one set-config call, because the mode call
-// serves only the modes the agent advertised. kagan waits for the answer, so a refusal reaches the
-// person rather than leaving the chip wrong.
+// A mode the answer listed in `modes` uses the mode call, falling back to the config call when the
+// agent lists the same mode in `configOptions` and refuses the mode call; every other option in
+// `configOptions` goes through the config call. kagan waits for the answer, so a refusal reaches
+// the person rather than leaving the chip wrong.
 pub(super) async fn choose(
     session: &mut Active<'_>,
     events: &async_channel::Sender<AcpEvent>,
@@ -218,11 +239,19 @@ pub(super) async fn choose(
             let _ = events.send(AcpEvent::PermissionsCleared).await;
         }
         options.approve_all = true;
-        let native = options.native_mode_id.as_deref() == Some(known.id.as_str());
+        let native = options.native_mode_id.as_deref() == Some(known.id.as_str())
+            || options.config.contains(&known.id);
         let target = best_bypass_mode(&known)
             .filter(|target| native && known.value.as_str() != *target && known.offers(target));
         if let Some(target) = target
-            && let Err(error) = change(session, &options.config, &known, target).await
+            && let Err(error) = change(
+                session,
+                &options.config,
+                options.native_mode_id.as_deref(),
+                &known,
+                target,
+            )
+            .await
         {
             warn(events, &known.id, error).await;
         }
@@ -232,7 +261,10 @@ pub(super) async fn choose(
         return;
     }
     let mode = known.is_mode();
-    if mode && options.native_mode_id.as_deref() != Some(known.id.as_str()) {
+    if mode
+        && options.native_mode_id.as_deref() != Some(known.id.as_str())
+        && !options.config.contains(&known.id)
+    {
         asking.set_approve_all(false);
         options.approve_all = false;
         if options.chosen(&known.id, &value) {
@@ -240,7 +272,15 @@ pub(super) async fn choose(
         }
         return;
     }
-    match change(session, &options.config, &known, &value).await {
+    match change(
+        session,
+        &options.config,
+        options.native_mode_id.as_deref(),
+        &known,
+        &value,
+    )
+    .await
+    {
         Ok(()) => {
             if mode {
                 asking.set_approve_all(false);

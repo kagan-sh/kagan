@@ -326,6 +326,47 @@ mod tests {
     }
 
     #[test]
+    fn set_option_allows_safe_modes_and_refuses_dangerous_ones() {
+        let safe = build(
+            "setOption",
+            vec!["thr_1".into(), "mode".into(), "auto".into()],
+        );
+        assert!(
+            matches!(
+                &safe,
+                kg_domain::Op::Thread(ThreadOp::Option { id, option, value })
+                    if id.0 == "thr_1" && option == "mode" && value == "auto"
+            ),
+            "{safe:?}"
+        );
+        for (option, value) in [("model", "opus"), ("thought_level", "medium")] {
+            assert!(
+                try_build(
+                    "setOption",
+                    vec!["thr_1".into(), option.into(), value.into()],
+                )
+                .is_ok(),
+                "{option}={value} is safe"
+            );
+        }
+        for value in [
+            "approve_all",
+            "approve-all",
+            "bypassPermissions",
+            "full-access",
+            "yolo",
+        ] {
+            let refused = try_build(
+                "setOption",
+                vec!["thr_1".into(), "mode".into(), value.into()],
+            );
+            let error = refused.expect_err(value);
+            assert_eq!(error.kind(), Some("invalid"), "{value}: {error}");
+            assert!(error.message().contains(value), "{value}: {error}");
+        }
+    }
+
+    #[test]
     fn start_again_names_the_thread() {
         let op = build("startAgain", vec!["thr_1".into()]);
         assert!(

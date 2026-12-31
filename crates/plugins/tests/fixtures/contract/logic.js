@@ -481,6 +481,7 @@ async function threadsProbe(job) {
     "archive",
     "unarchive",
     "remove",
+    "setOption",
     "setPinned",
     "rename",
     "reparent",
@@ -523,6 +524,7 @@ async function threadsProbe(job) {
   results.setMetadata = await attempt(() => threads.setMetadata(id, { contract: true }));
   results.metadata = await attempt(() => threads.metadata(id));
   results.setPinned = await attempt(() => threads.setPinned(id, false));
+  results.setOption = await attempt(() => threads.setOption(id, "mode", "auto"));
   results.markRead = await attempt(() => threads.markRead(id));
   results.rename = await attempt(() => threads.rename(id, "Contract renamed"));
   results.reparent = await attempt(() => threads.reparent(id, null));

@@ -4939,3 +4939,83 @@ impl Agent {
         }
     }
 }
+
+#[kg_test]
+async fn a_run_sets_agy_native_mode_without_a_notification_after_set_mode(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::named("agy", &["ses_agy_options"], &[], None);
+    let answer = json!({
+        "modes": {
+            "currentModeId": "default",
+            "availableModes": [
+                {"id": "default", "name": "Default"},
+                {"id": "auto", "name": "Auto"},
+                {"id": "plan", "name": "Plan"}
+            ]
+        },
+        "configOptions": [
+            {
+                "id": "thought_level",
+                "name": "Thinking Level",
+                "category": "thought_level",
+                "type": "select",
+                "currentValue": "high",
+                "options": [
+                    {"value": "low", "name": "Low"},
+                    {"value": "medium", "name": "Medium"},
+                    {"value": "high", "name": "High"}
+                ]
+            },
+            {
+                "id": "mode",
+                "name": "Mode",
+                "category": "mode",
+                "type": "select",
+                "currentValue": "default",
+                "options": [
+                    {"value": "default", "name": "Default"},
+                    {"value": "auto", "name": "Auto"},
+                    {"value": "plan", "name": "Plan"}
+                ]
+            }
+        ]
+    });
+    agent.answering("new", &answer);
+    std::fs::write(agent.path("refuse-config-mode"), "").unwrap();
+    let Op::Thread(ThreadOp::Run(mut run)) = fixture.run_acp(&agent.program()) else {
+        panic!("a run")
+    };
+    run.options = vec![
+        OptionChoice {
+            id: "mode".into(),
+            value: "auto".into(),
+        },
+        OptionChoice {
+            id: "thought_level".into(),
+            value: "medium".into(),
+        },
+    ];
+    let started = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(run)), cx));
+    drive(&started, cx);
+    let OpResult::Thread(thread) = started.await.unwrap() else {
+        panic!("thread")
+    };
+    let sent = read_json(&agent.path("set-mode"), cx);
+    assert_eq!(sent["params"]["modeId"], "auto", "{sent}");
+    let config = read_json(&agent.path("set-config-option"), cx);
+    assert_eq!(config["params"]["configId"], "thought_level", "{config}");
+    let kinds = kinds_of(&thread.id, cx).await;
+    assert!(
+        options_of(&kinds)
+            .iter()
+            .any(|option| option.id == "mode" && option.value == "auto"),
+        "{kinds:?}"
+    );
+    assert!(
+        options_of(&kinds)
+            .iter()
+            .any(|option| option.id == "thought_level" && option.value == "medium"),
+        "{kinds:?}"
+    );
+    stop(&thread.id, cx).await;
+}
