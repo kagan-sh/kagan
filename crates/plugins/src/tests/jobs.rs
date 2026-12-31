@@ -305,6 +305,113 @@ fn a_declared_cli_command_runs_as_a_cli_job() {
 }
 
 #[test]
+fn a_cli_subcommand_keeps_its_own_help_flag() {
+    TestAppContext::run(|cx| {
+        let plugin = probe_plugin(&[], CLI_PROBE);
+        let mut value = sample_manifest();
+        value["cli"] = json!([{ "name": "probe", "commands": [{ "name": "say" }] }]);
+        write_plugin(plugin.path(), &value);
+        std::fs::write(plugin.path().join("main.js"), CLI_PROBE).unwrap();
+        open(cx, &[installed(plugin.path())]);
+        assert_eq!(
+            answered(
+                cx,
+                Op::Plugin(PluginOp::Cli {
+                    name: "probe".into(),
+                    command: "say".into(),
+                    argv: vec!["--help".into()],
+                    cwd: "/work".into(),
+                    thread_id: None,
+                    project_id: None,
+                }),
+            )
+            .unwrap(),
+            OpResult::Cli {
+                exit_code: 3,
+                stdout: "say:--help".into(),
+                stderr: "/work".into(),
+            }
+        );
+    });
+}
+
+#[test]
+fn a_cli_help_lists_manifest_usage_without_loading_the_plugin() {
+    TestAppContext::run(|cx| {
+        let plugin = probe_plugin(&[], CLI_PROBE);
+        let mut value = sample_manifest();
+        value["cli"] = json!([{
+            "name": "probe",
+            "commands": [
+                { "name": "say", "usage": "say <text>" },
+                { "name": "ping" }
+            ]
+        }]);
+        write_plugin(plugin.path(), &value);
+        open(cx, &[installed(plugin.path())]);
+        let expected = "Usage: kg probe <command> [args]\n\nCommands from Echo (dev.test.echo):\n  kg probe say <text>\n  kg probe ping\n";
+        for command in ["--help", "-h", ""] {
+            let result = answered(
+                cx,
+                Op::Plugin(PluginOp::Cli {
+                    name: "probe".into(),
+                    command: command.into(),
+                    argv: vec![],
+                    cwd: "/work".into(),
+                    thread_id: None,
+                    project_id: None,
+                }),
+            )
+            .unwrap();
+            assert_eq!(result, OpResult::Text(expected.into()), "{command:?}");
+        }
+        assert!(!loaded(cx), "help runs no plugin script");
+    });
+}
+
+#[test]
+fn a_cli_help_for_an_unknown_or_disabled_plugin_is_not_found() {
+    TestAppContext::run(|cx| {
+        let plugin = probe_plugin(&[], CLI_PROBE);
+        let mut value = sample_manifest();
+        value["cli"] = json!([{ "name": "probe", "commands": [{ "name": "say" }] }]);
+        write_plugin(plugin.path(), &value);
+        open(cx, &[installed(plugin.path())]);
+        let help = |name: &str, command: &str| {
+            Op::Plugin(PluginOp::Cli {
+                name: name.into(),
+                command: command.into(),
+                argv: vec![],
+                cwd: "/work".into(),
+                thread_id: None,
+                project_id: None,
+            })
+        };
+        for command in ["--help", "-h"] {
+            let error = answered(cx, help("nosuch", command)).unwrap_err();
+            assert_eq!(
+                error.to_string(),
+                format!("no enabled plugin provides kg nosuch {command}")
+            );
+        }
+        let error = answered(cx, help("nosuch", "")).unwrap_err();
+        assert_eq!(error.to_string(), "no enabled plugin provides kg nosuch");
+        run(
+            cx,
+            Op::Plugin(PluginOp::Disable {
+                id: PluginId(ID.into()),
+            }),
+        )
+        .unwrap();
+        let error = answered(cx, help("probe", "--help")).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "no enabled plugin provides kg probe --help"
+        );
+    });
+}
+
+#[test]
 fn a_cli_command_two_plugins_declare_is_refused() {
     TestAppContext::run(|cx| {
         let first = probe_plugin(&[], CLI_PROBE);
@@ -335,6 +442,19 @@ fn a_cli_command_two_plugins_declare_is_refused() {
             error.to_string().contains("more than one plugin"),
             "{error}"
         );
+        let help = answered(
+            cx,
+            Op::Plugin(PluginOp::Cli {
+                name: "probe".into(),
+                command: "--help".into(),
+                argv: vec![],
+                cwd: "/work".into(),
+                thread_id: None,
+                project_id: None,
+            }),
+        )
+        .unwrap_err();
+        assert!(help.to_string().contains("more than one plugin"), "{help}");
     });
 }
 
