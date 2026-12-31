@@ -2457,6 +2457,38 @@ async fn socket_risky_mode_change_requires_person_approval(cx: &mut TestAppConte
 }
 
 #[kg_test]
+async fn plugin_set_option_refuses_a_mode_risky_by_its_offered_name(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::new(&["ses_plugin_risky"], &[]);
+    agent.answering(
+        "new",
+        &modes("default", &[("default", "Manual"), ("none", "No approval")]),
+    );
+    let id = started(&fixture, &agent, cx).await;
+    wait_for(&id, |kinds| !options_of(kinds).is_empty(), cx).await;
+    let refused = cx
+        .update(|cx| {
+            Workspace::dispatch_with_origin(
+                choice(&id, "mode", "none"),
+                MessageOrigin::Plugin {
+                    plugin_id: PluginId("dev.test.mode".into()),
+                    user_gesture: false,
+                },
+                cx,
+            )
+        })
+        .await;
+    assert!(matches!(refused, Err(OpError::Invalid(_))), "{refused:?}");
+    send(&id, "hi", cx).await;
+    wait_for(&id, |kinds| ended(kinds, TurnOutcome::Completed), cx).await;
+    assert!(
+        !agent.path("set-mode").exists() && !agent.path("set-config-option").exists(),
+        "no set call reaches the agent"
+    );
+    stop(&id, cx).await;
+}
+
+#[kg_test]
 async fn socket_run_with_risky_options_requires_person_approval(cx: &mut TestAppContext) {
     let fixture = Fixture::new(cx).await;
     let agent = Agent::new(&["ses_run_risky"], &[]);
@@ -4938,4 +4970,84 @@ impl Agent {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
     }
+}
+
+#[kg_test]
+async fn a_run_sets_agy_native_mode_without_a_notification_after_set_mode(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let agent = Agent::named("agy", &["ses_agy_options"], &[], None);
+    let answer = json!({
+        "modes": {
+            "currentModeId": "default",
+            "availableModes": [
+                {"id": "default", "name": "Default"},
+                {"id": "auto", "name": "Auto"},
+                {"id": "plan", "name": "Plan"}
+            ]
+        },
+        "configOptions": [
+            {
+                "id": "thought_level",
+                "name": "Thinking Level",
+                "category": "thought_level",
+                "type": "select",
+                "currentValue": "high",
+                "options": [
+                    {"value": "low", "name": "Low"},
+                    {"value": "medium", "name": "Medium"},
+                    {"value": "high", "name": "High"}
+                ]
+            },
+            {
+                "id": "mode",
+                "name": "Mode",
+                "category": "mode",
+                "type": "select",
+                "currentValue": "default",
+                "options": [
+                    {"value": "default", "name": "Default"},
+                    {"value": "auto", "name": "Auto"},
+                    {"value": "plan", "name": "Plan"}
+                ]
+            }
+        ]
+    });
+    agent.answering("new", &answer);
+    std::fs::write(agent.path("refuse-config-mode"), "").unwrap();
+    let Op::Thread(ThreadOp::Run(mut run)) = fixture.run_acp(&agent.program()) else {
+        panic!("a run")
+    };
+    run.options = vec![
+        OptionChoice {
+            id: "mode".into(),
+            value: "auto".into(),
+        },
+        OptionChoice {
+            id: "thought_level".into(),
+            value: "medium".into(),
+        },
+    ];
+    let started = cx.update(|cx| Workspace::dispatch(Op::Thread(ThreadOp::Run(run)), cx));
+    drive(&started, cx);
+    let OpResult::Thread(thread) = started.await.unwrap() else {
+        panic!("thread")
+    };
+    let sent = read_json(&agent.path("set-mode"), cx);
+    assert_eq!(sent["params"]["modeId"], "auto", "{sent}");
+    let config = read_json(&agent.path("set-config-option"), cx);
+    assert_eq!(config["params"]["configId"], "thought_level", "{config}");
+    let kinds = kinds_of(&thread.id, cx).await;
+    assert!(
+        options_of(&kinds)
+            .iter()
+            .any(|option| option.id == "mode" && option.value == "auto"),
+        "{kinds:?}"
+    );
+    assert!(
+        options_of(&kinds)
+            .iter()
+            .any(|option| option.id == "thought_level" && option.value == "medium"),
+        "{kinds:?}"
+    );
+    stop(&thread.id, cx).await;
 }
