@@ -7,7 +7,7 @@ use std::{
 };
 
 use kg_domain::{Event, OpResult, PendingInteraction, ThreadId};
-use kg_protocol::{ClientFrame, GridSnapshot, HostId, NotificationEvent};
+use kg_protocol::{ClientFrame, DeviceScope, GridSnapshot, HostId, NotificationEvent};
 use serde_json::Value;
 use tokio::{
     sync::{broadcast, oneshot, watch},
@@ -24,6 +24,7 @@ use crate::{
 pub(crate) struct SessionAuth {
     pub(crate) host_id: HostId,
     pub(crate) handshake_hash: [u8; 32],
+    pub(crate) scope: Option<DeviceScope>,
 }
 
 pub(crate) struct ClientInner {

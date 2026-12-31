@@ -4,7 +4,7 @@ use std::sync::Arc;
 use gpui::{App, AppContext as _, Task};
 use kg_client::{AnswerTarget, ClientError, EventStream, NoiseClient, PairOutcome};
 use kg_domain::{Grid, HostProjection, Op, OpError, OpResult, PendingInteractionId, ThreadId};
-use kg_protocol::SigningKeypair;
+use kg_protocol::{DeviceScope, SigningKeypair};
 use kg_ui_shared::client::UiClient;
 use thiserror::Error;
 
@@ -58,8 +58,16 @@ pub struct RemoteSession {
 
 const AWAITING_APPROVAL_REFUSAL: &str =
     "non-loopback sessions require noise ik with a paired device";
-const AWAITING_APPROVAL_UI_ROLE_REFUSAL: &str =
-    "the ui role requires a local ui nonce or a paired device key";
+const AWAITING_APPROVAL_UI_ROLE_REFUSALS: [&str; 2] = [
+    "the ui role requires a local ui nonce or a paired device key",
+    "the ui role requires a paired device key",
+];
+
+/// Returns true while a paired device only has viewer scope and awaits desktop approval.
+#[must_use]
+pub fn scope_awaits_approval(scope: Option<DeviceScope>) -> bool {
+    scope == Some(DeviceScope::Viewer)
+}
 
 /// Returns true when a connection refusal means the device paired but awaits desktop approval.
 #[must_use]
@@ -68,7 +76,9 @@ pub fn is_awaiting_approval_error(error: &PhoneError) -> bool {
         error,
         PhoneError::Client(ClientError::Host(kg_domain::OpError::Invalid(message)))
             if message == AWAITING_APPROVAL_REFUSAL
-                || message.starts_with(AWAITING_APPROVAL_UI_ROLE_REFUSAL)
+                || AWAITING_APPROVAL_UI_ROLE_REFUSALS
+                    .iter()
+                    .any(|prefix| message.starts_with(prefix))
     )
 }
 
@@ -111,6 +121,11 @@ impl RemoteSession {
     #[must_use]
     pub fn credentials(&self) -> &DeviceCredentials {
         &self.credentials
+    }
+
+    #[must_use]
+    pub fn scope(&self) -> Option<DeviceScope> {
+        self.client.scope()
     }
 
     #[must_use]

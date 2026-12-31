@@ -35,6 +35,7 @@ fn call(args: &[&str]) -> std::process::Output {
                 host_id: "test".into(),
                 version: "1".into(),
                 capabilities: Vec::new(),
+                scope: None,
             },
         );
         line.clear();

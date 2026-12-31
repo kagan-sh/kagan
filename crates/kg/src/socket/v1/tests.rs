@@ -287,6 +287,7 @@ impl Host for AuthHost {
             version,
             host_id,
             protocol: PROTOCOL_VERSION,
+            scope: None,
         }
     }
 
@@ -2323,7 +2324,8 @@ fn viewer_device_can_read_but_cannot_mutate_state() {
     let addr = loopback_server(Arc::clone(&host) as Arc<dyn Host>, Arc::clone(&auth));
     let (key, device) = pair_viewer_for_test(&auth, "viewer");
     assert_eq!(device.scope, DeviceScope::Viewer);
-    let (mut stream, _, _) = paired_ui(addr, &auth, &key);
+    let (mut stream, hello, _) = paired_ui(addr, &auth, &key);
+    assert_eq!(hello.scope, Some(DeviceScope::Viewer));
     let read = send_and_reply(
         &mut stream,
         &ClientFrame::Dispatch {
@@ -2393,7 +2395,8 @@ fn confirming_a_viewer_disconnects_it_and_reconnects_as_operator() {
     let addr = loopback_server(Arc::clone(&host) as Arc<dyn Host>, Arc::clone(&auth));
     let (key, device) = pair_viewer_for_test(&auth, "viewer");
     assert_eq!(device.scope, DeviceScope::Viewer);
-    let (mut stream, _, _) = paired_ui(addr, &auth, &key);
+    let (mut stream, hello, _) = paired_ui(addr, &auth, &key);
+    assert_eq!(hello.scope, Some(DeviceScope::Viewer));
     let input = Op::Thread(ThreadOp::Input {
         id: ThreadId("t1".into()),
         terminal: None,
@@ -2418,7 +2421,8 @@ fn confirming_a_viewer_disconnects_it_and_reconnects_as_operator() {
         None,
         "a live viewer session disconnects when the device is confirmed"
     );
-    let (mut stream, _, _) = paired_ui(addr, &auth, &key);
+    let (mut stream, hello, _) = paired_ui(addr, &auth, &key);
+    assert_eq!(hello.scope, Some(DeviceScope::Operator));
     let allowed = send_and_reply(
         &mut stream,
         &ClientFrame::Dispatch {

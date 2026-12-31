@@ -373,7 +373,7 @@ fn phone_model_latches_ctrl_soft_key_for_one_press() {
 
 #[test]
 fn awaiting_approval_classification_separates_pending_devices_from_transport_errors() {
-    use crate::client::{PhoneError, is_awaiting_approval_error};
+    use crate::client::{PhoneError, is_awaiting_approval_error, scope_awaits_approval};
     use kg_client::ClientError;
     use kg_domain::OpError;
 
@@ -386,6 +386,16 @@ fn awaiting_approval_classification_separates_pending_devices_from_transport_err
         "the ui role requires a local ui nonce or a paired device key; window only".into(),
     )));
     assert!(is_awaiting_approval_error(&loopback_pending));
+
+    let current_pending = PhoneError::Client(ClientError::Host(OpError::Invalid(
+        "the ui role requires a paired device key; person approvals are answered only in the kagan window, never over a socket".into(),
+    )));
+    assert!(is_awaiting_approval_error(&current_pending));
+
+    assert!(scope_awaits_approval(Some(DeviceScope::Viewer)));
+    assert!(!scope_awaits_approval(Some(DeviceScope::Operator)));
+    assert!(!scope_awaits_approval(Some(DeviceScope::Owner)));
+    assert!(!scope_awaits_approval(None));
 
     let other_refusal = PhoneError::Client(ClientError::Host(OpError::Invalid(
         "invalid host token".into(),

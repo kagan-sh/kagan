@@ -9,8 +9,9 @@ use kg_domain::{
     PendingInteractionId, PreferenceOp, ProjectId, ThreadId,
 };
 use kg_protocol::{
-    AnswerTarget, ApprovalReceipt, ClientFrame, CompactGrid, PairingUri, SigningKeypair,
-    approval_digests, detail_digest, setup_interaction_id, setup_option_id, setup_prompt,
+    AnswerTarget, ApprovalReceipt, ClientFrame, CompactGrid, DeviceScope, PairingUri,
+    SigningKeypair, approval_digests, detail_digest, setup_interaction_id, setup_option_id,
+    setup_prompt,
 };
 use serde_json::Value;
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
@@ -137,6 +138,14 @@ impl NoiseClient {
     #[must_use]
     pub fn is_connected(&self) -> bool {
         self.inner.connected.load(Ordering::Acquire)
+    }
+
+    #[must_use]
+    pub fn scope(&self) -> Option<DeviceScope> {
+        self.inner
+            .lock_session()
+            .as_ref()
+            .and_then(|session| session.scope)
     }
 
     #[must_use]
