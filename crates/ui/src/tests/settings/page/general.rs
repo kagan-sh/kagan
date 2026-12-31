@@ -428,6 +428,26 @@ impl crate::PhoneHostControl for StaticPhoneHost {
     }
 }
 
+struct MutablePhoneHost(std::sync::Arc<std::sync::Mutex<crate::PhoneHostStatus>>);
+
+impl crate::PhoneHostControl for MutablePhoneHost {
+    fn status(&self) -> crate::PhoneHostStatus {
+        self.0.lock().unwrap().clone()
+    }
+
+    fn set_enabled(&self, _enabled: bool) -> crate::PhoneHostStatus {
+        self.status()
+    }
+
+    fn refresh_pairing(&self) -> crate::PhoneHostStatus {
+        self.status()
+    }
+
+    fn confirm_pairing(&self) -> crate::PhoneHostStatus {
+        self.status()
+    }
+}
+
 fn phone_status(
     pending_device_id: Option<&str>,
     pending_fingerprint: Option<&str>,
@@ -459,6 +479,31 @@ fn phone_approve_is_disabled_until_a_device_redeems_the_link(cx: &mut TestAppCon
         Some("Code 123456 · Waiting for a device to redeem this link.")
     );
     assert_eq!(disabled(cx, window, "pair-phone-confirm"), Some(true));
+}
+
+#[gpui::test]
+fn phone_settings_refresh_when_a_device_redeems_the_link(cx: &mut TestAppContext) {
+    use crate::tests::kagan::{disabled, open_then};
+    use std::sync::{Arc, Mutex};
+
+    let status = Arc::new(Mutex::new(phone_status(None, None)));
+    let host = Arc::clone(&status);
+    let (_, window, _data) = open_then(cx, move |cx| {
+        crate::install_phone_host(cx, Arc::new(MutablePhoneHost(host)));
+    });
+    open_settings(cx, window);
+    click(cx, window, "settings-section-general");
+    assert_eq!(disabled(cx, window, "pair-phone-confirm"), Some(true));
+    *status.lock().unwrap() = phone_status(Some("kgd1_redeemer"), Some("00112233aabbccdd"));
+    wait_until(cx, |cx| {
+        disabled(cx, window, "pair-phone-confirm") == Some(false)
+    });
+    assert_eq!(
+        aria_label(cx, window, "setting-row-pair-phone-link-note").as_deref(),
+        Some(
+            "Code 123456 · Device 00112233aabbccdd (kgd1_redeemer) redeemed this link. Approve only if it matches your device."
+        )
+    );
 }
 
 #[gpui::test]

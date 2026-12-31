@@ -144,6 +144,8 @@ impl SettingsState {
             _font_watch: font_watch,
             rules,
             kg_lookup: None,
+            phone_watch: None,
+            phone_seen: None,
             prefs_load: None,
             prefs_loading: false,
             prefs_reload: false,
@@ -201,7 +203,43 @@ pub(super) fn watch(prefs: &Entity<Prefs>, cx: &mut Context<Kagan>) -> [Subscrip
     ]
 }
 
+const PHONE_PAIR_WATCH: std::time::Duration = std::time::Duration::from_millis(150);
+
 impl Kagan {
+    pub(super) fn watch_phone_host(&mut self, cx: &mut Context<Self>) {
+        let Some(control) = crate::phone_host::phone_host(cx) else {
+            self.settings.phone_watch = None;
+            self.settings.phone_seen = None;
+            return;
+        };
+        self.settings.phone_seen = Some(control.status());
+        self.settings.phone_watch = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(PHONE_PAIR_WATCH).await;
+                let Ok(keep) = this.update(cx, |this, cx| {
+                    if !this.in_settings() {
+                        return false;
+                    }
+                    let Some(control) = crate::phone_host::phone_host(cx) else {
+                        return false;
+                    };
+                    let status = control.status();
+                    if this.settings.phone_seen.as_ref() == Some(&status) {
+                        return true;
+                    }
+                    this.settings.phone_seen = Some(status);
+                    cx.notify();
+                    true
+                }) else {
+                    return;
+                };
+                if !keep {
+                    return;
+                }
+            }
+        }));
+    }
+
     pub(super) fn load_settings(&mut self, cx: &mut Context<Self>) {
         Self::load_layout(cx);
         self.load_prefs(cx);

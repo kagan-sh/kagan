@@ -2353,6 +2353,111 @@ fn viewer_device_can_read_but_cannot_mutate_state() {
 }
 
 #[test]
+fn viewer_device_cannot_export_the_keymap_to_a_path() {
+    let (dir, auth) = auth_dir();
+    let host = AuthHost::new();
+    let addr = loopback_server(Arc::clone(&host) as Arc<dyn Host>, Arc::clone(&auth));
+    let (key, _) = pair_viewer_for_test(&auth, "viewer");
+    let (mut stream, _, _) = paired_ui(addr, &auth, &key);
+    let export = |path: Option<&str>| {
+        Op::Keymap(kg_domain::KeymapOp::Export {
+            path: path.map(std::path::PathBuf::from),
+        })
+    };
+    let refused = send_and_reply(
+        &mut stream,
+        &ClientFrame::Dispatch {
+            id: 1,
+            op: Box::new(export(Some("/tmp/kg-keymap.json"))),
+        },
+    );
+    assert!(
+        matches!(&refused, Err(OpError::Invalid(message)) if message.contains("read-only")),
+        "{refused:?}"
+    );
+    let stdio = send_and_reply(
+        &mut stream,
+        &ClientFrame::Dispatch {
+            id: 2,
+            op: Box::new(export(None)),
+        },
+    );
+    assert_eq!(stdio, Ok(Box::new(OpResult::Done)));
+    drop(dir);
+}
+
+#[test]
+fn confirming_a_viewer_disconnects_it_and_reconnects_as_operator() {
+    let (dir, auth) = auth_dir();
+    let host = AuthHost::new();
+    let addr = loopback_server(Arc::clone(&host) as Arc<dyn Host>, Arc::clone(&auth));
+    let (key, device) = pair_viewer_for_test(&auth, "viewer");
+    assert_eq!(device.scope, DeviceScope::Viewer);
+    let (mut stream, _, _) = paired_ui(addr, &auth, &key);
+    let input = Op::Thread(ThreadOp::Input {
+        id: ThreadId("t1".into()),
+        terminal: None,
+        text: "hello".into(),
+        attachments: Vec::new(),
+    });
+    let refused = send_and_reply(
+        &mut stream,
+        &ClientFrame::Dispatch {
+            id: 1,
+            op: Box::new(input.clone()),
+        },
+    );
+    assert!(
+        matches!(&refused, Err(OpError::Invalid(message)) if message.contains("read-only")),
+        "{refused:?}"
+    );
+    let confirmed = auth.confirm_pending(&device.id.to_string()).unwrap();
+    assert_eq!(confirmed.scope, DeviceScope::Operator);
+    assert_eq!(
+        stream.read_frame_line().unwrap(),
+        None,
+        "a live viewer session disconnects when the device is confirmed"
+    );
+    let (mut stream, _, _) = paired_ui(addr, &auth, &key);
+    let allowed = send_and_reply(
+        &mut stream,
+        &ClientFrame::Dispatch {
+            id: 2,
+            op: Box::new(input),
+        },
+    );
+    assert_eq!(allowed, Ok(Box::new(OpResult::Done)));
+    drop(dir);
+}
+
+#[test]
+fn stopping_the_listener_during_subscribe_disconnects_after_registration() {
+    use kg_ui::PhoneHostControl as _;
+
+    let (dir, auth) = auth_dir();
+    let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let host = AuthHost::with_subscribe_gate(entered_tx, release_rx);
+    let (control, addr) = live_phone_host(&host, &auth);
+    let (key, _) = pair_for_test(&auth, "phone");
+    let auth_thread = Arc::clone(&auth);
+    let client = thread::spawn(move || {
+        let mut stream = noise_ik(addr, &key, &auth_thread.identity().verifying_key());
+        let line = send_ui_hello(&mut stream);
+        assert!(decode_line::<ServerHello>(&line).is_ok());
+        stream
+    });
+    entered_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("server entered the subscribe barrier");
+    assert!(!control.set_enabled(false).enabled);
+    release_tx.send(()).unwrap();
+    let mut stream = client.join().unwrap();
+    assert_eq!(stream.read_frame_line().unwrap(), None);
+    drop(dir);
+}
+
+#[test]
 fn remote_sessions_cannot_quit_or_update_the_host() {
     let (dir, auth) = auth_dir();
     let host = AuthHost::new();

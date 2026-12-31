@@ -288,9 +288,18 @@ fn serve_with_timeout(
             };
             let host = Arc::clone(&host);
             let auth = Arc::clone(&auth);
+            let stopped = stop_rx.as_ref().map(|rx| rx.clone());
             spawn_task(async move {
-                if let Err(error) =
-                    answer(stream, &host, &auth, exposure, handshake_timeout, preauth).await
+                if let Err(error) = answer(
+                    stream,
+                    &host,
+                    &auth,
+                    exposure,
+                    handshake_timeout,
+                    preauth,
+                    stopped,
+                )
+                .await
                 {
                     eprintln!("kg: host connection failed: {error}");
                 }
@@ -313,13 +322,23 @@ async fn answer(
     exposure: Exposure,
     handshake_timeout: std::time::Duration,
     preauth: PreAuth,
+    stopped: Option<watch::Receiver<bool>>,
 ) -> io::Result<()> {
     let keypair = auth.identity().keypair();
     let deadline = tokio::time::Instant::now() + handshake_timeout;
     let transport = tokio::time::timeout_at(deadline, accept_noise(stream, keypair))
         .await
         .map_err(|_| expired())??;
-    v1::accept(transport, host, Some(auth), exposure, deadline, preauth).await
+    v1::accept(
+        transport,
+        host,
+        Some(auth),
+        exposure,
+        deadline,
+        preauth,
+        stopped,
+    )
+    .await
 }
 
 async fn accept_noise(

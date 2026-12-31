@@ -74,6 +74,7 @@ impl Kagan {
         let variables = self.settings.variables.clone();
         variables.update(cx, crate::kagan::variables::Variables::reload);
         self.load_kg_on_path(cx);
+        self.watch_phone_host(cx);
     }
 
     pub(in crate::kagan) fn manage_plugins(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -138,6 +139,8 @@ impl Kagan {
         if !self.in_settings() {
             return;
         }
+        self.settings.phone_watch = None;
+        self.settings.phone_seen = None;
         ThemeState::global(cx).update(cx, ThemeState::end_preview);
         self.stop_recording();
         // Close returns to the page Settings was opened from, not to the work it covered

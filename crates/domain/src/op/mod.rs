@@ -148,7 +148,9 @@ impl Op {
             | Op::Theme(ThemeOp::Get | ThemeOp::Folder)
             | Op::Preference(PreferenceOp::Get { .. })
             | Op::Instructions(InstructionsOp::Get { .. })
-            | Op::Keymap(KeymapOp::Get | KeymapOp::Export { .. } | KeymapOp::Check { .. })
+            | Op::Keymap(
+                KeymapOp::Get | KeymapOp::Export { path: None } | KeymapOp::Check { .. },
+            )
             | Op::Surface(SurfaceOp::List | SurfaceOp::Threads | SurfaceOp::Snapshot { .. })
             | Op::Skill(SkillOp::List { .. } | SkillOp::Show { .. } | SkillOp::Files { .. })
             | Op::Browser(

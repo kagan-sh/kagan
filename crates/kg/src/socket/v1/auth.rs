@@ -70,7 +70,9 @@ impl HostAuth {
     }
 
     pub(crate) fn confirm_pending(&self, code: &str) -> io::Result<PairedDevice> {
-        kg_process::lock(&self.paired).confirm_pending(code, Instant::now())
+        let device = kg_process::lock(&self.paired).confirm_pending(code, Instant::now())?;
+        self.sessions.disconnect_device(&device.id);
+        Ok(device)
     }
 
     pub(crate) fn pending_device(&self, code: &str) -> Option<PairedDevice> {

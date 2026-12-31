@@ -10,6 +10,7 @@ use kg_protocol::{
     Topic, decode_line, setup_interaction_id, setup_option_id, setup_prompt,
 };
 use serde_json::Value;
+use tokio::sync::watch;
 
 mod auth;
 mod events;
@@ -69,6 +70,7 @@ pub(crate) async fn accept(
     exposure: Exposure,
     deadline: tokio::time::Instant,
     preauth: PreAuth,
+    stopped: Option<watch::Receiver<bool>>,
 ) -> io::Result<()> {
     let mut frames = FrameReader::new(MAX_PREAUTH_FRAME_BYTES);
     let line = match bounded(deadline, transport.incoming.read_line(&mut frames)).await {
@@ -83,7 +85,10 @@ pub(crate) async fn accept(
         return Ok(());
     };
     if let Ok(hello) = decode_line::<ClientHello>(&line) {
-        return serve(transport, &hello, host, auth, exposure, deadline, preauth).await;
+        return serve(
+            transport, &hello, host, auth, exposure, deadline, preauth, stopped,
+        )
+        .await;
     }
     let frame = match decode_line::<ClientFrame>(&line) {
         Ok(frame) => frame,
@@ -135,6 +140,7 @@ async fn serve(
     exposure: Exposure,
     deadline: tokio::time::Instant,
     preauth: PreAuth,
+    stopped: Option<watch::Receiver<bool>>,
 ) -> io::Result<()> {
     let Transport {
         incoming,
@@ -196,12 +202,17 @@ async fn serve(
             host: Some(Arc::clone(host)),
         },
     );
-    if let (Some(auth), Some(device_id)) = (auth, device_id) {
-        let auth = Arc::clone(auth);
-        let active = spawn_blocking(move || auth.is_device_active(&device_id)).await;
-        if !active {
-            session.disconnect();
-        }
+    let active_auth = auth.cloned();
+    let active = spawn_blocking(move || {
+        stopped.as_ref().is_none_or(|stop| !*stop.borrow())
+            && match (active_auth.as_ref(), device_id) {
+                (Some(auth), Some(device_id)) => auth.is_device_active(&device_id),
+                _ => true,
+            }
+    })
+    .await;
+    if !active {
+        session.disconnect();
     }
     spawn_events(
         Arc::clone(&session),

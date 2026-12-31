@@ -8,7 +8,8 @@ use windows_sys::Win32::{
             SDDL_REVISION_1, SE_FILE_OBJECT, SetNamedSecurityInfoW,
         },
         DACL_SECURITY_INFORMATION, GetSecurityDescriptorDacl, GetTokenInformation,
-        PSECURITY_DESCRIPTOR, TOKEN_QUERY, TOKEN_USER, TokenUser,
+        PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, TOKEN_QUERY, TOKEN_USER,
+        TokenUser,
     },
     System::Threading::{GetCurrentProcess, OpenProcessToken},
 };
@@ -49,10 +50,18 @@ pub(crate) fn stop_inheriting_std_handles() {
 }
 
 pub(crate) fn current_user_only() -> io::Result<SecurityDescriptor> {
-    let sddl: Vec<u16> = format!("D:P(A;;GA;;;{})", current_user_sid()?)
-        .encode_utf16()
-        .chain([0])
-        .collect();
+    current_user_security(false)
+}
+
+fn current_user_security(inherit: bool) -> io::Result<SecurityDescriptor> {
+    let sddl: Vec<u16> = if inherit {
+        format!("D:P(A;OICI;GA;;;{})", current_user_sid()?)
+    } else {
+        format!("D:P(A;;GA;;;{})", current_user_sid()?)
+    }
+    .encode_utf16()
+    .chain([0])
+    .collect();
     let mut sd: PSECURITY_DESCRIPTOR = ptr::null_mut();
     // SAFETY: sddl is NUL-terminated; sd is written on success.
     if unsafe {
@@ -70,15 +79,15 @@ pub(crate) fn current_user_only() -> io::Result<SecurityDescriptor> {
 }
 
 pub(crate) fn secure_file(path: &Path) -> io::Result<()> {
-    apply_current_user_dacl(path)
+    apply_current_user_dacl(path, false)
 }
 
 pub(crate) fn secure_directory(path: &Path) -> io::Result<()> {
-    apply_current_user_dacl(path)
+    apply_current_user_dacl(path, true)
 }
 
-fn apply_current_user_dacl(path: &Path) -> io::Result<()> {
-    let security = current_user_only()?;
+fn apply_current_user_dacl(path: &Path, inherit: bool) -> io::Result<()> {
+    let security = current_user_security(inherit)?;
     let mut present = 0;
     let mut dacl = ptr::null_mut();
     let mut defaulted = 0;
@@ -107,7 +116,7 @@ fn apply_current_user_dacl(path: &Path) -> io::Result<()> {
         SetNamedSecurityInfoW(
             wide.as_ptr(),
             SE_FILE_OBJECT,
-            DACL_SECURITY_INFORMATION,
+            DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
             ptr::null_mut(),
             ptr::null_mut(),
             dacl.cast_const(),
