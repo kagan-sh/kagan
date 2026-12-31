@@ -194,6 +194,7 @@ mod open {
             plugin,
             allow_native_subagents,
             forwarded,
+            pinned: _,
         } = session;
         let Handshake {
             files,
@@ -353,6 +354,7 @@ mod open {
             cli,
         } = wiring;
         let work_progress = progress.clone();
+        let pinned = session.pinned.clone();
         let handshake = open_session(
             &connection,
             &mut session_events,
@@ -375,7 +377,7 @@ mod open {
                 options: options.list.clone(),
                 support,
                 replay,
-                pinned: Vec::new(),
+                pinned,
             })
             .await
             .is_err()

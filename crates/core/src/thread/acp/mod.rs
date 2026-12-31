@@ -44,6 +44,7 @@ pub(super) async fn start(
     id: &ThreadId,
     start: Start,
     open: Open,
+    pinned: Vec<String>,
 ) -> Result<()> {
     let record = handle.read_thread(id, |thread| thread.record.clone())?;
     let folder = handle.thread_folder(id)?;
@@ -62,7 +63,7 @@ pub(super) async fn start(
     // Taken before the program starts, so what it begins in that moment counts as after the start.
     let at = handle.time()?;
     let (opening, edit) = opening(handle, &record.id, open).await?;
-    let launch = match launch::launch(handle, &record, &folder, start, opening).await {
+    let launch = match launch::launch(handle, &record, &folder, start, opening, pinned).await {
         Ok(launch) => launch,
         Err(error) => {
             if !handle.update(|workspace, _| wanted(workspace))? {
@@ -286,6 +287,7 @@ mod start {
         pub(super) plugin: Option<PathBuf>,
         pub(super) allow_native_subagents: bool,
         pub(super) forwarded: crate::thread::AcpForwardedOptions,
+        pub(super) pinned: Vec<String>,
     }
 
     pub(super) struct Launch {

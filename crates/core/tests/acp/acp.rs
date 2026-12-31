@@ -369,6 +369,35 @@ async fn run_with_option(
     (thread, sent)
 }
 
+fn model_and_effort_answer(current_model: &str, current_effort: &str) -> Value {
+    json!({
+        "configOptions": [
+            {
+                "id": "model",
+                "name": "Model",
+                "category": "model",
+                "type": "select",
+                "currentValue": current_model,
+                "options": [
+                    {"value": "sonnet", "name": "Sonnet"},
+                    {"value": "opus", "name": "Opus"},
+                ],
+            },
+            {
+                "id": "thought_level",
+                "name": "Effort",
+                "type": "select",
+                "currentValue": current_effort,
+                "options": [
+                    {"value": "low", "name": "Low"},
+                    {"value": "medium", "name": "Medium"},
+                    {"value": "high", "name": "High"},
+                ],
+            },
+        ],
+    })
+}
+
 fn assert_stored_image(copies: &[Attachment], png: &str) {
     let image = copies
         .iter()
@@ -2885,6 +2914,73 @@ async fn a_run_with_a_value_the_agent_never_offered_fails_and_names_them(cx: &mu
         failed(&kinds_of(&thread.id, cx).await).is_some_and(|error| error.contains("gpt-never")),
         "the thread says why it failed"
     );
+}
+
+#[kg_test]
+async fn a_child_explicit_run_options_are_not_overwritten_by_its_parent(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(cx).await;
+    let parent_agent = Agent::new(&["ses_parent_options"], &[]);
+    parent_agent.answering("new", &model_and_effort_answer("sonnet", "low"));
+    let parent = started(&fixture, &parent_agent, cx).await;
+    wait_for(
+        &parent,
+        |kinds| value(kinds, "model").as_deref() == Some("sonnet"),
+        cx,
+    )
+    .await;
+    op(choice(&parent, "model", "opus"), cx).await.unwrap();
+    op(choice(&parent, "thought_level", "high"), cx)
+        .await
+        .unwrap();
+    wait_for(
+        &parent,
+        |kinds| {
+            value(kinds, "model").as_deref() == Some("opus")
+                && value(kinds, "thought_level").as_deref() == Some("high")
+        },
+        cx,
+    )
+    .await;
+
+    let child_agent = Agent::new(&["ses_child_options"], &[]);
+    child_agent.answering("new", &model_and_effort_answer("sonnet", "low"));
+    let Op::Thread(ThreadOp::Run(mut run)) = fixture.run_acp(&child_agent.program()) else {
+        panic!("a run")
+    };
+    run.parent_thread_id = Some(parent.clone());
+    run.options = vec![
+        OptionChoice {
+            id: "model".into(),
+            value: "sonnet".into(),
+        },
+        OptionChoice {
+            id: "thought_level".into(),
+            value: "medium".into(),
+        },
+    ];
+    let child = expect_thread(Op::Thread(ThreadOp::Run(run)), cx).await;
+    wait_for_status(&child.id, ThreadStatus::Active, cx).await;
+    let kinds = wait_for(
+        &child.id,
+        |kinds| {
+            value(kinds, "model").as_deref() == Some("sonnet")
+                && value(kinds, "thought_level").as_deref() == Some("medium")
+        },
+        cx,
+    )
+    .await;
+    assert_eq!(
+        value(&kinds, "model").as_deref(),
+        Some("sonnet"),
+        "the parent's carried model overwrote the child's explicit model: {kinds:?}"
+    );
+    assert_eq!(
+        value(&kinds, "thought_level").as_deref(),
+        Some("medium"),
+        "the parent's carried effort overwrote the child's explicit effort: {kinds:?}"
+    );
+    stop(&child.id, cx).await;
+    stop(&parent, cx).await;
 }
 
 #[kg_test]

@@ -512,10 +512,12 @@ mod start {
         id: &ThreadId,
         start: Start,
         stops: u64,
+        pinned: Vec<String>,
     ) -> Result<()> {
         if handle.link(id)? == Link::Acp {
-            return acp::start(handle, id, start, acp::Open::Stored).await;
+            return acp::start(handle, id, start, acp::Open::Stored, pinned).await;
         }
+        let _ = pinned;
         terminal::start(handle, id, start, stops).await
     }
 
@@ -553,7 +555,7 @@ mod start {
         }
         status(handle, &id, ThreadStatus::Starting).await?;
         handle.hold(crate::workspace::Hold::Restart).await;
-        start_program(handle, &id, Start::Again, stops).await?;
+        start_program(handle, &id, Start::Again, stops, Vec::new()).await?;
         Ok(OpResult::Thread(
             handle.read_thread(&id, |thread| thread.record.clone())?,
         ))

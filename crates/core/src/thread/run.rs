@@ -99,6 +99,7 @@ pub(crate) async fn prepare(handle: &WorkspaceHandle, run: Run) -> Result<Prepar
     let branch = worktree_branch(&run.environment, &title, &thread_id, prefix)?;
     let environment =
         crate::environment::prepare(handle, &project, run.environment, branch, &title).await?;
+    let pinned = run.options.iter().map(|choice| choice.id.clone()).collect();
     Ok(PreparedRun {
         thread_id,
         project,
@@ -112,6 +113,7 @@ pub(crate) async fn prepare(handle: &WorkspaceHandle, run: Run) -> Result<Prepar
         quiet: run.quiet,
         lifecycle_owner_thread_id: run.lifecycle_owner_thread_id,
         metadata: run.metadata,
+        pinned,
         seed: None,
         seed_notice: None,
     })
@@ -187,6 +189,7 @@ pub(crate) async fn commit(handle: &WorkspaceHandle, prepared: PreparedRun) -> R
         quiet,
         lifecycle_owner_thread_id,
         metadata,
+        pinned,
         seed,
         seed_notice,
     } = prepared;
@@ -258,8 +261,14 @@ pub(crate) async fn commit(handle: &WorkspaceHandle, prepared: PreparedRun) -> R
     })?;
     let stops = super::halt::stops(handle, &thread_id)?;
     handle.refresh().await?;
-    super::start::start_program(handle, &thread_id, super::conversation::Start::First, stops)
-        .await?;
+    super::start::start_program(
+        handle,
+        &thread_id,
+        super::conversation::Start::First,
+        stops,
+        pinned,
+    )
+    .await?;
     Ok(OpResult::Thread(
         handle.read_thread(&thread_id, |thread| thread.record.clone())?,
     ))
@@ -444,6 +453,7 @@ mod prepared {
         pub(super) quiet: bool,
         pub(super) lifecycle_owner_thread_id: Option<ThreadId>,
         pub(super) metadata: Option<kg_domain::Metadata>,
+        pub(super) pinned: Vec<String>,
         pub(crate) seed: Option<kg_store::Seed>,
         pub(crate) seed_notice: Option<EventKind>,
     }

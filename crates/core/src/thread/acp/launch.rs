@@ -24,6 +24,7 @@ pub(super) async fn launch(
     folder: &Path,
     start: Start,
     opening: Opening,
+    pinned: Vec<String>,
 ) -> Result<Launch> {
     let environment = handle.program_environment();
     let home = handle.program_home();
@@ -78,6 +79,7 @@ pub(super) async fn launch(
             plugin: integration.plugin,
             allow_native_subagents: integration.allow_native_subagents,
             forwarded: program.forwarded,
+            pinned,
         },
         cli,
     })
