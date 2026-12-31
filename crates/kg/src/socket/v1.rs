@@ -1,7 +1,8 @@
-use std::{collections::BTreeMap, io, sync::Arc, time::Duration};
+use std::{collections::BTreeMap, future::Future, io, sync::Arc, time::Duration};
 
 use kg_domain::{
     ApprovalDetail, InteractionOption, Op, OpError, OpResult, PendingInteractionId, ThreadId,
+    WindowOp,
 };
 use kg_protocol::{
     AnswerTarget, ApprovalReceipt, ClientFrame, ClientHello, ClientRole, DeviceScope, FrameReader,
@@ -9,6 +10,7 @@ use kg_protocol::{
     Topic, decode_line, setup_interaction_id, setup_option_id, setup_prompt,
 };
 use serde_json::Value;
+use tokio::sync::watch;
 
 mod auth;
 mod events;
@@ -28,7 +30,26 @@ use session::{
 pub(crate) use transport::Transport;
 use transport::{Incoming, NoiseInfo, Outgoing, spawn_blocking, spawn_task};
 
+use super::PreAuth;
+
 const MAX_TOPICS: usize = 1024;
+
+fn expired() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::TimedOut,
+        "the pre-auth handshake deadline expired",
+    )
+}
+
+async fn bounded<T>(
+    deadline: tokio::time::Instant,
+    future: impl Future<Output = io::Result<T>>,
+) -> io::Result<T> {
+    match tokio::time::timeout_at(deadline, future).await {
+        Ok(result) => result,
+        Err(_) => Err(expired()),
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Exposure {
@@ -42,81 +63,91 @@ struct Access {
     peer: SessionPeer,
 }
 
+pub(crate) struct Connection<'a> {
+    pub(crate) host: &'a Arc<dyn Host>,
+    pub(crate) auth: Option<&'a Arc<HostAuth>>,
+    pub(crate) exposure: Exposure,
+    pub(crate) deadline: tokio::time::Instant,
+    pub(crate) stopped: Option<watch::Receiver<bool>>,
+}
+
 pub(crate) async fn accept(
     mut transport: Transport,
-    host: &Arc<dyn Host>,
-    auth: Option<&Arc<HostAuth>>,
-    exposure: Exposure,
-    handshake_timeout: std::time::Duration,
+    connection: Connection<'_>,
+    preauth: PreAuth,
 ) -> io::Result<()> {
+    let Connection {
+        host,
+        auth,
+        exposure,
+        deadline,
+        stopped,
+    } = connection;
     let mut frames = FrameReader::new(MAX_PREAUTH_FRAME_BYTES);
-    let deadline = tokio::time::Instant::now() + handshake_timeout;
-    loop {
-        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-        if remaining.is_zero() {
-            return Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "the client hello deadline expired",
-            ));
-        }
-        let line = match tokio::time::timeout(remaining, transport.incoming.read_line(&mut frames))
-            .await
-        {
-            Err(_) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::TimedOut,
-                    "the client hello deadline expired",
-                ));
-            }
-            Ok(Ok(line)) => line,
-            Ok(Err(error)) if error.kind() == io::ErrorKind::InvalidData => {
-                let _ = refuse(&mut transport.outgoing, error.to_string()).await;
-                return Ok(());
-            }
-            Ok(Err(error)) => return Err(error),
-        };
-        let Some(line) = line else {
+    let line = match bounded(deadline, transport.incoming.read_line(&mut frames)).await {
+        Ok(line) => line,
+        Err(error) if error.kind() == io::ErrorKind::InvalidData => {
+            let _ = bounded(deadline, refuse(&mut transport.outgoing, error.to_string())).await;
             return Ok(());
-        };
-        if let Ok(hello) = decode_line::<ClientHello>(&line) {
-            return serve(transport, &hello, host, auth, exposure).await;
         }
-        let frame = match decode_line::<ClientFrame>(&line) {
-            Ok(frame) => frame,
-            Err(error) => return refuse(&mut transport.outgoing, error.to_string()).await,
-        };
-        match frame {
-            ClientFrame::Ping { seq } => {
-                transport
-                    .outgoing
-                    .write_frame(&HostFrame::Pong { seq })
-                    .await?;
-            }
-            ClientFrame::PairRedeem {
-                id,
-                ticket,
-                device_id,
-                label,
-                signature,
-            } => {
+        Err(error) => return Err(error),
+    };
+    let Some(line) = line else {
+        return Ok(());
+    };
+    if let Ok(hello) = decode_line::<ClientHello>(&line) {
+        return serve(
+            transport,
+            &hello,
+            Connection {
+                host,
+                auth,
+                exposure,
+                deadline,
+                stopped,
+            },
+            preauth,
+        )
+        .await;
+    }
+    let frame = match decode_line::<ClientFrame>(&line) {
+        Ok(frame) => frame,
+        Err(error) => {
+            return bounded(deadline, refuse(&mut transport.outgoing, error.to_string())).await;
+        }
+    };
+    match frame {
+        ClientFrame::PairRedeem {
+            id,
+            ticket,
+            device_id,
+            label,
+            signature,
+        } => {
+            bounded(
+                deadline,
                 handle_pair_redeem(
                     &mut transport.outgoing,
                     transport.noise.as_ref(),
                     auth,
                     PairRedeem {
                         id,
-                        exposure,
                         ticket: &ticket,
                         device_id: &device_id,
                         label: &label,
                         signature: &signature,
                     },
-                )
-                .await?;
-            }
-            _ => {
-                return refuse(&mut transport.outgoing, "expected a client hello".into()).await;
-            }
+                ),
+            )
+            .await?;
+            Ok(())
+        }
+        _ => {
+            bounded(
+                deadline,
+                refuse(&mut transport.outgoing, "expected a client hello".into()),
+            )
+            .await
         }
     }
 }
@@ -124,38 +155,66 @@ pub(crate) async fn accept(
 async fn serve(
     transport: Transport,
     hello: &ClientHello,
-    host: &Arc<dyn Host>,
-    auth: Option<&Arc<HostAuth>>,
-    exposure: Exposure,
+    connection: Connection<'_>,
+    preauth: PreAuth,
 ) -> io::Result<()> {
+    let Connection {
+        host,
+        auth,
+        exposure,
+        deadline,
+        stopped,
+    } = connection;
     let Transport {
         incoming,
         mut outgoing,
         noise,
     } = transport;
     if hello.protocol != PROTOCOL_VERSION {
-        return refuse(
-            &mut outgoing,
-            format!(
-                "unsupported protocol {}; this host speaks {PROTOCOL_VERSION}",
-                hello.protocol
+        return bounded(
+            deadline,
+            refuse(
+                &mut outgoing,
+                format!(
+                    "unsupported protocol {}; this host speaks {PROTOCOL_VERSION}",
+                    hello.protocol
+                ),
             ),
         )
         .await;
     }
-    let Some(access) = authorize(&mut outgoing, noise, hello, auth, exposure).await? else {
+    let Some(access) = bounded(
+        deadline,
+        authorize(&mut outgoing, noise, hello, auth, exposure),
+    )
+    .await?
+    else {
         return Ok(());
     };
-    let subscriber = Arc::clone(host);
-    let (events, hello_frame) = spawn_blocking(move || {
-        let events = subscriber.subscribe().map_err(|error| error.to_string())?;
-        let hello = subscriber.hello();
-        Ok::<_, String>((events, hello))
+    let Some(session_place) = preauth.into_session() else {
+        bounded(
+            deadline,
+            refuse(&mut outgoing, "too many active sessions".into()),
+        )
+        .await?;
+        return Ok(());
+    };
+    let _session_place = session_place;
+    let (events, _hello_frame) = bounded(deadline, async {
+        let subscriber = Arc::clone(host);
+        let (events, hello_frame) = spawn_blocking(move || {
+            let events = subscriber.subscribe().map_err(|error| error.to_string())?;
+            let hello = subscriber.hello();
+            Ok::<_, String>((events, hello))
+        })
+        .await
+        .map_err(io::Error::other)?;
+        outgoing.write_frame(&hello_frame).await?;
+        Ok::<_, io::Error>((events, hello_frame))
     })
-    .await
-    .map_err(io::Error::other)?;
-    outgoing.write_frame(&hello_frame).await?;
+    .await?;
     let mut frames = FrameReader::new(MAX_FRAME_BYTES);
+    let device_id = access.peer.device_id;
     let (session, event_stopped) = Session::open(
         outgoing,
         SessionOptions {
@@ -166,6 +225,18 @@ async fn serve(
             host: Some(Arc::clone(host)),
         },
     );
+    let active_auth = auth.cloned();
+    let active = spawn_blocking(move || {
+        stopped.as_ref().is_none_or(|stop| !*stop.borrow())
+            && match (active_auth.as_ref(), device_id) {
+                (Some(auth), Some(device_id)) => auth.is_device_active(&device_id),
+                _ => true,
+            }
+    })
+    .await;
+    if !active {
+        session.disconnect();
+    }
     spawn_events(
         Arc::clone(&session),
         Arc::clone(host),
@@ -187,7 +258,6 @@ async fn serve(
 
 struct PairRedeem<'a> {
     id: u64,
-    exposure: Exposure,
     ticket: &'a str,
     device_id: &'a str,
     label: &'a str,
@@ -196,7 +266,6 @@ struct PairRedeem<'a> {
 
 struct OwnedRedeem {
     id: u64,
-    exposure: Exposure,
     ticket: String,
     device_id: String,
     label: String,
@@ -214,7 +283,6 @@ async fn handle_pair_redeem(
     let id = redeem.id;
     let owned = OwnedRedeem {
         id,
-        exposure: redeem.exposure,
         ticket: redeem.ticket.to_owned(),
         device_id: redeem.device_id.to_owned(),
         label: redeem.label.to_owned(),
@@ -242,9 +310,6 @@ fn redeem_result(
     let Some(noise) = noise else {
         return Err("pairing tickets are redeemed only over an encrypted connection".into());
     };
-    if redeem.exposure == Exposure::Remote && !noise.ik {
-        return Err("pairing tickets require a noise ik connection".into());
-    }
     let parsed_id = redeem
         .device_id
         .parse::<kg_protocol::DeviceId>()
@@ -282,10 +347,7 @@ async fn authorize(
     let Some(auth) = auth else {
         return authorize_without_auth(outgoing, hello, exposure).await;
     };
-    let by_noise = match noise
-        .filter(|info| info.ik)
-        .and_then(|info| info.remote_static)
-    {
+    let by_noise = match noise.and_then(|info| info.remote_static) {
         Some(key) => {
             let auth = Arc::clone(auth);
             spawn_blocking(move || auth.paired_device_for_x25519(&key)).await
@@ -293,7 +355,7 @@ async fn authorize(
         None => None,
     };
     let handshake_hash = noise.map(|info| info.handshake_hash);
-    if exposure == Exposure::Remote && (noise.is_none_or(|info| !info.ik) || by_noise.is_none()) {
+    if exposure == Exposure::Remote && (noise.is_none() || by_noise.is_none()) {
         refuse(
             outgoing,
             "non-loopback sessions require noise ik with a paired device".into(),
@@ -304,13 +366,23 @@ async fn authorize(
     match hello.role {
         ClientRole::Cli => {
             if exposure == Exposure::Remote {
-                let permissions = if by_noise
-                    .as_ref()
-                    .is_some_and(|device| device.scope != DeviceScope::Viewer)
-                {
-                    Permissions::MANAGE_PAIR
-                } else {
+                let Some(device) = by_noise.as_ref() else {
+                    refuse(
+                        outgoing,
+                        "non-loopback sessions require noise ik with a paired device".into(),
+                    )
+                    .await?;
+                    return Ok(None);
+                };
+                let permissions = if device.scope == DeviceScope::Viewer {
                     Permissions::NONE
+                } else {
+                    let permissions = Permissions::MANAGE_PAIR.union(Permissions::DISPATCH_WRITE);
+                    if device.scope == DeviceScope::Owner {
+                        permissions.union(Permissions::OWNER)
+                    } else {
+                        permissions
+                    }
                 };
                 return Ok(Some(Access {
                     permissions,
@@ -331,93 +403,67 @@ async fn authorize(
                 refuse(outgoing, "invalid host token".into()).await?;
                 return Ok(None);
             }
-            let can_manage_pair = by_noise
+            let scope = by_noise.as_ref().map(|device| device.scope);
+            let viewer = scope == Some(DeviceScope::Viewer);
+            let owner = scope == Some(DeviceScope::Owner);
+            let local_authority = local_socket && token_ok;
+            let paired_operator = by_noise
                 .as_ref()
-                .is_some_and(|device| device.scope != DeviceScope::Viewer)
-                || (local_socket && token_ok);
-            let permissions = Permissions::NONE
-                .union(if local_socket {
-                    Permissions::PAIR
-                } else {
-                    Permissions::NONE
-                })
-                .union(if local_socket && token_ok {
-                    Permissions::CONFIRM_PAIR
-                } else {
-                    Permissions::NONE
-                })
-                .union(if can_manage_pair {
-                    Permissions::MANAGE_PAIR
-                } else {
-                    Permissions::NONE
-                });
+                .is_some_and(|device| device.scope != DeviceScope::Viewer);
+            let mut permissions = Permissions::NONE;
+            if local_socket || !viewer {
+                permissions = permissions.union(Permissions::DISPATCH_WRITE);
+            }
+            if local_authority {
+                permissions = permissions
+                    .union(Permissions::PAIR)
+                    .union(Permissions::CONFIRM_PAIR)
+                    .union(Permissions::MANAGE_PAIR)
+                    .union(Permissions::OWNER);
+            }
+            if paired_operator {
+                permissions = permissions.union(Permissions::MANAGE_PAIR);
+            }
+            if owner {
+                permissions = permissions.union(Permissions::OWNER);
+            }
             Ok(Some(Access {
                 permissions,
                 peer: peer_from(by_noise.as_ref(), handshake_hash),
             }))
         }
-        ClientRole::Ui => {
-            authorize_ui(
-                outgoing,
-                auth,
-                hello,
-                noise,
-                by_noise.as_ref(),
-                handshake_hash,
-                exposure,
-            )
-            .await
-        }
+        ClientRole::Ui => authorize_ui(outgoing, by_noise.as_ref(), handshake_hash).await,
     }
 }
 
 async fn authorize_ui(
     outgoing: &mut Outgoing,
-    auth: &Arc<HostAuth>,
-    hello: &ClientHello,
-    noise: Option<NoiseInfo>,
     by_noise: Option<&super::pairing::PairedDevice>,
     handshake_hash: Option<[u8; 32]>,
-    exposure: Exposure,
 ) -> io::Result<Option<Access>> {
-    if exposure == Exposure::Remote && noise.is_none_or(|info| !info.ik) {
+    let Some(paired) = by_noise.cloned() else {
         refuse(
             outgoing,
-            "non-loopback sessions require noise ik with a paired device".into(),
+            format!("the ui role requires a paired device key; {WINDOW_ONLY}"),
         )
         .await?;
         return Ok(None);
-    }
-    let token = hello.token.as_deref().unwrap_or_default();
-    let local = noise.is_none();
-    let paired = if local {
-        let auth = Arc::clone(auth);
-        let token = token.to_owned();
-        spawn_blocking(move || auth.paired_device_for_token(&token)).await
-    } else {
-        by_noise.cloned()
     };
-    if paired.is_none() {
-        refuse(
-            outgoing,
-            format!("the ui role requires a local ui nonce or a paired device key; {WINDOW_ONLY}"),
-        )
-        .await?;
-        return Ok(None);
-    }
-    let allowed = paired
-        .as_ref()
-        .is_none_or(|device| device.scope != DeviceScope::Viewer);
-    let permissions = if !allowed {
+    let permissions = if paired.scope == DeviceScope::Viewer {
         Permissions::NONE
-    } else if exposure == Exposure::Local {
-        Permissions::ALL
     } else {
-        Permissions::ANSWER
+        let permissions = Permissions::ANSWER
+            .union(Permissions::DISPATCH_WRITE)
+            .union(Permissions::MANAGE_PAIR);
+        if paired.scope == DeviceScope::Owner {
+            permissions.union(Permissions::OWNER)
+        } else {
+            permissions
+        }
     };
     Ok(Some(Access {
         permissions,
-        peer: peer_from(paired.as_ref(), handshake_hash),
+        peer: peer_from(Some(&paired), handshake_hash),
     }))
 }
 
@@ -428,7 +474,7 @@ async fn authorize_without_auth(
 ) -> io::Result<Option<Access>> {
     match hello.role {
         ClientRole::Cli if exposure != Exposure::Remote => Ok(Some(Access {
-            permissions: Permissions::NONE,
+            permissions: Permissions::DISPATCH_WRITE,
             peer: SessionPeer::default(),
         })),
         ClientRole::Cli => {
@@ -1051,6 +1097,20 @@ fn pairing_frame(session: &Arc<Session>, auth: Option<&Arc<HostAuth>>, frame: Cl
 }
 
 fn dispatch_job(session: &Arc<Session>, host: &Arc<dyn Host>, id: u64, op: Op) {
+    if session.is_remote() && matches!(&op, Op::Window(WindowOp::Quit) | Op::Update(_)) {
+        let _ = session.send(&error_reply(
+            id,
+            OpError::Invalid("remote sessions cannot quit or update the host".into()),
+        ));
+        return;
+    }
+    if !session.can_dispatch_write() && !op.is_read_only() {
+        let _ = session.send(&error_reply(
+            id,
+            OpError::Invalid("this device is read-only".into()),
+        ));
+        return;
+    }
     let host = Arc::clone(host);
     let gone = session.gone.clone();
     let waiting_session = Arc::clone(session);

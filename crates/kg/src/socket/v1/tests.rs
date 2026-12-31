@@ -10,7 +10,8 @@ use async_channel::Receiver;
 use kg_core::{CoreEvent, CoreEventBus, CoreEventSubscription, WorkspaceEvent, WorkspaceSnapshot};
 use kg_domain::{
     Op, OpError, OpResult, PendingInteraction, PendingInteractionId, PreferenceChanged, Project,
-    ProjectId, ProjectKind, QueuedMessage, ThreadId, ThreadRuntime, Timestamp,
+    ProjectId, ProjectKind, QueuedMessage, ThreadId, ThreadOp, ThreadRuntime, Timestamp, UpdateOp,
+    WindowOp,
 };
 use kg_protocol::{
     AnswerTarget, ApprovalReceipt, Capabilities, ClientFrame, ClientHello, ClientRole, DeviceScope,
@@ -179,6 +180,8 @@ struct AuthHost {
     snapshot_for: Mutex<Vec<(bool, bool)>>,
     replay: Mutex<Vec<kg_domain::Event>>,
     replay_delay: Mutex<Option<Duration>>,
+    subscribe_entered: Mutex<Option<std::sync::mpsc::Sender<()>>>,
+    subscribe_release: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
 }
 
 impl AuthHost {
@@ -212,7 +215,20 @@ impl AuthHost {
             snapshot_for: Mutex::new(Vec::new()),
             replay: Mutex::new(Vec::new()),
             replay_delay: Mutex::new(None),
+            subscribe_entered: Mutex::new(None),
+            subscribe_release: Mutex::new(None),
         })
+    }
+
+    fn with_subscribe_gate(
+        entered: std::sync::mpsc::Sender<()>,
+        release: std::sync::mpsc::Receiver<()>,
+    ) -> Arc<Self> {
+        let host = Self::new();
+        let mut host = Arc::try_unwrap(host).unwrap_or_else(|_| panic!("unique host"));
+        host.subscribe_entered = Mutex::new(Some(entered));
+        host.subscribe_release = Mutex::new(Some(release));
+        Arc::new(host)
     }
 
     fn with_barrier(barrier: Arc<Barrier>) -> Arc<Self> {
@@ -307,6 +323,14 @@ impl Host for AuthHost {
     }
 
     fn subscribe(&self) -> Result<CoreEventSubscription, OpError> {
+        let entered = kg_process::lock(&self.subscribe_entered).take();
+        let release = kg_process::lock(&self.subscribe_release).take();
+        if let Some(entered) = entered {
+            let _ = entered.send(());
+        }
+        if let Some(release) = release {
+            let _ = release.recv();
+        }
         Ok(self.bus.subscribe())
     }
 
@@ -446,29 +470,31 @@ fn auth_dir() -> (tempfile::TempDir, Arc<HostAuth>) {
     (dir, auth)
 }
 
+fn live_phone_host(
+    host: &Arc<AuthHost>,
+    auth: &Arc<HostAuth>,
+) -> (crate::phone_host::LivePhoneHost, SocketAddr) {
+    let handle = crate::socket::host_listener::start_stoppable(
+        Listen::Port(0),
+        Arc::clone(host) as Arc<dyn Host>,
+        Arc::clone(auth),
+        None,
+    )
+    .unwrap();
+    let addr = handle.addr();
+    let control = crate::phone_host::LivePhoneHost::new(
+        Arc::clone(host) as Arc<dyn Host>,
+        Arc::clone(auth),
+        Some(handle),
+    );
+    (control, addr)
+}
+
 fn host_token(dir: &tempfile::TempDir) -> String {
     std::fs::read_to_string(dir.path().join("host.token"))
         .unwrap()
         .trim()
         .to_owned()
-}
-
-fn pair_ui(ui: &mut TestClient) -> (String, String) {
-    ui.send(&ClientFrame::PairStart {
-        id: 7,
-        label: "phone".into(),
-        advertise: None,
-        auto_confirm: false,
-    });
-    let challenge = parse_text_reply(ui.frame());
-    let code = challenge["code"].as_str().unwrap().to_owned();
-    assert_eq!(challenge["label"], "phone");
-    ui.send(&ClientFrame::PairConfirm { id: 8, code });
-    let confirmed = parse_text_reply(ui.frame());
-    (
-        confirmed["token"].as_str().unwrap().to_owned(),
-        confirmed["id"].as_str().unwrap().to_owned(),
-    )
 }
 
 fn parse_text_reply(frame: HostFrame) -> serde_json::Value {
@@ -524,103 +550,6 @@ fn cli_and_host_token_sessions_reject_ui_and_person_answers() {
     assert!(kg_process::lock(&host.answers).is_empty());
 
     assert_ui_refused(&name, Some(host_token(&dir)));
-}
-
-#[test]
-fn paired_tokens_accept_ui_role_and_person_answers() {
-    let (dir, auth) = auth_dir();
-    let host = AuthHost::new();
-    let (_socket_dir, name) = test_name("ui-auth");
-    spawn_server(
-        &name,
-        Arc::clone(&host) as Arc<dyn Host>,
-        Some(Arc::clone(&auth)),
-    );
-    let (_key, _device, ui_token) = pair_for_test(&auth, "ui");
-    let (mut ui, _) = TestClient::hello(&name, ClientRole::Ui, Some(ui_token));
-    ui.send(&ClientFrame::Subscribe {
-        topics: vec![Topic::Workspace, Topic::Interactions],
-        since_seq: None,
-    });
-    let HostFrame::Snapshot { pending, .. } = ui.frame() else {
-        panic!("expected a snapshot");
-    };
-    assert_eq!(pending, vec![sample_approval()]);
-
-    ui.send(&ClientFrame::PersonAnswer {
-        id: 3,
-        target: AnswerTarget::Thread {
-            thread_id: ThreadId("t1".into()),
-            interaction_id: PendingInteractionId("int_1".into()),
-        },
-        option_id: "approve".into(),
-        fields: BTreeMap::new(),
-        receipt: None,
-    });
-    assert!(matches!(ui.reply(3), Ok(result) if *result == OpResult::Done));
-    ui.send(&ClientFrame::PersonAnswer {
-        id: 4,
-        target: AnswerTarget::Standalone {
-            interaction_id: PendingInteractionId("appr_1".into()),
-        },
-        option_id: "approve".into(),
-        fields: BTreeMap::new(),
-        receipt: None,
-    });
-    assert!(matches!(ui.reply(4), Ok(result) if *result == OpResult::Done));
-    ui.send(&ClientFrame::CancelQuestion {
-        id: 5,
-        thread_id: ThreadId("t1".into()),
-        interaction_id: PendingInteractionId("int_1".into()),
-        receipt: None,
-    });
-    assert!(matches!(ui.reply(5), Ok(result) if *result == OpResult::Done));
-    ui.send(&ClientFrame::ApproveSetup {
-        id: 6,
-        project_id: ProjectId("p1".into()),
-        hash: "abc".into(),
-        run: true,
-        receipt: None,
-    });
-    assert!(matches!(ui.reply(6), Ok(result) if *result == OpResult::Done));
-    assert_eq!(
-        *kg_process::lock(&host.answers),
-        vec![
-            "thread:t1:int_1:approve",
-            "standalone:appr_1:approve",
-            "cancel:t1:int_1",
-            "setup:p1:abc:true",
-        ]
-    );
-
-    let (paired_token, device_id) = pair_ui(&mut ui);
-    ui.send(&ClientFrame::PairList { id: 9 });
-    let list = parse_text_reply(ui.frame());
-    assert!(
-        list.as_array()
-            .is_some_and(|devices| devices.iter().any(|device| device["id"] == device_id))
-    );
-
-    let (mut paired, _) = TestClient::hello(&name, ClientRole::Ui, Some(paired_token.clone()));
-    paired.send(&ClientFrame::PersonAnswer {
-        id: 10,
-        target: AnswerTarget::Standalone {
-            interaction_id: PendingInteractionId("appr_1".into()),
-        },
-        option_id: "decline".into(),
-        fields: BTreeMap::new(),
-        receipt: None,
-    });
-    assert!(matches!(paired.reply(10), Ok(result) if *result == OpResult::Done));
-
-    ui.send(&ClientFrame::PairRevoke {
-        id: 11,
-        device_id: device_id.clone(),
-    });
-    let revoked = parse_text_reply(ui.frame());
-    assert_eq!(revoked["revoked"], true);
-    assert_ui_refused(&name, Some(paired_token));
-    drop(dir);
 }
 
 #[test]
@@ -1078,11 +1007,40 @@ fn unsubscribed_cli_callers_receive_no_push_events() {
     assert_eq!(id, 1);
 }
 
-fn pair_for_test(auth: &HostAuth, label: &str) -> (SigningKeypair, PairedDevice, String) {
+fn pair_viewer_for_test(auth: &HostAuth, label: &str) -> (SigningKeypair, PairedDevice) {
     let challenge = auth.start_pairing(label).unwrap();
-    let (device, token) = auth.confirm_pairing(&challenge.code).unwrap();
-    let seed: [u8; 32] = kg_domain::hex::decode(&token).unwrap().try_into().unwrap();
-    (SigningKeypair::from_seed(seed), device, token)
+    let key = SigningKeypair::generate();
+    let device_id = key.verifying_key().device_id();
+    let payload = redeem_payload(&[5; 32], &challenge.ticket, &device_id, label);
+    let signature = kg_domain::hex::encode(&key.sign(Domain::PairRedeem, &payload));
+    let device = auth
+        .redeem_pairing(
+            &challenge.ticket,
+            &device_id.to_string(),
+            label,
+            &[5; 32],
+            &signature,
+        )
+        .unwrap();
+    (key, device)
+}
+
+fn pair_for_test(auth: &HostAuth, label: &str) -> (SigningKeypair, PairedDevice) {
+    let challenge = auth.start_pairing(label).unwrap();
+    let key = SigningKeypair::generate();
+    let device_id = key.verifying_key().device_id();
+    let payload = redeem_payload(&[4; 32], &challenge.ticket, &device_id, label);
+    let signature = kg_domain::hex::encode(&key.sign(Domain::PairRedeem, &payload));
+    auth.redeem_pairing(
+        &challenge.ticket,
+        &device_id.to_string(),
+        label,
+        &[4; 32],
+        &signature,
+    )
+    .unwrap();
+    let device = auth.confirm_pending(&challenge.code).unwrap();
+    (key, device)
 }
 
 fn loopback_server(host: Arc<dyn Host>, auth: Arc<HostAuth>) -> SocketAddr {
@@ -1113,14 +1071,6 @@ fn noise_ik(
         .set_read_timeout(Some(Duration::from_secs(5)))
         .unwrap();
     NoiseStream::connect_ik(stream, key, host_key).unwrap()
-}
-
-fn noise_xx(addr: SocketAddr, key: &SigningKeypair) -> NoiseStream<TcpStream> {
-    let stream = TcpStream::connect(addr).unwrap();
-    stream
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .unwrap();
-    NoiseStream::connect_xx(stream, key).unwrap()
 }
 
 fn redeeming_frame(
@@ -1274,33 +1224,38 @@ fn pair_redeem_over_noise_ik_redeems_once_and_burns_after_five_failures() {
     assert_eq!(host_id, auth.host_id().to_string());
     assert_eq!(device_id, key.verifying_key().device_id().to_string());
     assert_eq!(scope, DeviceScope::Viewer);
-    assert!(
-        auth.paired_device_for_token(&kg_domain::hex::encode(key.seed()))
-            .is_none(),
-        "a redeemed device waits for explicit confirmation"
+    assert_eq!(
+        stream.read_frame_line().unwrap(),
+        None,
+        "the host closes after one pairing attempt"
     );
-    let (confirmed, _) = auth.confirm_pairing(&challenge.code).unwrap();
+    let confirmed = auth.confirm_pending(&challenge.code).unwrap();
     assert_eq!(confirmed.id.to_string(), device_id);
     assert_eq!(confirmed.scope, DeviceScope::Operator);
-    assert!(
-        auth.paired_device_for_token(&kg_domain::hex::encode(key.seed()))
-            .is_some()
-    );
-    stream
-        .write_frame_line(&redeeming_frame(8, &challenge.ticket, &key, &hash, "phone"))
+    assert!(auth.is_device_active(&confirmed.id));
+    let mut retry = noise_ik(addr, &key, &host_key);
+    let retry_hash = retry.handshake_hash();
+    retry
+        .write_frame_line(&redeeming_frame(
+            8,
+            &challenge.ticket,
+            &key,
+            &retry_hash,
+            "phone",
+        ))
         .unwrap();
-    let line = stream.read_frame_line().unwrap().unwrap();
+    let line = retry.read_frame_line().unwrap().unwrap();
     let HostFrame::Reply { result, .. } = decode_line(&line).unwrap() else {
         panic!("expected a reply");
     };
     let result: Result<Box<OpResult>, OpError> = result.into();
     assert!(matches!(result, Err(OpError::Invalid(message)) if message.contains("expired")));
-    drop(stream);
+    drop(retry);
 
     let second = auth.start_pairing("tablet").unwrap();
-    let mut stream = noise_ik(addr, &key, &host_key);
-    let hash = stream.handshake_hash();
     for attempt in 0..super::super::pairing::MAX_PAIRING_ATTEMPTS {
+        let mut stream = noise_ik(addr, &key, &host_key);
+        let hash = stream.handshake_hash();
         let mut frame = redeeming_frame(
             u64::from(attempt) + 1,
             &second.ticket,
@@ -1318,7 +1273,10 @@ fn pair_redeem_over_noise_ik_redeems_once_and_burns_after_five_failures() {
         };
         let result: Result<Box<OpResult>, OpError> = result.into();
         assert!(matches!(result, Err(OpError::Invalid(_))));
+        assert_eq!(stream.read_frame_line().unwrap(), None);
     }
+    let mut stream = noise_ik(addr, &key, &host_key);
+    let hash = stream.handshake_hash();
     stream
         .write_frame_line(&redeeming_frame(99, &second.ticket, &key, &hash, "tablet"))
         .unwrap();
@@ -1336,22 +1294,19 @@ fn tampering_with_the_paired_store_does_not_grant_auth() {
     let (dir, auth) = auth_dir();
     let host = AuthHost::new();
     let addr = loopback_server(Arc::clone(&host) as Arc<dyn Host>, Arc::clone(&auth));
-    let (valid_key, device, _) = pair_for_test(&auth, "phone");
+    let (valid_key, device) = pair_for_test(&auth, "phone");
     let attacker = SigningKeypair::from_seed([77; 32]);
-    let attacker_token = kg_domain::hex::encode(attacker.seed());
-    assert!(auth.paired_device_for_token(&attacker_token).is_none());
+    let attacker_id = attacker.verifying_key().device_id();
+    assert!(!auth.is_device_active(&attacker_id));
     let path = dir.path().join("paired_devices.json");
     let mut raw: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    raw["devices"][0]["id"] = serde_json::json!(attacker.verifying_key().device_id().to_string());
+    raw["devices"][0]["id"] = serde_json::json!(attacker_id.to_string());
     raw["devices"][0]["pubkey"] =
         serde_json::json!(kg_domain::hex::encode(attacker.verifying_key().as_bytes()));
     std::fs::write(&path, serde_json::to_vec(&raw).unwrap()).unwrap();
-    assert!(auth.paired_device_for_token(&attacker_token).is_none());
-    assert!(
-        auth.paired_device_for_token(&kg_domain::hex::encode(valid_key.seed()))
-            .is_some()
-    );
+    assert!(!auth.is_device_active(&attacker_id));
+    assert!(auth.is_device_active(&device.id));
     let mut stream = noise_ik(addr, &attacker, &auth.identity().verifying_key());
     let line = send_ui_hello(&mut stream);
     let error: OpError = decode_line(&line).unwrap();
@@ -1375,7 +1330,7 @@ fn pair_revoke_disconnects_a_live_paired_session() {
     let (dir, auth) = auth_dir();
     let host = AuthHost::new();
     let addr = loopback_server(Arc::clone(&host) as Arc<dyn Host>, Arc::clone(&auth));
-    let (key, device, _) = pair_for_test(&auth, "phone");
+    let (key, device) = pair_for_test(&auth, "phone");
     let (mut paired, _, _) = paired_ui(addr, &auth, &key);
     let (_socket_dir, name) = test_name("revoke-live");
     spawn_server(
@@ -1391,10 +1346,7 @@ fn pair_revoke_disconnects_a_live_paired_session() {
     let reply = parse_text_reply(ui.frame());
     assert_eq!(reply["revoked"], true);
     assert_eq!(paired.read_frame_line().unwrap(), None);
-    assert!(
-        auth.paired_device_for_token(&kg_domain::hex::encode(key.seed()))
-            .is_none()
-    );
+    assert!(!auth.is_device_active(&device.id));
     drop(dir);
 }
 
@@ -1402,21 +1354,19 @@ fn pair_revoke_disconnects_a_live_paired_session() {
 fn preauth_noise_message_over_the_limit_is_rejected_before_accumulating() {
     let client_key = SigningKeypair::from_seed([61; 32]);
     let server_key = SigningKeypair::from_seed([62; 32]);
-    let mut client = NoiseHandshake::connect_xx(&client_key).unwrap();
-    let mut server = NoiseHandshake::accept_xx(&server_key).unwrap();
+    let mut client = NoiseHandshake::connect_ik(&client_key, &server_key.verifying_key()).unwrap();
+    let mut server = NoiseHandshake::accept_ik(&server_key).unwrap();
     let first = client.write_message().unwrap();
     server.read_message(&first).unwrap();
     let second = server.write_message().unwrap();
     client.read_message(&second).unwrap();
-    let third = client.write_message().unwrap();
-    server.read_message(&third).unwrap();
     let (_, mut writer) = client.into_session().unwrap().split();
     let session = server.into_session().unwrap();
     let wire = writer.encrypt_message(&vec![0u8; 70_000]).unwrap();
     let first_len = usize::from(u16::from_be_bytes([wire[0], wire[1]])) + 2;
     let first_frame = wire[..first_len].to_vec();
     let (mut client_stream, server_stream) = tokio::io::duplex(256 * 1024);
-    let mut transport = super::transport::Transport::noise(server_stream, session, false);
+    let mut transport = super::transport::Transport::noise(server_stream, session);
     futures::executor::block_on(async move {
         use tokio::io::AsyncWriteExt as _;
         client_stream.write_all(&first_frame).await.unwrap();
@@ -1437,7 +1387,7 @@ fn preauth_oversized_frames_and_idle_slowloris_are_dropped() {
         Duration::from_millis(50),
     );
     let key = SigningKeypair::from_seed([31; 32]);
-    let mut stream = noise_xx(addr, &key);
+    let mut stream = noise_ik(addr, &key, &auth.identity().verifying_key());
     let big = ClientHello {
         protocol: PROTOCOL_VERSION,
         role: ClientRole::Cli,
@@ -1489,24 +1439,19 @@ fn preauth_one_byte_slowloris_times_out() {
 }
 
 #[test]
-fn remote_noise_xx_rejects_public_device_id_and_pubkey_tokens() {
+fn loopback_rejects_public_device_id_and_pubkey_tokens() {
     let (dir, auth) = auth_dir();
     let host = AuthHost::new();
     let addr = loopback_server(Arc::clone(&host) as Arc<dyn Host>, Arc::clone(&auth));
-    let (key, device, token) = pair_for_test(&auth, "phone");
+    let (_key, device) = pair_for_test(&auth, "phone");
     let attacker = SigningKeypair::from_seed([78; 32]);
     let pubkey = kg_domain::hex::encode(device.pubkey.as_bytes());
-    for (stream_key, bad) in [
-        (&attacker, device.id.to_string()),
-        (&attacker, pubkey.clone()),
-        (&attacker, token),
-        (&key, pubkey),
-    ] {
-        let mut stream = noise_xx(addr, stream_key);
+    for bad in [device.id.to_string(), pubkey] {
+        let mut stream = noise_ik(addr, &attacker, &auth.identity().verifying_key());
         stream
             .write_frame_line(&ClientHello {
                 protocol: PROTOCOL_VERSION,
-                role: ClientRole::Ui,
+                role: ClientRole::Cli,
                 token: Some(bad),
                 client: "kg-test".into(),
                 capabilities: Capabilities::default(),
@@ -1525,7 +1470,7 @@ fn approval_receipts_are_verified_against_the_paired_session() {
     let (dir, auth) = auth_dir();
     let host = AuthHost::new();
     let addr = loopback_server(Arc::clone(&host) as Arc<dyn Host>, Arc::clone(&auth));
-    let (key, _, _) = pair_for_test(&auth, "phone");
+    let (key, _) = pair_for_test(&auth, "phone");
     let (mut paired, _, hash) = paired_ui(addr, &auth, &key);
     let host_id = auth.host_id();
     let valid = receipt_for(&key, host_id, hash, "appr_1", "approve");
@@ -1600,7 +1545,7 @@ fn approval_receipts_cover_setup_approvals() {
     let (dir, auth) = auth_dir();
     let host = AuthHost::new();
     let addr = loopback_server(Arc::clone(&host) as Arc<dyn Host>, Arc::clone(&auth));
-    let (key, _, _) = pair_for_test(&auth, "phone");
+    let (key, _) = pair_for_test(&auth, "phone");
     let (mut paired, _, hash) = paired_ui(addr, &auth, &key);
     let host_id = auth.host_id();
     let setup_receipt = setup_receipt_for(&key, host_id, hash, "setup:p1:abc", "approve");
@@ -1666,7 +1611,7 @@ fn setup_receipt_replay_with_flipped_hex_case_is_rejected() {
     let (dir, auth) = auth_dir();
     let host = AuthHost::new();
     let addr = loopback_server(Arc::clone(&host) as Arc<dyn Host>, Arc::clone(&auth));
-    let (key, _, _) = pair_for_test(&auth, "phone");
+    let (key, _) = pair_for_test(&auth, "phone");
     let (mut paired, _, hash) = paired_ui(addr, &auth, &key);
     let host_id = auth.host_id();
     let receipt = setup_receipt_for(&key, host_id, hash, "setup:p1:abc", "approve");
@@ -1693,7 +1638,7 @@ fn setup_receipt_for_a_missing_project_is_not_claimed() {
     let (dir, auth) = auth_dir();
     let host = AuthHost::new();
     let addr = loopback_server(Arc::clone(&host) as Arc<dyn Host>, Arc::clone(&auth));
-    let (key, _, _) = pair_for_test(&auth, "phone");
+    let (key, _) = pair_for_test(&auth, "phone");
     let (mut paired, _, hash) = paired_ui(addr, &auth, &key);
     let host_id = auth.host_id();
     let missing = ProjectId("missing".into());
@@ -1791,7 +1736,7 @@ fn approval_receipts_cannot_be_replayed_or_omitted_for_person_answers() {
     let (dir, auth) = auth_dir();
     let host = AuthHost::new();
     let addr = loopback_server(Arc::clone(&host) as Arc<dyn Host>, Arc::clone(&auth));
-    let (key, _, _) = pair_for_test(&auth, "phone");
+    let (key, _) = pair_for_test(&auth, "phone");
     let (mut paired, _, hash) = paired_ui(addr, &auth, &key);
     let host_id = auth.host_id();
     let declined = receipt_for(&key, host_id, hash, "appr_1", "decline");
@@ -1831,7 +1776,7 @@ fn approval_receipts_cannot_be_replayed_or_omitted_for_setup_approvals() {
     let (dir, auth) = auth_dir();
     let host = AuthHost::new();
     let addr = loopback_server(Arc::clone(&host) as Arc<dyn Host>, Arc::clone(&auth));
-    let (key, _, _) = pair_for_test(&auth, "phone");
+    let (key, _) = pair_for_test(&auth, "phone");
     let (mut paired, _, hash) = paired_ui(addr, &auth, &key);
     let host_id = auth.host_id();
     let setup = setup_receipt_for(&key, host_id, hash, "setup:p1:abc", "approve");
@@ -1928,15 +1873,6 @@ fn non_loopback_listener_requires_noise_ik_with_a_paired_device() {
     let key = SigningKeypair::from_seed([51; 32]);
     let host_key = auth.identity().verifying_key();
 
-    let xx_stream = TcpStream::connect(addr).unwrap();
-    xx_stream
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .unwrap();
-    assert!(
-        NoiseStream::connect_xx(xx_stream, &key).is_err(),
-        "a non-loopback listener accepted noise xx"
-    );
-
     let mut token_only = noise_ik(addr, &key, &host_key);
     token_only
         .write_frame_line(&ClientHello {
@@ -1952,7 +1888,7 @@ fn non_loopback_listener_requires_noise_ik_with_a_paired_device() {
     assert!(matches!(error, OpError::Invalid(_)), "{error:?}");
     assert!(token_only.read_frame_line().unwrap().is_none());
 
-    let (paired_key, _, _) = pair_for_test(&auth, "remote");
+    let (paired_key, _) = pair_for_test(&auth, "remote");
     let mut paired = noise_ik(addr, &paired_key, &host_key);
     paired
         .write_frame_line(&ClientHello {
@@ -1992,7 +1928,7 @@ fn cancel_question_requires_a_scoped_receipt_over_a_paired_session() {
     let (dir, auth) = auth_dir();
     let host = AuthHost::new();
     let addr = loopback_server(Arc::clone(&host) as Arc<dyn Host>, Arc::clone(&auth));
-    let (key, _, _) = pair_for_test(&auth, "phone");
+    let (key, _) = pair_for_test(&auth, "phone");
     let (mut paired, _, hash) = paired_ui(addr, &auth, &key);
     let host_id = auth.host_id();
     let thread_id = ThreadId("t1".into());
@@ -2182,11 +2118,8 @@ fn local_cli_confirms_a_redeemed_device_but_tcp_cli_cannot() {
     let confirmed = parse_text_reply(local.frame());
     assert_eq!(confirmed["id"], device_id.to_string());
     assert_eq!(confirmed["scope"], "operator");
-    assert_eq!(confirmed["token"], "");
-    assert!(
-        auth.paired_device_for_token(&kg_domain::hex::encode(key.seed()))
-            .is_some()
-    );
+    assert!(confirmed.get("token").is_none());
+    assert!(auth.is_device_active(&device_id));
 
     let addr = loopback_server(Arc::clone(&host) as Arc<dyn Host>, Arc::clone(&auth));
     let mut tcp = noise_ik(addr, &key, &auth.identity().verifying_key());
@@ -2289,10 +2222,7 @@ fn auto_confirm_pair_start_activates_a_redeemed_device() {
         panic!("expected pair redeemed");
     };
     assert_eq!(scope, DeviceScope::Operator);
-    assert!(
-        auth.paired_device_for_token(&kg_domain::hex::encode(key.seed()))
-            .is_some()
-    );
+    assert!(auth.is_device_active(&key.verifying_key().device_id()));
     drop(dir);
 }
 
@@ -2331,5 +2261,444 @@ fn slow_replay_does_not_stall_ping_frames() {
         };
         assert_eq!(event.seq, seq);
     }
+    drop(dir);
+}
+
+#[test]
+fn revocation_during_subscribe_disconnects_after_registration() {
+    let (dir, auth) = auth_dir();
+    let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let host = AuthHost::with_subscribe_gate(entered_tx, release_rx);
+    let addr = loopback_server(Arc::clone(&host) as Arc<dyn Host>, Arc::clone(&auth));
+    let (key, device) = pair_for_test(&auth, "phone");
+    let auth_thread = Arc::clone(&auth);
+    let client = thread::spawn(move || {
+        let mut stream = noise_ik(addr, &key, &auth_thread.identity().verifying_key());
+        let line = send_ui_hello(&mut stream);
+        assert!(decode_line::<ServerHello>(&line).is_ok());
+        stream
+    });
+    entered_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("server entered the subscribe barrier");
+    assert!(auth.revoke_pairing(&device.id.to_string()).unwrap());
+    release_tx.send(()).unwrap();
+    let mut stream = client.join().unwrap();
+    assert_eq!(stream.read_frame_line().unwrap(), None);
+    assert!(!auth.is_device_active(&device.id));
+    drop(dir);
+}
+
+#[test]
+fn revoking_an_already_revoked_device_still_disconnects_its_session() {
+    let (dir, auth) = auth_dir();
+    let (_key, device) = pair_for_test(&auth, "phone");
+    assert!(auth.revoke_pairing(&device.id.to_string()).unwrap());
+    let outgoing: super::transport::BoxWrite = Box::pin(tokio::io::sink());
+    let (session, _stopped) = Session::open(
+        Outgoing::Plain(outgoing),
+        SessionOptions {
+            permissions: Permissions::NONE,
+            capabilities: Capabilities::default(),
+            peer: SessionPeer {
+                device_id: Some(device.id),
+                pubkey: Some(device.pubkey),
+                handshake_hash: Some([0; 32]),
+            },
+            active: Some(Arc::clone(auth.active_sessions())),
+            host: None,
+        },
+    );
+    assert!(!session.is_closed());
+    assert!(!auth.revoke_pairing(&device.id.to_string()).unwrap());
+    assert!(session.is_closed());
+    drop(dir);
+}
+
+#[test]
+fn viewer_device_can_read_but_cannot_mutate_state() {
+    let (dir, auth) = auth_dir();
+    let host = AuthHost::new();
+    let addr = loopback_server(Arc::clone(&host) as Arc<dyn Host>, Arc::clone(&auth));
+    let (key, device) = pair_viewer_for_test(&auth, "viewer");
+    assert_eq!(device.scope, DeviceScope::Viewer);
+    let (mut stream, _, _) = paired_ui(addr, &auth, &key);
+    let read = send_and_reply(
+        &mut stream,
+        &ClientFrame::Dispatch {
+            id: 1,
+            op: Box::new(Op::Sidebar),
+        },
+    );
+    assert_eq!(read, Ok(Box::new(OpResult::Done)));
+    let input = Op::Thread(ThreadOp::Input {
+        id: ThreadId("t1".into()),
+        terminal: None,
+        text: "hello".into(),
+        attachments: Vec::new(),
+    });
+    let write = send_and_reply(
+        &mut stream,
+        &ClientFrame::Dispatch {
+            id: 2,
+            op: Box::new(input),
+        },
+    );
+    assert!(
+        matches!(&write, Err(OpError::Invalid(message)) if message.contains("read-only")),
+        "{write:?}"
+    );
+    drop(dir);
+}
+
+#[test]
+fn viewer_device_cannot_export_the_keymap_to_a_path() {
+    let (dir, auth) = auth_dir();
+    let host = AuthHost::new();
+    let addr = loopback_server(Arc::clone(&host) as Arc<dyn Host>, Arc::clone(&auth));
+    let (key, _) = pair_viewer_for_test(&auth, "viewer");
+    let (mut stream, _, _) = paired_ui(addr, &auth, &key);
+    let export = |path: Option<&str>| {
+        Op::Keymap(kg_domain::KeymapOp::Export {
+            path: path.map(std::path::PathBuf::from),
+        })
+    };
+    let refused = send_and_reply(
+        &mut stream,
+        &ClientFrame::Dispatch {
+            id: 1,
+            op: Box::new(export(Some("/tmp/kg-keymap.json"))),
+        },
+    );
+    assert!(
+        matches!(&refused, Err(OpError::Invalid(message)) if message.contains("read-only")),
+        "{refused:?}"
+    );
+    let stdio = send_and_reply(
+        &mut stream,
+        &ClientFrame::Dispatch {
+            id: 2,
+            op: Box::new(export(None)),
+        },
+    );
+    assert_eq!(stdio, Ok(Box::new(OpResult::Done)));
+    drop(dir);
+}
+
+#[test]
+fn confirming_a_viewer_disconnects_it_and_reconnects_as_operator() {
+    let (dir, auth) = auth_dir();
+    let host = AuthHost::new();
+    let addr = loopback_server(Arc::clone(&host) as Arc<dyn Host>, Arc::clone(&auth));
+    let (key, device) = pair_viewer_for_test(&auth, "viewer");
+    assert_eq!(device.scope, DeviceScope::Viewer);
+    let (mut stream, _, _) = paired_ui(addr, &auth, &key);
+    let input = Op::Thread(ThreadOp::Input {
+        id: ThreadId("t1".into()),
+        terminal: None,
+        text: "hello".into(),
+        attachments: Vec::new(),
+    });
+    let refused = send_and_reply(
+        &mut stream,
+        &ClientFrame::Dispatch {
+            id: 1,
+            op: Box::new(input.clone()),
+        },
+    );
+    assert!(
+        matches!(&refused, Err(OpError::Invalid(message)) if message.contains("read-only")),
+        "{refused:?}"
+    );
+    let confirmed = auth.confirm_pending(&device.id.to_string()).unwrap();
+    assert_eq!(confirmed.scope, DeviceScope::Operator);
+    assert_eq!(
+        stream.read_frame_line().unwrap(),
+        None,
+        "a live viewer session disconnects when the device is confirmed"
+    );
+    let (mut stream, _, _) = paired_ui(addr, &auth, &key);
+    let allowed = send_and_reply(
+        &mut stream,
+        &ClientFrame::Dispatch {
+            id: 2,
+            op: Box::new(input),
+        },
+    );
+    assert_eq!(allowed, Ok(Box::new(OpResult::Done)));
+    drop(dir);
+}
+
+#[test]
+fn stopping_the_listener_during_subscribe_disconnects_after_registration() {
+    use kg_ui::PhoneHostControl as _;
+
+    let (dir, auth) = auth_dir();
+    let (parked, parked_rx) = std::sync::mpsc::channel();
+    let (resume, resume_rx) = std::sync::mpsc::channel();
+    let host = AuthHost::with_subscribe_gate(parked, resume_rx);
+    let (control, addr) = live_phone_host(&host, &auth);
+    let (client_key, _) = pair_for_test(&auth, "listener-stop");
+    let client_auth = Arc::clone(&auth);
+    let dialer = thread::spawn(move || {
+        let mut stream = noise_ik(addr, &client_key, &client_auth.identity().verifying_key());
+        let line = send_ui_hello(&mut stream);
+        assert!(decode_line::<ServerHello>(&line).is_ok());
+        stream
+    });
+    parked_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("server entered the subscribe barrier");
+    assert!(!control.set_enabled(false).enabled);
+    resume.send(()).unwrap();
+    let mut stream = dialer.join().unwrap();
+    assert_eq!(stream.read_frame_line().unwrap(), None);
+    drop(dir);
+}
+
+#[test]
+fn remote_sessions_cannot_quit_or_update_the_host() {
+    let (dir, auth) = auth_dir();
+    let host = AuthHost::new();
+    let addr = loopback_server(Arc::clone(&host) as Arc<dyn Host>, Arc::clone(&auth));
+    let (key, _) = pair_for_test(&auth, "phone");
+    let (mut stream, _, _) = paired_ui(addr, &auth, &key);
+    for (id, op) in [
+        (1, Op::Window(WindowOp::Quit)),
+        (2, Op::Update(UpdateOp::Status)),
+    ] {
+        let result = send_and_reply(
+            &mut stream,
+            &ClientFrame::Dispatch {
+                id,
+                op: Box::new(op),
+            },
+        );
+        assert!(
+            matches!(&result, Err(OpError::Invalid(message)) if message.contains("remote sessions cannot quit or update")),
+            "{result:?}"
+        );
+    }
+    drop(dir);
+}
+
+#[test]
+fn remote_operator_can_list_and_self_revoke_but_not_revoke_another_device() {
+    let (dir, auth) = auth_dir();
+    let host = AuthHost::new();
+    let addr = loopback_server(Arc::clone(&host) as Arc<dyn Host>, Arc::clone(&auth));
+    let (key, device) = pair_for_test(&auth, "phone");
+    let (_other_key, other) = pair_for_test(&auth, "tablet");
+    let (mut stream, _, _) = paired_ui(addr, &auth, &key);
+
+    stream
+        .write_frame_line(&ClientFrame::PairList { id: 1 })
+        .unwrap();
+    let frame: HostFrame = decode_line(&stream.read_frame_line().unwrap().unwrap()).unwrap();
+    let list = parse_text_reply(frame);
+    assert!(list.as_array().is_some_and(|devices| {
+        devices
+            .iter()
+            .any(|entry| entry["id"] == device.id.to_string())
+            && devices
+                .iter()
+                .any(|entry| entry["id"] == other.id.to_string())
+    }));
+
+    let result = send_and_reply(
+        &mut stream,
+        &ClientFrame::PairRevoke {
+            id: 2,
+            device_id: other.id.to_string(),
+        },
+    );
+    assert!(
+        matches!(&result, Err(OpError::Invalid(message)) if message.contains("owner")),
+        "{result:?}"
+    );
+    assert!(auth.is_device_active(&other.id));
+
+    stream
+        .write_frame_line(&ClientFrame::PairRevoke {
+            id: 3,
+            device_id: device.id.to_string(),
+        })
+        .unwrap();
+    assert_eq!(stream.read_frame_line().unwrap(), None);
+    assert!(!auth.is_device_active(&device.id));
+    drop(dir);
+}
+
+#[test]
+fn local_cli_without_the_host_token_cannot_start_pairing() {
+    let (dir, auth) = auth_dir();
+    let host = AuthHost::new();
+    let (_socket_dir, name) = test_name("pair-token");
+    spawn_server(
+        &name,
+        Arc::clone(&host) as Arc<dyn Host>,
+        Some(Arc::clone(&auth)),
+    );
+    let (mut anonymous, _) = TestClient::hello(&name, ClientRole::Cli, None);
+    anonymous.send(&ClientFrame::PairStart {
+        id: 1,
+        label: "phone".into(),
+        advertise: None,
+        auto_confirm: false,
+    });
+    assert!(matches!(anonymous.reply(1), Err(OpError::Invalid(message)) if message == WINDOW_ONLY));
+    let (mut local, _) = TestClient::hello(&name, ClientRole::Cli, Some(host_token(&dir)));
+    local.send(&ClientFrame::PairStart {
+        id: 2,
+        label: "phone".into(),
+        advertise: None,
+        auto_confirm: false,
+    });
+    let challenge = parse_text_reply(local.frame());
+    assert_eq!(challenge["label"], "phone");
+    assert!(
+        challenge["code"]
+            .as_str()
+            .is_some_and(|code| code.len() == 6)
+    );
+    drop(dir);
+}
+
+#[test]
+fn pair_confirm_before_redemption_does_not_mint_a_device() {
+    let (dir, auth) = auth_dir();
+    let host = AuthHost::new();
+    let (_socket_dir, name) = test_name("confirm-unredeemed");
+    spawn_server(
+        &name,
+        Arc::clone(&host) as Arc<dyn Host>,
+        Some(Arc::clone(&auth)),
+    );
+    let (mut local, _) = TestClient::hello(&name, ClientRole::Cli, Some(host_token(&dir)));
+    local.send(&ClientFrame::PairStart {
+        id: 1,
+        label: "phone".into(),
+        advertise: None,
+        auto_confirm: false,
+    });
+    let challenge = parse_text_reply(local.frame());
+    let code = challenge["code"].as_str().unwrap();
+    local.send(&ClientFrame::PairConfirm {
+        id: 2,
+        code: code.to_owned(),
+    });
+    assert!(matches!(local.reply(2), Err(OpError::Failed(_))));
+    local.send(&ClientFrame::PairList { id: 3 });
+    let list = parse_text_reply(local.frame());
+    assert_eq!(list, serde_json::json!([]));
+    drop(dir);
+}
+
+#[test]
+fn preauth_ping_is_refused() {
+    let (dir, auth) = auth_dir();
+    let host = AuthHost::new();
+    let addr = loopback_server(Arc::clone(&host) as Arc<dyn Host>, Arc::clone(&auth));
+    let key = SigningKeypair::from_seed([33; 32]);
+    let mut stream = noise_ik(addr, &key, &auth.identity().verifying_key());
+    stream
+        .write_frame_line(&ClientFrame::Ping { seq: 1 })
+        .unwrap();
+    let line = stream.read_frame_line().unwrap().unwrap();
+    let error: OpError = decode_line(&line).unwrap();
+    assert!(matches!(error, OpError::Invalid(_)), "{error:?}");
+    assert_eq!(stream.read_frame_line().unwrap(), None);
+    drop(dir);
+}
+
+#[test]
+fn idle_preauth_connections_time_out_and_leave_paired_sessions_reachable() {
+    let (dir, auth) = auth_dir();
+    let host = AuthHost::new();
+    let addr = loopback_server_timeout(
+        Arc::clone(&host) as Arc<dyn Host>,
+        Arc::clone(&auth),
+        Duration::from_millis(100),
+    );
+    let mut idle = Vec::new();
+    for _ in 0..64 {
+        if let Ok(stream) = TcpStream::connect(addr) {
+            idle.push(stream);
+        }
+    }
+    thread::sleep(Duration::from_millis(350));
+    let (key, _) = pair_for_test(&auth, "phone");
+    let (_stream, hello, _) = paired_ui(addr, &auth, &key);
+    assert_eq!(hello.protocol, PROTOCOL_VERSION);
+    drop(idle);
+    drop(dir);
+}
+
+#[test]
+fn phone_host_status_surfaces_pending_device_and_confirm_requires_redemption() {
+    use kg_ui::PhoneHostControl as _;
+
+    let (dir, auth) = auth_dir();
+    let host = AuthHost::new();
+    let (control, addr) = live_phone_host(&host, &auth);
+    let status = control.refresh_pairing();
+    let uri = kg_protocol::PairingUri::parse(status.pairing_uri.as_deref().unwrap()).unwrap();
+    assert!(status.pending_device_id.is_none());
+    assert!(status.pending_fingerprint.is_none());
+    let refused = control.confirm_pairing();
+    assert!(refused.error.is_some());
+
+    let key = SigningKeypair::generate();
+    let mut stream = noise_ik(addr, &key, &auth.identity().verifying_key());
+    let hash = stream.handshake_hash();
+    stream
+        .write_frame_line(&redeeming_frame(1, &uri.ticket, &key, &hash, "phone"))
+        .unwrap();
+    let reply = stream.read_frame_line().unwrap().unwrap();
+    let HostFrame::PairRedeemed { device_id, .. } = decode_line(&reply).unwrap() else {
+        panic!("expected pair redeemed");
+    };
+    let status = control.status();
+    assert_eq!(
+        status.pending_device_id.as_deref(),
+        Some(device_id.as_str())
+    );
+    let fingerprint = status.pending_fingerprint.expect("fingerprint");
+    assert_eq!(fingerprint.len(), 16);
+
+    let confirmed = control.confirm_pairing();
+    assert!(confirmed.error.is_none());
+    assert!(confirmed.pairing_uri.is_none());
+    assert!(confirmed.pending_device_id.is_none());
+    let id: kg_protocol::DeviceId = device_id.parse().unwrap();
+    assert!(auth.is_device_active(&id));
+    drop(dir);
+}
+
+#[test]
+fn host_alias_debug_redacts_its_token() {
+    let alias = crate::socket::hosts::HostAlias {
+        host_id: "host".into(),
+        endpoint: "127.0.0.1:8766".into(),
+        token: Some("secret-token".into()),
+    };
+    let debug = format!("{alias:?}");
+    assert!(!debug.contains("secret-token"));
+    assert!(debug.contains("[redacted]"));
+}
+
+#[test]
+fn disabling_host_listener_disconnects_live_sessions() {
+    use kg_ui::PhoneHostControl as _;
+
+    let (dir, auth) = auth_dir();
+    let host = AuthHost::new();
+    let (control, addr) = live_phone_host(&host, &auth);
+    let (key, _) = pair_for_test(&auth, "phone");
+    let (mut stream, _, _) = paired_ui(addr, &auth, &key);
+    let status = control.set_enabled(false);
+    assert!(!status.enabled);
+    assert_eq!(stream.read_frame_line().unwrap(), None);
     drop(dir);
 }

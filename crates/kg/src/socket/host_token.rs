@@ -1,15 +1,17 @@
 use std::{
     fs,
-    io::{self, Write as _},
+    io::{self, Read as _, Write as _},
     path::Path,
 };
+
+use zeroize::Zeroizing;
 
 const TOKEN_FILE: &str = "host.token";
 const TOKEN_BYTES: usize = 32;
 const TOKEN_LEN: usize = TOKEN_BYTES * 2;
 
 #[derive(Clone, PartialEq, Eq)]
-pub(crate) struct HostToken(String);
+pub(crate) struct HostToken(Zeroizing<String>);
 
 impl std::fmt::Debug for HostToken {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -19,14 +21,14 @@ impl std::fmt::Debug for HostToken {
 
 impl HostToken {
     pub(crate) fn load_or_create(data_dir: &Path) -> io::Result<Self> {
-        kg_core::private_data_folder(data_dir)?;
+        crate::data_folder::private_data_folder(data_dir)?;
         let path = data_dir.join(TOKEN_FILE);
         match fs::symlink_metadata(&path) {
             Ok(_) => Self::load(data_dir),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 let token = Self::generate()?;
-                write_private_new(&path, format!("{}\n", token.0).as_bytes())?;
-                secure_private_file(&path)?;
+                let line = Zeroizing::new(format!("{}\n", token.as_str()));
+                write_private_new(&path, line.as_bytes())?;
                 Ok(token)
             }
             Err(error) => Err(error),
@@ -35,15 +37,18 @@ impl HostToken {
 
     pub(crate) fn load(data_dir: &Path) -> io::Result<Self> {
         let path = data_dir.join(TOKEN_FILE);
-        secure_private_file(&path)?;
-        Self::parse(&fs::read_to_string(&path)?)
+        let raw = read_private(&path)?;
+        let text = std::str::from_utf8(&raw)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        Self::parse(text)
     }
 
     pub(crate) fn rotate(data_dir: &Path) -> io::Result<Self> {
-        kg_core::private_data_folder(data_dir)?;
+        crate::data_folder::private_data_folder(data_dir)?;
         let path = data_dir.join(TOKEN_FILE);
         let token = Self::generate()?;
-        replace_private(&path, format!("{}\n", token.0).as_bytes())?;
+        let line = Zeroizing::new(format!("{}\n", token.as_str()));
+        replace_private(&path, line.as_bytes())?;
         Ok(token)
     }
 
@@ -52,7 +57,7 @@ impl HostToken {
     }
 
     fn generate() -> io::Result<Self> {
-        Ok(Self(random_hex(TOKEN_BYTES)?))
+        Ok(Self(Zeroizing::new(random_hex(TOKEN_BYTES)?)))
     }
 
     fn parse(raw: &str) -> io::Result<Self> {
@@ -63,7 +68,7 @@ impl HostToken {
                 "host.token must hold 64 hex characters",
             ));
         }
-        Ok(Self(text.to_owned()))
+        Ok(Self(Zeroizing::new(text.to_owned())))
     }
 
     pub(crate) fn matches(&self, candidate: Option<&str>) -> bool {
@@ -72,7 +77,7 @@ impl HostToken {
 }
 
 pub(crate) fn random_hex(bytes: usize) -> io::Result<String> {
-    let mut buffer = vec![0_u8; bytes];
+    let mut buffer = Zeroizing::new(vec![0_u8; bytes]);
     getrandom::fill(&mut buffer).map_err(|error| io::Error::other(error.to_string()))?;
     Ok(kg_domain::hex::encode(&buffer))
 }
@@ -87,6 +92,71 @@ pub(crate) fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
     diff == 0
 }
 
+pub(crate) fn read_private(path: &Path) -> io::Result<Zeroizing<Vec<u8>>> {
+    let mut file = open_private(path)?;
+    let mut bytes = Zeroizing::new(Vec::new());
+    file.read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+pub(crate) fn secure_private_file(path: &Path) -> io::Result<()> {
+    drop(open_private(path)?);
+    Ok(())
+}
+
+#[cfg(unix)]
+fn open_private(path: &Path) -> io::Result<fs::File> {
+    use std::{
+        os::fd::AsRawFd as _,
+        os::unix::fs::{MetadataExt as _, OpenOptionsExt as _},
+    };
+
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(path)
+        .map_err(|error| {
+            if error.raw_os_error() == Some(libc::ELOOP) {
+                io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    format!("{} is a link, not a regular file", path.display()),
+                )
+            } else {
+                error
+            }
+        })?;
+    let meta = file.metadata()?;
+    // SAFETY: geteuid only reads this process's effective user id and cannot fail.
+    let euid = unsafe { libc::geteuid() };
+    if !meta.file_type().is_file() || meta.uid() != euid {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!(
+                "{} is not a regular file owned by this user",
+                path.display()
+            ),
+        ));
+    }
+    // SAFETY: `file` is an open descriptor owned here, and 0o600 is a valid mode.
+    if unsafe { libc::fchmod(file.as_raw_fd(), 0o600) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(file)
+}
+
+#[cfg(not(unix))]
+fn open_private(path: &Path) -> io::Result<fs::File> {
+    let meta = fs::symlink_metadata(path)?;
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("{} is not a regular file", path.display()),
+        ));
+    }
+    crate::pipe::secure_file(path)?;
+    fs::File::open(path)
+}
+
 fn write_private_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut options = fs::OpenOptions::new();
     options.write(true).create_new(true);
@@ -97,23 +167,9 @@ fn write_private_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
     }
     let mut file = options.open(path)?;
     file.write_all(bytes)?;
-    file.sync_all()
-}
-
-pub(crate) fn secure_private_file(path: &Path) -> io::Result<()> {
-    let meta = fs::symlink_metadata(path)?;
-    if meta.file_type().is_symlink() || !meta.is_file() {
-        return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            format!("{} is not a regular file", path.display()),
-        ));
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
-    }
-    Ok(())
+    file.sync_all()?;
+    drop(file);
+    secure_private_file(path)
 }
 
 pub(crate) fn replace_private(path: &Path, bytes: &[u8]) -> io::Result<()> {

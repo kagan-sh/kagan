@@ -123,7 +123,7 @@ pub(super) type GridKey = (ThreadId, Option<u32>);
 struct PendingSync {
     workspace: Option<WorkspaceState>,
     grids: BTreeMap<GridKey, CompactGrid>,
-    forgotten: VecDeque<ThreadId>,
+    forgotten: HashSet<ThreadId>,
 }
 
 #[derive(Default)]
@@ -217,7 +217,10 @@ impl Permissions {
     pub(super) const PAIR: Self = Self(2);
     pub(super) const CONFIRM_PAIR: Self = Self(4);
     pub(super) const MANAGE_PAIR: Self = Self(8);
-    pub(super) const ALL: Self = Self(15);
+    pub(super) const DISPATCH_WRITE: Self = Self(16);
+    pub(super) const OWNER: Self = Self(32);
+    #[cfg(test)]
+    pub(super) const ALL: Self = Self(63);
 
     pub(super) const fn union(self, other: Self) -> Self {
         Self(self.0 | other.0)
@@ -240,7 +243,15 @@ impl Permissions {
     }
 
     pub(super) const fn manage_pair(self) -> bool {
-        self.has(Self::MANAGE_PAIR) || self.answer()
+        self.has(Self::MANAGE_PAIR)
+    }
+
+    pub(super) const fn revoke_any_pair(self) -> bool {
+        self.has(Self::OWNER)
+    }
+
+    pub(super) const fn dispatch_write(self) -> bool {
+        self.has(Self::DISPATCH_WRITE)
     }
 }
 
@@ -314,6 +325,19 @@ impl ActiveSessions {
                     .filter_map(|weak| weak.upgrade())
                     .collect()
             })
+        };
+        for session in sessions {
+            session.disconnect();
+        }
+    }
+
+    pub(crate) fn disconnect_all(&self) {
+        let sessions: Vec<Arc<Session>> = {
+            let mut map = kg_process::lock(&self.sessions);
+            map.drain()
+                .flat_map(|(_, entries)| entries)
+                .filter_map(|weak| weak.upgrade())
+                .collect()
         };
         for session in sessions {
             session.disconnect();
@@ -428,6 +452,14 @@ impl Session {
 
     pub(super) fn can_manage_pair(&self) -> bool {
         self.permissions.manage_pair()
+    }
+
+    pub(super) fn can_revoke_any_pair(&self) -> bool {
+        self.permissions.revoke_any_pair()
+    }
+
+    pub(super) fn can_dispatch_write(&self) -> bool {
+        self.permissions.dispatch_write()
     }
 
     pub(super) fn capabilities(&self) -> &Capabilities {
@@ -550,7 +582,7 @@ impl Session {
                                 .sync
                                 .grids
                                 .retain(|(thread, _), _| thread != thread_id);
-                            state.sync.forgotten.push_back(thread_id.clone());
+                            state.sync.forgotten.insert(thread_id.clone());
                             wake = true;
                         }
                     }
@@ -740,7 +772,8 @@ impl writer::WriterSession for Session {
                 workspace: queued.workspace,
             });
         }
-        if let Some(thread_id) = state.sync.forgotten.pop_front() {
+        if let Some(thread_id) = state.sync.forgotten.iter().next().cloned() {
+            state.sync.forgotten.remove(&thread_id);
             return Some(writer::WriteItem::ForgetTerminal(thread_id));
         }
         if let Some(workspace) = state.sync.workspace.take() {

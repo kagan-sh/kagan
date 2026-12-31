@@ -3,10 +3,16 @@ use std::fs::{File, OpenOptions, TryLockError};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
-use kg_core::private_data_folder;
 
 const LOCK_FILE: &str = "kagan.lock";
 const PID_FILE: &str = "kagan.pid";
+
+pub(crate) fn private_data_folder(data_dir: &Path) -> std::io::Result<()> {
+    kg_core::private_data_folder(data_dir)?;
+    #[cfg(windows)]
+    crate::pipe::secure_directory(data_dir)?;
+    Ok(())
+}
 
 /// The data folder: `KG_DATA_DIR`, else `HOME/.kagan`, else `USERPROFILE/.kagan`.
 pub(crate) fn data_dir_from_env() -> Result<PathBuf> {

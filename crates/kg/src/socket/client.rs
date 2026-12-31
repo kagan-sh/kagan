@@ -7,18 +7,18 @@ use std::{
 
 use kg_domain::{Op, OpError, OpResult};
 use kg_protocol::{
-    Capabilities, ClientFrame, ClientHello, ClientRole, HostFrame, NoiseStream, PROTOCOL_VERSION,
-    PairingUri, ServerHello, SigningKeypair, VerifyingPubkey, decode_line, read_frame_line,
-    write_frame_line,
+    Capabilities, ClientFrame, ClientRole, HostFrame, NoiseStream, PROTOCOL_VERSION, PairingUri,
+    ServerHello, SigningKeypair, VerifyingPubkey, decode_line, read_frame_line, write_frame_line,
 };
 use serde::Serialize;
+use zeroize::Zeroizing;
 
 #[cfg(unix)]
 use super::before_connect;
 use super::host_listener::Advertise;
 use super::host_token::HostToken;
 use super::hosts::{self, HostAlias};
-use super::identity::DeviceIdentity;
+use super::identity::{DeviceIdentity, HostIdentity};
 use super::name;
 use crate::data_folder::{data_dir_from_env, non_empty};
 use crate::local_socket::Stream;
@@ -31,6 +31,15 @@ use noise::NoiseConn;
 #[serde(tag = "type", content = "payload", rename_all = "snake_case")]
 enum BorrowedClientFrame<'a> {
     Dispatch { id: u64, op: &'a Op },
+}
+
+#[derive(Serialize)]
+struct HelloFrame<'a> {
+    protocol: u32,
+    role: ClientRole,
+    token: Option<&'a str>,
+    client: &'a str,
+    capabilities: Capabilities,
 }
 
 pub(crate) struct Client(Inner);
@@ -87,7 +96,8 @@ impl Client {
         if let Inner::Local { session, connected } = &mut self.0
             && !*connected
         {
-            session.handshake(host_token().ok())?;
+            let token = host_token().ok();
+            session.handshake(token.as_ref().map(|token| token.as_str()))?;
             *connected = true;
         }
         Ok(())
@@ -154,16 +164,22 @@ impl Client {
     }
 
     fn connect_loopback(addr: SocketAddr) -> Result<Self, OpError> {
+        let data_dir =
+            data_dir_from_env().map_err(|error| OpError::Failed(format!("{error:#}")))?;
+        let host_key = HostIdentity::load_or_create(&data_dir)
+            .map_err(|error| OpError::Failed(format!("cannot load host identity: {error}")))?
+            .verifying_key();
         let stream = TcpStream::connect(addr)
             .map_err(|error| OpError::Failed(format!("cannot connect to {addr}: {error}")))?;
         stream.set_nodelay(true)?;
         stream.set_read_timeout(Some(Duration::from_secs(5)))?;
         let control = stream.try_clone()?;
         let device = SigningKeypair::generate();
-        let noise = NoiseStream::connect_xx(stream, &device)?;
+        let noise = NoiseStream::connect_ik(stream, &device, &host_key)?;
         let conn = NoiseConn::new(noise, control);
         let mut session = Session::new(BufReader::new(conn));
-        session.handshake(Some(host_token()?))?;
+        let token = host_token()?;
+        session.handshake(Some(token.as_str()))?;
         session.reader.get_ref().set_read_timeout(None);
         Ok(Self(Inner::Loopback(Box::new(session))))
     }
@@ -189,7 +205,15 @@ impl Client {
         let noise = NoiseStream::connect_ik(stream, device.keypair(), &host_key)?;
         let conn = NoiseConn::new(noise, control);
         let mut session = Session::new(BufReader::new(conn));
-        session.handshake(record.token)?;
+        let expected_host_id = record.host_id;
+        let token = record.token.map(Zeroizing::new);
+        session.handshake(token.as_ref().map(|token| token.as_str()))?;
+        if session.host_id() != expected_host_id {
+            return Err(OpError::Failed(format!(
+                "host id mismatch: expected {expected_host_id}, got {}",
+                session.host_id()
+            )));
+        }
         session.reader.get_ref().set_read_timeout(None);
         Ok(Self(Inner::Loopback(Box::new(session))))
     }
@@ -203,11 +227,11 @@ impl Client {
             data_dir_from_env().map_err(|error| OpError::Failed(format!("{error:#}")))?;
         let device = DeviceIdentity::load_or_create(&data_dir)
             .map_err(|error| OpError::Failed(format!("cannot load device identity: {error}")))?;
-        let seed = *device.keypair().seed();
+        let seed = Zeroizing::new(*device.keypair().seed());
         let pair_uri = uri.clone();
         let label = label.to_owned();
         let paired = futures::executor::block_on(kg_core::tokio_runtime().spawn(async move {
-            kg_client::NoiseClient::pair(&pair_uri, &SigningKeypair::from_seed(seed), &label).await
+            kg_client::NoiseClient::pair(&pair_uri, &SigningKeypair::from_seed(*seed), &label).await
         }));
         let outcome = paired.map_err(|error| match error {
             kg_client::ClientError::Host(error) => error,
@@ -285,19 +309,19 @@ fn loopback(addr: SocketAddr, text: &str) -> Result<SocketAddr, OpError> {
     }
 }
 
-fn host_token() -> Result<String, OpError> {
+fn host_token() -> Result<Zeroizing<String>, OpError> {
     if let Some(value) = non_empty(std::env::var_os("KG_HOST_TOKEN")) {
         let text = value
             .to_str()
             .ok_or_else(|| OpError::Invalid("KG_HOST_TOKEN must be UTF-8".into()))?;
         let token = text.trim();
         if !token.is_empty() {
-            return Ok(token.to_owned());
+            return Ok(Zeroizing::new(token.to_owned()));
         }
     }
     let data_dir = data_dir_from_env().map_err(|error| OpError::Failed(format!("{error:#}")))?;
     HostToken::load(&data_dir)
-        .map(|token| token.as_str().to_owned())
+        .map(|token| Zeroizing::new(token.as_str().to_owned()))
         .map_err(|error| {
             OpError::Failed(format!(
                 "cannot read {}: {error}",
@@ -325,12 +349,13 @@ impl<R: Read + Write> Session<R> {
         self.host_id.clone()
     }
 
-    fn handshake(&mut self, token: Option<String>) -> Result<(), OpError> {
-        let hello = ClientHello {
+    fn handshake(&mut self, token: Option<&str>) -> Result<(), OpError> {
+        let client = format!("kg/{}", env!("CARGO_PKG_VERSION"));
+        let hello = HelloFrame {
             protocol: PROTOCOL_VERSION,
             role: ClientRole::Cli,
             token,
-            client: format!("kg/{}", env!("CARGO_PKG_VERSION")),
+            client: &client,
             capabilities: Capabilities::default(),
         };
         write_frame_line(self.reader.get_mut(), &hello)?;

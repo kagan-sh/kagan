@@ -47,10 +47,35 @@ pub(super) fn phone_companion_group(window: &mut Window, cx: &mut Context<Kagan>
         if let Some(uri) = status.pairing_uri.clone() {
             let copy_uri = uri;
             let confirm_control = std::sync::Arc::clone(&control);
-            let code_note = status.pairing_code.as_deref().map_or_else(
-                || "One-time pairing link for your phone.".to_owned(),
-                |code| format!("Code {code} · Paste in Kagan Phone, then click Approve."),
+            let pending = status.pending_device_id.as_deref();
+            let fingerprint = status.pending_fingerprint.as_deref();
+            let code_note = match (status.pairing_code.as_deref(), pending, fingerprint) {
+                (Some(code), Some(id), Some(fingerprint)) => format!(
+                    "Code {code} · Device {fingerprint} ({id}) redeemed this link. Approve only if it matches your device."
+                ),
+                (Some(code), Some(id), None) => {
+                    format!("Code {code} · Device {id} redeemed this link.")
+                }
+                (Some(code), None, _) => {
+                    format!("Code {code} · Waiting for a device to redeem this link.")
+                }
+                (None, Some(id), Some(fingerprint)) => {
+                    format!("Device {fingerprint} ({id}) redeemed this link.")
+                }
+                (None, Some(id), None) => format!("Device {id} redeemed this link."),
+                (None, None, _) => "One-time pairing link for your phone.".to_owned(),
+            };
+            let approve = design::Button::primary("pair-phone-confirm", "Approve").on_click(
+                move |_, _, cx| {
+                    let _ = confirm_control.confirm_pairing();
+                    cx.refresh_windows();
+                },
             );
+            let approve = if pending.is_some() {
+                approve
+            } else {
+                approve.disabled("Waiting for a device to redeem this link.")
+            };
             let actions = h_flex()
                 .gap(px(space(SpaceStep::Xs, cx)))
                 .child(
@@ -62,14 +87,7 @@ pub(super) fn phone_companion_group(window: &mut Window, cx: &mut Context<Kagan>
                         },
                     ),
                 )
-                .child(
-                    design::Button::primary("pair-phone-confirm", "Approve").on_click(
-                        move |_, _, cx| {
-                            let _ = confirm_control.confirm_pairing();
-                            cx.refresh_windows();
-                        },
-                    ),
-                )
+                .child(approve)
                 .child(
                     design::Button::secondary("pair-phone-rotate", "New link").on_click(
                         move |_, _, cx| {

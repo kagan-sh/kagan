@@ -3,8 +3,9 @@ use std::{fs, io, path::Path};
 #[cfg(test)]
 use kg_protocol::DeviceId;
 use kg_protocol::{Domain, HostId, SigningKeypair, VerifyingPubkey};
+use zeroize::Zeroizing;
 
-use super::host_token::{replace_private, secure_private_file};
+use super::host_token::{read_private, replace_private};
 
 pub(crate) const HOST_KEY_FILE: &str = "host.key";
 pub(crate) const DEVICE_KEY_FILE: &str = "device.key";
@@ -110,26 +111,29 @@ fn load_file_seed(data_dir: &Path, file: &str) -> io::Result<Option<[u8; SEED_BY
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error),
     }
-    secure_private_file(&path)?;
-    let raw = fs::read_to_string(&path)?;
-    let text = raw.trim();
+    let raw = read_private(&path)?;
+    let text = std::str::from_utf8(&raw)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?
+        .trim();
     if text.len() != SEED_HEX_LEN || !text.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "host identity file must hold 64 hex characters",
         ));
     }
-    let bytes = kg_domain::hex::decode(text)
-        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?;
+    let bytes = Zeroizing::new(
+        kg_domain::hex::decode(text)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?,
+    );
     let seed = decode_seed(&bytes)
         .map_err(|()| io::Error::new(io::ErrorKind::InvalidData, "seed length"))?;
     Ok(Some(seed))
 }
 
 fn write_file_seed(data_dir: &Path, file: &str, seed: &[u8; SEED_BYTES]) -> io::Result<()> {
-    kg_core::private_data_folder(data_dir)?;
+    crate::data_folder::private_data_folder(data_dir)?;
     let path = data_dir.join(file);
-    let mut line = kg_domain::hex::encode(seed);
+    let mut line = Zeroizing::new(kg_domain::hex::encode(seed));
     line.push('\n');
     replace_private(&path, line.as_bytes())
 }
@@ -139,9 +143,9 @@ fn decode_seed(bytes: &[u8]) -> Result<[u8; SEED_BYTES], ()> {
 }
 
 fn random_seed() -> io::Result<[u8; SEED_BYTES]> {
-    let mut seed = [0_u8; SEED_BYTES];
-    getrandom::fill(&mut seed).map_err(|error| io::Error::other(error.to_string()))?;
-    Ok(seed)
+    let mut seed = Zeroizing::new([0_u8; SEED_BYTES]);
+    getrandom::fill(&mut *seed).map_err(|error| io::Error::other(error.to_string()))?;
+    Ok(*seed)
 }
 
 #[cfg(test)]

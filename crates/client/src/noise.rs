@@ -304,7 +304,7 @@ pub(crate) async fn reader_task(
 
 pub(crate) async fn writer_task(
     mut writer: NoiseAsyncWriter<WriteHalf<TcpStream>>,
-    mut frames: mpsc::UnboundedReceiver<kg_protocol::ClientFrame>,
+    mut frames: mpsc::Receiver<kg_protocol::ClientFrame>,
     events: mpsc::UnboundedSender<ConnEvent>,
 ) {
     while let Some(frame) = frames.recv().await {

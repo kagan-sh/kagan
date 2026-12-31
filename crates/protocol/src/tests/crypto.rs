@@ -16,10 +16,7 @@ fn domain_prefixes_are_distinct_and_null_terminated() {
     let domains = [
         Domain::HostId,
         Domain::NoiseIk,
-        Domain::NoiseXx,
         Domain::PairRedeem,
-        Domain::Sas,
-        Domain::RelayBind,
         Domain::Approve,
         Domain::TrustStore,
     ];
@@ -165,6 +162,15 @@ fn signatures_are_domain_separated_and_strict() {
     let invalid = VerifyingPubkey::from_bytes(invalid_bytes);
     assert_eq!(
         invalid.verify_strict(Domain::Approve, message, &approve),
+        Err(CryptoError::InvalidPublicKey)
+    );
+    let weak = VerifyingPubkey::from_bytes([0u8; 32]);
+    assert_eq!(
+        weak.verify_strict(Domain::Approve, message, &approve),
+        Err(CryptoError::InvalidPublicKey)
+    );
+    assert_eq!(
+        weak.x25519_public_bytes(),
         Err(CryptoError::InvalidPublicKey)
     );
 }

@@ -25,7 +25,6 @@ pub(crate) type BoxWrite = Pin<Box<dyn AsyncWrite + Send>>;
 pub(crate) struct NoiseInfo {
     pub(crate) handshake_hash: [u8; 32],
     pub(crate) remote_static: Option<[u8; 32]>,
-    pub(crate) ik: bool,
 }
 
 pub(crate) struct Transport {
@@ -47,14 +46,13 @@ impl Transport {
         }
     }
 
-    pub(crate) fn noise<S>(stream: S, session: NoiseSession, ik: bool) -> Self
+    pub(crate) fn noise<S>(stream: S, session: NoiseSession) -> Self
     where
         S: AsyncRead + AsyncWrite + Send + Unpin + 'static,
     {
         let info = NoiseInfo {
             handshake_hash: session.handshake_hash(),
             remote_static: session.remote_static(),
-            ik,
         };
         let (reader, writer) = session.split();
         let (read, write) = tokio::io::split(stream);

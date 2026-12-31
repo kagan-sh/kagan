@@ -6,10 +6,11 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-use kg_protocol::{DeviceId, DeviceScope, Domain, SigningKeypair, VerifyingPubkey, redeem_payload};
+use kg_protocol::{DeviceId, DeviceScope, Domain, VerifyingPubkey, redeem_payload};
 use serde::{Deserialize, Serialize};
+use zeroize::Zeroizing;
 
-use super::host_token::{constant_time_eq, random_hex, replace_private, secure_private_file};
+use super::host_token::{constant_time_eq, random_hex, read_private, replace_private};
 use super::identity::HostIdentity;
 
 const PAIRING_FILE: &str = "paired_devices.json";
@@ -109,7 +110,7 @@ struct TrustPayload<'a> {
 
 impl HostTrustStore {
     pub(crate) fn load_or_create(data_dir: &Path, identity: Arc<HostIdentity>) -> io::Result<Self> {
-        kg_core::private_data_folder(data_dir)?;
+        crate::data_folder::private_data_folder(data_dir)?;
         let path = data_dir.join(PAIRING_FILE);
         match fs::symlink_metadata(&path) {
             Ok(_) => Self::load(data_dir, identity),
@@ -130,8 +131,7 @@ impl HostTrustStore {
 
     pub(crate) fn load(data_dir: &Path, identity: Arc<HostIdentity>) -> io::Result<Self> {
         let path = data_dir.join(PAIRING_FILE);
-        secure_private_file(&path)?;
-        let raw = fs::read(&path)?;
+        let raw = read_private(&path)?;
         let stored: SignedStore = serde_json::from_slice(&raw)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
         if stored.version != STORE_VERSION {
@@ -202,46 +202,37 @@ impl HostTrustStore {
         Ok(challenge)
     }
 
-    pub(crate) fn confirm_pairing(
-        &mut self,
-        code: &str,
-        now: Instant,
-    ) -> io::Result<(PairedDevice, String)> {
+    pub(crate) fn confirm_pending(&mut self, code: &str, now: Instant) -> io::Result<PairedDevice> {
         self.prune(now);
-        let pending_key = self
+        let Some(key) = self
             .pending
             .iter()
             .find(|(key, (device, _))| key.as_str() == code || device.id.to_string() == code)
-            .map(|(key, _)| key.clone());
-        if let Some(key) = pending_key
-            && let Some((mut device, _)) = self.pending.remove(&key)
-        {
-            device.scope = DeviceScope::Operator;
-            self.install_device(device.clone(), "")?;
-            return Ok((device, String::new()));
-        }
-        let found = self
-            .challenges
+            .map(|(key, _)| key.clone())
+        else {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "no redeemed device is waiting for approval",
+            ));
+        };
+        let Some((mut device, _)) = self.pending.remove(&key) else {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "no redeemed device is waiting for approval",
+            ));
+        };
+        device.scope = DeviceScope::Operator;
+        self.install_device(device.clone(), "")?;
+        Ok(device)
+    }
+
+    pub(crate) fn pending_device(&self, code: &str, now: Instant) -> Option<PairedDevice> {
+        self.pending
             .iter()
-            .find(|(_, pending)| constant_time_eq(pending.code.as_bytes(), code.as_bytes()))
-            .map(|(ticket, pending)| (ticket.clone(), pending.label.clone()));
-        let Some((ticket, label)) = found else {
-            return Err(invalid_code());
-        };
-        let keypair = SigningKeypair::generate();
-        let token = kg_domain::hex::encode(keypair.seed());
-        let now_wall = SystemTime::now();
-        let device = PairedDevice {
-            id: keypair.verifying_key().device_id(),
-            pubkey: keypair.verifying_key(),
-            scope: DeviceScope::Operator,
-            label,
-            created_at: now_wall,
-            revoked_at: None,
-        };
-        self.challenges.remove(&ticket);
-        self.install_device(device.clone(), &ticket)?;
-        Ok((device, token))
+            .find(|(key, (device, expires_at))| {
+                *expires_at > now && (key.as_str() == code || device.id.to_string() == code)
+            })
+            .map(|(_, (device, _))| device.clone())
     }
 
     pub(crate) fn redeem_pairing(
@@ -287,6 +278,7 @@ impl HostTrustStore {
             self.install_device(device.clone(), "")?;
             return Ok(device);
         }
+        self.install_device(device.clone(), "")?;
         self.pending
             .insert(code, (device.clone(), now + PAIRING_TTL));
         Ok(device)
@@ -304,6 +296,7 @@ impl HostTrustStore {
             return Ok(false);
         };
         if self.devices[index].revoked_at.is_some() {
+            self.pending.retain(|_, (device, _)| device.id != *id);
             return Ok(false);
         }
         let previous = self.devices[index].revoked_at;
@@ -312,6 +305,7 @@ impl HostTrustStore {
             self.devices[index].revoked_at = previous;
             return Err(error);
         }
+        self.pending.retain(|_, (device, _)| device.id != *id);
         Ok(true)
     }
 
@@ -319,20 +313,17 @@ impl HostTrustStore {
         &self.devices
     }
 
-    pub(crate) fn verify_token(&self, token: &str) -> Option<&PairedDevice> {
-        if token.len() != 64 || !token.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-            return None;
-        }
-        let bytes = kg_domain::hex::decode(token).ok()?;
-        let seed = <[u8; 32]>::try_from(bytes.as_slice()).ok()?;
-        let keypair = SigningKeypair::from_seed(seed);
-        self.verify_pubkey(&keypair.verifying_key())
-    }
-
+    #[cfg(test)]
     pub(crate) fn verify_pubkey(&self, key: &VerifyingPubkey) -> Option<&PairedDevice> {
         self.devices
             .iter()
             .find(|device| device.is_active() && device.pubkey == *key)
+    }
+
+    pub(crate) fn is_device_active(&self, id: &DeviceId) -> bool {
+        self.devices
+            .iter()
+            .any(|device| device.id == *id && device.is_active())
     }
 
     pub(crate) fn device_for_x25519(&self, static_key: &[u8; 32]) -> Option<&PairedDevice> {
@@ -397,7 +388,9 @@ impl HostTrustStore {
             let mut bytes = [0_u8; CODE_BYTES];
             getrandom::fill(&mut bytes).map_err(|error| io::Error::other(error.to_string()))?;
             let code = format!("{:06}", u32::from_be_bytes(bytes) % 1_000_000);
-            if !self.challenges.values().any(|pending| pending.code == code) {
+            if !self.challenges.values().any(|pending| pending.code == code)
+                && !self.pending.contains_key(&code)
+            {
                 return Ok(code);
             }
         }
@@ -418,12 +411,14 @@ impl HostTrustStore {
             .collect::<io::Result<Vec<_>>>()?;
         let payload = payload_bytes(STORE_VERSION, &stored)?;
         let signature = self.identity.sign(Domain::TrustStore, &payload);
-        let bytes = serde_json::to_vec(&SignedStore {
-            version: STORE_VERSION,
-            devices: stored,
-            signature: kg_domain::hex::encode(&signature),
-        })
-        .map_err(io::Error::other)?;
+        let bytes = Zeroizing::new(
+            serde_json::to_vec(&SignedStore {
+                version: STORE_VERSION,
+                devices: stored,
+                signature: kg_domain::hex::encode(&signature),
+            })
+            .map_err(io::Error::other)?,
+        );
         replace_private(&self.path, &bytes)
     }
 }

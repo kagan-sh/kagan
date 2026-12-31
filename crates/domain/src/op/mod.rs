@@ -110,6 +110,84 @@ mod encoded_bytes {
     }
 }
 
+impl Op {
+    #[must_use]
+    pub fn is_read_only(&self) -> bool {
+        match self {
+            Op::Thread(op) => matches!(
+                op,
+                ThreadOp::Get { .. }
+                    | ThreadOp::List { .. }
+                    | ThreadOp::Screen { .. }
+                    | ThreadOp::Details { .. }
+                    | ThreadOp::Links { .. }
+                    | ThreadOp::Queue { .. }
+                    | ThreadOp::Events { .. }
+                    | ThreadOp::Tools { .. }
+                    | ThreadOp::Files { .. }
+                    | ThreadOp::Interactions { .. }
+                    | ThreadOp::Search { .. }
+                    | ThreadOp::Terminal(TerminalOp::List { .. })
+            ),
+            Op::Status { .. }
+            | Op::Guide { .. }
+            | Op::Sidebar
+            | Op::Project(ProjectOp::List | ProjectOp::Get { .. })
+            | Op::Program(
+                ProgramOp::Discover { .. } | ProgramOp::AcpCatalog | ProgramOp::List { .. },
+            )
+            | Op::Environment(EnvironmentOp::Get { .. } | EnvironmentOp::Branches { .. })
+            | Op::Env(EnvOp::List { .. })
+            | Op::Automation(AutomationOp::List { .. })
+            | Op::Plugin(PluginOp::Logs { .. } | PluginOp::List | PluginOp::Outdated)
+            | Op::Theme(ThemeOp::Get)
+            | Op::Preference(PreferenceOp::Get { .. })
+            | Op::Instructions(InstructionsOp::Get { .. })
+            | Op::Keymap(
+                KeymapOp::Get | KeymapOp::Export { path: None } | KeymapOp::Check { .. },
+            )
+            | Op::Surface(SurfaceOp::List | SurfaceOp::Snapshot { .. })
+            | Op::Skill(SkillOp::List { .. } | SkillOp::Show { .. } | SkillOp::Files { .. })
+            | Op::Browser(
+                BrowserOp::Status { .. }
+                | BrowserOp::Snapshot { .. }
+                | BrowserOp::Console { clear: false, .. }
+                | BrowserOp::Tabs { .. },
+            )
+            | Op::Diff(
+                DiffOp::List { .. }
+                | DiffOp::Show { .. }
+                | DiffOp::Commits { .. }
+                | DiffOp::Annotations { .. },
+            )
+            | Op::Preview(crate::PreviewOp::Show { .. } | crate::PreviewOp::Image { .. }) => true,
+            Op::Open
+            | Op::Skill(_)
+            | Op::Automation(_)
+            | Op::Project(_)
+            | Op::Program(_)
+            | Op::Environment(_)
+            | Op::Env(_)
+            | Op::Plugin(_)
+            | Op::Section(_)
+            | Op::SavedPrompt(_)
+            | Op::Theme(_)
+            | Op::Settings(_)
+            | Op::Window(_)
+            | Op::Surface(_)
+            | Op::Keymap(_)
+            | Op::Preference(_)
+            | Op::Instructions(_)
+            | Op::Ui(_)
+            | Op::Notify(_)
+            | Op::Browser(_)
+            | Op::Diff(_)
+            | Op::Diagnostics(_)
+            | Op::Update(_) => false,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum Op {
@@ -283,4 +361,45 @@ pub enum OpResult {
     Details(crate::ThreadDetails),
     Links(Vec<String>),
     Update(crate::UpdateStatus),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn thread_id() -> ThreadId {
+        ThreadId("thr_1".into())
+    }
+
+    #[test]
+    fn is_read_only_rejects_writes_hidden_behind_reads() {
+        assert!(
+            !Op::Plugin(PluginOp::Types {
+                path: PathBuf::from("kagan.d.ts")
+            })
+            .is_read_only()
+        );
+        assert!(!Op::Surface(SurfaceOp::Threads).is_read_only());
+        assert!(
+            !Op::Browser(BrowserOp::Console {
+                clear: true,
+                tab: None,
+                thread_id: thread_id(),
+            })
+            .is_read_only()
+        );
+        assert!(!Op::Theme(ThemeOp::Folder).is_read_only());
+    }
+
+    #[test]
+    fn is_read_only_accepts_read_only_browser_console() {
+        assert!(
+            Op::Browser(BrowserOp::Console {
+                clear: false,
+                tab: None,
+                thread_id: thread_id(),
+            })
+            .is_read_only()
+        );
+    }
 }

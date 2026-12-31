@@ -145,6 +145,27 @@ fn host_token(data: &Path) -> String {
     }
 }
 
+fn host_key(data: &Path) -> kg_protocol::VerifyingPubkey {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        match std::fs::read_to_string(data.join("host.key")) {
+            Ok(text) => {
+                let bytes = kg_domain::hex::decode(text.trim()).unwrap();
+                let seed: [u8; 32] = bytes.try_into().unwrap();
+                return SigningKeypair::from_seed(seed).verifying_key();
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                assert!(
+                    Instant::now() < deadline,
+                    "host.key was not created: {error}"
+                );
+                thread::sleep(Duration::from_millis(50));
+            }
+            Err(error) => panic!("cannot read host.key: {error}"),
+        }
+    }
+}
+
 fn wait_tcp(addr: std::net::SocketAddr) -> std::net::TcpStream {
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
@@ -396,13 +417,14 @@ fn token_tcp_cli_cannot_start_pairing_revoke_devices_or_mint_an_operator() {
             .unwrap(),
     );
     let token = host_token(&data);
+    let host_key = host_key(&data);
     let mut local = connect_cli(&socket, Some(&token));
     let (ticket, code) = pair_starting(&mut local, 20);
 
     let tcp = wait_tcp(addr);
     tcp.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
     let key = SigningKeypair::from_seed([91; 32]);
-    let mut stream = NoiseStream::connect_xx(tcp, &key).unwrap();
+    let mut stream = NoiseStream::connect_ik(tcp, &key, &host_key).unwrap();
     stream
         .write_frame_line(&ClientHello {
             protocol: PROTOCOL_VERSION,
@@ -416,7 +438,7 @@ fn token_tcp_cli_cannot_start_pairing_revoke_devices_or_mint_an_operator() {
     assert_eq!(hello.protocol, PROTOCOL_VERSION);
     token_tcp_cli_refusals(&mut stream, &code);
 
-    let mut redeem_stream = NoiseStream::connect_xx(wait_tcp(addr), &key).unwrap();
+    let mut redeem_stream = NoiseStream::connect_ik(wait_tcp(addr), &key, &host_key).unwrap();
     let hash = redeem_stream.handshake_hash();
     let device_id = key.verifying_key().device_id();
     let payload = redeem_payload_bytes(&hash, &ticket, &key);

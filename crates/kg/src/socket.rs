@@ -1,8 +1,10 @@
 use std::{
+    collections::HashMap,
     future::Future,
     io,
+    net::IpAddr,
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
     },
     time::Duration,
@@ -47,8 +49,93 @@ pub(crate) use location::name;
 pub(crate) use location::{before_connect, effective_uid, name};
 pub(crate) use location::{location, open};
 
-const CONNECTIONS: usize = 64;
+pub(crate) const CONNECTIONS: usize = 64;
+pub(crate) const PREAUTH_CONNECTIONS: usize = 64;
+pub(crate) const PER_IP_CONNECTIONS: usize = 8;
 pub(crate) const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
+
+pub(crate) struct ConnectionLimits {
+    preauth: AtomicUsize,
+    sessions: AtomicUsize,
+    per_ip: Mutex<HashMap<IpAddr, usize>>,
+}
+
+impl ConnectionLimits {
+    pub(crate) fn new() -> Arc<Self> {
+        Arc::new(Self {
+            preauth: AtomicUsize::new(0),
+            sessions: AtomicUsize::new(0),
+            per_ip: Mutex::new(HashMap::new()),
+        })
+    }
+
+    pub(crate) fn admit_preauth(self: &Arc<Self>, ip: Option<IpAddr>) -> Option<PreAuth> {
+        if self.preauth.fetch_add(1, Ordering::AcqRel) >= PREAUTH_CONNECTIONS {
+            self.preauth.fetch_sub(1, Ordering::AcqRel);
+            return None;
+        }
+        if let Some(ip) = ip {
+            let mut per_ip = kg_process::lock(&self.per_ip);
+            let count = per_ip.get(&ip).copied().unwrap_or(0);
+            if count >= PER_IP_CONNECTIONS {
+                drop(per_ip);
+                self.preauth.fetch_sub(1, Ordering::AcqRel);
+                return None;
+            }
+            per_ip.insert(ip, count + 1);
+        }
+        Some(PreAuth {
+            limits: Arc::clone(self),
+            ip,
+        })
+    }
+
+    fn admit_session(self: &Arc<Self>) -> Option<SessionPlace> {
+        if self.sessions.fetch_add(1, Ordering::AcqRel) >= CONNECTIONS {
+            self.sessions.fetch_sub(1, Ordering::AcqRel);
+            return None;
+        }
+        Some(SessionPlace {
+            limits: Arc::clone(self),
+        })
+    }
+}
+
+pub(crate) struct PreAuth {
+    limits: Arc<ConnectionLimits>,
+    ip: Option<IpAddr>,
+}
+
+impl PreAuth {
+    pub(crate) fn into_session(self) -> Option<SessionPlace> {
+        self.limits.admit_session()
+    }
+}
+
+impl Drop for PreAuth {
+    fn drop(&mut self) {
+        if let Some(ip) = self.ip {
+            let mut per_ip = kg_process::lock(&self.limits.per_ip);
+            if let Some(count) = per_ip.get_mut(&ip) {
+                *count = count.saturating_sub(1);
+                if *count == 0 {
+                    per_ip.remove(&ip);
+                }
+            }
+        }
+        self.limits.preauth.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+pub(crate) struct SessionPlace {
+    limits: Arc<ConnectionLimits>,
+}
+
+impl Drop for SessionPlace {
+    fn drop(&mut self) {
+        self.limits.sessions.fetch_sub(1, Ordering::AcqRel);
+    }
+}
 
 #[cfg(test)]
 struct DispatchHost<F>(F);
@@ -125,7 +212,7 @@ pub(crate) fn serve_host_with_auth(
     host: Arc<dyn v1::Host>,
     auth: Option<Arc<v1::HostAuth>>,
 ) {
-    let serving = Arc::new(AtomicUsize::new(0));
+    let limits = ConnectionLimits::new();
     spawn_task(async move {
         let mut listener = listener;
         loop {
@@ -140,19 +227,17 @@ pub(crate) fn serve_host_with_auth(
             if !peer_is_owner(&stream) {
                 continue;
             }
-            if !admit(&serving) {
+            let Some(preauth) = limits.admit_preauth(None) else {
                 let mut stream = stream;
                 spawn_task(async move {
                     let _ = refuse_stream(&mut stream).await;
                 });
                 continue;
-            }
-            let serving = Arc::clone(&serving);
+            };
             let host = Arc::clone(&host);
             let auth = auth.clone();
             spawn_task(async move {
-                let _place = Place(serving);
-                if let Err(error) = answer(stream, &host, auth.as_ref()).await {
+                if let Err(error) = answer(stream, &host, auth.as_ref(), preauth).await {
                     eprintln!("kg: connection failed: {error}");
                 }
             });
@@ -166,24 +251,6 @@ pub(crate) fn peer_is_owner(stream: &tokio::net::UnixStream) -> bool {
     stream
         .peer_cred()
         .is_ok_and(|creds| creds.uid() == effective_uid())
-}
-
-// Takes a place when one is free, so a client past the cap is refused instead of served.
-pub(crate) fn admit(serving: &AtomicUsize) -> bool {
-    if serving.fetch_add(1, Ordering::AcqRel) < CONNECTIONS {
-        true
-    } else {
-        serving.fetch_sub(1, Ordering::AcqRel);
-        false
-    }
-}
-
-pub(crate) struct Place(pub(crate) Arc<AtomicUsize>);
-
-impl Drop for Place {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::AcqRel);
-    }
 }
 
 async fn refuse_stream<S>(stream: &mut S) -> io::Result<()>
@@ -203,35 +270,59 @@ async fn answer<S>(
     stream: S,
     host: &Arc<dyn v1::Host>,
     auth: Option<&Arc<v1::HostAuth>>,
+    preauth: PreAuth,
 ) -> io::Result<()>
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + Unpin + 'static,
 {
+    let deadline = tokio::time::Instant::now() + HANDSHAKE_TIMEOUT;
     v1::accept(
         v1::Transport::plain(stream),
-        host,
-        auth,
-        v1::Exposure::Local,
-        HANDSHAKE_TIMEOUT,
+        v1::Connection {
+            host,
+            auth,
+            exposure: v1::Exposure::Local,
+            deadline,
+            stopped: None,
+        },
+        preauth,
     )
     .await
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{AtomicUsize, CONNECTIONS, Ordering, admit};
+    use super::{CONNECTIONS, ConnectionLimits, Ordering, PREAUTH_CONNECTIONS};
 
     #[test]
-    fn a_connection_past_the_cap_is_refused() {
-        let serving = AtomicUsize::new(0);
-        for _ in 0..CONNECTIONS {
-            assert!(admit(&serving));
-        }
-        assert!(!admit(&serving), "the next one waits");
-        assert_eq!(
-            serving.load(Ordering::Relaxed),
-            CONNECTIONS,
-            "a refusal gives its place back"
-        );
+    fn preauth_and_session_slots_are_capped_separately() {
+        let limits = ConnectionLimits::new();
+        let preauth: Vec<_> = (0..PREAUTH_CONNECTIONS)
+            .filter_map(|_| limits.admit_preauth(None))
+            .collect();
+        assert_eq!(preauth.len(), PREAUTH_CONNECTIONS);
+        assert!(limits.admit_preauth(None).is_none());
+        let sessions: Vec<_> = (0..CONNECTIONS)
+            .filter_map(|_| limits.admit_session())
+            .collect();
+        assert_eq!(sessions.len(), CONNECTIONS);
+        assert!(limits.admit_session().is_none());
+        drop(preauth);
+        assert!(limits.admit_preauth(None).is_some());
+        drop(sessions);
+        assert_eq!(limits.sessions.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn per_ip_cap_refuses_one_peer_without_blocking_another() {
+        let limits = ConnectionLimits::new();
+        let first: std::net::IpAddr = "192.0.2.1".parse().unwrap();
+        let second: std::net::IpAddr = "192.0.2.2".parse().unwrap();
+        let held: Vec<_> = (0..super::PER_IP_CONNECTIONS)
+            .filter_map(|_| limits.admit_preauth(Some(first)))
+            .collect();
+        assert_eq!(held.len(), super::PER_IP_CONNECTIONS);
+        assert!(limits.admit_preauth(Some(first)).is_none());
+        assert!(limits.admit_preauth(Some(second)).is_some());
     }
 }

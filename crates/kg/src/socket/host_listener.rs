@@ -2,7 +2,7 @@ use std::{
     fmt, io,
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, UdpSocket},
     str::FromStr,
-    sync::{Arc, atomic::AtomicUsize},
+    sync::Arc,
 };
 
 use kg_protocol::{SigningKeypair, accept_noise_async};
@@ -12,7 +12,7 @@ use tokio::sync::watch;
 use std::path::PathBuf;
 
 use super::{
-    HANDSHAKE_TIMEOUT, Place, admit, spawn_task,
+    ConnectionLimits, HANDSHAKE_TIMEOUT, PreAuth, spawn_task,
     v1::{self, Exposure},
 };
 
@@ -226,7 +226,7 @@ fn serve_with_timeout(
     advertise: Option<String>,
     mut stop_rx: Option<watch::Receiver<bool>>,
 ) {
-    let serving = Arc::new(AtomicUsize::new(0));
+    let limits = ConnectionLimits::new();
     let exposure = match listener.local_addr() {
         Ok(addr) => {
             let endpoint = advertise.unwrap_or_else(|| {
@@ -258,7 +258,7 @@ fn serve_with_timeout(
             }
         };
         loop {
-            let stream = match &mut stop_rx {
+            let (stream, peer) = match &mut stop_rx {
                 Some(rx) => tokio::select! {
                     changed = rx.changed() => {
                         if changed.is_err() || *rx.borrow() {
@@ -267,7 +267,7 @@ fn serve_with_timeout(
                         continue;
                     }
                     accepted = listener.accept() => match accepted {
-                        Ok((stream, _)) => stream,
+                        Ok((stream, peer)) => (stream, peer),
                         Err(error) => {
                             eprintln!("kg: host accept failed: {error}");
                             continue;
@@ -275,23 +275,31 @@ fn serve_with_timeout(
                     }
                 },
                 None => match listener.accept().await {
-                    Ok((stream, _)) => stream,
+                    Ok((stream, peer)) => (stream, peer),
                     Err(error) => {
                         eprintln!("kg: host accept failed: {error}");
                         continue;
                     }
                 },
             };
-            if !admit(&serving) {
+            let Some(preauth) = limits.admit_preauth(Some(peer.ip())) else {
                 drop(stream);
                 continue;
-            }
-            let serving = Arc::clone(&serving);
+            };
             let host = Arc::clone(&host);
             let auth = Arc::clone(&auth);
+            let stopped = stop_rx.clone();
             spawn_task(async move {
-                let _place = Place(serving);
-                if let Err(error) = answer(stream, &host, &auth, exposure, handshake_timeout).await
+                if let Err(error) = answer(
+                    stream,
+                    &host,
+                    &auth,
+                    exposure,
+                    handshake_timeout,
+                    preauth,
+                    stopped,
+                )
+                .await
                 {
                     eprintln!("kg: host connection failed: {error}");
                 }
@@ -300,35 +308,48 @@ fn serve_with_timeout(
     });
 }
 
+fn expired() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::TimedOut,
+        "the pre-auth handshake deadline expired",
+    )
+}
+
 async fn answer(
     stream: tokio::net::TcpStream,
     host: &Arc<dyn v1::Host>,
     auth: &Arc<v1::HostAuth>,
     exposure: Exposure,
     handshake_timeout: std::time::Duration,
+    preauth: PreAuth,
+    stopped: Option<watch::Receiver<bool>>,
 ) -> io::Result<()> {
     let keypair = auth.identity().keypair();
-    let transport =
-        tokio::time::timeout(handshake_timeout, accept_noise(stream, keypair, exposure))
-            .await
-            .map_err(|_| {
-                io::Error::new(
-                    io::ErrorKind::TimedOut,
-                    "the noise handshake deadline expired",
-                )
-            })??;
-    v1::accept(transport, host, Some(auth), exposure, handshake_timeout).await
+    let deadline = tokio::time::Instant::now() + handshake_timeout;
+    let transport = tokio::time::timeout_at(deadline, accept_noise(stream, keypair))
+        .await
+        .map_err(|_| expired())??;
+    v1::accept(
+        transport,
+        v1::Connection {
+            host,
+            auth: Some(auth),
+            exposure,
+            deadline,
+            stopped,
+        },
+        preauth,
+    )
+    .await
 }
 
 async fn accept_noise(
     mut stream: tokio::net::TcpStream,
     keypair: &SigningKeypair,
-    exposure: Exposure,
 ) -> io::Result<v1::Transport> {
     stream.set_nodelay(true)?;
-    let (session, ik) =
-        accept_noise_async(&mut stream, keypair, exposure != Exposure::Remote).await?;
-    Ok(v1::Transport::noise(stream, session, ik))
+    let session = accept_noise_async(&mut stream, keypair).await?;
+    Ok(v1::Transport::noise(stream, session))
 }
 
 #[cfg(test)]

@@ -976,7 +976,7 @@ use kg_domain::{Event, EventKind, PendingInteraction, PendingInteractionId, Proj
 use kg_protocol::{
     AnswerTarget, Capabilities, ClientFrame, ClientHello, ClientRole, FrameResult, GridSnapshot,
     HostEvent, HostFrame, NoiseStream, PROTOCOL_VERSION, ServerHello, SigningKeypair, Topic,
-    encode_line,
+    VerifyingPubkey, encode_line,
 };
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use kg_protocol::{
@@ -989,6 +989,7 @@ use crate::socket::v1::{Host, HostSnapshot};
 use crate::socket::{
     host_listener::{bind_loopback, serve_loopback},
     host_token::HostToken,
+    identity::HostIdentity,
 };
 
 pub(crate) fn empty_snapshot(generation: u64) -> Arc<WorkspaceSnapshot> {
@@ -1480,7 +1481,8 @@ fn v1_refuses_a_ui_hello_and_leaves_a_waiting_approval_unanswered() {
 fn loopback_refuses_a_ui_hello_with_a_valid_token_and_leaves_a_waiting_approval_unanswered() {
     let (host, asked, release) = WaitingHost::new();
     let host: Arc<dyn Host> = host;
-    let (_dir, token, addr) = loopback_server(host);
+    let (dir, token, addr, host_key) = loopback_server(host);
+    let _data = set_env("KG_DATA_DIR", dir.path().as_os_str());
     let _token = set_env("KG_HOST_TOKEN", std::ffi::OsStr::new(&token));
     let mut client = Client::connect_target(std::ffi::OsStr::new(&addr.to_string())).unwrap();
     let (done, finished) = mpsc::channel();
@@ -1492,7 +1494,7 @@ fn loopback_refuses_a_ui_hello_with_a_valid_token_and_leaves_a_waiting_approval_
 
     let stream = TcpStream::connect(addr).unwrap();
     let key = SigningKeypair::generate();
-    let mut stream = NoiseStream::connect_xx(stream, &key).unwrap();
+    let mut stream = NoiseStream::connect_ik(stream, &key, &host_key).unwrap();
     stream
         .write_frame_line(&ClientHello {
             protocol: PROTOCOL_VERSION,
@@ -1647,10 +1649,13 @@ fn loopback_listener_binds_127_0_0_1_and_checks_the_token() {
     assert_ne!(addr.port(), 0);
     let host: Arc<dyn Host> = Arc::new(TestHost::new(7));
     serve_loopback(listener, Arc::clone(&host), dir.path().to_path_buf());
+    let host_key = HostIdentity::load_or_create(dir.path())
+        .unwrap()
+        .verifying_key();
 
     let key = SigningKeypair::generate();
     let refused = TcpStream::connect(addr).unwrap();
-    let mut refused = NoiseStream::connect_xx(refused, &key).unwrap();
+    let mut refused = NoiseStream::connect_ik(refused, &key, &host_key).unwrap();
     refused
         .write_frame_line(&ClientHello {
             protocol: PROTOCOL_VERSION,
@@ -1666,7 +1671,7 @@ fn loopback_listener_binds_127_0_0_1_and_checks_the_token() {
     assert_eq!(refused.read_frame_line().unwrap(), None);
 
     let accepted = TcpStream::connect(addr).unwrap();
-    let mut accepted = NoiseStream::connect_xx(accepted, &key).unwrap();
+    let mut accepted = NoiseStream::connect_ik(accepted, &key, &host_key).unwrap();
     accepted
         .write_frame_line(&ClientHello {
             protocol: PROTOCOL_VERSION,
@@ -1749,24 +1754,35 @@ fn host_token_rotate_refuses_a_symlink() {
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "b".repeat(64));
 }
 
-fn loopback_server(host: Arc<dyn Host>) -> (tempfile::TempDir, String, std::net::SocketAddr) {
+fn loopback_server(
+    host: Arc<dyn Host>,
+) -> (
+    tempfile::TempDir,
+    String,
+    std::net::SocketAddr,
+    VerifyingPubkey,
+) {
     let dir = tempfile::tempdir().unwrap();
     HostToken::load_or_create(dir.path()).unwrap();
     let text = std::fs::read_to_string(dir.path().join("host.token"))
         .unwrap()
         .trim()
         .to_owned();
+    let host_key = HostIdentity::load_or_create(dir.path())
+        .unwrap()
+        .verifying_key();
     let listener = bind_loopback(0).unwrap();
     let addr = listener.local_addr().unwrap();
     serve_loopback(listener, host, dir.path().to_path_buf());
-    (dir, text, addr)
+    (dir, text, addr, host_key)
 }
 
 #[test]
 fn connect_target_dials_loopback_v1_with_a_valid_token() {
     let concrete = Arc::new(TestHost::new(7));
     let host: Arc<dyn Host> = Arc::clone(&concrete) as Arc<dyn Host>;
-    let (_dir, token, addr) = loopback_server(host);
+    let (dir, token, addr, _host_key) = loopback_server(host);
+    let _data = set_env("KG_DATA_DIR", dir.path().as_os_str());
     let _token = set_env("KG_HOST_TOKEN", std::ffi::OsStr::new(&token));
     let mut client = Client::connect_target(std::ffi::OsStr::new(&addr.to_string())).unwrap();
     assert_eq!(client.call(&Op::Sidebar), Ok(OpResult::Done));
@@ -1790,7 +1806,8 @@ fn connect_target_reads_the_token_from_the_data_folder() {
 #[test]
 fn loopback_listener_checks_the_rotated_token_on_each_connection() {
     let host: Arc<dyn Host> = Arc::new(TestHost::new(7));
-    let (dir, old_token, addr) = loopback_server(host);
+    let (dir, old_token, addr, _host_key) = loopback_server(host);
+    let _data = set_env("KG_DATA_DIR", dir.path().as_os_str());
     let new_token = HostToken::rotate(dir.path()).unwrap();
     assert_ne!(old_token, new_token.as_str());
     {
@@ -1811,7 +1828,8 @@ fn loopback_listener_checks_the_rotated_token_on_each_connection() {
 #[test]
 fn connect_target_reports_a_wrong_loopback_token() {
     let host: Arc<dyn Host> = Arc::new(TestHost::new(7));
-    let (_dir, _token, addr) = loopback_server(host);
+    let (dir, _token, addr, _host_key) = loopback_server(host);
+    let _data = set_env("KG_DATA_DIR", dir.path().as_os_str());
     let _wrong = set_env("KG_HOST_TOKEN", std::ffi::OsStr::new(&"0".repeat(64)));
     let Err(error) = Client::connect_target(std::ffi::OsStr::new(&addr.to_string())) else {
         panic!("connected with the wrong token");
@@ -1886,11 +1904,11 @@ struct SessionGate {
 #[test]
 fn twenty_concurrent_socket_sessions_add_at_most_one_os_thread() {
     let host: Arc<dyn Host> = Arc::new(TestHost::new(7));
-    let (_dir, token, addr) = loopback_server(host);
+    let (_dir, token, addr, host_key) = loopback_server(host);
     let runtime = kg_core::tokio_runtime();
     let warmup = token.clone();
     futures::executor::block_on(runtime.spawn(async move {
-        connect_noise_session(addr, &warmup, None)
+        connect_noise_session(addr, &warmup, host_key, None)
             .await
             .expect("warmup session");
     }));
@@ -1921,7 +1939,7 @@ fn twenty_concurrent_socket_sessions_add_at_most_one_os_thread() {
                 release: released.clone(),
             };
             tasks.push(tokio::spawn(async move {
-                connect_noise_session(addr, &token, Some(gate)).await
+                connect_noise_session(addr, &token, host_key, Some(gate)).await
             }));
             tokio::time::timeout(std::time::Duration::from_secs(10), ready_rx)
                 .await
@@ -1945,22 +1963,21 @@ fn twenty_concurrent_socket_sessions_add_at_most_one_os_thread() {
 async fn connect_noise_session(
     addr: std::net::SocketAddr,
     token: &str,
+    host_key: VerifyingPubkey,
     gate: Option<SessionGate>,
 ) -> std::io::Result<()> {
     let mut stream = tokio::net::TcpStream::connect(addr).await?;
     stream.set_nodelay(true)?;
     let device = SigningKeypair::generate();
-    let mut handshake = NoiseHandshake::connect_xx(&device)?;
+    let mut handshake = NoiseHandshake::connect_ik(&device, &host_key)?;
     let first = handshake.write_message()?;
     write_handshake_frame(&mut stream, &first).await?;
     let second = read_handshake_frame(&mut stream).await?.ok_or_else(|| {
         std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "handshake closed")
     })?;
     handshake.read_message(&second)?;
-    let third = handshake.write_message()?;
-    write_handshake_frame(&mut stream, &third).await?;
     let session = handshake.into_session()?;
-    let mut transport = Transport::noise(stream, session, false);
+    let mut transport = Transport::noise(stream, session);
     transport
         .outgoing
         .write_frame(&ClientHello {
@@ -2001,4 +2018,65 @@ async fn connect_noise_session(
         .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error.to_string()))?;
     assert_eq!(frame, HostFrame::Pong { seq: 1 });
     Ok(())
+}
+
+#[test]
+fn loopback_connect_pins_the_host_key_from_host_key() {
+    let host: Arc<dyn Host> = Arc::new(TestHost::new(7));
+    let (_dir, token, addr, _host_key) = loopback_server(host);
+    let other = tempfile::tempdir().unwrap();
+    HostIdentity::load_or_create(other.path()).unwrap();
+    let _data = set_env("KG_DATA_DIR", other.path().as_os_str());
+    let _token = set_env("KG_HOST_TOKEN", std::ffi::OsStr::new(&token));
+    let Err(error) = Client::connect_target(std::ffi::OsStr::new(&addr.to_string())) else {
+        panic!("a host with another pinned key was accepted");
+    };
+    assert!(
+        matches!(error, OpError::Failed(_)),
+        "unexpected refusal: {error:?}"
+    );
+}
+
+#[test]
+fn connect_host_rejects_a_server_hello_with_another_host_id() {
+    let dir = tempfile::tempdir().unwrap();
+    let host_keypair = SigningKeypair::from_seed([44; 32]);
+    let host_id = host_keypair.verifying_key().host_id().to_string();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut stream = NoiseStream::accept_ik(stream, &host_keypair).unwrap();
+        let _hello = stream.read_frame_line().unwrap();
+        stream
+            .write_frame_line(&ServerHello {
+                protocol: PROTOCOL_VERSION,
+                host_id: "wrong-host-id".into(),
+                version: "test".into(),
+                capabilities: Vec::new(),
+            })
+            .unwrap();
+    });
+    crate::socket::hosts::save_alias(
+        dir.path(),
+        "bad",
+        crate::socket::hosts::HostAlias {
+            host_id,
+            endpoint: addr.to_string(),
+            token: None,
+        },
+    )
+    .unwrap();
+    let _data = set_env("KG_DATA_DIR", dir.path().as_os_str());
+    let Err(error) = Client::connect_host("bad") else {
+        panic!("accepted a server hello with another host id");
+    };
+    assert!(
+        matches!(&error, OpError::Failed(message) if message.contains("host id mismatch")),
+        "{error:?}"
+    );
+    server.join().unwrap();
 }

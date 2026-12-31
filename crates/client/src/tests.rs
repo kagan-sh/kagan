@@ -1645,6 +1645,71 @@ mod behavior {
     }
 
     #[tokio::test]
+    async fn client_writer_channel_is_bounded_when_a_host_stops_reading() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let host_device = SigningKeypair::from_seed(HOST_SEED);
+        let host_key = host_device.verifying_key();
+        let host_id = host_key.host_id().to_string();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            stream.set_nodelay(true).unwrap();
+            let session = accept_ik_session(&mut stream, &host_device).await;
+            let (mut read, mut write) = tokio::io::split(stream);
+            let (mut reader, mut writer) = session.split();
+            let _hello = read_line(&mut read, &mut reader).await.unwrap().unwrap();
+            write_line(
+                &mut write,
+                &mut writer,
+                &ServerHello {
+                    protocol: PROTOCOL_VERSION,
+                    host_id,
+                    version: "test".into(),
+                    capabilities: Vec::new(),
+                },
+            )
+            .await;
+            write_line(&mut write, &mut writer, &empty_snapshot()).await;
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        });
+        let client = connect(addr).await;
+        let text = "x".repeat(256 * 1024);
+        let mut tasks = Vec::new();
+        for _ in 0..100 {
+            let client = client.clone();
+            let text = text.clone();
+            tasks.push(tokio::spawn(async move {
+                client
+                    .dispatch(Op::Thread(ThreadOp::Input {
+                        id: ThreadId("thr".into()),
+                        terminal: None,
+                        text,
+                        attachments: Vec::new(),
+                    }))
+                    .await
+            }));
+        }
+        let results = tokio::time::timeout(Duration::from_secs(5), async move {
+            let mut results = Vec::new();
+            for task in tasks {
+                results.push(task.await.unwrap());
+            }
+            results
+        })
+        .await
+        .expect("bounded writer queue must fail pending dispatches instead of buffering forever");
+        assert!(
+            results.iter().any(|result| matches!(
+                result,
+                Err(ClientError::Disconnected | ClientError::Closed | ClientError::QueueFull)
+            )),
+            "{results:?}"
+        );
+        client.close();
+        server.abort();
+    }
+
+    #[tokio::test]
     async fn in_flight_send_fails_cleanly_when_the_host_drops() {
         let mut host = spawn_host(Handshake::Okay {
             host_id: None,
