@@ -44,7 +44,7 @@ fn id(args: &HostArguments) -> Result<ThreadId, HostError> {
     Ok(ThreadId(args.string(0)?.to_owned()))
 }
 
-pub(super) const CALLS: [(&str, Build); 27] = [
+pub(super) const CALLS: [(&str, Build); 28] = [
     ("get", |a, _| Ok(thread(ThreadOp::Get { id: id(a)? }))),
     ("list", |a, _| {
         let ListOptions {
@@ -101,6 +101,7 @@ pub(super) const CALLS: [(&str, Build); 27] = [
             pinned: argument(a, 1)?,
         }))
     }),
+    ("setOption", set_option),
     ("rename", |a, _| {
         Ok(thread(ThreadOp::Rename {
             id: id(a)?,
@@ -221,6 +222,24 @@ struct PluginSpawn {
     options: Option<std::collections::BTreeMap<String, String>>,
     prompt: Option<String>,
     metadata: Option<Value>,
+}
+
+fn set_option(args: &HostArguments, _: &PluginId) -> Result<Op, HostError> {
+    let id = id(args)?;
+    let option = args.string(1)?;
+    let value = args.string(2)?;
+    if kg_domain::ModeRisk::of(value, value) {
+        return Err(
+            crate::runtime::error_kind::HostErrorKind::Invalid.error(format!(
+                "plugins cannot set the dangerous mode {value} for {option}"
+            )),
+        );
+    }
+    Ok(thread(ThreadOp::Option {
+        id,
+        option: option.to_owned(),
+        value: value.to_owned(),
+    }))
 }
 
 fn spawn_thread(args: &HostArguments, plugin: &PluginId) -> Result<Op, HostError> {

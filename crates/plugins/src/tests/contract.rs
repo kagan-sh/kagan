@@ -526,6 +526,7 @@ fn the_threads_surface_answers_every_function() {
             "send",
             "sendIfIdle",
             "setMetadata",
+            "setOption",
             "setPinned",
             "sidebar",
             "spawn",
@@ -580,6 +581,7 @@ fn the_threads_surface_answers_every_function() {
             "restoreEnvironment",
             "send",
             "sendIfIdle",
+            "setOption",
             "spawn",
             "startAgain",
         ] {

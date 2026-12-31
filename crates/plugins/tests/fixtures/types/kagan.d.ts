@@ -143,6 +143,8 @@ export function archive(id: string): Promise<void>;
 export function unarchive(id: string): Promise<void>;
 export function remove(id: string): Promise<void>;
 export function setPinned(id: string, pinned: boolean): Promise<void>;
+/** Sets one of a running chat agent's safe options; a dangerous permission mode is refused. */
+export function setOption(id: string, option: string, value: string): Promise<void>;
 /** Stores the trimmed title once and returns the thread. A thread spawned with a title, or renamed already, keeps it and the call fails. */
 export function rename(id: string, title: string): Promise<Thread>;
 /** Moves the thread under `parentId`, or detaches it when null. */

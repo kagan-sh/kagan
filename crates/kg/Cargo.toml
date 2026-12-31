@@ -5,15 +5,29 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+default = ["desktop"]
+desktop = [
+    "dep:flate2",
+    "dep:gpui-fast",
+    "dep:gpui-fast-platform",
+    "dep:kg-kit",
+    "dep:kg-ui",
+    "dep:objc2",
+    "dep:objc2-app-kit",
+    "dep:objc2-foundation",
+    "dep:tar",
+]
+
 [dependencies]
 anyhow.workspace = true
 async-channel.workspace = true
 dunce.workspace = true
 futures.workspace = true
 clap.workspace = true
-gpui-fast.workspace = true
-kg-kit.workspace = true
-gpui-fast-platform.workspace = true
+gpui-fast = { workspace = true, optional = true }
+kg-kit = { workspace = true, optional = true }
+gpui-fast-platform = { workspace = true, optional = true }
 kg-domain.workspace = true
 kg-protocol = { workspace = true, features = ["tokio"] }
 keyring-core.workspace = true
@@ -26,7 +40,7 @@ url.workspace = true
 getrandom = "=0.4.4"
 kg-plugins.workspace = true
 kg-process.workspace = true
-kg-ui.workspace = true
+kg-ui = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -37,15 +51,15 @@ zeroize.workspace = true
 libc.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
-flate2 = "=1.1.11"
-tar = { version = "=0.4.47", default-features = false }
-objc2.workspace = true
-objc2-app-kit = { workspace = true, features = [
+flate2 = { version = "=1.1.11", optional = true }
+tar = { version = "=0.4.47", default-features = false, optional = true }
+objc2 = { workspace = true, optional = true }
+objc2-app-kit = { workspace = true, optional = true, features = [
     "NSApplication",
     "NSImage",
     "NSResponder",
 ] }
-objc2-foundation = { workspace = true, features = ["NSData"] }
+objc2-foundation = { workspace = true, optional = true, features = ["NSData"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true

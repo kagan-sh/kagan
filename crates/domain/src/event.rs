@@ -580,12 +580,17 @@ pub const MODE_CATEGORY: &str = "mode";
 
 pub const APPROVE_ALL_MODE: &str = "approve_all";
 
+fn read_mode(text: &str) -> String {
+    text.to_lowercase()
+        .replace(['-', '_'], " ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 #[must_use]
 pub fn is_approve_all_mode(value: &str) -> bool {
-    matches!(
-        value.to_ascii_lowercase().as_str(),
-        "approve_all" | "approve-all" | "approve all"
-    )
+    read_mode(value) == "approve all"
 }
 
 #[must_use]
@@ -640,17 +645,12 @@ impl ModeRisk {
     /// so `full-access` and `full access` agree.
     #[must_use]
     pub fn of(id: &str, name: &str) -> bool {
-        if is_approve_all_mode(id) || is_approve_all_mode(name) {
+        let id = read_mode(id);
+        let name = read_mode(name);
+        if id == "approve all" || name == "approve all" {
             return true;
         }
-        let read = |text: &str| {
-            text.to_lowercase()
-                .replace(['-', '_'], " ")
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ")
-        };
-        let haystack = format!("{} {}", read(id), read(name));
+        let haystack = format!("{id} {name}");
         RISKY_WORDS.iter().any(|word| haystack.contains(word))
     }
 }

@@ -45,6 +45,7 @@ pub(super) enum UpdateError {
     ListSignature,
     #[error("the update list is not valid: {0}")]
     List(String),
+    #[cfg(feature = "desktop")]
     #[error("{0}")]
     Step(String),
 }
@@ -125,6 +126,7 @@ pub(super) fn get(url: &str) -> Result<Vec<u8>, UpdateError> {
     Ok(response.body)
 }
 
+#[cfg(feature = "desktop")]
 pub(super) fn verified_download(
     url: &str,
     minisign_base64: &str,

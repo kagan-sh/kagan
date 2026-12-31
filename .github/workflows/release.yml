@@ -167,6 +167,31 @@ jobs:
           esac
           cargo build --release -p kg
           cargo packager --release --formats "$formats"
+      - name: Headless Linux tarball
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          RUSTFLAGS: -C link-arg=-fuse-ld=lld
+          VERSION: ${{ needs.tag.outputs.version }}
+        run: |
+          set -eu
+          echo "GUI_SIZE=$(wc -c < target/release/kg | tr -d ' ')" >> "$GITHUB_ENV"
+          cargo build --release -p kg --no-default-features --locked
+          echo "HEADLESS_SIZE=$(wc -c < target/release/kg | tr -d ' ')" >> "$GITHUB_ENV"
+          ldd target/release/kg | tee ldd.txt
+          if grep -Eiq 'libgtk|libwebkit2gtk|libX11|libwayland|libxcb' ldd.txt; then
+            echo "::error::headless kg links a desktop GUI library" >&2
+            grep -Ei 'libgtk|libwebkit2gtk|libX11|libwayland|libxcb' ldd.txt >&2
+            exit 1
+          fi
+          case "${RUNNER_ARCH}" in
+            X64) arch=x86_64 ;;
+            ARM64) arch=aarch64 ;;
+            *) echo "::error::unsupported runner architecture ${RUNNER_ARCH}" >&2; exit 1 ;;
+          esac
+          name="kagan-headless_${VERSION}_linux_${arch}.tar.gz"
+          tar -czf "target/packager/$name" -C target/release kg
+          echo "packaged target/packager/$name"
       - name: Name the installers
         shell: bash
         # cargo-packager names the exe, deb and AppImage after the binary, kg.
@@ -207,9 +232,12 @@ jobs:
         shell: bash
         run: |
           set -eu
-          bin=target/release/kg
-          if [ "$RUNNER_OS" = Windows ]; then bin=$bin.exe; fi
-          echo "\`kg\` on $RUNNER_OS: $(wc -c < "$bin" | tr -d ' ') bytes" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$RUNNER_OS" = Windows ]; then
+            echo "\`kg\` on $RUNNER_OS: $(wc -c < target/release/kg.exe | tr -d ' ') bytes" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "\`kg\` on $RUNNER_OS: $GUI_SIZE bytes" >> "$GITHUB_STEP_SUMMARY"
+            echo "\`kg\` headless on $RUNNER_OS: $HEADLESS_SIZE bytes" >> "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: installers-${{ matrix.os }}
@@ -218,6 +246,7 @@ jobs:
             target/packager/*.exe
             target/packager/*.deb
             target/packager/*.AppImage
+            target/packager/kagan-headless_*.tar.gz
           if-no-files-found: error
 
   # One runner builds both architectures and packages the app. Splitting this across

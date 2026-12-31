@@ -1,9 +1,13 @@
 use std::ffi::OsStr;
+#[cfg(feature = "desktop")]
 use std::path::PathBuf;
 
+#[cfg(feature = "desktop")]
 use kg_client::NoiseConfig;
 use kg_domain::OpError;
-use kg_protocol::{HostId, PairingUri, SigningKeypair, VerifyingPubkey};
+use kg_protocol::PairingUri;
+#[cfg(feature = "desktop")]
+use kg_protocol::{HostId, SigningKeypair, VerifyingPubkey};
 
 use crate::{out, socket::Client};
 
@@ -64,12 +68,14 @@ fn save_address_alias(alias: &str, endpoint: &str, host_id: &str) -> Result<(), 
         .map_err(|error| OpError::Failed(format!("cannot save host alias: {error}")))
 }
 
+#[cfg(feature = "desktop")]
 pub(crate) struct AppConnection {
     pub(crate) config: NoiseConfig,
     pub(crate) data_dir: PathBuf,
     pub(crate) alias: String,
 }
 
+#[cfg(feature = "desktop")]
 pub(crate) fn app_config(target: &str, alias: Option<&str>) -> Result<AppConnection, OpError> {
     let data_dir = crate::data_folder::data_dir_from_env()
         .map_err(|error| OpError::Failed(format!("{error:#}")))?;
