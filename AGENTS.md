@@ -52,9 +52,7 @@ The authoritative crate graph is the diagram in `docs/architecture.md`, checked 
    the fix; a behaviour change updates `docs/behaviour.md`.
 
 ## Visual UI & motion changes
-- Never declare a visual or motion PR ready on unit tests and static review alone. Render the real `kg --offscreen` binary with an isolated `KG_DATA_DIR`, capture screenshots of the actual affected states (for example collapsed and expanded, dark and light, active and settled), and visually verify them against the approved mockup before opening or merging the PR.
-- Before writing a UI implementation brief, trace the exact live rendering path in the real app so every visible element is targeted accurately.
-- Carry every signature visual detail from an approved mockup into an explicit item-by-item checklist (glyph anatomy, trough-to-peak contrast, rail nodes/connectors, live versus settled states) so details are never dropped in translation.
+Before a visual or motion PR, follow the screenshot and mockup checklist rules in `docs/REVIEW.md`.
 
 ## Verify
 Rust 1.100.1 is pinned in `rust-toolchain.toml`. `cargo t` is pinned sealed nextest

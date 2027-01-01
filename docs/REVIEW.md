@@ -16,6 +16,10 @@ Before adding to the host or UI core, ask the **three-noes** test:
 
 Three noes mean it belongs in a plugin. A yes means it may belong in core, with a reason in review.
 
+When you audit a permission or read-only classifier such as `Op::is_read_only` or `ModeRisk`, check
+every enum variant exhaustively for indirect file writes, UI state mutations, and display-name risk
+aliases.
+
 ## Rules hygiene
 
 An instruction in `AGENTS.md`, a crate `AGENTS.md`, or a skill earns its place only when it is
@@ -78,6 +82,15 @@ instead, and let a separate change add it once the case is proven.
 
 ## Screenshots and `Screens:`
 
+- A visual or motion PR gathers visual proof before it opens or merges: render the real
+  `kg --offscreen` binary with an isolated `KG_DATA_DIR`, capture the actual affected states (for
+  example collapsed and expanded, dark and light, active and settled), and verify them against the
+  approved mockup. Unit tests and static review alone are not visual proof.
+- Before writing a UI implementation brief, trace the exact live rendering path in the real app so
+  every visible element targets the real widget.
+- Turn every signature visual detail of the approved mockup into an explicit item-by-item checklist
+  (glyph anatomy, trough-to-peak contrast, rail nodes/connectors, live versus settled states), and
+  verify each item in the captures.
 - A user-facing UI change (`crates/ui` outside test-only files and Markdown docs, `vendor/kit`,
   `crates/webview`, `assets` except `assets/THIRD-PARTY-NOTICES.txt`) triggers the UI check. Changes
   under `crates/ui/src/host_client.rs` and `crates/ui/src/host_client/` are non-visual plumbing and do
