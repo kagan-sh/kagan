@@ -47,6 +47,8 @@ The app needs WebKitGTK 4.1 and `libxkbcommon-x11.so.0` (`libwebkit2gtk-4.1-0` a
 2. For `.deb`, install it (package `kagan`): `sudo apt install ./kagan_<version>_amd64.deb`.
 3. For AppImage, make it executable and run it: `chmod +x kagan_<version>_x86_64.AppImage`.
 
+For a headless Linux server with no X11, GTK, or WebKitGTK, download `kagan-headless_<ver>_linux_x86_64.tar.gz` or `kagan-headless_<ver>_linux_aarch64.tar.gz`, extract it, and install `kg`. Run `kg host install --listen 127.0.0.1:8766` (not with `sudo`) and connect from your Mac with [Remote sessions](remote.md).
+
 ### Build from source
 
 1. Install Rust from [rustup.rs](https://rustup.rs). `rust-toolchain.toml` sets the version.
@@ -105,6 +107,8 @@ kg project list
 kg guide
 kg help
 ```
+
+On a headless Linux server, `kg` talks to `kg host` over the local socket (start it with `kg host install --listen 127.0.0.1:8766` or `kg host run --listen 127.0.0.1:8766`); no desktop window is needed. Connect from another computer with [Remote sessions](remote.md), and use `kg --host <alias>` for any command against that paired host.
 
 `kg project list` shows projects and ids, `kg guide` explains terms, and `kg help` lists every command.
 
