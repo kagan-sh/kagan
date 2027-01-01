@@ -1,5 +1,5 @@
 use async_channel::Sender;
-use gpui::{App, Global};
+use gpui::{App, AppContext as _, Global};
 use kg_domain::PluginId;
 
 pub(crate) enum UiCommand {
@@ -25,7 +25,7 @@ pub(crate) fn install_dispatch(cx: &mut App) -> Sender<UiCommand> {
         while let Ok(command) = receiver.recv().await {
             cx.update(|cx| match command {
                 UiCommand::DropPages(plugin) => crate::kagan::drop_web_panel(&plugin, cx),
-                UiCommand::OpenUrl(url) => cx.open_url(&url),
+                UiCommand::OpenUrl(url) => open_url(&url, cx),
                 UiCommand::ClipboardPng(bytes) => {
                     let image = gpui::Image::from_bytes(gpui::ImageFormat::Png, bytes);
                     cx.write_to_clipboard(gpui::ClipboardItem::new_image(&image));
@@ -35,6 +35,21 @@ pub(crate) fn install_dispatch(cx: &mut App) -> Sender<UiCommand> {
     })
     .detach();
     sender
+}
+
+fn open_url(url: &str, cx: &mut App) {
+    let Some((handle, kagan)) = crate::kagan::front(cx) else {
+        cx.open_url(url);
+        return;
+    };
+    if cx
+        .update_window(handle, |_, window, cx| {
+            kagan.update(cx, |kagan, cx| kagan.open_link(url, true, window, cx));
+        })
+        .is_err()
+    {
+        cx.open_url(url);
+    }
 }
 
 pub(crate) fn send(dispatch: &Sender<UiCommand>, command: UiCommand) {
