@@ -1,12 +1,15 @@
+use std::sync::Arc;
+
 use gpui::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 use kg_core::Workspace;
 use kg_domain::{Op, OpResult, PreferenceOp};
 use serde_json::Value;
 
 use crate::kagan::Kagan;
+use crate::remote::{RemoteControl, RemoteStatus, install_remote_control};
 use crate::tests::kagan::{
-    add_project, click, label, open, open_empty, open_settings, open_with_plugins_then, run_shell,
-    setup_with, shell, shows, value_of, wait_until,
+    add_project, bounds_of, click, label, open, open_empty, open_settings, open_with_plugins_then,
+    run_shell, selected_of, setup_with, shell, shows, value_of, wait_until,
 };
 use crate::tests::settings::page::{aria_label, install_plugins};
 
@@ -37,6 +40,7 @@ fn a_fresh_window_shows_the_guide_and_stores_that_it_is_shown(cx: &mut TestAppCo
     assert!(shows(cx, window, "setup-guide"));
     assert!(shows(cx, window, "setup-guide-step-2"));
     assert!(shows(cx, window, "setup-guide-step-3"));
+    assert!(shows(cx, window, "setup-guide-step-5"));
     assert_eq!(stored(cx), Value::Bool(true));
 }
 
@@ -44,7 +48,7 @@ fn a_fresh_window_shows_the_guide_and_stores_that_it_is_shown(cx: &mut TestAppCo
 #[gpui::test]
 fn the_guide_offers_a_step_and_the_welcome_buttons_wait(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_empty(cx);
-    (1..=4)
+    (1..=5)
         .find(|step| shows(cx, window, &format!("setup-guide-step-{step}")))
         .expect("an unfinished step");
     assert!(!shows(cx, window, "new-personal-thread"));
@@ -204,4 +208,89 @@ fn showing_the_guide_with_a_thread_open_says_it_shows_on_the_empty_window(cx: &m
             .is_some_and(|message| message.contains("empty window"))
     });
     assert_eq!(stored(cx), Value::Bool(true));
+}
+
+#[gpui::test]
+fn install_hint_aligns_flush_left_with_step_description(cx: &mut TestAppContext) {
+    let (kagan, window, _data) = open_empty(cx);
+    kagan.update(cx, |kagan, cx| {
+        kagan.set_agent_ready_for_test(Some(false), cx);
+    });
+    cx.run_until_parked();
+    assert!(shows(cx, window, "setup-guide-install-hint"));
+    let note = bounds_of(cx, window, "setup-guide-step-1-note");
+    let link = bounds_of(cx, window, "setup-guide-install-hint-label");
+    assert!(
+        (f32::from(link.left()) - f32::from(note.left())).abs() <= 1.0,
+        "install hint left ({:?}) should align flush with step note left ({:?})",
+        link.left(),
+        note.left(),
+    );
+}
+
+#[gpui::test]
+fn remote_step_opens_remote_settings(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_empty(cx);
+    assert!(shows(cx, window, "setup-guide-step-5"));
+    click(cx, window, "setup-guide-step-5");
+    cx.run_until_parked();
+    assert_eq!(
+        selected_of(cx, window, "settings-section-remote"),
+        Some(true)
+    );
+}
+
+struct StubRemote(RemoteStatus);
+
+impl RemoteControl for StubRemote {
+    fn status(&self) -> RemoteStatus {
+        self.0.clone()
+    }
+
+    fn set_enabled(&self, _: bool) -> RemoteStatus {
+        self.0.clone()
+    }
+
+    fn refresh_pairing(&self) -> RemoteStatus {
+        self.0.clone()
+    }
+
+    fn confirm_pairing(&self) -> RemoteStatus {
+        self.0.clone()
+    }
+
+    fn revoke_device(&self, _: &str) -> RemoteStatus {
+        self.0.clone()
+    }
+
+    fn pair_remote(&self, _: &str, _: &str) -> RemoteStatus {
+        self.0.clone()
+    }
+
+    fn remove_remote(&self, _: &str) -> RemoteStatus {
+        self.0.clone()
+    }
+
+    fn connect_remote(&self, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+#[gpui::test]
+fn enabled_remote_host_marks_step_five_done(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_empty(cx);
+    assert!(shows(cx, window, "setup-guide-step-5"));
+    cx.update(|cx| {
+        install_remote_control(
+            cx,
+            Arc::new(StubRemote(RemoteStatus {
+                enabled: true,
+                ..RemoteStatus::default()
+            })),
+        );
+        cx.refresh_windows();
+    });
+    cx.run_until_parked();
+    assert!(shows(cx, window, "setup-guide-done-5"));
+    assert!(!shows(cx, window, "setup-guide-step-5"));
 }
