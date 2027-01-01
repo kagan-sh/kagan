@@ -26,14 +26,15 @@ scope=$(printf '%s\n' | sh "$root/scripts/ci-changes.sh")
 scope=$(printf '%s\n' 'foo.md.bak' | sh "$root/scripts/ci-changes.sh")
 [ -z "$scope" ] || fail "a non-markdown file should run the rust jobs: $scope"
 
-for path in Cargo.toml Cargo.lock clippy.toml .cargo/config.toml .config/nextest.toml .config/size-budget.txt .githooks/pre-push .github/workflows/pr-title.yml rust-toolchain.toml \
+for path in Cargo.toml Cargo.lock clippy.toml .cargo/config.toml .config/nextest.toml .config/size-budget.txt .githooks/pre-push rust-toolchain.toml \
   crates/domain/src/lib.rs crates/store/src/lib.rs crates/core/skills/kg-cli.md assets/fonts/Inter-Regular.ttf \
-  examples/plugins/overlay/kagan.json .github/workflows/ci.yml scripts/browser.sh docs/behaviour.md book/src/cli.md; do
+  examples/plugins/overlay/kagan.json scripts/browser.sh docs/behaviour.md book/src/cli.md; do
   scope=$(printf '%s\n' "$path" | sh "$root/scripts/ci-changes.sh")
   [ -z "$scope" ] || fail "$path should run the rust jobs: $scope"
 done
 
 scope=$(printf '%s\n' book/src/threads.md LICENSE .github/dependabot.yml \
+  .github/workflows/ci.yml .github/workflows/pr-title.yml \
   .github/workflows/release.yml | sh "$root/scripts/ci-changes.sh")
 printf '%s\n' "$scope" | grep -qx skip || fail "a diff with no rust input should skip"
 
@@ -388,6 +389,18 @@ not_logged 'cargo ' "docs"
 grep -q '^skip rust checks (docs-only diff)$' "$LOG.out" || fail "docs-only did not skip rust checks: $(cat "$LOG.out")"
 if grep -q '^ok   view-colors$' "$LOG.out" || grep -q '^ok   wincheck$' "$LOG.out"; then
   fail "docs-only ran rust checks: $(cat "$LOG.out")"
+fi
+
+new_repo
+printf '%s\n' 'name: ci changed' > "$repo/.github/workflows/ci.yml"
+commit 'ci: workflow'
+run_hook "$(line_for_head)"
+expect 0 "workflow-only"
+logged 'typos' "workflow"
+not_logged 'cargo ' "workflow"
+grep -q '^skip rust checks (docs-only diff)$' "$LOG.out" || fail "workflow-only did not skip rust checks: $(cat "$LOG.out")"
+if grep -q '^ok   view-colors$' "$LOG.out" || grep -q '^ok   wincheck$' "$LOG.out"; then
+  fail "workflow-only ran rust checks: $(cat "$LOG.out")"
 fi
 
 new_repo
