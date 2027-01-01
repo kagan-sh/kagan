@@ -275,8 +275,17 @@ fn record_selftest_triggers(path: &str, hooks: HookPlatform, scope: &mut Scope) 
     }
 }
 
-fn is_smoke_script(path: &str) -> bool {
-    path == "scripts/smoke.sh" || path.starts_with("scripts/smoke-scenes/")
+pub(crate) fn is_smoke_script(path: &str) -> bool {
+    if path == "scripts/smoke.sh" {
+        return true;
+    }
+    let Some(name) = path.strip_prefix("scripts/smoke-scenes/") else {
+        return false;
+    };
+    !name.contains('/')
+        && Path::new(name)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("sh") || ext.eq_ignore_ascii_case("py"))
 }
 
 fn is_build_wide(path: &str) -> bool {
@@ -659,6 +668,17 @@ mod tests {
             let other = resolve_scope(dir.path(), &graph, &set(&[path]), HookPlatform::Other);
             assert!(!other.script_tests.contains(&ScriptTest::SmokeScripts));
             assert_eq!(other.uncovered_non_doc, set(&[path]));
+        }
+
+        for path in [
+            "scripts/smoke-scenes/nested/scene.sh",
+            "scripts/smoke-scenes/nested/look.py",
+            "scripts/smoke-scenes/notes.txt",
+            "scripts/smoke-scenes/look.png",
+        ] {
+            let unix = resolve_scope(dir.path(), &graph, &set(&[path]), HookPlatform::Unix);
+            assert!(!unix.script_tests.contains(&ScriptTest::SmokeScripts));
+            assert_eq!(unix.uncovered_non_doc, set(&[path]));
         }
     }
 
