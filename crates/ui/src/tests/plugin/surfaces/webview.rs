@@ -1336,6 +1336,20 @@ fn replacing_a_left_web_panel_emits_panel_closed(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_plugin_open_url_opens_in_the_builtin_browser(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_with_plugins_then(cx, |_| {});
+    draw_page(cx, window);
+    let before = crate::kagan::Kagan::browser_tab_opens_for_test();
+    let opened =
+        cx.update(|cx| kg_plugins::PluginHost::global(cx).open_url("https://example.com/pr/1"));
+    assert!(opened, "no Kagan window accepted the plugin link");
+    wait_until(cx, |_| {
+        crate::kagan::Kagan::browser_tab_opens_for_test() == before + 1
+    });
+    assert_eq!(cx.opened_url().as_deref(), Some("https://example.com/pr/1"));
+}
+
+#[gpui::test]
 fn a_hidden_web_panel_takes_post_and_a_closed_one_refuses(cx: &mut TestAppContext) {
     let (_kagan, _window, _data) = open_with_plugins_then(cx, |_| {});
     let plugin = PluginId(HIDE.into());
