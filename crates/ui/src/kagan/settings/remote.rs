@@ -1,19 +1,29 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use gpui::{
-    Context, Focusable as _, IntoElement, ParentElement as _, SharedString, Styled as _, Window,
-    div, px,
+    AnyElement, ClipboardItem, Context, ElementId, Focusable as _, InteractiveElement as _,
+    IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Window, div, px,
 };
 use kg_kit::base::FocusableExt as _;
 use kg_kit::component::input::Input;
-use kg_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
+use kg_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 
 use super::Kagan;
 use super::row::{Group, Row, group, row, switch};
 use crate::design;
 use crate::remote::{RemoteControl, RemoteStatus};
-use crate::theme::{SpaceStep, space};
+use crate::theme::{SpaceStep, TypeScale as _, space};
+use crate::ui_observe::UiObserveExt as _;
 use crate::ui_registry::Facts;
+
+const COPIED_DURATION: Duration = Duration::from_millis(1500);
+const LINUX_INSTALL_CMD: &str = "kg host install --listen 127.0.0.1:8766";
+const LINUX_PAIR_CMD: &str = "kg host pair --label \"my-mac\"";
+const LINUX_SETUP_COMMANDS: &str =
+    "kg host install --listen 127.0.0.1:8766\nkg host pair --label \"my-mac\"";
+const REMOTE_DOCS_URL: &str = "https://docs.kagan.sh/remote.html";
 
 pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>) -> Vec<Group> {
     let Some(control) = crate::remote::remote_control(cx) else {
@@ -30,12 +40,12 @@ pub(super) fn groups(kagan: &Kagan, window: &mut Window, cx: &mut Context<Kagan>
     };
     let status = control.status();
     vec![
-        this_host(&control, &status, window, cx),
+        this_computer(&control, &status, window, cx),
         remote_hosts(kagan, &control, &status, window, cx),
     ]
 }
 
-fn this_host(
+fn this_computer(
     control: &Arc<dyn RemoteControl>,
     status: &RemoteStatus,
     window: &mut Window,
@@ -45,19 +55,17 @@ fn this_host(
     let note = if let Some(error) = &status.error {
         error.clone()
     } else if let Some(endpoint) = &status.endpoint {
-        format!(
-            "Direct Noise IK listener active on {endpoint}. Worktrees, SQLite, and plugins stay on this computer."
-        )
+        format!("Listening on {endpoint} · Encrypted end-to-end, no account required.")
     } else {
-        "Allow paired desktop windows and devices to connect directly over Noise IK without a cloud account.".to_owned()
+        "Let paired devices connect to this computer. Projects and data stay here.".to_owned()
     };
     let mut rows = vec![row(
         "remote-host-toggle",
-        "Remote access",
+        "Allow remote connections",
         &note,
         switch(
             "remote-host-enabled",
-            "Remote access",
+            "Allow remote connections",
             status.enabled,
             window,
             cx,
@@ -68,73 +76,19 @@ fn this_host(
         ),
     )];
     if status.enabled {
-        rows.push(pairing_row(control, status, cx));
+        rows.push(pairing_row(control, status, window, cx));
     }
     rows.extend(device_rows(control, status, window, cx));
-    group("this-host", "This host", rows)
+    group("this-host", "This computer", rows)
 }
 
 fn pairing_row(
     control: &Arc<dyn RemoteControl>,
     status: &RemoteStatus,
+    window: &mut Window,
     cx: &mut Context<Kagan>,
 ) -> Row {
-    if let Some(uri) = status.pairing_uri.clone() {
-        let copy_uri = uri;
-        let confirm_control = Arc::clone(control);
-        let refresh_control = Arc::clone(control);
-        let pending = status.pending_device_id.is_some();
-        let code_note = match (
-            status.pairing_code.as_deref(),
-            status.pending_device_id.as_deref(),
-            status.pending_fingerprint.as_deref(),
-        ) {
-            (Some(code), Some(id), Some(fingerprint)) => format!(
-                "Code {code} · Device {fingerprint} ({id}) redeemed this link. Approve only if it matches your device."
-            ),
-            (Some(code), Some(id), None) => {
-                format!("Code {code} · Device {id} redeemed this link.")
-            }
-            (Some(code), None, _) => {
-                format!("Code {code} · Waiting for a device to redeem this link.")
-            }
-            (None, Some(id), Some(fingerprint)) => {
-                format!("Device {fingerprint} ({id}) redeemed this link.")
-            }
-            (None, Some(id), None) => format!("Device {id} redeemed this link."),
-            (None, None, _) => "One-time pairing link for a paired device.".to_owned(),
-        };
-        let approve =
-            design::Button::primary("remote-host-approve", "Approve").on_click(move |_, _, cx| {
-                let _ = confirm_control.confirm_pairing();
-                cx.refresh_windows();
-            });
-        let approve = if pending {
-            approve
-        } else {
-            approve.disabled("Waiting for a device to redeem this link.")
-        };
-        let actions = h_flex()
-            .gap(px(space(SpaceStep::Xs, cx)))
-            .child(
-                design::Button::secondary("remote-host-copy", "Copy link").on_click(
-                    move |_, _, cx| {
-                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy_uri.clone()));
-                    },
-                ),
-            )
-            .child(approve)
-            .child(
-                design::Button::secondary("remote-host-new-link", "New link").on_click(
-                    move |_, _, cx| {
-                        let _ = refresh_control.refresh_pairing();
-                        cx.refresh_windows();
-                    },
-                ),
-            )
-            .into_any_element();
-        row("remote-host-pairing", "Pairing link", &code_note, actions)
-    } else {
+    let Some(uri) = status.pairing_uri.clone() else {
         let refresh_control = Arc::clone(control);
         let actions = design::Button::primary("remote-host-generate", "Generate link")
             .on_click(move |_, _, cx| {
@@ -142,13 +96,150 @@ fn pairing_row(
                 cx.refresh_windows();
             })
             .into_any_element();
-        row(
+        return row(
             "remote-host-pairing",
             "Pair a device",
-            "Generate a single-use encrypted pairing link. You still approve the device here.",
+            "Generate a one-time QR code and link to pair a phone or another computer. You still approve the device here.",
             actions,
-        )
+        );
+    };
+    let note = match (
+        status.pending_device_id.as_deref(),
+        status.pending_fingerprint.as_deref(),
+    ) {
+        (Some(_), Some(fingerprint)) => format!(
+            "Device {} requested access. Confirm the verification code matches before approving.",
+            short_fingerprint(fingerprint)
+        ),
+        (Some(_), None) => {
+            "A device requested access. Confirm the verification code matches before approving."
+                .to_owned()
+        }
+        (None, _) => {
+            "Scan the QR code on your phone or paste the link on another computer.".to_owned()
+        }
+    };
+    let qr = design::qr_code(
+        "remote-host-qr",
+        &uri,
+        design::geometry::forms::REMOTE_QR_SIZE,
+        cx,
+    );
+    let body = h_flex()
+        .w_full()
+        .items_start()
+        .gap(px(space(SpaceStep::Lg, cx)))
+        .children(qr)
+        .child(pairing_details(control, status, uri, window, cx))
+        .into_any_element();
+    let mut entry = row(
+        "remote-host-pairing",
+        "Share pairing link or QR code",
+        &note,
+        body,
+    );
+    entry.wide = true;
+    entry
+}
+
+fn pairing_details(
+    control: &Arc<dyn RemoteControl>,
+    status: &RemoteStatus,
+    uri: String,
+    window: &mut Window,
+    cx: &mut Context<Kagan>,
+) -> AnyElement {
+    let confirm_control = Arc::clone(control);
+    let refresh_control = Arc::clone(control);
+    let pending = status.pending_device_id.is_some();
+    let approve =
+        design::Button::primary("remote-host-approve", "Approve").on_click(move |_, _, cx| {
+            let _ = confirm_control.confirm_pairing();
+            cx.refresh_windows();
+        });
+    let approve = if pending {
+        approve
+    } else {
+        approve.disabled("Waiting for a device to scan or paste this link.")
+    };
+    let actions = h_flex()
+        .flex_wrap()
+        .gap(px(space(SpaceStep::Xs, cx)))
+        .child(approve)
+        .child(copy_button(
+            "remote-host-copy",
+            "Copy link",
+            uri,
+            window,
+            cx,
+        ))
+        .child(
+            design::Button::secondary("remote-host-new-link", "New link").on_click(
+                move |_, _, cx| {
+                    let _ = refresh_control.refresh_pairing();
+                    cx.refresh_windows();
+                },
+            ),
+        );
+    let mut details = v_flex()
+        .flex_1()
+        .min_w_0()
+        .gap(px(space(SpaceStep::Sm, cx)));
+    if let Some(code) = status.pairing_code.as_deref() {
+        details = details.child(
+            v_flex()
+                .gap(px(design::fixed::GAP_TIGHT))
+                .child(
+                    div()
+                        .type_caption(cx)
+                        .text_color(cx.theme().muted_foreground)
+                        .child("Verification code"),
+                )
+                .child(
+                    div()
+                        .id("remote-host-code")
+                        .ui_container()
+                        .aria_label(code.to_owned())
+                        .type_title(cx)
+                        .font_semibold()
+                        .font_family(cx.theme().mono_font_family.clone())
+                        .text_color(cx.theme().foreground)
+                        .child(format_code(code)),
+                ),
+        );
     }
+    if pending {
+        let device_line = status.pending_fingerprint.as_deref().map_or_else(
+            || "Ready to pair".to_owned(),
+            |fp| format!("Fingerprint {}", short_fingerprint(fp)),
+        );
+        details = details.child(
+            v_flex()
+                .id("remote-host-pending")
+                .ui_container()
+                .gap(px(design::fixed::GAP_TIGHT))
+                .rounded(cx.theme().radius)
+                .border_1()
+                .border_color(cx.theme().border)
+                .bg(cx.theme().secondary)
+                .px(px(space(SpaceStep::Sm, cx)))
+                .py(px(space(SpaceStep::Xs, cx)))
+                .child(
+                    div()
+                        .type_caption(cx)
+                        .font_semibold()
+                        .text_color(cx.theme().foreground)
+                        .child("Device waiting for approval"),
+                )
+                .child(
+                    div()
+                        .type_caption(cx)
+                        .text_color(cx.theme().muted_foreground)
+                        .child(device_line),
+                ),
+        );
+    }
+    details.child(actions).into_any_element()
 }
 
 fn device_rows(
@@ -184,10 +275,9 @@ fn device_rows(
                         cx.refresh_windows();
                     });
             let note = format!(
-                "{} · fingerprint {} · {}",
+                "{} · {}",
                 scope_label(&device.scope),
-                device.fingerprint,
-                device.id
+                short_fingerprint(&device.fingerprint),
             );
             row(
                 &format!("remote-device-{}", device.id),
@@ -206,12 +296,15 @@ fn remote_hosts(
     window: &mut Window,
     cx: &mut Context<Kagan>,
 ) -> Group {
-    let mut rows = vec![pair_host_row(kagan, control, status, window, cx)];
+    let mut rows = vec![
+        pair_host_row(kagan, control, status, window, cx),
+        linux_guide_row(window, cx),
+    ];
     if status.remote_hosts.is_empty() {
         rows.push(row(
             "remote-hosts-empty",
             "Saved hosts",
-            "No remote hosts are paired yet. Paste a pairing link above to add one.",
+            "No remote hosts saved yet.",
             div().into_any_element(),
         ));
     } else {
@@ -244,7 +337,7 @@ fn remote_hosts(
             rows.push(row(
                 &format!("remote-host-{}", host.alias),
                 &host.alias,
-                &format!("{} · {}", host.host_id, host.endpoint),
+                &host.endpoint,
                 actions,
             ));
         }
@@ -264,8 +357,8 @@ fn pair_host_row(
     let uri_focused = uri.focus_handle(cx).is_focused(window);
     let alias_focused = alias.focus_handle(cx).is_focused(window);
     let uri_field = design::Field::new("remote-host-uri")
-        .label("Pairing link")
-        .facts(Facts::input("Pairing link", uri, cx))
+        .label("Paste pairing link from remote host")
+        .facts(Facts::input("Paste pairing link from remote host", uri, cx))
         .focused(uri_focused)
         .render(
             Input::new(uri)
@@ -295,8 +388,16 @@ fn pair_host_row(
     let ready = !uri_text.is_empty() && !alias_text.is_empty() && pairing.is_none();
     let pair_control = Arc::clone(control);
     let mut button = design::Button::primary("remote-host-pair-submit", "Pair host").on_click(
-        cx.listener(move |this, _, _, cx| {
+        cx.listener(move |this, _, window, cx| {
             let status = pair_control.pair_remote(&uri_text, &alias_text);
+            if status.remote_error.is_none() {
+                this.settings
+                    .remote_uri
+                    .update(cx, |input, cx| input.set_value("", window, cx));
+                this.settings
+                    .remote_alias
+                    .update(cx, |input, cx| input.set_value("", window, cx));
+            }
             this.settings.remote_notice = status.remote_error.map(SharedString::from);
             cx.notify();
         }),
@@ -319,9 +420,9 @@ fn pair_host_row(
     let note = if let Some(error) = &error {
         error.clone()
     } else if let Some(alias) = &pairing {
-        format!("Pairing with {alias}…")
+        format!("Connecting to {alias}…")
     } else {
-        "Paste a kagan://pair?... link from the other host and give it a name.".to_owned()
+        "Connect this computer to another machine running Kagan. You do not need to enable remote connections above.".to_owned()
     };
     let body = v_flex()
         .w_full()
@@ -330,7 +431,7 @@ fn pair_host_row(
         .child(alias_field)
         .child(div().self_start().child(button))
         .into_any_element();
-    let mut entry = row("remote-host-pair", "Pair a remote host", &note, body);
+    let mut entry = row("remote-host-pair", "Connect to a remote host", &note, body);
     entry.wide = true;
     if let Some(error) = error {
         entry.note_content = Some(
@@ -341,6 +442,103 @@ fn pair_host_row(
         );
     }
     entry
+}
+
+fn linux_guide_row(window: &mut Window, cx: &mut Context<Kagan>) -> Row {
+    let snippet = v_flex()
+        .w_full()
+        .gap(px(design::fixed::GAP_TIGHT))
+        .rounded(cx.theme().radius)
+        .border_1()
+        .border_color(cx.theme().border)
+        .bg(cx.theme().muted)
+        .px(px(space(SpaceStep::Sm, cx)))
+        .py(px(space(SpaceStep::Xs, cx)))
+        .font_family(cx.theme().mono_font_family.clone())
+        .type_caption(cx)
+        .text_color(cx.theme().foreground)
+        .child(LINUX_INSTALL_CMD)
+        .child(LINUX_PAIR_CMD);
+    let actions = h_flex()
+        .w_full()
+        .items_center()
+        .justify_between()
+        .gap(px(space(SpaceStep::Sm, cx)))
+        .child(copy_button(
+            "remote-linux-copy",
+            "Copy commands",
+            LINUX_SETUP_COMMANDS.to_owned(),
+            window,
+            cx,
+        ))
+        .child(
+            design::Button::quiet("remote-docs-link", "Remote setup docs")
+                .on_click(|_, _, cx| cx.open_url(REMOTE_DOCS_URL)),
+        );
+    let body = v_flex()
+        .w_full()
+        .gap(px(space(SpaceStep::Sm, cx)))
+        .child(snippet)
+        .child(actions)
+        .into_any_element();
+    let mut entry = row(
+        "remote-hosts-linux-guide",
+        "Connecting to a headless Linux server?",
+        "Run these two commands on the server, then paste the pairing link above.",
+        body,
+    );
+    entry.wide = true;
+    entry
+}
+
+fn copy_button(
+    id: &'static str,
+    label: &'static str,
+    text: String,
+    window: &mut Window,
+    cx: &mut Context<Kagan>,
+) -> AnyElement {
+    let state = window.use_keyed_state(
+        ElementId::Name(format!("{id}-copied").into()),
+        cx,
+        |_, _| None::<gpui::Task<()>>,
+    );
+    let copied = state.read(cx).is_some();
+    let shown = if copied { "Copied" } else { label };
+    design::Button::secondary(id, shown)
+        .on_click(move |_, _, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+            state.update(cx, |timer, cx| {
+                *timer = Some(cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(COPIED_DURATION).await;
+                    _ = this.update(cx, |timer, cx| {
+                        *timer = None;
+                        cx.notify();
+                    });
+                }));
+                cx.notify();
+            });
+            cx.refresh_windows();
+        })
+        .into_any_element()
+}
+
+fn short_fingerprint(fingerprint: &str) -> String {
+    let trimmed = fingerprint.trim();
+    if trimmed.len() > 8 {
+        format!("{}·{}", &trimmed[..4], &trimmed[4..8])
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+fn format_code(code: &str) -> String {
+    let trimmed = code.trim();
+    if trimmed.len() == 6 && trimmed.bytes().all(|b| b.is_ascii_digit()) {
+        format!("{} {}", &trimmed[..3], &trimmed[3..])
+    } else {
+        trimmed.to_owned()
+    }
 }
 
 fn scope_label(scope: &str) -> String {

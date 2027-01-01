@@ -111,7 +111,8 @@ impl SettingsState {
             }
         });
         let remote_uri = cx.new(|cx| InputState::new(window, cx).placeholder("kagan://pair?..."));
-        let remote_alias = cx.new(|cx| InputState::new(window, cx).placeholder("Host alias"));
+        let remote_alias =
+            cx.new(|cx| InputState::new(window, cx).placeholder("e.g. build-server"));
         let remote_fields_watch = [remote_uri.clone(), remote_alias.clone()].map(|input| {
             cx.subscribe(&input, |_, _, event: &InputEvent, cx| {
                 if matches!(

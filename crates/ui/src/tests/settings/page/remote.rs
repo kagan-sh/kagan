@@ -152,9 +152,14 @@ fn pairing_status(
 }
 
 #[gpui::test]
-fn remote_settings_toggles_this_host_and_generates_a_copyable_link(cx: &mut TestAppContext) {
+fn remote_settings_toggles_this_computer_and_generates_qr_and_copyable_link(
+    cx: &mut TestAppContext,
+) {
     let (_data, _state, calls) = mount(cx, RemoteStatus::default());
     let window = cx.windows()[0];
+    let off_note =
+        aria_label(cx, window, "setting-row-remote-host-toggle-note").unwrap_or_default();
+    assert!(!off_note.contains("Noise IK"), "{off_note}");
     assert_eq!(
         value_of(cx, window, "remote-host-enabled").as_deref(),
         Some("off")
@@ -163,12 +168,20 @@ fn remote_settings_toggles_this_host_and_generates_a_copyable_link(cx: &mut Test
     wait_until(cx, |cx| {
         value_of(cx, window, "remote-host-enabled").as_deref() == Some("on")
     });
+    let on_note = aria_label(cx, window, "setting-row-remote-host-toggle-note").unwrap_or_default();
+    assert!(on_note.contains("192.0.2.10:8766"), "{on_note}");
+    assert!(!on_note.contains("Noise IK"), "{on_note}");
     assert_eq!(calls.lock().unwrap().enabled, vec![true]);
     click(cx, window, "remote-host-generate");
     wait_until(cx, |cx| present(cx, window, "remote-host-copy"));
+    assert!(present(cx, window, "remote-host-qr"));
+    assert_eq!(
+        aria_label(cx, window, "remote-host-code").as_deref(),
+        Some("123456")
+    );
     assert_eq!(
         aria_label(cx, window, "setting-row-remote-host-pairing-note").as_deref(),
-        Some("Code 123456 · Waiting for a device to redeem this link.")
+        Some("Scan the QR code on your phone or paste the link on another computer.")
     );
     assert_eq!(disabled(cx, window, "remote-host-approve"), Some(true));
     click(cx, window, "remote-host-copy");
@@ -178,6 +191,10 @@ fn remote_settings_toggles_this_host_and_generates_a_copyable_link(cx: &mut Test
     assert_eq!(
         copied.as_deref(),
         Some("kagan://pair?h=host&t=00&e=192.0.2.10:8766")
+    );
+    assert_eq!(
+        aria_label(cx, window, "remote-host-copy").as_deref(),
+        Some("Copied")
     );
     assert_eq!(calls.lock().unwrap().confirmed, 0);
 }
@@ -194,9 +211,10 @@ fn remote_approve_is_disabled_until_a_device_redeems_the_link(cx: &mut TestAppCo
     });
     open_settings(cx, window);
     click(cx, window, "settings-section-remote");
+    assert!(present(cx, window, "remote-host-qr"));
     assert_eq!(
-        aria_label(cx, window, "setting-row-remote-host-pairing-note").as_deref(),
-        Some("Code 123456 · Waiting for a device to redeem this link.")
+        aria_label(cx, window, "remote-host-code").as_deref(),
+        Some("123456")
     );
     assert_eq!(disabled(cx, window, "remote-host-approve"), Some(true));
 }
@@ -226,10 +244,11 @@ fn remote_settings_refresh_when_a_device_redeems_the_link(cx: &mut TestAppContex
     wait_until(cx, |cx| {
         disabled(cx, window, "remote-host-approve") == Some(false)
     });
+    assert!(present(cx, window, "remote-host-pending"));
     assert_eq!(
         aria_label(cx, window, "setting-row-remote-host-pairing-note").as_deref(),
         Some(
-            "Code 123456 · Device 00112233aabbccdd (kgd1_redeemer) redeemed this link. Approve only if it matches your device."
+            "Device 0011·2233 requested access. Confirm the verification code matches before approving."
         )
     );
     click(cx, window, "remote-host-approve");
@@ -237,7 +256,7 @@ fn remote_settings_refresh_when_a_device_redeems_the_link(cx: &mut TestAppContex
 }
 
 #[gpui::test]
-fn remote_settings_lists_and_revokes_paired_devices(cx: &mut TestAppContext) {
+fn remote_settings_lists_clean_paired_devices_and_revokes(cx: &mut TestAppContext) {
     let status = RemoteStatus {
         devices: vec![
             RemoteDevice {
@@ -259,12 +278,11 @@ fn remote_settings_lists_and_revokes_paired_devices(cx: &mut TestAppContext) {
     let window = cx.windows()[0];
     let phone_note =
         aria_label(cx, window, "setting-row-remote-device-kgd1_phone-note").unwrap_or_default();
-    assert!(phone_note.contains("Operator"), "{phone_note}");
-    assert!(phone_note.contains("00112233aabbccdd"), "{phone_note}");
-    assert!(phone_note.contains("kgd1_phone"), "{phone_note}");
+    assert_eq!(phone_note, "Operator · 0011·2233");
+    assert!(!phone_note.contains("kgd1_phone"), "{phone_note}");
     let laptop_note =
         aria_label(cx, window, "setting-row-remote-device-kgd1_laptop-note").unwrap_or_default();
-    assert!(laptop_note.contains("Viewer"), "{laptop_note}");
+    assert_eq!(laptop_note, "Viewer · ffee·ddcc");
     click(cx, window, "remote-device-revoke-kgd1_phone");
     wait_until(cx, |cx| {
         !present(cx, window, "setting-row-remote-device-kgd1_phone")
@@ -274,9 +292,24 @@ fn remote_settings_lists_and_revokes_paired_devices(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn remote_settings_pairs_connects_and_removes_remote_hosts(cx: &mut TestAppContext) {
+fn remote_settings_shows_linux_quickstart_and_manages_remote_hosts(cx: &mut TestAppContext) {
     let (_data, _state, calls) = mount(cx, RemoteStatus::default());
     let window = cx.windows()[0];
+    assert!(present(cx, window, "setting-row-remote-hosts-linux-guide"));
+    assert!(present(cx, window, "remote-docs-link"));
+    click(cx, window, "remote-linux-copy");
+    let copied = cx
+        .update(|cx| cx.read_from_clipboard())
+        .and_then(|item| item.text());
+    assert_eq!(
+        copied.as_deref(),
+        Some("kg host install --listen 127.0.0.1:8766\nkg host pair --label \"my-mac\"")
+    );
+    assert_eq!(
+        aria_label(cx, window, "remote-linux-copy").as_deref(),
+        Some("Copied")
+    );
+
     assert!(present(cx, window, "setting-row-remote-hosts-empty"));
     click(cx, window, "remote-host-uri");
     cx.simulate_input(window, "kagan://pair?h=host&t=00&e=192.0.2.10:8766");
@@ -299,8 +332,8 @@ fn remote_settings_pairs_connects_and_removes_remote_hosts(cx: &mut TestAppConte
     );
     let note =
         aria_label(cx, window, "setting-row-remote-host-build-server-note").unwrap_or_default();
-    assert!(note.contains("kg1_host"), "{note}");
-    assert!(note.contains("192.0.2.10:8766"), "{note}");
+    assert_eq!(note, "192.0.2.10:8766");
+    assert!(!note.contains("kg1_host"), "{note}");
     click(cx, window, "remote-host-connect-build-server");
     assert_eq!(
         calls.lock().unwrap().connected,
