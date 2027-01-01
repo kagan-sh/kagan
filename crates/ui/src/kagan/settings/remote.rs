@@ -57,7 +57,7 @@ fn this_computer(
     } else if let Some(endpoint) = &status.endpoint {
         format!("Listening on {endpoint} · Encrypted end-to-end, no account required.")
     } else {
-        "Let paired devices connect to this computer. Projects and data stay here.".to_owned()
+        "Let paired devices connect to this computer. Projects and data stay here. Leave off if you only connect to remote servers.".to_owned()
     };
     let mut rows = vec![row(
         "remote-host-toggle",
@@ -107,14 +107,15 @@ fn pairing_row(
         status.pending_device_id.as_deref(),
         status.pending_fingerprint.as_deref(),
     ) {
-        (Some(_), Some(fingerprint)) => format!(
-            "Device {} requested access. Confirm the verification code matches before approving.",
-            short_fingerprint(fingerprint)
+        (Some(id), Some(fingerprint)) => format!(
+            "Device {} ({}) requested access. Confirm it matches your device before approving.",
+            short_fingerprint(fingerprint),
+            short_device_id(id),
         ),
-        (Some(_), None) => {
-            "A device requested access. Confirm the verification code matches before approving."
-                .to_owned()
-        }
+        (Some(id), None) => format!(
+            "Device {} requested access. Confirm it matches your device before approving.",
+            short_device_id(id),
+        ),
         (None, _) => {
             "Scan the QR code on your phone or paste the link on another computer.".to_owned()
         }
@@ -193,7 +194,7 @@ fn pairing_details(
                     div()
                         .type_caption(cx)
                         .text_color(cx.theme().muted_foreground)
-                        .child("Verification code"),
+                        .child("Confirmation code"),
                 )
                 .child(
                     div()
@@ -209,10 +210,17 @@ fn pairing_details(
         );
     }
     if pending {
-        let device_line = status.pending_fingerprint.as_deref().map_or_else(
-            || "Ready to pair".to_owned(),
-            |fp| format!("Fingerprint {}", short_fingerprint(fp)),
-        );
+        let device_line = match (
+            status.pending_device_id.as_deref(),
+            status.pending_fingerprint.as_deref(),
+        ) {
+            (Some(id), Some(fp)) => {
+                format!("{} · {}", short_fingerprint(fp), short_device_id(id))
+            }
+            (Some(id), None) => short_device_id(id),
+            (None, Some(fp)) => short_fingerprint(fp),
+            (None, None) => "Ready to pair".to_owned(),
+        };
         details = details.child(
             v_flex()
                 .id("remote-host-pending")
@@ -524,11 +532,24 @@ fn copy_button(
 }
 
 fn short_fingerprint(fingerprint: &str) -> String {
-    let trimmed = fingerprint.trim();
-    if trimmed.len() > 8 {
-        format!("{}·{}", &trimmed[..4], &trimmed[4..8])
+    let chars: Vec<char> = fingerprint.trim().chars().collect();
+    if chars.len() > 8 {
+        let first: String = chars[..4].iter().collect();
+        let second: String = chars[4..8].iter().collect();
+        format!("{first}·{second}")
     } else {
-        trimmed.to_owned()
+        chars.into_iter().collect()
+    }
+}
+
+fn short_device_id(id: &str) -> String {
+    let chars: Vec<char> = id.trim().chars().collect();
+    if chars.len() > 14 {
+        let head: String = chars[..9].iter().collect();
+        let tail: String = chars[chars.len() - 4..].iter().collect();
+        format!("{head}…{tail}")
+    } else {
+        chars.into_iter().collect()
     }
 }
 

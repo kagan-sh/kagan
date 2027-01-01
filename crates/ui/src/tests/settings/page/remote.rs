@@ -160,6 +160,10 @@ fn remote_settings_toggles_this_computer_and_generates_qr_and_copyable_link(
     let off_note =
         aria_label(cx, window, "setting-row-remote-host-toggle-note").unwrap_or_default();
     assert!(!off_note.contains("Noise IK"), "{off_note}");
+    assert!(
+        off_note.contains("Leave off if you only connect to remote servers."),
+        "{off_note}"
+    );
     assert_eq!(
         value_of(cx, window, "remote-host-enabled").as_deref(),
         Some("off")
@@ -240,7 +244,10 @@ fn remote_settings_refresh_when_a_device_redeems_the_link(cx: &mut TestAppContex
         (shared, window, data)
     };
     assert_eq!(disabled(cx, window, "remote-host-approve"), Some(true));
-    *state.lock().unwrap() = pairing_status(Some("kgd1_redeemer"), Some("00112233aabbccdd"));
+    *state.lock().unwrap() = pairing_status(
+        Some("kgd1_6efmivbq6ju7rsehkbbrd5vanx7c65mlee246up6mchm2zptkcowvzk3gy"),
+        Some("00112233aabbccdd"),
+    );
     wait_until(cx, |cx| {
         disabled(cx, window, "remote-host-approve") == Some(false)
     });
@@ -248,7 +255,7 @@ fn remote_settings_refresh_when_a_device_redeems_the_link(cx: &mut TestAppContex
     assert_eq!(
         aria_label(cx, window, "setting-row-remote-host-pairing-note").as_deref(),
         Some(
-            "Device 0011·2233 requested access. Confirm the verification code matches before approving."
+            "Device 0011·2233 (kgd1_6efm…k3gy) requested access. Confirm it matches your device before approving."
         )
     );
     click(cx, window, "remote-host-approve");
@@ -269,7 +276,7 @@ fn remote_settings_lists_clean_paired_devices_and_revokes(cx: &mut TestAppContex
                 id: "kgd1_laptop".into(),
                 label: "Laptop".into(),
                 scope: "viewer".into(),
-                fingerprint: "ffeeddccbbaa9988".into(),
+                fingerprint: "αβγδεζηθικλμ".into(),
             },
         ],
         ..enabled_status()
@@ -282,7 +289,7 @@ fn remote_settings_lists_clean_paired_devices_and_revokes(cx: &mut TestAppContex
     assert!(!phone_note.contains("kgd1_phone"), "{phone_note}");
     let laptop_note =
         aria_label(cx, window, "setting-row-remote-device-kgd1_laptop-note").unwrap_or_default();
-    assert_eq!(laptop_note, "Viewer · ffee·ddcc");
+    assert_eq!(laptop_note, "Viewer · αβγδ·εζηθ");
     click(cx, window, "remote-device-revoke-kgd1_phone");
     wait_until(cx, |cx| {
         !present(cx, window, "setting-row-remote-device-kgd1_phone")

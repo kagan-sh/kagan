@@ -90,7 +90,7 @@ pub mod forms {
     #[cfg(feature = "desktop")]
     pub const PLUGIN_FIELD_HEIGHT: f32 = 28.;
     pub const SETTINGS_ROW_TITLE_FLOOR: f32 = 160.;
-    pub const REMOTE_QR_SIZE: f32 = 168.;
+    pub const REMOTE_QR_SIZE: f32 = 216.;
 }
 
 pub mod pages {
