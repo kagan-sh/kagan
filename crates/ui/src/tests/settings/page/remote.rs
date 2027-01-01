@@ -187,7 +187,8 @@ fn remote_settings_toggles_this_computer_and_generates_qr_and_copyable_link(
         aria_label(cx, window, "setting-row-remote-host-pairing-note").as_deref(),
         Some("Scan the QR code on your phone or paste the link on another computer.")
     );
-    assert_eq!(disabled(cx, window, "remote-host-approve"), Some(true));
+    assert!(!present(cx, window, "remote-host-approve"));
+    assert!(present(cx, window, "remote-host-waiting"));
     click(cx, window, "remote-host-copy");
     let copied = cx
         .update(|cx| cx.read_from_clipboard())
@@ -204,7 +205,7 @@ fn remote_settings_toggles_this_computer_and_generates_qr_and_copyable_link(
 }
 
 #[gpui::test]
-fn remote_approve_is_disabled_until_a_device_redeems_the_link(cx: &mut TestAppContext) {
+fn remote_approve_is_hidden_until_a_device_redeems_the_link(cx: &mut TestAppContext) {
     let (_, window, _data) = open_then(cx, {
         let status = pairing_status(None, None);
         move |cx| {
@@ -220,7 +221,9 @@ fn remote_approve_is_disabled_until_a_device_redeems_the_link(cx: &mut TestAppCo
         aria_label(cx, window, "remote-host-code").as_deref(),
         Some("123456")
     );
-    assert_eq!(disabled(cx, window, "remote-host-approve"), Some(true));
+    assert!(present(cx, window, "remote-host-waiting"));
+    assert!(present(cx, window, "remote-host-copy"));
+    assert!(!present(cx, window, "remote-host-approve"));
 }
 
 #[gpui::test]
@@ -243,15 +246,16 @@ fn remote_settings_refresh_when_a_device_redeems_the_link(cx: &mut TestAppContex
         click(cx, window, "settings-section-remote");
         (shared, window, data)
     };
-    assert_eq!(disabled(cx, window, "remote-host-approve"), Some(true));
+    assert!(!present(cx, window, "remote-host-approve"));
+    assert!(present(cx, window, "remote-host-waiting"));
     *state.lock().unwrap() = pairing_status(
         Some("kgd1_6efmivbq6ju7rsehkbbrd5vanx7c65mlee246up6mchm2zptkcowvzk3gy"),
         Some("00112233aabbccdd"),
     );
-    wait_until(cx, |cx| {
-        disabled(cx, window, "remote-host-approve") == Some(false)
-    });
+    wait_until(cx, |cx| present(cx, window, "remote-host-approve"));
+    assert_eq!(disabled(cx, window, "remote-host-approve"), Some(false));
     assert!(present(cx, window, "remote-host-pending"));
+    assert!(!present(cx, window, "remote-host-waiting"));
     assert_eq!(
         aria_label(cx, window, "setting-row-remote-host-pairing-note").as_deref(),
         Some(
@@ -259,7 +263,8 @@ fn remote_settings_refresh_when_a_device_redeems_the_link(cx: &mut TestAppContex
         )
     );
     click(cx, window, "remote-host-approve");
-    wait_until(cx, |cx| !present(cx, window, "remote-host-copy"));
+    wait_until(cx, |cx| !present(cx, window, "remote-host-approve"));
+    assert!(present(cx, window, "remote-host-generate"));
 }
 
 #[gpui::test]

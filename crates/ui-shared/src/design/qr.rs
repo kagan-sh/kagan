@@ -46,7 +46,6 @@ impl QrMatrix {
         place_functions(&mut grid, &mut reserved, side, version, spec.5);
         place_data(&mut grid, &reserved, side, &codewords);
 
-        let mut best_mask = 0u8;
         let mut best_penalty = usize::MAX;
         let mut best_grid = Vec::new();
         for mask in 0..8u8 {
@@ -56,11 +55,9 @@ impl QrMatrix {
             let score = penalty(&candidate, side);
             if score < best_penalty {
                 best_penalty = score;
-                best_mask = mask;
                 best_grid = candidate;
             }
         }
-        let _ = best_mask;
         Some(Self {
             size: side,
             modules: best_grid,
@@ -90,21 +87,22 @@ pub fn qr_code(
     cx: &App,
 ) -> Option<AnyElement> {
     let matrix = QrMatrix::encode(text.as_bytes())?;
-    let total = as_f32(matrix.size() + QUIET_MODULES * 2);
+    let side = matrix.size();
+    let total = as_f32(side + QUIET_MODULES * 2);
+    let edge_px = crate::theme::fixed::HAIRLINE * 2.0;
+    let inner = (plate_size - edge_px).max(1.0);
+    let (cell, snapped_plate) = if inner >= total {
+        let cell = (inner / total).floor();
+        (cell, cell * total + edge_px)
+    } else {
+        (inner / total, plate_size)
+    };
     let painted = canvas(
         |_, _, _| {},
         move |bounds: Bounds<gpui::Pixels>, (), window, _| {
-            let span = bounds.size.width.min(bounds.size.height);
-            let cell = if span >= px(total) {
-                (span / total).floor()
-            } else {
-                span / total
-            };
-            let grid_span = cell * total;
-            let origin_x = (bounds.origin.x + (bounds.size.width - grid_span) / 2.0).round();
-            let origin_y = (bounds.origin.y + (bounds.size.height - grid_span) / 2.0).round();
-            let ink = gpui::black();
-            let side = matrix.size();
+            let span = px(cell * as_f32(side));
+            let ox = (bounds.origin.x + (bounds.size.width - span) / 2.0).round();
+            let oy = (bounds.origin.y + (bounds.size.height - span) / 2.0).round();
             for y in 0..side {
                 let mut x = 0;
                 while x < side {
@@ -116,29 +114,34 @@ pub fn qr_code(
                     while x < side && matrix.is_dark(x, y) {
                         x += 1;
                     }
-                    let left = (origin_x + cell * as_f32(start + QUIET_MODULES)).round();
-                    let right = (origin_x + cell * as_f32(x + QUIET_MODULES)).round();
-                    let top = (origin_y + cell * as_f32(y + QUIET_MODULES)).round();
-                    let bottom = (origin_y + cell * as_f32(y + 1 + QUIET_MODULES)).round();
+                    let left = (ox + px(cell * as_f32(start))).round();
+                    let top = (oy + px(cell * as_f32(y))).round();
+                    let w = (ox + px(cell * as_f32(x))).round() - left;
+                    let h = (oy + px(cell * as_f32(y + 1))).round() - top;
                     window.paint_quad(fill(
-                        Bounds::new(point(left, top), size(right - left, bottom - top)),
-                        ink,
+                        Bounds::new(point(left, top), size(w, h)),
+                        gpui::black(),
                     ));
                 }
             }
         },
     )
     .size_full();
+    let border = cx.theme().border.opacity(if cx.theme().mode.is_dark() {
+        1.0
+    } else {
+        crate::design::alpha::DIM_TEXT
+    });
     Some(
         div()
             .id(id.into())
             .ui_container()
             .aria_label("Pairing QR code")
             .flex_shrink_0()
-            .size(px(plate_size))
+            .size(px(snapped_plate))
             .rounded(cx.theme().radius)
             .border_1()
-            .border_color(cx.theme().border)
+            .border_color(border)
             .bg(gpui::white())
             .overflow_hidden()
             .child(painted)

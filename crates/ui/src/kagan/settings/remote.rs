@@ -2,12 +2,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{
-    AnyElement, ClipboardItem, Context, ElementId, Focusable as _, InteractiveElement as _,
-    IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Window, div, px,
+    AnyElement, App, ClipboardItem, Context, ElementId, Entity, Focusable as _,
+    InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use kg_kit::base::FocusableExt as _;
-use kg_kit::component::input::Input;
+use kg_kit::component::input::{Input, InputState};
 use kg_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 
 use super::Kagan;
@@ -128,8 +128,8 @@ fn pairing_row(
     );
     let body = h_flex()
         .w_full()
-        .items_start()
-        .gap(px(space(SpaceStep::Lg, cx)))
+        .items_center()
+        .gap(px(space(SpaceStep::Xl, cx)))
         .children(qr)
         .child(pairing_details(control, status, uri, window, cx))
         .into_any_element();
@@ -150,104 +150,89 @@ fn pairing_details(
     window: &mut Window,
     cx: &mut Context<Kagan>,
 ) -> AnyElement {
-    let confirm_control = Arc::clone(control);
     let refresh_control = Arc::clone(control);
-    let pending = status.pending_device_id.is_some();
-    let approve =
-        design::Button::primary("remote-host-approve", "Approve").on_click(move |_, _, cx| {
-            let _ = confirm_control.confirm_pairing();
+    let new_link =
+        design::Button::secondary("remote-host-new-link", "New link").on_click(move |_, _, cx| {
+            let _ = refresh_control.refresh_pairing();
             cx.refresh_windows();
         });
-    let approve = if pending {
-        approve
-    } else {
-        approve.disabled("Waiting for a device to scan or paste this link.")
-    };
-    let actions = h_flex()
-        .flex_wrap()
-        .gap(px(space(SpaceStep::Xs, cx)))
-        .child(approve)
-        .child(copy_button(
-            "remote-host-copy",
-            "Copy link",
-            uri,
-            window,
-            cx,
-        ))
-        .child(
-            design::Button::secondary("remote-host-new-link", "New link").on_click(
-                move |_, _, cx| {
-                    let _ = refresh_control.refresh_pairing();
-                    cx.refresh_windows();
-                },
-            ),
-        );
     let mut details = v_flex()
         .flex_1()
         .min_w_0()
-        .gap(px(space(SpaceStep::Sm, cx)));
+        .gap(px(space(SpaceStep::Md, cx)));
     if let Some(code) = status.pairing_code.as_deref() {
-        details = details.child(
-            v_flex()
-                .gap(px(design::fixed::GAP_TIGHT))
-                .child(
-                    div()
-                        .type_caption(cx)
-                        .text_color(cx.theme().muted_foreground)
-                        .child("Confirmation code"),
-                )
-                .child(
-                    div()
-                        .id("remote-host-code")
-                        .ui_container()
-                        .aria_label(code.to_owned())
-                        .type_title(cx)
-                        .font_semibold()
-                        .font_family(cx.theme().mono_font_family.clone())
-                        .text_color(cx.theme().foreground)
-                        .child(format_code(code)),
-                ),
-        );
+        details = details.child(confirmation_code_block(code, cx));
     }
-    if pending {
-        let device_line = match (
-            status.pending_device_id.as_deref(),
-            status.pending_fingerprint.as_deref(),
-        ) {
-            (Some(id), Some(fp)) => {
-                format!("{} · {}", short_fingerprint(fp), short_device_id(id))
-            }
-            (Some(id), None) => short_device_id(id),
-            (None, Some(fp)) => short_fingerprint(fp),
-            (None, None) => "Ready to pair".to_owned(),
+    let (status_row, primary) = if let Some(id) = status.pending_device_id.as_deref() {
+        let confirm = Arc::clone(control);
+        let device_line = match status.pending_fingerprint.as_deref() {
+            Some(fp) => format!("{} · {}", short_fingerprint(fp), short_device_id(id)),
+            None => short_device_id(id),
         };
-        details = details.child(
-            v_flex()
-                .id("remote-host-pending")
-                .ui_container()
-                .gap(px(design::fixed::GAP_TIGHT))
-                .rounded(cx.theme().radius)
-                .border_1()
-                .border_color(cx.theme().border)
-                .bg(cx.theme().secondary)
-                .px(px(space(SpaceStep::Sm, cx)))
-                .py(px(space(SpaceStep::Xs, cx)))
-                .child(
-                    div()
-                        .type_caption(cx)
-                        .font_semibold()
-                        .text_color(cx.theme().foreground)
-                        .child("Device waiting for approval"),
-                )
-                .child(
-                    div()
-                        .type_caption(cx)
-                        .text_color(cx.theme().muted_foreground)
-                        .child(device_line),
-                ),
+        let card = v_flex()
+            .id("remote-host-pending")
+            .ui_container()
+            .gap(px(design::fixed::GAP_TIGHT))
+            .rounded(cx.theme().radius)
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().secondary)
+            .px(px(space(SpaceStep::Md, cx)))
+            .py(px(space(SpaceStep::Sm, cx)))
+            .child(
+                div()
+                    .type_caption(cx)
+                    .font_semibold()
+                    .text_color(cx.theme().foreground)
+                    .child("Device waiting for approval"),
+            )
+            .child(muted_caption(device_line, cx))
+            .into_any_element();
+        let approve =
+            design::Button::primary("remote-host-approve", "Approve").on_click(move |_, _, cx| {
+                let _ = confirm.confirm_pairing();
+                cx.refresh_windows();
+            });
+        (card, approve.into_any_element())
+    } else {
+        let waiting = h_flex()
+            .id("remote-host-waiting")
+            .ui_container()
+            .items_center()
+            .gap(px(space(SpaceStep::Sm, cx)))
+            .child(
+                div()
+                    .size(px(design::fixed::CHOICE_DOT))
+                    .rounded_full()
+                    .bg(cx.theme().muted_foreground.opacity(design::alpha::DIM_TEXT))
+                    .flex_shrink_0(),
+            )
+            .child(muted_caption(
+                "Waiting for a device to scan or paste the link…",
+                cx,
+            ))
+            .into_any_element();
+        let copy = copy_button(
+            "remote-host-copy",
+            "Copy link",
+            uri,
+            design::button::Kind::Primary,
+            window,
+            cx,
         );
-    }
-    details.child(actions).into_any_element()
+        (waiting, copy)
+    };
+    details
+        .child(status_row)
+        .child(
+            h_flex()
+                .items_center()
+                .flex_wrap()
+                .gap(px(space(SpaceStep::Sm, cx)))
+                .child(primary)
+                .child(new_link),
+        )
+        .into_any_element()
 }
 
 fn device_rows(
@@ -338,6 +323,7 @@ fn remote_hosts(
                         cx.notify();
                     }));
             let actions = h_flex()
+                .items_center()
                 .gap(px(space(SpaceStep::Xs, cx)))
                 .child(connect)
                 .child(remove)
@@ -362,41 +348,22 @@ fn pair_host_row(
 ) -> Row {
     let uri = &kagan.settings.remote_uri;
     let alias = &kagan.settings.remote_alias;
-    let uri_focused = uri.focus_handle(cx).is_focused(window);
-    let alias_focused = alias.focus_handle(cx).is_focused(window);
-    let uri_field = design::Field::new("remote-host-uri")
-        .label("Paste pairing link from remote host")
-        .facts(Facts::input("Paste pairing link from remote host", uri, cx))
-        .focused(uri_focused)
-        .render(
-            Input::new(uri)
-                .bordered(false)
-                .focus_ring(false)
-                .small()
-                .text_size(px(crate::theme::type_body(cx)))
-                .min_h(px(design::fixed::FORM_CONTROL_HEIGHT)),
-            cx,
-        );
-    let alias_field = design::Field::new("remote-host-alias")
-        .label("Host alias")
-        .facts(Facts::input("Host alias", alias, cx))
-        .focused(alias_focused)
-        .render(
-            Input::new(alias)
-                .bordered(false)
-                .focus_ring(false)
-                .small()
-                .text_size(px(crate::theme::type_body(cx)))
-                .min_h(px(design::fixed::FORM_CONTROL_HEIGHT)),
-            cx,
-        );
+    let uri_field = host_field(
+        "remote-host-uri",
+        "Paste pairing link from remote host",
+        uri,
+        window,
+        cx,
+    );
+    let alias_field = host_field("remote-host-alias", "Host alias", alias, window, cx);
     let uri_text = uri.read(cx).value().trim().to_owned();
     let alias_text = alias.read(cx).value().trim().to_owned();
     let pairing = status.remote_pairing.clone();
     let ready = !uri_text.is_empty() && !alias_text.is_empty() && pairing.is_none();
     let pair_control = Arc::clone(control);
-    let mut button = design::Button::primary("remote-host-pair-submit", "Pair host").on_click(
-        cx.listener(move |this, _, window, cx| {
+    let mut button = design::Button::primary("remote-host-pair-submit", "Pair host")
+        .height(design::Height::Form)
+        .on_click(cx.listener(move |this, _, window, cx| {
             let status = pair_control.pair_remote(&uri_text, &alias_text);
             if status.remote_error.is_none() {
                 this.settings
@@ -408,8 +375,7 @@ fn pair_host_row(
             }
             this.settings.remote_notice = status.remote_error.map(SharedString::from);
             cx.notify();
-        }),
-    );
+        }));
     if !ready {
         let reason = if pairing.is_some() {
             "Pairing another host…"
@@ -432,12 +398,17 @@ fn pair_host_row(
     } else {
         "Connect this computer to another machine running Kagan. You do not need to enable remote connections above.".to_owned()
     };
+    let alias_row = h_flex()
+        .w_full()
+        .items_end()
+        .gap(px(space(SpaceStep::Sm, cx)))
+        .child(div().flex_1().min_w_0().child(alias_field))
+        .child(button);
     let body = v_flex()
         .w_full()
-        .gap(px(space(SpaceStep::Sm, cx)))
+        .gap(px(space(SpaceStep::Md, cx)))
         .child(uri_field)
-        .child(alias_field)
-        .child(div().self_start().child(button))
+        .child(alias_row)
         .into_any_element();
     let mut entry = row("remote-host-pair", "Connect to a remote host", &note, body);
     entry.wide = true;
@@ -455,13 +426,13 @@ fn pair_host_row(
 fn linux_guide_row(window: &mut Window, cx: &mut Context<Kagan>) -> Row {
     let snippet = v_flex()
         .w_full()
-        .gap(px(design::fixed::GAP_TIGHT))
+        .gap(px(space(SpaceStep::Xs, cx)))
         .rounded(cx.theme().radius)
         .border_1()
         .border_color(cx.theme().border)
         .bg(cx.theme().muted)
-        .px(px(space(SpaceStep::Sm, cx)))
-        .py(px(space(SpaceStep::Xs, cx)))
+        .px(px(space(SpaceStep::Md, cx)))
+        .py(px(space(SpaceStep::Sm, cx)))
         .font_family(cx.theme().mono_font_family.clone())
         .type_caption(cx)
         .text_color(cx.theme().foreground)
@@ -470,12 +441,12 @@ fn linux_guide_row(window: &mut Window, cx: &mut Context<Kagan>) -> Row {
     let actions = h_flex()
         .w_full()
         .items_center()
-        .justify_between()
         .gap(px(space(SpaceStep::Sm, cx)))
         .child(copy_button(
             "remote-linux-copy",
             "Copy commands",
             LINUX_SETUP_COMMANDS.to_owned(),
+            design::button::Kind::Secondary,
             window,
             cx,
         ))
@@ -503,6 +474,7 @@ fn copy_button(
     id: &'static str,
     label: &'static str,
     text: String,
+    kind: design::button::Kind,
     window: &mut Window,
     cx: &mut Context<Kagan>,
 ) -> AnyElement {
@@ -513,7 +485,7 @@ fn copy_button(
     );
     let copied = state.read(cx).is_some();
     let shown = if copied { "Copied" } else { label };
-    design::Button::secondary(id, shown)
+    design::Button::with_kind(kind, id, shown)
         .on_click(move |_, _, cx| {
             cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
             state.update(cx, |timer, cx| {
@@ -534,9 +506,9 @@ fn copy_button(
 fn short_fingerprint(fingerprint: &str) -> String {
     let chars: Vec<char> = fingerprint.trim().chars().collect();
     if chars.len() > 8 {
-        let first: String = chars[..4].iter().collect();
-        let second: String = chars[4..8].iter().collect();
-        format!("{first}·{second}")
+        let a: String = chars[..4].iter().collect();
+        let b: String = chars[4..8].iter().collect();
+        format!("{a}·{b}")
     } else {
         chars.into_iter().collect()
     }
@@ -545,9 +517,9 @@ fn short_fingerprint(fingerprint: &str) -> String {
 fn short_device_id(id: &str) -> String {
     let chars: Vec<char> = id.trim().chars().collect();
     if chars.len() > 14 {
-        let head: String = chars[..9].iter().collect();
-        let tail: String = chars[chars.len() - 4..].iter().collect();
-        format!("{head}…{tail}")
+        let a: String = chars[..9].iter().collect();
+        let b: String = chars[chars.len() - 4..].iter().collect();
+        format!("{a}…{b}")
     } else {
         chars.into_iter().collect()
     }
@@ -560,6 +532,64 @@ fn format_code(code: &str) -> String {
     } else {
         trimmed.to_owned()
     }
+}
+
+fn confirmation_code_block(code: &str, cx: &App) -> AnyElement {
+    v_flex()
+        .gap(px(space(SpaceStep::Xs, cx)))
+        .child(muted_caption("Confirmation code", cx))
+        .child(
+            div()
+                .id("remote-host-code")
+                .ui_container()
+                .aria_label(code.to_owned())
+                .self_start()
+                .rounded(cx.theme().radius)
+                .border_1()
+                .border_color(cx.theme().border)
+                .bg(cx.theme().muted)
+                .px(px(space(SpaceStep::Md, cx)))
+                .py(px(space(SpaceStep::Xs, cx)))
+                .type_display(cx)
+                .font_semibold()
+                .font_family(cx.theme().mono_font_family.clone())
+                .text_color(cx.theme().foreground)
+                .child(format_code(code)),
+        )
+        .child(muted_caption(
+            "Verify this code matches on your connecting device.",
+            cx,
+        ))
+        .into_any_element()
+}
+
+fn muted_caption(text: impl Into<SharedString>, cx: &App) -> gpui::Div {
+    div()
+        .type_caption(cx)
+        .text_color(cx.theme().muted_foreground)
+        .child(text.into())
+}
+
+fn host_field(
+    id: &'static str,
+    label: &'static str,
+    input: &Entity<InputState>,
+    window: &Window,
+    cx: &App,
+) -> AnyElement {
+    design::Field::new(id)
+        .label(label)
+        .facts(Facts::input(label, input, cx))
+        .focused(input.focus_handle(cx).is_focused(window))
+        .render(
+            Input::new(input)
+                .bordered(false)
+                .focus_ring(false)
+                .small()
+                .text_size(px(crate::theme::type_body(cx)))
+                .min_h(px(design::fixed::FORM_CONTROL_HEIGHT)),
+            cx,
+        )
 }
 
 fn scope_label(scope: &str) -> String {
