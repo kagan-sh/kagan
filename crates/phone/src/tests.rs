@@ -273,6 +273,7 @@ fn ios_release_bundle_metadata_and_packaging_script_stay_in_step() {
         "<key>LSRequiresIPhoneOS</key>\n\t<true/>",
         "<key>UIDeviceFamily</key>",
         "<key>UIRequiredDeviceCapabilities</key>",
+        "<key>NSCameraUsageDescription</key>",
     ] {
         assert!(plist.contains(needle), "Info.plist is missing {needle}");
     }
@@ -595,4 +596,107 @@ fn thread_filters_and_expandable_rows_work_cleanly() {
     model.toggle_row(42);
     model.open_thread(ThreadId("thr_chat".into()));
     assert!(!model.is_row_expanded(42));
+}
+
+#[test]
+fn deep_link_extraction_and_pairing_link_evaluation_handle_valid_and_invalid_urls() {
+    use crate::pairing::{PairingLinkOutcome, evaluate_pairing_link, extract_pairing_url};
+
+    let host = SigningKeypair::generate();
+    let uri = PairingUri {
+        host_id: host.verifying_key().host_id(),
+        endpoints: vec!["100.64.0.2:4242".into()],
+        ticket: "0123456789abcdef0123456789abcdef".into(),
+    };
+    let encoded = uri.encode();
+
+    assert_eq!(extract_pairing_url(&[]), None);
+    assert_eq!(
+        extract_pairing_url(&["https://kagan.sh/docs".to_owned()]),
+        None
+    );
+    assert_eq!(
+        extract_pairing_url(&["https://kagan.sh".to_owned(), format!("  {encoded}  "),]),
+        Some(encoded.as_str())
+    );
+    assert_eq!(
+        extract_pairing_url(&["KAGAN://pair?bad=1".to_owned()]),
+        Some("KAGAN://pair?bad=1")
+    );
+
+    assert_eq!(
+        evaluate_pairing_link(&format!("  {encoded}\n")),
+        PairingLinkOutcome::Ready {
+            uri: encoded.clone(),
+            host_id: uri.host_id.to_string(),
+            endpoint: "100.64.0.2:4242".to_owned(),
+        }
+    );
+
+    assert!(matches!(
+        evaluate_pairing_link("   "),
+        PairingLinkOutcome::Invalid { uri, error }
+            if uri.is_empty() && error == PairingError::EmptyUri.to_string()
+    ));
+    assert!(matches!(
+        evaluate_pairing_link("kagan://pair?invalid=1"),
+        PairingLinkOutcome::Invalid { uri, error }
+            if uri == "kagan://pair?invalid=1"
+                && error.contains("valid kagan://pair link")
+    ));
+
+    let no_endpoints = PairingUri {
+        host_id: host.verifying_key().host_id(),
+        endpoints: Vec::new(),
+        ticket: "0123456789abcdef0123456789abcdef".into(),
+    }
+    .encode();
+    assert!(matches!(
+        evaluate_pairing_link(&no_endpoints),
+        PairingLinkOutcome::Invalid { error, .. }
+            if error == PairingError::NoEndpoints.to_string()
+    ));
+}
+
+#[test]
+fn qr_scanner_reports_camera_unavailable_when_camera_is_absent() {
+    use std::sync::mpsc;
+
+    use crate::scanner::{CAMERA_UNAVAILABLE_MESSAGE, QrScanResult, present_qr_scanner};
+
+    let (tx, rx) = mpsc::channel();
+    present_qr_scanner(move |result| {
+        let _ = tx.send(result);
+    });
+    assert_eq!(
+        rx.recv().unwrap(),
+        QrScanResult::Unavailable(CAMERA_UNAVAILABLE_MESSAGE.to_owned())
+    );
+}
+
+#[test]
+fn fjord_theme_label_and_per_thread_drafts_are_isolated() {
+    use crate::theme::PhoneThemeId;
+
+    assert_eq!(PhoneThemeId::Fjord.label(), "Fjord");
+
+    let mut model = PhoneModel::new();
+    let first = ThreadId("thr_1".into());
+    let second = ThreadId("thr_2".into());
+
+    assert_eq!(model.draft(&first), "");
+    model.set_draft(&first, "Draft for first thread".into());
+    assert_eq!(model.draft(&first), "Draft for first thread");
+    assert_eq!(model.draft(&second), "");
+
+    model.set_draft(&second, "Second draft".into());
+    assert_eq!(model.draft(&first), "Draft for first thread");
+    assert_eq!(model.draft(&second), "Second draft");
+
+    model.clear_draft(&first);
+    assert_eq!(model.draft(&first), "");
+    assert_eq!(model.draft(&second), "Second draft");
+
+    model.clear_drafts();
+    assert_eq!(model.draft(&second), "");
 }

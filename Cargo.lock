@@ -3785,6 +3785,8 @@ dependencies = [
 name = "kg-phone"
 version = "0.27.0"
 dependencies = [
+ "async-channel",
+ "block2 0.6.2",
  "gpui-fast",
  "gpui-fast-platform",
  "kg-client",
@@ -3792,6 +3794,8 @@ dependencies = [
  "kg-kit",
  "kg-protocol",
  "kg-ui-shared",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
  "thiserror 2.0.24",
  "zeroize",
 ]
