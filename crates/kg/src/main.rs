@@ -447,16 +447,41 @@ fn main() -> ExitCode {
             cli::run_with_host((*op).into(), cli.json, cli.safe_mode, connect, host_alias)
         }
         Command::Plugin(arguments) => {
-            let typed = arguments.clone();
-            plugin_cli(arguments)
-                .and_then(|op| cli::run_with_host(op, cli.json, cli.safe_mode, connect, host_alias))
-                .map_err(|error| plugin_error(&typed, error))
+            let typo = if connect.is_none() && host_alias.is_none() && app::no_app_listening() {
+                mistyped_command(&arguments)
+            } else {
+                None
+            };
+            if let Some(error) = typo {
+                Err(error)
+            } else {
+                let typed = arguments.clone();
+                plugin_cli(arguments)
+                    .and_then(|op| {
+                        cli::run_with_host(op, cli.json, cli.safe_mode, connect, host_alias)
+                    })
+                    .map_err(|error| plugin_error(&typed, error))
+            }
         }
     };
     match reply {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => report(&error, cli.json),
     }
+}
+
+fn mistyped_command(typed: &[OsString]) -> Option<OpError> {
+    let nearest = suggestion(typed)?;
+    let name = typed.first()?.to_string_lossy();
+    Some(match typed.get(1) {
+        None => OpError::Invalid(format!(
+            "kg {name} needs a command after it, or is not a kg command. Did you mean `kg {nearest}`?"
+        )),
+        Some(command) => OpError::NotFound(format!(
+            "no enabled plugin provides kg {name} {}; did you mean {nearest}?",
+            command.to_string_lossy()
+        )),
+    })
 }
 
 fn plugin_error(typed: &[OsString], error: OpError) -> OpError {
@@ -668,6 +693,7 @@ mod launch_tests {
 
     #[test]
     fn interactive_launches_open_a_window_when_no_app_is_listening() {
+        let _no_start = crate::tests::socket::unset_env("KG_NO_START");
         assert_eq!(mode(&["kg"], true), LaunchMode::Window);
         assert_eq!(mode(&["kg", "open"], true), LaunchMode::Window);
         assert_eq!(mode(&["kg", "--json", "open"], true), LaunchMode::Window);

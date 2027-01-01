@@ -35,12 +35,12 @@ mod desktop {
     impl gpui::Global for Opened {}
 
     // Offscreen windows need no display, so they run on the headless platform on every OS.
-    fn desktop(presentation: kg_ui::Presentation) -> gpui::Application {
+    fn desktop(presentation: kg_ui::Presentation, headless: bool) -> gpui::Application {
         match presentation {
             kg_ui::Presentation::Offscreen => {
                 gpui::Application::with_platform(gpui_fast_platform::current_platform(true))
             }
-            kg_ui::Presentation::Window => windowed(),
+            kg_ui::Presentation::Window => windowed(headless),
         }
     }
 
@@ -123,7 +123,7 @@ mod desktop {
     }
 
     #[cfg(target_os = "linux")]
-    fn windowed() -> gpui::Application {
+    fn windowed(_headless: bool) -> gpui::Application {
         let force = force_x11(
             std::env::var_os("DISPLAY").as_deref(),
             std::env::var_os("GDK_BACKEND").as_deref(),
@@ -137,8 +137,17 @@ mod desktop {
     }
 
     #[cfg(not(target_os = "linux"))]
-    fn windowed() -> gpui::Application {
-        gpui_fast_platform::application()
+    fn windowed(headless: bool) -> gpui::Application {
+        let app = gpui_fast_platform::application();
+        #[cfg(target_os = "macos")]
+        let app = if headless {
+            app.with_windowing(gpui::WindowingRequest::Headless)
+        } else {
+            app
+        };
+        #[cfg(not(target_os = "macos"))]
+        let _ = headless;
+        app
     }
 
     fn open_window_soon(cx: &mut gpui::App) {
@@ -177,12 +186,16 @@ mod desktop {
         run_with_host_port(presentation, safe_mode, None, open_window)
     }
 
-    fn run_app(presentation: kg_ui::Presentation, on_start: impl FnOnce(&mut gpui::App) + 'static) {
+    fn run_app(
+        presentation: kg_ui::Presentation,
+        headless: bool,
+        on_start: impl FnOnce(&mut gpui::App) + 'static,
+    ) {
         #[cfg(target_os = "linux")]
         if presentation == kg_ui::Presentation::Window {
             prepare_window_env();
         }
-        let app = desktop(presentation)
+        let app = desktop(presentation, headless)
             .with_assets(kg_ui::Assets)
             .with_quit_mode(QuitMode::Explicit);
         app.on_reopen(|cx| {
@@ -205,10 +218,11 @@ mod desktop {
         host_port: Option<Listen>,
         open_window: bool,
     ) -> Result<()> {
+        let headless = presentation == kg_ui::Presentation::Window && !open_window;
         let (setup, _cleanup, _data_folder) = super::prepare(host_port, None)?;
         #[cfg(unix)]
         let quit_socket_path = PathBuf::from(&setup.location);
-        run_app(presentation, move |cx| {
+        run_app(presentation, headless, move |cx| {
             #[cfg(unix)]
             cx.on_app_quit(move |_| {
                 let _ = std::fs::remove_file(&quit_socket_path);
@@ -229,7 +243,7 @@ mod desktop {
         data_dir: PathBuf,
         alias: String,
     ) {
-        run_app(presentation, move |cx| {
+        run_app(presentation, false, move |cx| {
             cx.spawn(async move |cx| {
                 let runtime = kg_core::tokio_runtime();
                 let connected = runtime

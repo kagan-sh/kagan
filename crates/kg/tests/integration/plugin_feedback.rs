@@ -5,7 +5,7 @@ use std::os::unix::net::UnixListener;
 
 use crate::helpers::kg_bin;
 
-use kg_domain::OpResult;
+use kg_domain::{Op, OpError, OpResult, PluginOp};
 use kg_protocol::{
     ClientFrame, ClientHello, FrameResult, HostFrame, PROTOCOL_VERSION, ServerHello, decode_line,
     encode_line,
@@ -18,15 +18,20 @@ fn write_frame(writer: &mut impl Write, frame: &impl serde::Serialize) {
     writer.flush().unwrap();
 }
 
-fn call(args: &[&str]) -> std::process::Output {
-    let dir = tempfile::tempdir().unwrap();
-    let socket = dir.path().join("kg.sock");
-    let listener = UnixListener::bind(&socket).unwrap();
-    let server = std::thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        let mut reader = BufReader::new(stream.try_clone().unwrap());
-        let mut line = String::new();
-        reader.read_line(&mut line).unwrap();
+fn serve_host(
+    listener: UnixListener,
+    reply: FrameResult<Box<OpResult>>,
+) -> std::thread::JoinHandle<Op> {
+    std::thread::spawn(move || {
+        let (mut stream, mut reader, mut line) = loop {
+            let (stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            if reader.read_line(&mut line).unwrap() == 0 {
+                continue;
+            }
+            break (stream, reader, line);
+        };
         let _: ClientHello = decode_line(&line).unwrap();
         write_frame(
             &mut stream,
@@ -40,24 +45,82 @@ fn call(args: &[&str]) -> std::process::Output {
         );
         line.clear();
         reader.read_line(&mut line).unwrap();
-        let ClientFrame::Dispatch { id, .. } = decode_line(&line).unwrap() else {
+        let ClientFrame::Dispatch { id, op } = decode_line(&line).unwrap() else {
             panic!("expected a dispatch frame");
         };
-        write_frame(
-            &mut stream,
-            &HostFrame::Reply {
-                id,
-                result: FrameResult::Ok(Box::new(OpResult::Done)),
-            },
-        );
-    });
-    let output = kg_bin()
+        write_frame(&mut stream, &HostFrame::Reply { id, result: reply });
+        *op
+    })
+}
+
+fn dispatch_to_host(
+    args: &[&str],
+    via_connect: bool,
+    reply: FrameResult<Box<OpResult>>,
+) -> (std::process::Output, Op) {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("kg.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let server = serve_host(listener, reply);
+    let mut command = kg_bin();
+    if via_connect {
+        command.arg("--connect").arg(&socket);
+    }
+    let output = command
         .args(args)
-        .env("KG_SOCKET", socket)
+        .env("KG_SOCKET", &socket)
         .output()
         .unwrap();
-    server.join().unwrap();
-    output
+    (output, server.join().unwrap())
+}
+
+fn call(args: &[&str]) -> std::process::Output {
+    dispatch_to_host(args, false, FrameResult::Ok(Box::new(OpResult::Done))).0
+}
+
+#[test]
+fn a_listening_host_receives_plugin_cli_even_near_a_builtin_name() {
+    for via_connect in [false, true] {
+        let (output, op) = dispatch_to_host(
+            &["--json", "threads"],
+            via_connect,
+            FrameResult::Ok(Box::new(OpResult::Done)),
+        );
+        assert!(
+            output.status.success(),
+            "via_connect={via_connect}; stderr={}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let Op::Plugin(PluginOp::Cli {
+            name,
+            command,
+            argv,
+            ..
+        }) = op
+        else {
+            panic!("via_connect={via_connect}: expected a plugin cli dispatch, got {op:?}");
+        };
+        assert_eq!(
+            (name.as_str(), command.as_str(), argv),
+            ("threads", "", Vec::new()),
+            "via_connect={via_connect}"
+        );
+    }
+}
+
+#[test]
+fn a_listening_host_not_found_still_suggests_the_builtin_command() {
+    let (output, _) = dispatch_to_host(
+        &["--json", "threads"],
+        false,
+        FrameResult::Err(OpError::NotFound(
+            "no enabled plugin provides kg threads".into(),
+        )),
+    );
+    assert!(!output.status.success());
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let message = json["error"]["message"].as_str().unwrap_or("");
+    assert!(message.contains("Did you mean `kg thread`?"), "json={json}");
 }
 
 #[test]

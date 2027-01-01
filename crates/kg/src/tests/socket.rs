@@ -508,7 +508,7 @@ fn no_start_refuses_to_spawn_an_app() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-pub(super) struct EnvVar {
+pub(crate) struct EnvVar {
     key: &'static str,
     previous: Option<std::ffi::OsString>,
 }
@@ -537,7 +537,7 @@ pub(super) fn set_env(key: &'static str, value: &std::ffi::OsStr) -> EnvVar {
     EnvVar { key, previous }
 }
 
-fn unset_env(key: &'static str) -> EnvVar {
+pub(crate) fn unset_env(key: &'static str) -> EnvVar {
     let previous = std::env::var_os(key);
     // SAFETY: nextest runs each test in its own process, so this test owns these
     // process-global variables while the guard is alive and restores them on drop.
