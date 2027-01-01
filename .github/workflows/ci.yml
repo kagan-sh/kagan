@@ -23,8 +23,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
+  group: ci-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && inputs.mutants && '-mutants' || '' }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
