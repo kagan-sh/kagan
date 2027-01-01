@@ -30,6 +30,7 @@ A native cross-platform desktop IDE for Claude Code, Codex, OpenCode, and any co
 - **Native Rust + GPUI**: fast GPU-rendered window on macOS, Windows, and Linux — not Electron.
 - **Threads in isolated git worktrees**: run multiple agents in parallel via Chat (ACP / Pi RPC) for `claude`, `codex`, `agy`, `opencode`, `kimi`, `pi`, or Terminal for any CLI program.
 - **Review & Preview**: inline diff comments sent back to the agent, built-in Browser driven by `kg browser`, and read-only Preview with opt-in `Run scripts`.
+- **Remote sessions & Headless Linux**: run kagan on a headless Linux server and drive it from a Mac remote window or the `kg-phone` iOS companion over an encrypted, paired connection — no cloud account or relay.
 - **Automations**: plain-English schedules, run history, and 3-failure auto-pause.
 - **Plugins your agent writes**: JavaScript in an isolated QuickJS VM with per-power human approval — an agent can scaffold and test a plugin in a hidden preview window, and nothing runs in yours until you press **Install**.
 
@@ -44,6 +45,7 @@ Grab the latest build from [GitHub Releases](https://github.com/kagan-sh/kagan/r
 - **macOS 11+** (Apple Silicon & Intel): signed `.dmg` — drag `kagan.app` to `/Applications`, then add `kg` to `PATH` ([instructions](book/src/start.md#download)).
 - **Windows**: `.exe` installer ([instructions](book/src/start.md#windows)).
 - **Linux** (`x86_64` & `aarch64`): `.deb` or AppImage ([instructions](book/src/start.md#linux)).
+  - Headless Linux server: `kagan-headless_<ver>_linux_*.tar.gz` — no X11, GTK, or WebKitGTK ([Remote sessions](book/src/remote.md)).
 
 ### Homebrew (macOS)
 
