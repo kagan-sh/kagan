@@ -39,9 +39,11 @@ use crate::client::{
 };
 use crate::navigation::{RootTab, Route, ThreadTab};
 use crate::pairing::{
-    DeviceCredentials, PairingField, PairingRequest, PairingStatus, approval_poll_delay,
-    short_device_id, short_host_id, verification_code,
+    DeviceCredentials, PairingField, PairingLinkOutcome, PairingRequest, PairingStatus, ReadyPair,
+    approval_poll_delay, evaluate_pairing_link, extract_pairing_url, short_device_id,
+    short_host_id, verification_code,
 };
+use crate::scanner::{QrScanResult, present_qr_scanner};
 use crate::state::{PhoneModel, ThreadFilter};
 use crate::theme::{PhoneThemeId, PhoneThemeSource, ThemeChoice};
 
@@ -116,6 +118,7 @@ pub struct PhoneApp {
     uri_error: Option<String>,
     label_error: Option<String>,
     pair_hint: Option<String>,
+    pair_ready: Option<ReadyPair>,
     notice: Option<String>,
     answering: Option<(PendingInteractionId, String)>,
     approval_errors: BTreeMap<PendingInteractionId, String>,
@@ -123,6 +126,8 @@ pub struct PhoneApp {
     prompt_empty: bool,
     sending_prompt: bool,
     events_task: Option<Task<()>>,
+    open_urls_task: Option<Task<()>>,
+    qr_scan_task: Option<Task<()>>,
     page_scroll: ScrollHandle,
     list_scroll: ScrollHandle,
     chat_scroll: ScrollHandle,
@@ -173,6 +178,7 @@ impl PhoneApp {
             if matches!(event, InputEvent::Change) {
                 this.uri_error = None;
                 this.pair_hint = None;
+                this.pair_ready = None;
                 if matches!(this.pairing_status, PairingStatus::Failed(_)) {
                     this.pairing_status = PairingStatus::Idle;
                 }
@@ -185,37 +191,8 @@ impl PhoneApp {
                 cx.notify();
             }
         });
-        let search_sub =
-            cx.subscribe_in(&search_input, window, |this, _, event, _, cx| match event {
-                InputEvent::Change => {
-                    let query = this.search_input.read(cx).value().to_string();
-                    let _ = this.model.set_search_query(query);
-                    cx.notify();
-                }
-                InputEvent::PressEnter { shift, .. } => {
-                    let step = if *shift { Step::Previous } else { Step::Next };
-                    let _ = this.model.step_search(step);
-                    cx.notify();
-                }
-                _ => {}
-            });
-        let prompt_sub =
-            cx.subscribe_in(
-                &prompt_input,
-                window,
-                |this, _, event, window, cx| match event {
-                    InputEvent::Change => {
-                        this.prompt_empty = this.prompt_input.read(cx).value().trim().is_empty();
-                        cx.notify();
-                    }
-                    InputEvent::PressEnter { shift, .. } if !*shift => {
-                        if let Some(id) = this.model.active_thread_id().cloned() {
-                            this.send_prompt(id, window, cx);
-                        }
-                    }
-                    _ => {}
-                },
-            );
+        let search_sub = Self::subscribe_search(&search_input, window, cx);
+        let prompt_sub = Self::subscribe_prompt(&prompt_input, window, cx);
         let mut app = Self {
             model: PhoneModel::new(),
             theme_source,
@@ -232,6 +209,7 @@ impl PhoneApp {
             uri_error: None,
             label_error: None,
             pair_hint: None,
+            pair_ready: None,
             notice: None,
             answering: None,
             approval_errors: BTreeMap::new(),
@@ -239,6 +217,8 @@ impl PhoneApp {
             prompt_empty: true,
             sending_prompt: false,
             events_task: None,
+            open_urls_task: None,
+            qr_scan_task: None,
             page_scroll: ScrollHandle::new(),
             list_scroll: ScrollHandle::new(),
             chat_scroll: ScrollHandle::new(),
@@ -254,6 +234,53 @@ impl PhoneApp {
             app.connect_credentials(credentials, cx);
         }
         app
+    }
+
+    fn subscribe_search(
+        search_input: &Entity<InputState>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Subscription {
+        cx.subscribe_in(search_input, window, |this, _, event, _, cx| match event {
+            InputEvent::Change => {
+                let query = this.search_input.read(cx).value().to_string();
+                let _ = this.model.set_search_query(query);
+                cx.notify();
+            }
+            InputEvent::PressEnter { shift, .. } => {
+                let step = if *shift { Step::Previous } else { Step::Next };
+                let _ = this.model.step_search(step);
+                cx.notify();
+            }
+            _ => {}
+        })
+    }
+
+    fn subscribe_prompt(
+        prompt_input: &Entity<InputState>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Subscription {
+        cx.subscribe_in(
+            prompt_input,
+            window,
+            |this, _, event, window, cx| match event {
+                InputEvent::Change => {
+                    let value = this.prompt_input.read(cx).value().to_string();
+                    this.prompt_empty = value.trim().is_empty();
+                    if let Some(id) = this.model.active_thread_id().cloned() {
+                        this.model.set_draft(&id, value);
+                    }
+                    cx.notify();
+                }
+                InputEvent::PressEnter { shift, .. } if !*shift => {
+                    if let Some(id) = this.model.active_thread_id().cloned() {
+                        this.send_prompt(id, window, cx);
+                    }
+                }
+                _ => {}
+            },
+        )
     }
 
     fn select_theme(
@@ -273,6 +300,106 @@ impl PhoneApp {
     #[must_use]
     pub fn model(&self) -> &PhoneModel {
         &self.model
+    }
+
+    pub fn bind_open_urls(
+        &mut self,
+        rx: async_channel::Receiver<Vec<String>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_urls_task = Some(cx.spawn_in(window, async move |this, cx| {
+            while let Ok(urls) = rx.recv().await {
+                if this
+                    .update_in(cx, |this, window, cx| {
+                        let _ = this.handle_open_urls(&urls, window, cx);
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        }));
+    }
+
+    pub fn handle_open_urls(
+        &mut self,
+        urls: &[String],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(url) = extract_pairing_url(urls) else {
+            return false;
+        };
+        self.apply_pairing_link(url, window, cx);
+        true
+    }
+
+    pub fn handle_qr_scan_result(
+        &mut self,
+        result: QrScanResult,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match result {
+            QrScanResult::Scanned(raw) => self.apply_pairing_link(&raw, window, cx),
+            QrScanResult::Cancelled => {}
+            QrScanResult::Unavailable(message) => {
+                self.pair_hint = Some(message);
+                cx.notify();
+            }
+        }
+    }
+
+    fn start_qr_scan(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.pair_hint = None;
+        let (tx, rx) = async_channel::bounded::<QrScanResult>(1);
+        present_qr_scanner(move |result| {
+            let _ = tx.try_send(result);
+        });
+        self.qr_scan_task = Some(cx.spawn_in(window, async move |this, cx| {
+            if let Ok(result) = rx.recv().await {
+                _ = this.update_in(cx, |this, window, cx| {
+                    this.handle_qr_scan_result(result, window, cx);
+                });
+            }
+        }));
+    }
+
+    fn apply_pairing_link(&mut self, raw: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if !matches!(self.model.navigation.current(), Route::Pair) {
+            self.model.navigation.push(Route::Pair);
+        }
+        if matches!(self.pairing_status, PairingStatus::Failed(_)) {
+            self.pairing_status = PairingStatus::Idle;
+        }
+        let outcome = evaluate_pairing_link(raw);
+        let uri_text = match &outcome {
+            PairingLinkOutcome::Ready { uri, .. } | PairingLinkOutcome::Invalid { uri, .. } => {
+                uri.clone()
+            }
+        };
+        self.uri_input
+            .update(cx, |state, cx| state.set_value(uri_text, window, cx));
+        match outcome {
+            PairingLinkOutcome::Ready {
+                host_id, endpoint, ..
+            } => {
+                self.uri_error = None;
+                self.pair_hint = None;
+                self.pair_ready = Some(ReadyPair {
+                    host_id,
+                    endpoint,
+                    replacing_active: self.session.is_some(),
+                });
+            }
+            PairingLinkOutcome::Invalid { error, .. } => {
+                self.pair_ready = None;
+                self.pair_hint = None;
+                self.uri_error = Some(error);
+            }
+        }
+        cx.notify();
     }
 
     fn host_label(&self) -> String {
@@ -315,6 +442,7 @@ impl PhoneApp {
         self.uri_error = None;
         self.label_error = None;
         self.pair_hint = None;
+        self.pair_ready = None;
         let request = match PairingRequest::parse(&raw_uri, &raw_label) {
             Ok(request) => request.with_alias(&raw_alias),
             Err(error) => {
@@ -451,6 +579,7 @@ impl PhoneApp {
         self.model.apply_snapshot(session.snapshot());
         self.model.connection = ConnectionState::Connected { host_id };
         self.notice = None;
+        self.pair_ready = None;
         self.answering = None;
         self.approval_errors.clear();
         self.answered_approvals.clear();
@@ -474,18 +603,12 @@ impl PhoneApp {
 
     fn paste_pairing_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let raw = cx.read_from_clipboard().and_then(|item| item.text());
-        match normalize_paste(raw.as_deref()) {
-            Some(text) => {
-                self.uri_input
-                    .update(cx, |state, cx| state.set_value(text, window, cx));
-                self.uri_error = None;
-                self.pair_hint = None;
-            }
-            None => {
-                self.pair_hint = Some("Clipboard is empty".into());
-            }
+        if let Some(text) = normalize_paste(raw.as_deref()) {
+            self.apply_pairing_link(&text, window, cx);
+        } else {
+            self.pair_hint = Some("Clipboard is empty".into());
+            cx.notify();
         }
-        cx.notify();
     }
 
     fn disconnect_host(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -501,12 +624,14 @@ impl PhoneApp {
         self.uri_error = None;
         self.label_error = None;
         self.pair_hint = None;
+        self.pair_ready = None;
         self.notice = None;
         self.answering = None;
         self.approval_errors.clear();
         self.answered_approvals.clear();
         self.prompt_empty = true;
         self.sending_prompt = false;
+        self.model.clear_drafts();
         self.model.close_search();
         self.model.ctrl_active = false;
         self.model.navigation.replace_root(Route::Pair);
@@ -576,10 +701,14 @@ impl PhoneApp {
         cx.notify();
     }
 
-    fn open_thread(&mut self, id: ThreadId, cx: &mut Context<Self>) {
+    fn open_thread(&mut self, id: ThreadId, window: &mut Window, cx: &mut Context<Self>) {
         self.notice = None;
         self.answering = None;
         self.model.open_thread(id.clone());
+        let draft = self.model.draft(&id).to_owned();
+        self.prompt_empty = draft.trim().is_empty();
+        self.prompt_input
+            .update(cx, |state, cx| state.set_value(draft, window, cx));
         self.chat_scroll.scroll_to_bottom();
         let Some(session) = self.session.clone() else {
             cx.notify();
@@ -640,6 +769,7 @@ impl PhoneApp {
         };
         self.sending_prompt = true;
         self.notice = None;
+        let sent_id = id.clone();
         let task = session.dispatch(
             Op::Thread(ThreadOp::Input {
                 id,
@@ -656,6 +786,7 @@ impl PhoneApp {
                 this.sending_prompt = false;
                 match result {
                     Ok(_) => {
+                        this.model.clear_draft(&sent_id);
                         _ = window_handle.update(cx, |_, window, cx| {
                             this.prompt_input
                                 .update(cx, |i, cx| i.set_value("", window, cx));
@@ -989,6 +1120,14 @@ impl PhoneApp {
         busy: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let scan_button = Button::secondary("phone-pair-scan", "Scan QR code")
+            .icon(IconName::Maximize)
+            .fill()
+            .h(px(TAP))
+            .accessible_name("Scan pairing QR code")
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.start_qr_scan(window, cx);
+            }));
         let paste_button = Button::secondary("phone-pair-uri-paste", "Paste link")
             .icon(IconName::Copy)
             .fill()
@@ -997,6 +1136,7 @@ impl PhoneApp {
             .on_click(cx.listener(|this, _, window, cx| {
                 this.paste_pairing_link(window, cx);
             }));
+        let active_host = self.host_label();
         v_flex()
             .gap(px(16.0))
             .child(onboarding_steps(cx))
@@ -1011,7 +1151,16 @@ impl PhoneApp {
                             .body_ink(cx)
                             .aria_label("Pairing link"),
                     )
-                    .child(paste_button)
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .gap(px(8.0))
+                            .child(div().grow().child(scan_button))
+                            .child(div().grow().child(paste_button)),
+                    )
+                    .when_some(self.pair_ready.as_ref(), |col, ready| {
+                        col.child(ready_pair_callout(ready, &active_host, cx))
+                    })
                     .when_some(self.pair_hint.as_ref(), |col, hint| {
                         col.child(
                             div()
@@ -1503,8 +1652,8 @@ impl PhoneApp {
                             let tone = indicator_tone(indicator).color(cx);
                             let target = id.clone();
                             thread_row(&id, label, indicator, tone, &recent, cx)
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.open_thread(target.clone(), cx);
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.open_thread(target.clone(), window, cx);
                                 }))
                                 .into_any_element()
                         }
@@ -2007,8 +2156,8 @@ impl PhoneApp {
                     14.0,
                     cx.theme().muted_foreground,
                 ))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.open_thread(thread_id.clone(), cx);
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_thread(thread_id.clone(), window, cx);
                 }));
         }
         Some(header.into_any_element())
@@ -2541,8 +2690,8 @@ fn render_work_row(
 fn onboarding_steps(cx: &App) -> AnyElement {
     let steps = [
         "1. Open Kagan Desktop → Settings → Remote, or run kg host pair on Linux.",
-        "2. Copy the pairing link.",
-        "3. Paste it below to pair this device.",
+        "2. Scan the QR code or copy the pairing link.",
+        "3. Tap Pair & Connect to pair this device.",
     ];
     v_flex()
         .id("phone-pair-steps")
@@ -2554,6 +2703,42 @@ fn onboarding_steps(cx: &App) -> AnyElement {
                 .into_iter()
                 .map(|step| div().cap_dim(cx).line().child(step)),
         )
+        .into_any_element()
+}
+
+fn ready_pair_callout(ready: &ReadyPair, active_host: &str, cx: &App) -> AnyElement {
+    let ok = added(cx);
+    v_flex()
+        .id("phone-pair-ready")
+        .gap(px(6.0))
+        .p(px(12.0))
+        .rounded(px(8.0))
+        .border_1()
+        .border_color(ok.opacity(0.4))
+        .bg(ok.opacity(0.12))
+        .child(
+            h_flex()
+                .gap(px(8.0))
+                .items_center()
+                .child(icon(IconName::CircleCheck, 16.0, ok))
+                .child(div().type_caption(cx).strong().ink(cx).child("Ready to pair")),
+        )
+        .child(
+            div()
+                .font_family(cx.theme().mono_font_family.clone())
+                .cap_dim(cx)
+                .ellipsis()
+                .child(format!(
+                    "{} · {}",
+                    short_host_id(&ready.host_id),
+                    ready.endpoint
+                )),
+        )
+        .when(ready.replacing_active, |col| {
+            col.child(div().cap_dim(cx).line().child(format!(
+                "Connected to {active_host}. Pairing switches hosts only when you tap Pair & Connect."
+            )))
+        })
         .into_any_element()
 }
 
@@ -2619,7 +2804,7 @@ fn filter_chip(
     h_flex()
         .id(ElementId::Name(id.into()))
         .flex_none()
-        .h(px(36.0))
+        .h(px(TAP))
         .px(px(14.0))
         .rounded_full()
         .border_1()

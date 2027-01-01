@@ -23,7 +23,7 @@ impl PhoneThemeId {
     pub const fn label(self) -> &'static str {
         match self {
             Self::Night => "Night Engraving",
-            Self::Fjord => "Ember Fjord",
+            Self::Fjord => "Fjord",
             Self::Ember => "Ember",
             Self::Grey => "Neutral grey",
         }

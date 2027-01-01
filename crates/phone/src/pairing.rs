@@ -248,3 +248,58 @@ impl PairingStatus {
         *self = Self::Idle;
     }
 }
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReadyPair {
+    pub host_id: String,
+    pub endpoint: String,
+    pub replacing_active: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PairingLinkOutcome {
+    Ready {
+        uri: String,
+        host_id: String,
+        endpoint: String,
+    },
+    Invalid {
+        uri: String,
+        error: String,
+    },
+}
+
+#[must_use]
+pub fn extract_pairing_url(urls: &[String]) -> Option<&str> {
+    urls.iter().find_map(|raw| {
+        let trimmed = raw.trim();
+        let prefix = trimmed.get(..6)?;
+        prefix.eq_ignore_ascii_case("kagan:").then_some(trimmed)
+    })
+}
+
+#[must_use]
+pub fn evaluate_pairing_link(raw: &str) -> PairingLinkOutcome {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return PairingLinkOutcome::Invalid {
+            uri: String::new(),
+            error: PairingError::EmptyUri.to_string(),
+        };
+    }
+    match PairingUri::parse(trimmed) {
+        Ok(parsed) if !parsed.endpoints.is_empty() => PairingLinkOutcome::Ready {
+            uri: trimmed.to_owned(),
+            host_id: parsed.host_id.to_string(),
+            endpoint: parsed.endpoints[0].clone(),
+        },
+        Ok(_) => PairingLinkOutcome::Invalid {
+            uri: trimmed.to_owned(),
+            error: PairingError::NoEndpoints.to_string(),
+        },
+        Err(error) => PairingLinkOutcome::Invalid {
+            uri: trimmed.to_owned(),
+            error: PairingError::InvalidUri(error).to_string(),
+        },
+    }
+}

@@ -6,6 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+async-channel.workspace = true
 kg-client.workspace = true
 kg-domain.workspace = true
 kg-kit.workspace = true
@@ -15,6 +16,11 @@ gpui-fast.workspace = true
 gpui-fast-platform.workspace = true
 thiserror.workspace = true
 zeroize.workspace = true
+
+[target.'cfg(target_os = "ios")'.dependencies]
+block2.workspace = true
+objc2.workspace = true
+objc2-foundation = { workspace = true, features = ["std", "block2", "NSArray", "NSObject", "NSString"] }
 
 [lints]
 workspace = true

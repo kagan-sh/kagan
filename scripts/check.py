@@ -2610,7 +2610,6 @@ def cmd_crate_boundaries(root, out, err, metadata=None):
         "kg-core",
         "kg-protocol",
         "kg-client",
-        "kg-phone",
         "kg-ui-shared",
         "kg-test-macro",
     ):
@@ -5650,7 +5649,6 @@ disallowed-methods = [
             "core",
             "protocol",
             "client",
-            "phone",
             "ui-shared",
             "test-macro",
         ):

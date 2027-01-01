@@ -42,6 +42,8 @@
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Kagan connects directly to your paired desktop host over your local network using Noise IK encryption.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Kagan uses the camera to scan pairing QR codes from Kagan Desktop or your host.</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

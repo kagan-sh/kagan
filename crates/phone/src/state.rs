@@ -54,6 +54,7 @@ pub struct PhoneModel {
     pub theme_choice: ThemeChoice,
     transcripts: BTreeMap<ThreadId, Transcript>,
     last_seqs: BTreeMap<ThreadId, u64>,
+    drafts: BTreeMap<ThreadId, String>,
     pub search_open: bool,
     pub search_query: String,
     search_matches: Vec<ChatMatch>,
@@ -92,6 +93,7 @@ impl Default for PhoneModel {
             theme_choice: ThemeChoice::default(),
             transcripts: BTreeMap::new(),
             last_seqs: BTreeMap::new(),
+            drafts: BTreeMap::new(),
             search_open: false,
             search_query: String::new(),
             search_matches: Vec::new(),
@@ -150,6 +152,27 @@ impl PhoneModel {
     #[must_use]
     pub fn transcript(&self, id: &ThreadId) -> Option<&Transcript> {
         self.transcripts.get(id)
+    }
+
+    #[must_use]
+    pub fn draft(&self, id: &ThreadId) -> &str {
+        self.drafts.get(id).map_or("", String::as_str)
+    }
+
+    pub fn set_draft(&mut self, id: &ThreadId, text: String) {
+        if text.is_empty() {
+            self.drafts.remove(id);
+        } else {
+            self.drafts.insert(id.clone(), text);
+        }
+    }
+
+    pub fn clear_draft(&mut self, id: &ThreadId) {
+        self.drafts.remove(id);
+    }
+
+    pub fn clear_drafts(&mut self) {
+        self.drafts.clear();
     }
 
     pub fn open_thread(&mut self, id: ThreadId) {

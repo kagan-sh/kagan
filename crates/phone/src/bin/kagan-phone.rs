@@ -26,20 +26,28 @@ fn load_fonts(cx: &mut App) {
 }
 
 fn main() {
-    gpui_fast_platform::application()
-        .with_assets(kg_ui_shared::brand::Assets)
-        .run(|cx| {
-            load_fonts(cx);
-            kg_kit::init(cx);
-            let source = PhoneThemeSource::new(PhoneThemeId::Night, ThemeMode::Dark);
-            source.install(cx);
-            cx.open_window(WindowOptions::default(), move |window, cx| {
-                let source = source.clone();
-                let mode = ThemeMode::from(window.appearance());
-                source.apply(PhoneThemeId::Night, mode, cx);
-                cx.new(|cx| PhoneApp::with_theme(None, Some(source), window, cx))
+    let (open_urls_tx, open_urls_rx) = async_channel::unbounded::<Vec<String>>();
+    let app = gpui_fast_platform::application().with_assets(kg_ui_shared::brand::Assets);
+    app.on_open_urls(move |urls| {
+        let _ = open_urls_tx.try_send(urls);
+    });
+    app.run(move |cx| {
+        load_fonts(cx);
+        kg_kit::init(cx);
+        let source = PhoneThemeSource::new(PhoneThemeId::Night, ThemeMode::Dark);
+        source.install(cx);
+        let rx = open_urls_rx.clone();
+        cx.open_window(WindowOptions::default(), move |window, cx| {
+            let source = source.clone();
+            let mode = ThemeMode::from(window.appearance());
+            source.apply(PhoneThemeId::Night, mode, cx);
+            cx.new(|cx| {
+                let mut app = PhoneApp::with_theme(None, Some(source), window, cx);
+                app.bind_open_urls(rx.clone(), window, cx);
+                app
             })
-            .detach();
-            cx.activate(true);
-        });
+        })
+        .detach();
+        cx.activate(true);
+    });
 }
