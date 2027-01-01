@@ -1,7 +1,9 @@
 use std::time::Duration;
 
 use super::TestContext as TestAppContext;
-use kg_domain::{Op, OpError, OpResult, PluginId, PluginOp, ProjectId, ThreadOp};
+use kg_domain::{
+    EventKind, Op, OpError, OpResult, PluginId, PluginOp, ProjectId, ThreadId, ThreadOp,
+};
 use serde_json::json;
 
 use crate::PluginHostGlobal;
@@ -534,6 +536,230 @@ fn instruct_text_is_capped_in_bytes() {
         assert_eq!(body.len(), 4096);
         assert!(body.chars().all(|c| c == 'é'), "{body}");
     });
+}
+
+fn declared_event_types(declaration: &str) -> Vec<&str> {
+    let start = declaration
+        .find("export type EventJob =")
+        .expect("EventJob declaration");
+    let rest = &declaration[start..];
+    let end = rest.find(";\n").expect("EventJob end");
+    rest[..end]
+        .split("type: \"")
+        .skip(1)
+        .map(|piece| piece.split('"').next().expect("closing quote"))
+        .collect()
+}
+
+fn event_kinds() -> Vec<EventKind> {
+    use std::collections::BTreeMap;
+
+    use kg_domain::{
+        NoticeSeverity, PlanEntry, PlanStatus, Role, ToolCall, ToolOutcome, TurnOutcome,
+    };
+
+    vec![
+        EventKind::Answered {
+            title: String::new(),
+            option: String::new(),
+            fields: BTreeMap::new(),
+            text: String::new(),
+        },
+        EventKind::Rewound { before_seq: 1 },
+        EventKind::Notice {
+            severity: NoticeSeverity::Info,
+            text: String::new(),
+        },
+        EventKind::ToolEnded {
+            id: String::new(),
+            status: ToolOutcome::Ok,
+        },
+        EventKind::ToolStarted {
+            id: String::new(),
+            name: String::new(),
+        },
+        EventKind::Tool(ToolCall::default()),
+        EventKind::Commands {
+            commands: Vec::new(),
+        },
+        EventKind::Options {
+            options: Vec::new(),
+        },
+        EventKind::Usage { used: 1, size: 2 },
+        EventKind::Plan {
+            entries: vec![PlanEntry {
+                text: String::new(),
+                status: PlanStatus::Pending,
+            }],
+        },
+        EventKind::Thought {
+            text: String::new(),
+            message_id: None,
+        },
+        EventKind::Message {
+            role: Role::Agent,
+            text: String::new(),
+            message_id: None,
+            attachments: Vec::new(),
+            origin: None,
+        },
+        EventKind::TurnEnded {
+            outcome: TurnOutcome::Completed,
+            error: None,
+        },
+        EventKind::TurnStarted,
+        EventKind::Deleted,
+        EventKind::Unarchived,
+        EventKind::Archived,
+        EventKind::Failed { error: None },
+        EventKind::Waiting,
+        EventKind::Idle,
+        EventKind::Stopped,
+        EventKind::Exited {
+            code: None,
+            signal: None,
+        },
+        EventKind::Started,
+        EventKind::Created,
+    ]
+}
+
+fn event_kinds_are_exhaustive(kinds: &[EventKind]) {
+    for kind in kinds {
+        match kind {
+            EventKind::Created
+            | EventKind::Started
+            | EventKind::Exited { .. }
+            | EventKind::Stopped
+            | EventKind::Idle
+            | EventKind::Waiting
+            | EventKind::Failed { .. }
+            | EventKind::Archived
+            | EventKind::Unarchived
+            | EventKind::Deleted
+            | EventKind::TurnStarted
+            | EventKind::TurnEnded { .. }
+            | EventKind::Message { .. }
+            | EventKind::Thought { .. }
+            | EventKind::Plan { .. }
+            | EventKind::Usage { .. }
+            | EventKind::Options { .. }
+            | EventKind::Commands { .. }
+            | EventKind::Tool(_)
+            | EventKind::ToolStarted { .. }
+            | EventKind::ToolEnded { .. }
+            | EventKind::Notice { .. }
+            | EventKind::Rewound { .. }
+            | EventKind::Answered { .. } => {}
+        }
+    }
+}
+
+#[test]
+fn event_job_wire_names_match_event_kinds() {
+    use std::collections::BTreeSet;
+
+    let kinds = event_kinds();
+    event_kinds_are_exhaustive(&kinds);
+    let declaration = include_str!("../runtime/jobs.d.ts");
+    let mut expected: BTreeSet<&str> = kinds.iter().map(EventKind::type_name).collect();
+    assert!(expected.insert("panel.closed"));
+    let declared_types = declared_event_types(declaration);
+    let declared: BTreeSet<&str> = declared_types.iter().copied().collect();
+    assert_eq!(
+        declared, expected,
+        "jobs.d.ts EventJob wire names drifted from EventKind::type_name() + panel.closed"
+    );
+    assert_eq!(
+        declared_types.len(),
+        declared.len(),
+        "duplicate EventJob wire name in jobs.d.ts"
+    );
+}
+
+#[test]
+fn job_kinds_match_the_job_declaration() {
+    use std::collections::BTreeSet;
+
+    use serde_json::Value;
+
+    let thread = ThreadId("thr_1".into());
+    let project = ProjectId("prj_1".into());
+    let none_thread: Option<ThreadId> = None;
+    let none_project: Option<ProjectId> = None;
+    let value = Value::Null;
+    let argv = vec!["open".to_owned()];
+    let jobs = [
+        crate::jobs::Job::Schedule { name: "sync" },
+        crate::jobs::Job::Tool {
+            name: "echo",
+            input: &value,
+            thread_id: &thread,
+        },
+        crate::jobs::Job::Instruct {
+            thread_id: &thread,
+            project_id: &project,
+        },
+        crate::jobs::Job::Event {
+            type_name: "usage",
+            thread_id: Some(&thread),
+            project_id: Some(&project),
+            data: &value,
+        },
+        crate::jobs::Job::Command {
+            command: "hello",
+            thread_id: &none_thread,
+            project_id: &none_project,
+        },
+        crate::jobs::Job::Cli {
+            command: "demo",
+            argv: &argv,
+            cwd: ".".into(),
+            thread_id: &none_thread,
+            project_id: &none_project,
+        },
+        crate::jobs::Job::Page {
+            panel_id: "board",
+            message: &value,
+        },
+    ];
+    for job in &jobs {
+        match job {
+            crate::jobs::Job::Schedule { .. }
+            | crate::jobs::Job::Tool { .. }
+            | crate::jobs::Job::Instruct { .. }
+            | crate::jobs::Job::Event { .. }
+            | crate::jobs::Job::Command { .. }
+            | crate::jobs::Job::Cli { .. }
+            | crate::jobs::Job::Page { .. } => {}
+        }
+    }
+    let declaration = include_str!("../runtime/jobs.d.ts");
+    let declared_kinds: BTreeSet<String> = jobs
+        .iter()
+        .map(|job| {
+            job.fields()["kind"]
+                .as_str()
+                .expect("kind string")
+                .to_owned()
+        })
+        .collect();
+    let expected_kinds: BTreeSet<String> = [
+        "cli", "command", "event", "instruct", "page", "schedule", "tool",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect();
+    assert_eq!(declared_kinds, expected_kinds);
+    assert!(declaration.contains(
+        "export type Job = ScheduleJob | ToolJob | InstructJob | EventJob | CommandJob | CliJob | PageJob;"
+    ));
+    for kind in &expected_kinds {
+        assert!(
+            declaration.contains(&format!("kind: \"{kind}\";")),
+            "jobs.d.ts has no job kind {kind}"
+        );
+    }
 }
 
 #[test]
