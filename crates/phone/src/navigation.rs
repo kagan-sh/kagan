@@ -5,7 +5,7 @@ pub enum RootTab {
     #[default]
     Threads,
     Approvals,
-    Host,
+    Settings,
 }
 
 impl RootTab {
@@ -14,7 +14,7 @@ impl RootTab {
         match self {
             Self::Threads => "Threads",
             Self::Approvals => "Approvals",
-            Self::Host => "Host",
+            Self::Settings => "Settings",
         }
     }
 }
@@ -23,13 +23,12 @@ impl RootTab {
 pub enum ThreadTab {
     Chat,
     Terminal,
-    Changes,
     Approvals,
 }
 
 impl ThreadTab {
     #[must_use]
-    pub fn default_for(link: Link) -> Self {
+    pub const fn default_for(link: Link) -> Self {
         match link {
             Link::Acp => Self::Chat,
             Link::Terminal => Self::Terminal,
@@ -37,11 +36,18 @@ impl ThreadTab {
     }
 
     #[must_use]
-    pub fn label(self) -> &'static str {
+    pub const fn tabs_for(link: Link) -> &'static [Self] {
+        match link {
+            Link::Acp => &[Self::Chat, Self::Approvals],
+            Link::Terminal => &[Self::Terminal, Self::Chat, Self::Approvals],
+        }
+    }
+
+    #[must_use]
+    pub const fn label(self) -> &'static str {
         match self {
             Self::Chat => "Chat",
             Self::Terminal => "Terminal",
-            Self::Changes => "Changes",
             Self::Approvals => "Approvals",
         }
     }

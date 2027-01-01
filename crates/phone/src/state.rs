@@ -10,7 +10,9 @@ use kg_ui_shared::chat::rail::Step;
 use kg_ui_shared::chat::search::{ChatMatch, find_matches, fold_query, narrow_matches};
 use kg_ui_shared::terminal::soft_keys::SoftKey;
 use kg_ui_shared::terminal::touch::ScrollSteps;
-use kg_ui_shared::thread_list::{ListOptions, Row, RowSource, sidebar_rows};
+use kg_ui_shared::thread_list::{
+    Kind as ListKind, ListOptions, Row, RowSource, parent_suffixes, sidebar_rows, sort_threads,
+};
 
 use crate::client::ConnectionState;
 use crate::navigation::{Navigation, RootTab, Route, ThreadTab};
@@ -25,12 +27,27 @@ pub enum ThreadFilter {
     Archived,
 }
 
+impl ThreadFilter {
+    pub const ALL: [Self; 4] = [Self::All, Self::NeedsYou, Self::Working, Self::Archived];
+
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::All => "All",
+            Self::NeedsYou => "Needs you",
+            Self::Working => "Working",
+            Self::Archived => "Archived",
+        }
+    }
+}
+
 pub struct PhoneModel {
     pub connection: ConnectionState,
     pub navigation: Navigation,
     pub snapshot: Arc<HostProjection>,
     pub closed_projects: BTreeSet<ProjectId>,
     pub closed_threads: BTreeSet<ThreadId>,
+    pub expanded_rows: BTreeSet<u64>,
     pub list_options: ListOptions,
     pub thread_filter: ThreadFilter,
     pub theme_id: PhoneThemeId,
@@ -68,6 +85,7 @@ impl Default for PhoneModel {
             snapshot: Arc::new(HostProjection::default()),
             closed_projects: BTreeSet::new(),
             closed_threads: BTreeSet::new(),
+            expanded_rows: BTreeSet::new(),
             list_options: ListOptions::default(),
             thread_filter: ThreadFilter::All,
             theme_id: PhoneThemeId::default(),
@@ -137,11 +155,40 @@ impl PhoneModel {
     pub fn open_thread(&mut self, id: ThreadId) {
         let link = self.thread(&id).map_or(Link::Acp, |thread| thread.link);
         self.close_search();
+        self.expanded_rows.clear();
         self.ctrl_active = false;
         self.navigation.push(Route::Thread {
             id,
             tab: ThreadTab::default_for(link),
         });
+    }
+
+    pub fn toggle_row(&mut self, id: u64) {
+        if !self.expanded_rows.remove(&id) {
+            self.expanded_rows.insert(id);
+        }
+    }
+
+    #[must_use]
+    pub fn is_row_expanded(&self, id: u64) -> bool {
+        self.expanded_rows.contains(&id)
+    }
+
+    pub fn set_thread_filter(&mut self, filter: ThreadFilter) {
+        self.thread_filter = filter;
+    }
+
+    #[must_use]
+    pub fn needs_you_count(&self) -> usize {
+        let indicators = self.indicators();
+        self.snapshot
+            .threads
+            .iter()
+            .filter(|thread| {
+                thread.archived_at.is_none()
+                    && indicators.get(&thread.id) == Some(&ThreadIndicator::Needs)
+            })
+            .count()
     }
 
     pub fn go_back(&mut self) -> bool {
@@ -189,11 +236,14 @@ impl PhoneModel {
 
     #[must_use]
     pub fn visible_rows(&self) -> Vec<Row> {
-        let listing = self.snapshot.sidebar();
         let indicators = self.indicators();
         let shown_thread = self.active_thread_id();
+        if self.thread_filter == ThreadFilter::Archived {
+            return self.archived_rows(&indicators, shown_thread);
+        }
+        let listing = self.snapshot.sidebar();
         let no_icon = |_: &str| None;
-        sidebar_rows(
+        let rows = sidebar_rows(
             &listing,
             &RowSource {
                 chosen: None,
@@ -206,7 +256,83 @@ impl PhoneModel {
                 custom_icon: &no_icon,
                 suppress_selection: false,
             },
-        )
+        );
+        match self.thread_filter {
+            ThreadFilter::NeedsYou => filter_rows(rows, ThreadIndicator::Needs),
+            ThreadFilter::Working => filter_rows(rows, ThreadIndicator::Working),
+            ThreadFilter::All | ThreadFilter::Archived => rows,
+        }
+    }
+
+    fn archived_rows(
+        &self,
+        indicators: &HashMap<ThreadId, ThreadIndicator>,
+        shown_thread: Option<&ThreadId>,
+    ) -> Vec<Row> {
+        let suffixes = parent_suffixes(&self.snapshot.projects);
+        let mut by_project: BTreeMap<&ProjectId, Vec<&Thread>> = BTreeMap::new();
+        for thread in &self.snapshot.threads {
+            if thread.archived_at.is_some() {
+                by_project
+                    .entry(&thread.project_id)
+                    .or_default()
+                    .push(thread);
+            }
+        }
+        let mut rows = Vec::new();
+        for project in &self.snapshot.projects {
+            let Some(mut threads) = by_project.remove(&project.id) else {
+                continue;
+            };
+            let open = !self.closed_projects.contains(&project.id);
+            let suffix = suffixes.get(&project.id).cloned();
+            let label = match &suffix {
+                Some(suffix) => format!("{} · {suffix}", project.name),
+                None => project.name.clone(),
+            };
+            rows.push(Row {
+                kind: ListKind::Project {
+                    id: project.id.clone(),
+                    name: project.name.clone().into(),
+                    path: project.path.clone(),
+                    open,
+                    kind: project.kind,
+                },
+                label: label.into(),
+                detail: suffix.map(Into::into),
+                selected: false,
+                open: false,
+            });
+            if !open {
+                continue;
+            }
+            sort_threads(&mut threads, self.list_options);
+            for thread in threads {
+                rows.push(Row {
+                    kind: ListKind::Thread {
+                        id: thread.id.clone(),
+                        indicator: indicators
+                            .get(&thread.id)
+                            .copied()
+                            .unwrap_or(ThreadIndicator::Ended),
+                        pinned: thread.pinned,
+                        muted: thread.notify == kg_domain::ThreadNotify::Muted,
+                        depth: 0,
+                        children: false,
+                        expanded: true,
+                        agent: kg_domain::agent_mark(&thread.provider),
+                        link: thread.link,
+                        provider: thread.provider.clone(),
+                        custom_icon: None,
+                    },
+                    label: thread.title.clone().into(),
+                    detail: None,
+                    selected: shown_thread == Some(&thread.id),
+                    open: false,
+                });
+            }
+        }
+        rows
     }
 
     #[must_use]
@@ -360,4 +486,24 @@ impl PhoneModel {
         self.ctrl_active = false;
         key.bytes(ctrl, app_cursor)
     }
+}
+
+fn filter_rows(rows: Vec<Row>, target: ThreadIndicator) -> Vec<Row> {
+    let mut out = Vec::new();
+    let mut pending_project: Option<Row> = None;
+    for row in rows {
+        match &row.kind {
+            ListKind::Project { .. } => {
+                pending_project = Some(row);
+            }
+            ListKind::Thread { indicator, .. } if *indicator == target => {
+                if let Some(project) = pending_project.take() {
+                    out.push(project);
+                }
+                out.push(row);
+            }
+            ListKind::Thread { .. } => {}
+        }
+    }
+    out
 }

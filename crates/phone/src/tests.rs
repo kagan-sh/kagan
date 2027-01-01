@@ -129,8 +129,11 @@ fn pairing_request_validates_uri_and_label_and_builds_credentials() {
         PairingRequest::parse(&encoded, "  "),
         Err(PairingError::EmptyLabel)
     ));
-    let parsed = PairingRequest::parse(&encoded, " iPhone ").unwrap();
+    let parsed = PairingRequest::parse(&encoded, " iPhone ")
+        .unwrap()
+        .with_alias(" Work Mac ");
     assert_eq!(parsed.label, "iPhone");
+    assert_eq!(parsed.host_alias.as_deref(), Some("Work Mac"));
     assert_eq!(parsed.uri.endpoints, vec!["127.0.0.1:4242"]);
 
     let device = SigningKeypair::generate();
@@ -140,7 +143,15 @@ fn pairing_request_validates_uri_and_label_and_builds_credentials() {
         scope: DeviceScope::Owner,
         endpoint: "127.0.0.1:4242".into(),
     };
-    let creds = DeviceCredentials::from_pairing(&parsed.uri, &outcome, &device);
+    let creds = DeviceCredentials::from_pairing(
+        &parsed.uri,
+        &outcome,
+        &device,
+        parsed.label.clone(),
+        parsed.host_alias.clone(),
+    );
+    assert_eq!(creds.host_display_name(), "Work Mac");
+    assert_eq!(creds.device_label, "iPhone");
     let config = creds.noise_config("kg-phone/test");
     assert_eq!(config.endpoint, "127.0.0.1:4242");
     assert_eq!(config.client_name, "kg-phone/test");
@@ -419,7 +430,16 @@ fn awaiting_approval_classification_separates_pending_devices_from_transport_err
 
 #[test]
 fn pairing_status_awaits_approval_and_cancels_cleanly() {
-    use crate::pairing::{PairingStatus, short_device_id};
+    use std::time::Duration;
+
+    use crate::pairing::{
+        PairingField, PairingStatus, approval_poll_delay, short_device_id, short_host_id,
+        verification_code,
+    };
+
+    assert_eq!(PairingError::EmptyUri.field(), PairingField::Uri);
+    assert_eq!(PairingError::NoEndpoints.field(), PairingField::Uri);
+    assert_eq!(PairingError::EmptyLabel.field(), PairingField::Label);
 
     let host = SigningKeypair::generate();
     let device = SigningKeypair::generate();
@@ -434,7 +454,13 @@ fn pairing_status_awaits_approval_and_cancels_cleanly() {
         scope: DeviceScope::Viewer,
         endpoint: "127.0.0.1:4242".into(),
     };
-    let credentials = DeviceCredentials::from_pairing(&uri, &outcome, &device);
+    let credentials = DeviceCredentials::from_pairing(
+        &uri,
+        &outcome,
+        &device,
+        "My iPhone",
+        Some("Studio".into()),
+    );
 
     let mut status = PairingStatus::awaiting_approval(&credentials);
     assert!(status.is_awaiting_approval());
@@ -443,13 +469,25 @@ fn pairing_status_awaits_approval_and_cancels_cleanly() {
         PairingStatus::AwaitingApproval {
             device_id: credentials.device_id.clone(),
             host_id: credentials.host_id.clone(),
+            device_name: "My iPhone".into(),
+            host_name: "Studio".into(),
+            unreachable: None,
         }
     );
+    status.set_unreachable(Some("Can't reach host — check Tailscale or Wi-Fi".into()));
+    assert!(matches!(
+        &status,
+        PairingStatus::AwaitingApproval {
+            unreachable: Some(msg),
+            ..
+        } if msg.contains("Tailscale")
+    ));
     assert_eq!(
         short_device_id(&credentials.device_id),
         credentials.short_device_id()
     );
     assert!(credentials.short_device_id().ends_with('…'));
+    assert!(credentials.verification_code().contains(" · "));
 
     status.cancel();
     assert_eq!(status, PairingStatus::Idle);
@@ -457,4 +495,104 @@ fn pairing_status_awaits_approval_and_cancels_cleanly() {
 
     assert_eq!(short_device_id("kgd1_abcdefghijkl"), "kgd1_abcdefgh…");
     assert_eq!(short_device_id("short"), "short");
+    assert_eq!(short_host_id("kg1_1234567890"), "kg1_12345678…");
+    assert_eq!(verification_code("kgd1_abcdefghijkl"), "ABCD · EFGH");
+    assert_eq!(approval_poll_delay(0), Duration::from_secs(2));
+    assert_eq!(approval_poll_delay(1), Duration::from_secs(4));
+    assert_eq!(approval_poll_delay(2), Duration::from_secs(8));
+    assert_eq!(approval_poll_delay(3), Duration::from_secs(15));
+    assert_eq!(approval_poll_delay(99), Duration::from_secs(15));
+}
+
+#[test]
+fn unreachable_errors_map_to_plain_language_guidance() {
+    use crate::client::{PhoneError, friendly_error, unreachable_host_message};
+    use kg_client::ClientError;
+
+    let timeout = PhoneError::Client(ClientError::Timeout);
+    assert_eq!(
+        unreachable_host_message(&timeout),
+        Some("Can't reach host — check Tailscale or Wi-Fi")
+    );
+    assert_eq!(
+        friendly_error(&timeout),
+        "Can't reach host — check Tailscale or Wi-Fi"
+    );
+
+    let io = PhoneError::Client(ClientError::Io(std::io::Error::new(
+        std::io::ErrorKind::ConnectionRefused,
+        "refused",
+    )));
+    assert!(unreachable_host_message(&io).is_some());
+
+    let host_err = PhoneError::Client(ClientError::HostMismatch);
+    assert_eq!(unreachable_host_message(&host_err), None);
+}
+
+#[test]
+fn thread_tabs_and_root_tabs_match_mobile_information_architecture() {
+    use crate::navigation::RootTab;
+
+    assert_eq!(RootTab::Settings.label(), "Settings");
+    assert_eq!(
+        ThreadTab::tabs_for(Link::Acp),
+        &[ThreadTab::Chat, ThreadTab::Approvals]
+    );
+    assert_eq!(
+        ThreadTab::tabs_for(Link::Terminal),
+        &[ThreadTab::Terminal, ThreadTab::Chat, ThreadTab::Approvals]
+    );
+}
+
+#[test]
+fn thread_filters_and_expandable_rows_work_cleanly() {
+    use crate::state::ThreadFilter;
+    use kg_ui_shared::thread_list::Kind as ListKind;
+
+    let mut projection = (*sample_projection()).clone();
+    let mut working = projection.threads[0].clone();
+    working.id = ThreadId("thr_work".into());
+    working.title = "Working thread".into();
+    working.status = ThreadStatus::Starting;
+    let mut archived = projection.threads[1].clone();
+    archived.id = ThreadId("thr_arch".into());
+    archived.title = "Archived thread".into();
+    archived.archived_at = Some(Timestamp(20));
+    projection.threads.push(working);
+    projection.threads.push(archived);
+
+    let mut model = PhoneModel::new();
+    model.apply_snapshot(Arc::new(projection));
+    assert_eq!(model.needs_you_count(), 1);
+
+    let thread_ids = |m: &PhoneModel| -> Vec<ThreadId> {
+        m.visible_rows()
+            .into_iter()
+            .filter_map(|row| match row.kind {
+                ListKind::Thread { id, .. } => Some(id),
+                ListKind::Project { .. } => None,
+            })
+            .collect()
+    };
+
+    assert_eq!(thread_ids(&model).len(), 3);
+
+    model.set_thread_filter(ThreadFilter::NeedsYou);
+    assert_eq!(thread_ids(&model), vec![ThreadId("thr_chat".into())]);
+
+    model.set_thread_filter(ThreadFilter::Working);
+    assert_eq!(thread_ids(&model), vec![ThreadId("thr_work".into())]);
+
+    model.set_thread_filter(ThreadFilter::Archived);
+    assert_eq!(thread_ids(&model), vec![ThreadId("thr_arch".into())]);
+
+    assert!(!model.is_row_expanded(7));
+    model.toggle_row(7);
+    assert!(model.is_row_expanded(7));
+    model.toggle_row(7);
+    assert!(!model.is_row_expanded(7));
+
+    model.toggle_row(42);
+    model.open_thread(ThreadId("thr_chat".into()));
+    assert!(!model.is_row_expanded(42));
 }

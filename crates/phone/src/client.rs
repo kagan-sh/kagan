@@ -82,6 +82,27 @@ pub fn is_awaiting_approval_error(error: &PhoneError) -> bool {
     )
 }
 
+/// Returns a plain-language message when a connection error means the host is unreachable.
+#[must_use]
+pub fn unreachable_host_message(error: &PhoneError) -> Option<&'static str> {
+    matches!(
+        error,
+        PhoneError::Client(
+            ClientError::Timeout
+                | ClientError::Io(_)
+                | ClientError::Disconnected
+                | ClientError::NotConnected
+        )
+    )
+    .then_some("Can't reach host — check Tailscale or Wi-Fi")
+}
+
+/// Returns a human-readable connection error message for UI surfaces.
+#[must_use]
+pub fn friendly_error(error: &PhoneError) -> String {
+    unreachable_host_message(error).map_or_else(|| error.to_string(), str::to_owned)
+}
+
 impl RemoteSession {
     /// Redeems a pairing ticket for a fresh device key without losing the credentials when
     /// the host keeps the device pending desktop approval.
@@ -100,7 +121,13 @@ impl RemoteSession {
                 .map(|outcome| (outcome, device))
         })
         .await??;
-        let credentials = DeviceCredentials::from_pairing(&request.uri, &outcome, &device);
+        let credentials = DeviceCredentials::from_pairing(
+            &request.uri,
+            &outcome,
+            &device,
+            request.label,
+            request.host_alias,
+        );
         Ok((outcome, credentials))
     }
 
