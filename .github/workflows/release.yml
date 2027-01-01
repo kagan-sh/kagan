@@ -82,9 +82,11 @@ jobs:
       - name: Linux libraries
         if: runner.os == 'Linux'
         timeout-minutes: 10
-        run: |
-          sh scripts/apt-update.sh
-          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y libfontconfig-dev libwayland-dev libxkbcommon-x11-dev libx11-xcb-dev libssl-dev libzstd-dev libvulkan1 libasound2-dev libwebkit2gtk-4.1-dev libgtk-3-dev libfuse2 lld
+        uses: ./.github/actions/linux-packages
+      - name: Linux AppImage runtime dependency
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        run: sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y libfuse2
       - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
         with:
           cache: false
@@ -160,7 +162,7 @@ jobs:
           case "$RUNNER_OS" in
             Linux)
               formats=deb,appimage
-              export RUSTFLAGS="-C link-arg=-fuse-ld=lld"
+              export RUSTFLAGS="-C link-arg=-fuse-ld=mold"
               ;;
             Windows) formats=nsis ;;
             *) echo "no installer for $RUNNER_OS" >&2; exit 1 ;;
@@ -171,7 +173,7 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         env:
-          RUSTFLAGS: -C link-arg=-fuse-ld=lld
+          RUSTFLAGS: -C link-arg=-fuse-ld=mold
           VERSION: ${{ needs.tag.outputs.version }}
         run: |
           set -eu
@@ -267,7 +269,14 @@ jobs:
         with:
           cache: false
       - name: Add the targets
-        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+        env:
+          PRERELEASE: ${{ needs.tag.outputs.prerelease }}
+        run: |
+          if [ "$PRERELEASE" = true ]; then
+            rustup target add aarch64-apple-darwin
+          else
+            rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          fi
       # cargo-packager reads the version for the dmg name and Info.plist.
       - name: Stamp version
         env:
@@ -276,10 +285,12 @@ jobs:
       - name: Build aarch64
         run: cargo build --release -p kg --target aarch64-apple-darwin
       - name: Build x86_64
+        if: needs.tag.outputs.prerelease != 'true'
         run: cargo build --release -p kg --target x86_64-apple-darwin
-      # One app for Intel and Apple silicon. cargo-packager reads kg from
-      # target/<target>/release and names the dmg after the target.
+      # One app for Intel and Apple silicon on stable releases; Apple silicon only on prereleases.
+      # cargo-packager reads kg from target/<target>/release and names the dmg after the target.
       - name: Join the halves
+        if: needs.tag.outputs.prerelease != 'true'
         run: |
           set -eu
           out=target/universal-apple-darwin/release/kg
@@ -332,12 +343,18 @@ jobs:
       # app keeps the bundle, which "Sign the update files" packs for the updater.
       - name: Package
         env:
+          PRERELEASE: ${{ needs.tag.outputs.prerelease }}
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: cargo packager --release --formats app,dmg --target universal-apple-darwin
+        run: |
+          target=universal-apple-darwin
+          if [ "$PRERELEASE" = true ]; then
+            target=aarch64-apple-darwin
+          fi
+          cargo packager --release --formats app,dmg --target "$target"
       - name: Notarize the dmg
         env:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
@@ -352,7 +369,7 @@ jobs:
             exit 0
           fi
           shopt -s nullglob
-          dmgs=(target/packager/kagan_*_universal.dmg)
+          dmgs=(target/packager/kagan_*.dmg)
           if [ "${#dmgs[@]}" -ne 1 ]; then
             echo "expected one dmg, found ${#dmgs[@]}: ${dmgs[*]}" >&2
             exit 1
@@ -401,11 +418,16 @@ jobs:
           echo "signed $archive"
       - name: Size budget
         env:
+          PRERELEASE: ${{ needs.tag.outputs.prerelease }}
           # 288 MiB for the universal kg, both CPUs: ~265 MiB with thin LTO, grammars, and reqwest.
           BUDGET: 301989888
         run: |
           set -eu
-          size=$(wc -c < target/universal-apple-darwin/release/kg | tr -d ' ')
+          bin=target/universal-apple-darwin/release/kg
+          if [ "$PRERELEASE" = true ]; then
+            bin=target/aarch64-apple-darwin/release/kg
+          fi
+          size=$(wc -c < "$bin" | tr -d ' ')
           echo "\`kg\` on macOS: $size bytes, budget $BUDGET" >> "$GITHUB_STEP_SUMMARY"
           if [ "$size" -gt "$BUDGET" ]; then
             echo "::error::kg is $size bytes, over its $BUDGET byte budget"

@@ -19,7 +19,7 @@ use super::{
 #[cfg(unix)]
 use super::{
     commit_setup, committed_repo, environment_of, label, scroll_form_to_end, set_program, shell,
-    shown, thread_record,
+    shown, thread_record, wait_until_stepping,
 };
 
 #[cfg(unix)]
@@ -42,7 +42,7 @@ fn a_blocked_removal_is_shown_and_can_be_tried_again(cx: &mut TestAppContext) {
     cx.dispatch_action(window, ArchiveThread);
     wait_until(cx, |cx| thread_record(cx, &thread).archived_at.is_some());
     let mut environment = environment_of(cx, &thread);
-    wait_until(cx, |cx| {
+    wait_until_stepping(cx, std::time::Duration::from_secs(1), |cx| {
         environment = environment_of(cx, &thread);
         environment.status == EnvironmentStatus::Error
     });

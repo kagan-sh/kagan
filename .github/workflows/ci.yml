@@ -43,6 +43,7 @@ jobs:
       pull-requests: read
     outputs:
       skip: ${{ steps.scope.outputs.skip }}
+      macos_x86: ${{ steps.scope.outputs.macos_x86 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -66,7 +67,7 @@ jobs:
           skip=false
           if [ "$(sh scripts/ci-changes.sh <<< "$files")" = skip ]; then
             skip=true
-          elif [ "$EVENT" = push ] && ! grep -Eq '^(Cargo\.lock|rust-toolchain\.toml|\.github/workflows/ci\.yml)$' <<< "$files"; then
+          elif [ "$EVENT" = push ] && ! grep -Eq '^(Cargo\.toml|Cargo\.lock|rust-toolchain\.toml|\.github/workflows/ci\.yml|(crates|vendor)/[^/]+/Cargo\.toml)$' <<< "$files"; then
             head_tree=$(git rev-parse 'HEAD^{tree}')
             pr_head=$(gh api "repos/$GH_REPO/commits/$SHA/pulls" --jq '[.[] | select(.merged_at != null)][0].head.sha // ""' 2>/dev/null || true)
             if [ -n "$pr_head" ]; then
@@ -86,7 +87,12 @@ jobs:
               fi
             fi
           fi
+          macos_x86=true
+          if [ "$EVENT" = pull_request ] && ! grep -Eq '^(Cargo\.toml|Cargo\.lock|rust-toolchain\.toml|\.cargo/|\.github/workflows/ci\.yml|(crates|vendor)/[^/]+/(Cargo\.toml|build\.rs))$' <<< "$files"; then
+            macos_x86=false
+          fi
           echo "skip=$skip" >> "$GITHUB_OUTPUT"
+          echo "macos_x86=$macos_x86" >> "$GITHUB_OUTPUT"
 
   checks:
     needs: scope
@@ -399,7 +405,6 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           # Only main saves; a pull request restores that and cannot replace it.
-          cache-all-crates: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - id: nextest
         run: echo "version=$(sed -n 's/^cargo-nextest = { version = "=\([^"]*\)".*/\1/p' Cargo.toml)" >> "$GITHUB_OUTPUT"
@@ -456,7 +461,7 @@ jobs:
           sudo apt-get install -y xvfb imagemagick
           sh scripts/browser.sh
       - name: Person paths
-        if: '!cancelled() && matrix.shard == 1'
+        if: '!cancelled() && matrix.shard == 2'
         run: python3 scripts/person.py --binary target/debug/kg
 
   linux-headless:
@@ -469,15 +474,22 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install --profile minimal
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build headless binary
-        run: cargo build --release -p kg --no-default-features --locked
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -eu
+          if [ "$EVENT" = pull_request ]; then
+            cargo build -p kg --no-default-features --locked
+            echo "HEADLESS_BIN=target/debug/kg" >> "$GITHUB_ENV"
+          else
+            cargo build --release -p kg --no-default-features --locked
+            echo "HEADLESS_BIN=target/release/kg" >> "$GITHUB_ENV"
+          fi
       - name: Verify zero GUI shared libraries
         run: |
           set -eu
-          ldd target/release/kg | tee ldd.txt
+          ldd "$HEADLESS_BIN" | tee ldd.txt
           if grep -Eiq 'libgtk|libwebkit2gtk|libX11|libwayland|libxcb' ldd.txt; then
             echo "::error::headless kg links a desktop GUI library" >&2
             grep -Ei 'libgtk|libwebkit2gtk|libX11|libwayland|libxcb' ldd.txt >&2
@@ -487,14 +499,15 @@ jobs:
         run: |
           set -eu
           log="$RUNNER_TEMP/headless.out"
-          if target/release/kg >"$log" 2>&1; then
+          if "$HEADLESS_BIN" >"$log" 2>&1; then
             echo "::error::headless kg launched a desktop app" >&2
             cat "$log" >&2
             exit 1
           fi
           cat "$log"
           grep -q "headless kagan build" "$log"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: kg-headless-linux-x86_64
           path: target/release/kg
@@ -543,7 +556,8 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install --profile minimal
-      - run: rustup target add x86_64-apple-darwin
+      - if: needs.scope.outputs.macos_x86 == 'true'
+        run: rustup target add x86_64-apple-darwin
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: macos
@@ -570,7 +584,7 @@ jobs:
           cargo clippy --workspace --all-targets --locked -- -D warnings
           cargo clippy -p kg-webview -p kg-ui -p kg -p kg-plugins --lib --bins --locked -- -D warnings
       - name: Intel Mac build check
-        if: '!cancelled()'
+        if: '!cancelled() && needs.scope.outputs.macos_x86 == ''true'''
         run: cargo check -p kg --target x86_64-apple-darwin --locked
 
   windows-build:
@@ -602,7 +616,6 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: windows
-          cache-all-crates: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - id: nextest
         run: echo "version=$(sed -n 's/^cargo-nextest = { version = "=\([^"]*\)".*/\1/p' Cargo.toml)" >> "$GITHUB_OUTPUT"

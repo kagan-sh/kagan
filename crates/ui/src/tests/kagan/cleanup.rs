@@ -21,6 +21,7 @@ use super::{
 #[cfg(unix)]
 use super::{
     commit_setup, committed_repo, environment_of, scroll_form_to_end, set_program, shell, shown,
+    wait_until_stepping,
 };
 
 fn archive(cx: &mut TestAppContext, id: &ThreadId) {
@@ -720,7 +721,7 @@ fn started_in_a_blocked_worktree(
 // Waits until the thread's environment records that its removal failed.
 #[cfg(unix)]
 fn wait_for_removal_error(cx: &mut TestAppContext, thread: &ThreadId) {
-    wait_until(cx, |cx| {
+    wait_until_stepping(cx, std::time::Duration::from_secs(1), |cx| {
         environment_of(cx, thread).status == EnvironmentStatus::Error
     });
 }
