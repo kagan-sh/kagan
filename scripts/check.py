@@ -3124,7 +3124,7 @@ def removed_ux_items(root, base):
     return items
 
 
-def removed_ux_base(root, ref):
+def merge_base_with_head(root, ref):
     if not is_commit(root, ref):
         return None
     merged = git(root, ["merge-base", ref, "HEAD"])
@@ -3132,6 +3132,10 @@ def removed_ux_base(root, ref):
     if not resolved or not is_commit(root, resolved):
         return None
     return resolved
+
+
+def removed_ux_base(root, ref):
+    return merge_base_with_head(root, ref)
 
 
 def cmd_removed_ux(root, out, err, base=None):
@@ -3248,7 +3252,46 @@ LOCAL_SKIP_EXCUSE = re.compile(
 )
 
 
-def cmd_pr_body(root, out, err, body_text, env):
+def local_pr_body_env(root, env, base, err):
+    if all(key in env for key in ("SIZE_COST", "UI_CHANGED", "REMOVED_UX")):
+        return env, True
+    resolved = merge_base_with_head(root, base)
+    if resolved is None:
+        err.write(f"pr-body-check: base {base} has no merge-base with HEAD\n")
+        return env, False
+    local = dict(env)
+    if "SIZE_COST" not in local:
+        out = io.StringIO()
+        problems = io.StringIO()
+        if cmd_size_budget(root, out, problems, resolved) != 0:
+            err.write(problems.getvalue())
+            err.write("pr-body-check: size-budget failed while computing SIZE_COST\n")
+            return local, False
+        local["SIZE_COST"] = "\n".join(
+            line for line in out.getvalue().splitlines() if line.startswith("Cost:")
+        )
+    if "UI_CHANGED" not in local:
+        diff = git(root, ["diff", "--name-only", "--diff-filter=d", resolved, "HEAD"])
+        if diff.returncode != 0:
+            err.write(f"pr-body-check: cannot diff {resolved}..HEAD\n")
+            return local, False
+        local["UI_CHANGED"] = (
+            "1"
+            if any(is_user_facing_ui(path) for path in diff.stdout.splitlines() if path)
+            else ""
+        )
+    if "REMOVED_UX" not in local:
+        local["REMOVED_UX"] = "\n".join(
+            f"removed-ux: {item}" for item in removed_ux_items(root, resolved)
+        )
+    return local, True
+
+
+def cmd_pr_body(root, out, err, body_text, env, base=None):
+    if base is not None:
+        env, ok = local_pr_body_env(root, env, base, err)
+        if not ok:
+            return 1
     body = re.sub(r"<!--.*?-->", "", body_text, flags=re.S)
     lines = [line.strip() for line in body.splitlines() if line.strip()]
     errors = []
@@ -4021,10 +4064,10 @@ def cmd_selftest(root, out, err):
         == "https://github.com/user-attachments/assets/AbC",
     )
 
-    def pr(body, env=None, root_override=None):
+    def pr(body, env=None, root_override=None, base=None):
         o = io.StringIO()
         e = io.StringIO()
-        rc = cmd_pr_body(root_override or root, o, e, body, env or {})
+        rc = cmd_pr_body(root_override or root, o, e, body, env or {}, base)
         return rc, o.getvalue() + e.getvalue()
 
     rc, log = pr("## What\nChanged.\n\n## Why\nBecause.\n")
@@ -4234,6 +4277,114 @@ def cmd_selftest(root, out, err):
         removed_env,
     )
     check("pr-body removed-ux line", rc == 0, log)
+    with tempfile.TemporaryDirectory(prefix="check-selftest-pr-body-base-") as tmp:
+        probe = Path(tmp)
+        (probe / ".config").mkdir()
+        (probe / "crates" / "domain" / "src" / "op").mkdir(parents=True)
+        (probe / "crates" / "ui" / "src").mkdir(parents=True)
+        (probe / "docs").mkdir()
+        (probe / ".config" / "size-budget.txt").write_text(
+            "allow_expect 0\nvendor_ceiling 0\ncrate domain 4\ncrate ui 1\n",
+            encoding="utf-8",
+        )
+        (probe / "crates" / "domain" / "src" / "op" / "mod.rs").write_text(
+            "pub enum Op {\n    Keep,\n    Drop,\n}\n", encoding="utf-8"
+        )
+        (probe / "crates" / "ui" / "src" / "lib.rs").write_text(
+            "fn ui() {}\n", encoding="utf-8"
+        )
+        (probe / "docs" / "behaviour.md").write_text(
+            "# Behaviour\n\n## What\n\n### Keep\n", encoding="utf-8"
+        )
+        git_fixture_commit(probe, "base")
+        (probe / ".config" / "size-budget.txt").write_text(
+            "allow_expect 0\nvendor_ceiling 0\ncrate domain 3\ncrate ui 3\n",
+            encoding="utf-8",
+        )
+        (probe / "crates" / "domain" / "src" / "op" / "mod.rs").write_text(
+            "pub enum Op {\n    Keep,\n}\n", encoding="utf-8"
+        )
+        (probe / "crates" / "ui" / "src" / "lib.rs").write_text(
+            "fn ui() {}\nfn paint() {}\nfn seed() {}\n", encoding="utf-8"
+        )
+        git_fixture_commit(probe, "feature")
+        plain = "## What\nChanged.\n\n## Why\nBecause.\n"
+        rc, log = pr(
+            plain,
+            {"UI_CHANGED": "", "REMOVED_UX": ""},
+            probe,
+            "HEAD~1",
+        )
+        check(
+            "pr-body --base computes SIZE_COST locally",
+            rc == 1
+            and "the body needs the line: Cost: product Rust went from main's 5 to 6 (+1)."
+            in log,
+            log,
+        )
+        cost_body = (
+            plain
+            + "\nCost: product Rust went from main's 5 to 6 (+1).\n\n"
+            "Cost: ui prod Rust went from main's 1 to 3; ceiling raised from 1 to 3.\n"
+        )
+        rc, log = pr(
+            cost_body,
+            {"UI_CHANGED": "", "REMOVED_UX": ""},
+            probe,
+            "HEAD~1",
+        )
+        check("pr-body --base accepts local SIZE_COST lines", rc == 0, log)
+        rc, log = pr(
+            plain,
+            {"SIZE_COST": "", "REMOVED_UX": ""},
+            probe,
+            "HEAD~1",
+        )
+        check(
+            "pr-body --base computes UI_CHANGED locally",
+            rc == 1 and "Screens:" in log,
+            log,
+        )
+        ui_body = plain + "\n## Notes\nScreens: none, logic-only refactor here\n"
+        rc, log = pr(
+            ui_body,
+            {"SIZE_COST": "", "REMOVED_UX": ""},
+            probe,
+            "HEAD~1",
+        )
+        check("pr-body --base accepts local UI_CHANGED with screens none", rc == 0, log)
+        rc, log = pr(
+            plain,
+            {"SIZE_COST": "", "UI_CHANGED": ""},
+            probe,
+            "HEAD~1",
+        )
+        check(
+            "pr-body --base computes REMOVED_UX locally",
+            rc == 1 and "Removed-UX:" in log,
+            log,
+        )
+        removed_body = plain + "\nRemoved-UX: Drop is replaced by Archive\n"
+        rc, log = pr(
+            removed_body,
+            {"SIZE_COST": "", "UI_CHANGED": ""},
+            probe,
+            "HEAD~1",
+        )
+        check("pr-body --base accepts local REMOVED_UX line", rc == 0, log)
+        rc, log = pr(
+            plain,
+            {"SIZE_COST": "", "UI_CHANGED": "", "REMOVED_UX": ""},
+            probe,
+            "HEAD~1",
+        )
+        check("pr-body --base preserves explicit env values", rc == 0, log)
+        rc, log = pr(plain, {}, probe, "not-a-ref")
+        check(
+            "pr-body --base rejects invalid base",
+            rc == 1 and "not-a-ref" in log,
+            log,
+        )
 
     def uic(paths):
         o = io.StringIO()
@@ -5727,6 +5878,7 @@ def build_parser():
     p = sub.add_parser("behaviour", help="check docs/behaviour.md for feat/fix PRs")
     p = sub.add_parser("ui-changed", help="exit 0 when stdin paths touch user-facing UI")
     p = sub.add_parser("pr-body", help="check a pull request body from stdin")
+    p.add_argument("--base")
     p = sub.add_parser("wincheck", help="check cfg(unix) slips in the diff")
     p.add_argument("--base")
     p.add_argument("paths", nargs="*")
@@ -5799,7 +5951,7 @@ def main(argv=None):
     if command == "ui-changed":
         return cmd_ui_changed(root, out, err, sys.stdin.read())
     if command == "pr-body":
-        return cmd_pr_body(root, out, err, sys.stdin.read(), os.environ)
+        return cmd_pr_body(root, out, err, sys.stdin.read(), os.environ, args.base)
     if command == "wincheck":
         paths = args.paths
         if args.base is not None:

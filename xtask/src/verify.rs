@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fmt::Write as _;
+use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -404,7 +405,54 @@ fn run_script_tests(
                 };
                 state.run(|| runner::run_command("commit-msg-test", &spec, opts, out, err));
             }
+            ScriptTest::SmokeScripts => run_smoke_scripts(opts, state, out, err),
         }
+    }
+}
+
+fn smoke_scene_files(root: &Path, suffix: &str) -> Vec<String> {
+    let Ok(entries) = fs::read_dir(root.join("scripts/smoke-scenes")) else {
+        return Vec::new();
+    };
+    let mut files: Vec<String> = entries
+        .filter_map(Result::ok)
+        .filter(|entry| entry.path().is_file())
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| name.ends_with(suffix))
+        .map(|name| format!("scripts/smoke-scenes/{name}"))
+        .collect();
+    files.sort();
+    files
+}
+
+fn run_smoke_scripts(
+    opts: &RunOptions<'_>,
+    state: &mut RunState,
+    out: &mut impl Write,
+    err: &mut impl Write,
+) {
+    let mut shell_files = Vec::new();
+    if opts.cwd.join("scripts/smoke.sh").is_file() {
+        shell_files.push("scripts/smoke.sh".to_string());
+    }
+    shell_files.extend(smoke_scene_files(opts.cwd, ".sh"));
+    if !shell_files.is_empty() {
+        let mut args: Vec<OsString> = vec![OsString::from("-n")];
+        args.extend(shell_files.into_iter().map(OsString::from));
+        let spec = runner::CommandSpec {
+            program: "sh".into(),
+            args,
+        };
+        state.run(|| runner::run_command("smoke scripts sh -n", &spec, opts, out, err));
+    }
+    let python_files = smoke_scene_files(opts.cwd, ".py");
+    if !python_files.is_empty() {
+        state.run(|| {
+            let mut args: Vec<String> = vec!["-m".to_string(), "py_compile".to_string()];
+            args.extend(python_files);
+            let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+            runner::run_python("smoke scripts py_compile", &refs, opts, out, err)
+        });
     }
 }
 
