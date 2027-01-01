@@ -7,9 +7,10 @@ pub(crate) const SKILL: &str = include_str!("../SKILL.md");
 
 pub(crate) const USAGE: &str = "\
 Usage:
-  cargo verify [hook|fast|review|ci] [--base <ref>] [--keep-going] [--verbose] [--measure] [--fix]
+  cargo verify [hook|fast|review|ci] [--base <ref>] [--keep-going] [--verbose] [--measure] [--fix] [--no-slot]
   cargo verify [review|ci] --check-receipt [--base <ref>]
   cargo verify skill
+  cargo slot <cargo-args...>
 
 Modes:
   hook     Run scripts/check.py all --no-jscpd --base <merge-base> (no compiling)
@@ -24,16 +25,25 @@ Flags:
   --verbose        Stream output for all steps instead of quiet-on-green buffering
   --measure        Print per-step status and duration table
   --fix            Run `cargo fmt` before checks in fast mode (refused in hook/review/ci or when CI is set)
+  --no-slot        Skip native build-slot locking (also skipped when CI or KAGAN_CARGO_WRAPPER is set)
   --check-receipt  Validate verify-receipt.json against clean tree, HEAD, and base
   -h, --help       Show this help text
 
 Environment:
-  KAGAN_CARGO_WRAPPER  Optional wrapper prefixed to compiling cargo commands.
-                       Do not wrap both outer `cargo verify` and inner
-                       KAGAN_CARGO_WRAPPER with a non-reentrant lock; invoke
-                       `KAGAN_CARGO_WRAPPER=... cargo verify ...` or run
+  CI                   Non-empty skips native build-slot locking.
+  KAGAN_CARGO_WRAPPER  Optional wrapper prefixed to compiling cargo commands; setting it
+                       also skips native build-slot locking. Do not wrap both outer
+                       `cargo verify` and inner KAGAN_CARGO_WRAPPER with a non-reentrant
+                       lock; invoke `KAGAN_CARGO_WRAPPER=... cargo verify ...` or run
                        target/debug/xtask directly.
   KAGAN_VERIFY_EXTRA   Optional extra command run in review mode without a shell.
+
+Build slots:
+  cargo verify and `cargo slot <cargo-args...>` take OS file-lock slots under
+  <git-common-dir>/kagan-build-slots/ shared by every worktree of the repo:
+    heavy (1):   --workspace, llvm-cov, or test/nextest/t/clippy without -p/--package
+    light (3):   -p/--package checks, clippy, tests, and other non-heavy commands
+    mutants (1): mutants
 
 Exit codes:
   0  PASSED
@@ -106,6 +116,7 @@ pub(crate) struct RunConfig {
     pub output: OutputMode,
     pub measure: bool,
     pub fix: FixMode,
+    pub no_slot: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -120,6 +131,14 @@ pub(crate) enum Action {
     Skill,
     Run(RunConfig),
     CheckReceipt(ReceiptCheckConfig),
+    Slot(Vec<String>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum SlotLock {
+    #[default]
+    Enabled,
+    Disabled,
 }
 
 struct ParsedFlags {
@@ -130,6 +149,7 @@ struct ParsedFlags {
     output: OutputMode,
     measure: bool,
     fix: FixMode,
+    slot_lock: SlotLock,
 }
 
 impl Default for ParsedFlags {
@@ -142,6 +162,7 @@ impl Default for ParsedFlags {
             output: OutputMode::Quiet,
             measure: false,
             fix: FixMode::CheckOnly,
+            slot_lock: SlotLock::default(),
         }
     }
 }
@@ -164,8 +185,26 @@ where
     match first.as_str() {
         "-h" | "--help" => Ok(Action::Help),
         "verify" => parse_verify(iter),
+        "slot" => parse_slot(iter),
         _ => Err(format!("unknown command: {first} (try 'verify --help')")),
     }
+}
+
+fn parse_slot(iter: impl Iterator<Item = OsString>) -> Result<Action, String> {
+    let mut args = Vec::new();
+    for raw in iter {
+        let arg = decode_arg(raw)?;
+        if args.is_empty() && (arg == "-h" || arg == "--help") {
+            return Ok(Action::Help);
+        }
+        args.push(arg);
+    }
+    if args.is_empty() {
+        return Err(
+            "slot requires cargo arguments (for example: cargo slot t -p kg-core)".to_string(),
+        );
+    }
+    Ok(Action::Slot(args))
 }
 
 fn parse_verify(mut iter: impl Iterator<Item = OsString>) -> Result<Action, String> {
@@ -223,6 +262,7 @@ fn apply_verify_arg(
         "--verbose" => flags.output = OutputMode::Verbose,
         "--measure" => flags.measure = true,
         "--fix" => flags.fix = FixMode::Format,
+        "--no-slot" => flags.slot_lock = SlotLock::Disabled,
         "--base" => {
             let next = iter
                 .next()
@@ -267,6 +307,9 @@ fn finalize_action(flags: ParsedFlags) -> Result<Action, String> {
         if flags.measure {
             return Err("--check-receipt cannot be combined with --measure".to_string());
         }
+        if flags.slot_lock == SlotLock::Disabled {
+            return Err("--check-receipt cannot be combined with --no-slot".to_string());
+        }
         if let Some(mode) = flags.mode
             && !mode.writes_receipt()
         {
@@ -290,6 +333,7 @@ fn finalize_action(flags: ParsedFlags) -> Result<Action, String> {
         output: flags.output,
         measure: flags.measure,
         fix: flags.fix,
+        no_slot: flags.slot_lock == SlotLock::Disabled,
     }))
 }
 
@@ -309,6 +353,7 @@ mod tests {
             output: OutputMode::Quiet,
             measure: false,
             fix: FixMode::CheckOnly,
+            no_slot: false,
         }
     }
 
@@ -355,6 +400,41 @@ mod tests {
                 ..run_cfg(Mode::Fast, "HEAD~1")
             }))
         );
+        assert_eq!(
+            parse(&["verify", "review", "--no-slot"]),
+            Ok(Action::Run(RunConfig {
+                no_slot: true,
+                ..run_cfg(Mode::Review, DEFAULT_BASE)
+            }))
+        );
+    }
+
+    #[test]
+    fn parses_slot_cargo_args_and_rejects_missing_args() {
+        assert_eq!(
+            parse(&["slot", "t", "-p", "kg-core"]),
+            Ok(Action::Slot(vec![
+                "t".to_string(),
+                "-p".to_string(),
+                "kg-core".to_string(),
+            ]))
+        );
+        assert_eq!(parse(&["slot", "--help"]), Ok(Action::Help));
+        assert_eq!(parse(&["slot", "-h"]), Ok(Action::Help));
+        assert_eq!(
+            parse(&["slot", "clippy", "--all-targets", "--", "-D", "warnings"]),
+            Ok(Action::Slot(vec![
+                "clippy".to_string(),
+                "--all-targets".to_string(),
+                "--".to_string(),
+                "-D".to_string(),
+                "warnings".to_string(),
+            ]))
+        );
+        assert_eq!(
+            parse(&["slot"]),
+            Err("slot requires cargo arguments (for example: cargo slot t -p kg-core)".to_string())
+        );
     }
 
     #[test]
@@ -388,6 +468,7 @@ mod tests {
             &["verify", "--verbose", "--check-receipt"][..],
             &["verify", "--check-receipt", "--fix"][..],
             &["verify", "--check-receipt", "--measure"][..],
+            &["verify", "--check-receipt", "--no-slot"][..],
             &["verify", "fast", "--check-receipt"][..],
             &["verify", "hook", "--check-receipt"][..],
         ] {
@@ -425,7 +506,10 @@ mod tests {
             "--verbose",
             "--measure",
             "--fix",
+            "--no-slot",
             "--check-receipt",
+            "cargo slot",
+            "kagan-build-slots",
             "Exit `0` (`PASSED`)",
             "Exit `1` (`FAILED`)",
             "Exit `3` (`INCOMPLETE`)",
