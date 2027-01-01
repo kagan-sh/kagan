@@ -845,6 +845,16 @@ pub(crate) fn wait_until(cx: &mut TestAppContext, done: impl FnMut(&mut TestAppC
     wait_or_report(cx, WAIT_LIMIT, STEP, done, |_| String::new());
 }
 
+#[cfg(unix)]
+#[track_caller]
+pub(crate) fn wait_until_stepping(
+    cx: &mut TestAppContext,
+    advance: Duration,
+    done: impl FnMut(&mut TestAppContext) -> bool,
+) {
+    wait_or_report(cx, WAIT_LIMIT, advance, done, |_| String::new());
+}
+
 // A wait for an app event whose timeout prints `report`, such as the marks it saw.
 #[track_caller]
 pub(in crate::tests) fn wait_until_reporting(

@@ -102,7 +102,7 @@ pub(crate) use support::{
 };
 pub(crate) use support::{option_values, with_sh};
 #[cfg(unix)]
-pub(in crate::tests) use support::{use_environment, use_fake_providers};
+pub(in crate::tests) use support::{use_environment, use_fake_providers, wait_until_stepping};
 pub(in crate::tests) use surfaces::{click_through_driver, observed_label, open_surface, run_op};
 #[cfg(unix)]
 pub(in crate::tests) use terminal::{cell_point, selection, shown_row};
