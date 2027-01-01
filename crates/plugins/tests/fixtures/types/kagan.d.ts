@@ -189,6 +189,11 @@ export function startAgain(id: string): Promise<Thread>;
 export function send(id: string, text: string): Promise<void>;
 /** Sends only while idle; a busy ACP thread may queue when `queueIfBusy` is true. */
 export function sendIfIdle(id: string, text: string, options?: { queueIfBusy?: boolean }): Promise<{ sent: boolean; queued: boolean; reason?: string }>;
+export interface QueuedMessage { id: number; text: string; attachments?: import("kagan/jobs").Attachment[] }
+/** Waiting chat messages, oldest first. A terminal thread is refused. */
+export function queue(id: string): Promise<QueuedMessage[]>;
+/** Removes the waiting message `messageId` from the chat queue, so it is never sent. */
+export function unqueue(id: string, messageId: string): Promise<void>;
 /** The program's kept scrollback as plain text, at most 256 KiB. */
 export function output(id: string): Promise<{ output: string }>;
 export function archive(id: string): Promise<void>;

@@ -477,6 +477,8 @@ async function threadsProbe(job) {
     "startAgain",
     "send",
     "sendIfIdle",
+    "queue",
+    "unqueue",
     "output",
     "archive",
     "unarchive",
@@ -549,6 +551,8 @@ async function threadsProbe(job) {
   results.stop = await attempt(() => threads.stop(id));
   results.send = await attempt(() => threads.send(id, "hello"));
   results.sendIfIdle = await attempt(() => threads.sendIfIdle(id, "hello"));
+  results.queue = await attempt(() => threads.queue(id));
+  results.unqueue = await attempt(() => threads.unqueue(id, "1"));
   results.output = await attempt(() => threads.output(id));
   results.archive = await attempt(() => threads.archive(id));
   results.unarchive = await attempt(() => threads.unarchive(id));

@@ -487,6 +487,40 @@ fn the_status_surface_accepts_an_item_and_hides_it() {
     });
 }
 
+const THREAD_SURFACE: &[&str] = &[
+    "archive",
+    "changes",
+    "diff",
+    "environment",
+    "events",
+    "get",
+    "list",
+    "markRead",
+    "metadata",
+    "output",
+    "pendingInteractions",
+    "project",
+    "projects",
+    "queue",
+    "remove",
+    "rename",
+    "reparent",
+    "restoreEnvironment",
+    "send",
+    "sendIfIdle",
+    "setMetadata",
+    "setOption",
+    "setPinned",
+    "sidebar",
+    "spawn",
+    "startAgain",
+    "stop",
+    "unarchive",
+    "unqueue",
+    "wait",
+    "waitEvent",
+];
+
 #[test]
 fn the_threads_surface_answers_every_function() {
     TestAppContext::run(|cx| {
@@ -505,39 +539,8 @@ fn the_threads_surface_answers_every_function() {
             .keys()
             .map(String::as_str)
             .collect();
-        let expected = [
-            "archive",
-            "changes",
-            "diff",
-            "environment",
-            "events",
-            "get",
-            "list",
-            "markRead",
-            "metadata",
-            "output",
-            "pendingInteractions",
-            "project",
-            "projects",
-            "remove",
-            "rename",
-            "reparent",
-            "restoreEnvironment",
-            "send",
-            "sendIfIdle",
-            "setMetadata",
-            "setOption",
-            "setPinned",
-            "sidebar",
-            "spawn",
-            "startAgain",
-            "stop",
-            "unarchive",
-            "wait",
-            "waitEvent",
-        ];
-        for key in expected {
-            assert!(keys.contains(&key), "{key} missing from {keys:?}");
+        for key in THREAD_SURFACE {
+            assert!(keys.contains(key), "{key} missing from {keys:?}");
         }
         for key in [
             "archive",
@@ -577,6 +580,7 @@ fn the_threads_surface_answers_every_function() {
             "diff",
             "environment",
             "output",
+            "queue",
             "remove",
             "restoreEnvironment",
             "send",
@@ -584,6 +588,7 @@ fn the_threads_surface_answers_every_function() {
             "setOption",
             "spawn",
             "startAgain",
+            "unqueue",
         ] {
             assert_error(&threads, key);
         }
