@@ -5,6 +5,7 @@ mod git;
 mod receipt;
 mod runner;
 mod scope;
+mod slot;
 mod verify;
 
 use std::env;
@@ -44,5 +45,16 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        cli::Action::Slot(args) => match slot::run_slot(&args, &mut err) {
+            Ok(code) => exit_code(code),
+            Err(message) => {
+                let _ = writeln!(err, "slot: {message}");
+                ExitCode::FAILURE
+            }
+        },
     }
+}
+
+fn exit_code(code: i32) -> ExitCode {
+    u8::try_from(code).map_or(ExitCode::FAILURE, ExitCode::from)
 }

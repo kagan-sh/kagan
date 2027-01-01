@@ -14,6 +14,7 @@ max-threads = 2
 # ClosePseudoConsole on Windows before build 26100 can block forever.
 # Warn about a test past 10 seconds and stop a stuck one after two minutes instead of the CI job cap.
 [profile.default]
+test-threads = 8
 status-level = "none"
 failure-output = "immediate-final"
 final-status-level = "slow"
@@ -37,6 +38,7 @@ filter = 'all()'
 run-wrapper = 'seal'
 
 [profile.ci]
+test-threads = "num-cpus"
 fail-fast = false
 slow-timeout = { period = "10s", terminate-after = 12 }
 retries = { backoff = "fixed", count = 1, delay = "2s" }

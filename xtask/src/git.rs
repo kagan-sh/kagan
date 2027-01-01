@@ -77,6 +77,20 @@ pub(crate) fn git_dir(repo_root: &Path) -> Result<PathBuf, String> {
     })
 }
 
+pub(crate) fn git_common_dir(repo_root: &Path) -> Result<PathBuf, String> {
+    let raw = git_stdout(repo_root, &["rev-parse", "--git-common-dir"])?;
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("git rev-parse --git-common-dir returned empty output".to_string());
+    }
+    let path = PathBuf::from(trimmed);
+    Ok(if path.is_absolute() {
+        path
+    } else {
+        repo_root.join(path)
+    })
+}
+
 pub(crate) fn resolve_head(repo_root: &Path) -> Result<String, String> {
     let sha = git_stdout(repo_root, &["rev-parse", "--verify", "HEAD"])?;
     let trimmed = sha.trim();
@@ -150,5 +164,58 @@ mod tests {
         assert!(!is_hex_sha40(&upper));
         assert!(!is_hex_sha40(&short));
         assert!(!is_hex_sha40(&non_hex));
+    }
+
+    #[test]
+    fn resolves_common_dir_for_main_and_linked_worktrees() {
+        use std::fs;
+        use tempfile::TempDir;
+
+        let dir = TempDir::new().unwrap();
+        let main = dir.path().join("main");
+        fs::create_dir_all(&main).unwrap();
+        assert!(
+            git_command(&main)
+                .args(["init", "-q"])
+                .status()
+                .unwrap()
+                .success()
+        );
+        assert_eq!(git_common_dir(&main).unwrap(), main.join(".git"));
+
+        assert!(
+            git_command(&main)
+                .args([
+                    "-c",
+                    "user.name=test",
+                    "-c",
+                    "user.email=test@example.com",
+                    "commit",
+                    "-q",
+                    "--allow-empty",
+                    "-m",
+                    "init",
+                ])
+                .status()
+                .unwrap()
+                .success()
+        );
+        let linked = dir.path().join("linked");
+        assert!(
+            git_command(&main)
+                .arg("worktree")
+                .arg("add")
+                .arg("-q")
+                .arg("-b")
+                .arg("slot-test")
+                .arg(&linked)
+                .status()
+                .unwrap()
+                .success()
+        );
+        assert_eq!(
+            fs::canonicalize(git_common_dir(&linked).unwrap()).unwrap(),
+            fs::canonicalize(main.join(".git")).unwrap()
+        );
     }
 }

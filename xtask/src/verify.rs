@@ -3,11 +3,13 @@ use crate::git;
 use crate::receipt::{self, Receipt, Status, WorktreeState};
 use crate::runner::{self, RunOptions, StepOutcome};
 use crate::scope::{self, HookPlatform, Scope, ScriptTest, WorkspaceGraph};
+use crate::slot;
 use std::collections::BTreeSet;
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fmt::Write as _;
 use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -255,6 +257,15 @@ pub(crate) fn execute(
     let changed = git::changed_files(&root, &merge_base)?;
     let graph = scope::load_workspace_graph(&root)?;
     let scope = scope::resolve_scope(&root, &graph, &changed, HookPlatform::current());
+    let slots_dir = if slot::should_lock(
+        config.no_slot,
+        env::var_os("CI").as_deref(),
+        env::var_os("KAGAN_CARGO_WRAPPER").as_deref(),
+    ) {
+        Some(slot::slots_dir(&root)?)
+    } else {
+        None
+    };
     let mut state = RunState::new(config.keep_going);
 
     if config.fix == FixMode::Format {
@@ -274,7 +285,8 @@ pub(crate) fn execute(
         )
     });
     run_script_tests(&scope, &opts, &mut state, out, err);
-    run_cargo_steps(config.mode, &graph, &scope, &opts, &mut state, out, err);
+    let cargo = CargoContext { opts, slots_dir };
+    run_cargo_steps(config.mode, &graph, &scope, &cargo, &mut state, out, err);
     if config.mode == Mode::Review {
         run_extra_hook(&opts, &mut state, out, err);
     }
@@ -405,15 +417,22 @@ fn package_args(crates: &BTreeSet<String>) -> Vec<String> {
     args
 }
 
+struct CargoContext<'a> {
+    opts: RunOptions<'a>,
+    slots_dir: Option<PathBuf>,
+}
+
 fn run_cargo_steps(
     mode: Mode,
     graph: &WorkspaceGraph,
     scope: &Scope,
-    opts: &RunOptions<'_>,
+    cargo: &CargoContext<'_>,
     state: &mut RunState,
     out: &mut impl Write,
     err: &mut impl Write,
 ) {
+    let opts = &cargo.opts;
+    let slots_dir = cargo.slots_dir.as_deref();
     let wrapper = env::var_os("KAGAN_CARGO_WRAPPER");
     let home = home_dir();
 
@@ -473,8 +492,40 @@ fn run_cargo_steps(
     ] {
         let refs: Vec<&str> = args.iter().map(String::as_str).collect();
         let spec = runner::cargo_command(wrapper.as_deref(), home.as_deref(), &refs);
-        state.run(|| runner::run_command(label, &spec, opts, out, err));
+        state.run(|| run_cargo_step(label, &spec, &args, slots_dir, opts, out, err));
     }
+}
+
+fn run_cargo_step(
+    label: &str,
+    spec: &runner::CommandSpec,
+    cargo_args: &[String],
+    slots_dir: Option<&Path>,
+    opts: &RunOptions<'_>,
+    out: &mut impl Write,
+    err: &mut impl Write,
+) -> StepOutcome {
+    let _guard = match slots_dir {
+        Some(dir) => {
+            let pool = slot::classify(cargo_args);
+            match slot::acquire(dir, pool, || {
+                let _ = writeln!(err, "build-slot: waiting for {} slot", pool.as_str());
+            }) {
+                Ok(guard) => Some(guard),
+                Err(message) => {
+                    let _ = writeln!(err, "FAIL {label}");
+                    let _ = writeln!(err, "verify: {message}");
+                    return StepOutcome {
+                        label: label.to_string(),
+                        passed: false,
+                        duration: Duration::ZERO,
+                    };
+                }
+            }
+        }
+        None => None,
+    };
+    runner::run_command(label, spec, opts, out, err)
 }
 
 fn build_args(prefix: &[&str], targets: &[String], suffix: &[&str]) -> Vec<String> {
