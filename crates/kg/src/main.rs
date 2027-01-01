@@ -447,7 +447,12 @@ fn main() -> ExitCode {
             cli::run_with_host((*op).into(), cli.json, cli.safe_mode, connect, host_alias)
         }
         Command::Plugin(arguments) => {
-            if let Some(error) = mistyped_command(&arguments) {
+            let typo = if connect.is_none() && host_alias.is_none() && app::no_app_listening() {
+                mistyped_command(&arguments)
+            } else {
+                None
+            };
+            if let Some(error) = typo {
                 Err(error)
             } else {
                 let typed = arguments.clone();
@@ -483,10 +488,18 @@ fn plugin_error(typed: &[OsString], error: OpError) -> OpError {
     match error {
         OpError::NotFound(_) if typed.len() == 1 => {
             let name = typed[0].to_string_lossy();
+            let hint = suggestion(typed).map_or_else(
+                || "Run kg --help.".to_owned(),
+                |nearest| format!("Did you mean `kg {nearest}`?"),
+            );
             OpError::Invalid(format!(
-                "kg {name} needs a command after it, or is not a kg command. Run kg --help."
+                "kg {name} needs a command after it, or is not a kg command. {hint}"
             ))
         }
+        OpError::NotFound(message) => OpError::NotFound(match suggestion(typed) {
+            Some(name) => format!("{message}; did you mean {name}?"),
+            None => message,
+        }),
         other => other,
     }
 }
