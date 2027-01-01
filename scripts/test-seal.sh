@@ -26,5 +26,8 @@ unset SEED ITERATIONS
 for name in $(env | sed -nE 's/^((KG|KAGAN)_[A-Za-z0-9_]*)=.*/\1/p'); do
   case $name in KG_UPDATE_CLI | KG_UPDATE_KEYS | KG_UPDATE_SCHEMAS) ;; *) unset "$name" ;; esac
 done
+# A sealed test must never start a detached app behind its back; a test that needs one clears
+# KG_NO_START and owns the child.
+export KG_NO_START=1
 
 exec "$@"

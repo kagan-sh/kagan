@@ -128,3 +128,37 @@ fn unknown_subcommand_and_misspelled_flag_print_nearest_suggestion_hint() {
         "top_json={top_json}"
     );
 }
+
+#[test]
+fn a_mistyped_top_level_command_never_starts_an_app() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let socket = dir.path().join("kg.sock");
+    let output = kg_bin()
+        .args(["--json", "projcts"])
+        .env("KG_DATA_DIR", &data)
+        .env("KG_SOCKET", &socket)
+        .env_remove("KG_NO_START")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let message = json["error"]["message"].as_str().unwrap_or("");
+    assert!(
+        message.contains("Did you mean `kg project`?"),
+        "json={json}"
+    );
+    if data.exists() {
+        let _ = kg_bin()
+            .args(["--json", "window", "quit"])
+            .env("KG_DATA_DIR", &data)
+            .env("KG_SOCKET", &socket)
+            .env("KG_NO_START", "1")
+            .output();
+    }
+    assert!(
+        !data.exists(),
+        "the typo started an app: {}",
+        data.display()
+    );
+}
