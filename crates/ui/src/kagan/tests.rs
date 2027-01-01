@@ -75,6 +75,13 @@ impl Kagan {
         self.prefs.read(cx).kg_check.is_some()
     }
 
+    pub(crate) fn set_agent_ready_for_test(&mut self, ready: Option<bool>, cx: &mut Context<Self>) {
+        self.prefs.update(cx, |prefs, cx| {
+            prefs.agent_ready = ready;
+            cx.notify();
+        });
+    }
+
     pub(crate) fn right_width_now(&self, cx: &App) -> f32 {
         if self.panes.right {
             self.drawer_width(cx)

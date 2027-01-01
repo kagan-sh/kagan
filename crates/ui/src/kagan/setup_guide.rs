@@ -16,7 +16,7 @@ use crate::kagan::toast::state::Toast;
 use crate::theme::TypeScale as _;
 use crate::ui_observe::UiObserveExt as _;
 
-const STEPS: usize = 4;
+const STEPS: usize = 5;
 const INSTALL_HINT: &str = "https://github.com/kagan-sh/kagan/blob/main/book/src/start.md";
 // The one list of what a plugin adds: the guide's last step and the Installed page's empty state
 // both draw it, so the two screens cannot say different things.
@@ -43,8 +43,8 @@ fn guide_notice(setting: Setting, covered: Option<&ThreadId>) -> Option<&'static
     }
 }
 
-// The guide leaves the empty window once every step is done. The optional plugins step is
-// one of the four, so until it is done the guide stays open.
+// The guide leaves the empty window once every step is done. The optional plugins and remote
+// steps are among the five, so until they are done the guide stays open.
 pub(super) fn hides_itself(pref: Option<bool>, replaying: bool, done: [bool; STEPS]) -> bool {
     pref == Some(true) && !replaying && done.iter().all(|done| *done)
 }
@@ -138,6 +138,11 @@ fn done(kagan: &Kagan, cx: &App) -> [bool; STEPS] {
         let _ = cx;
         true
     };
+    let remote = crate::HostClient::global(cx).is_remote()
+        || crate::remote::remote_control(cx).is_some_and(|control| {
+            let status = control.status();
+            status.enabled || !status.devices.is_empty() || !status.remote_hosts.is_empty()
+        });
     [
         kagan.prefs.read(cx).agent_ready == Some(true),
         listing
@@ -146,6 +151,7 @@ fn done(kagan: &Kagan, cx: &App) -> [bool; STEPS] {
             .any(|project| project.kind == ProjectKind::Standard),
         !listing.threads.is_empty(),
         plugins,
+        remote,
     ]
 }
 
@@ -182,6 +188,11 @@ pub(super) fn panel(kagan: &Kagan, cx: &mut Context<Kagan>) -> Option<AnyElement
             "New thread",
         ),
         ("Add plugins (optional)", plugins.as_str(), "Browse plugins"),
+        (
+            "Use remotely (optional)",
+            "Pair a headless Linux server or your iPhone from Remote settings.",
+            "Remote settings",
+        ),
     ];
     let mut body = v_flex().gap_sm(cx);
     let mut next = true;
@@ -305,8 +316,11 @@ fn step(
                     .map_or_else(ProjectId::personal, |project| project.id.clone());
                 this.show_start(project, window, cx);
             })),
-            _ => button.on_click(cx.listener(|_, _, _, cx| {
+            3 => button.on_click(cx.listener(|_, _, _, cx| {
                 crate::kagan::dispatch::send(Op::Settings(SettingsOp::Plugins), cx).detach();
+            })),
+            _ => button.on_click(cx.listener(|this, _, window, cx| {
+                this.open_remote_settings(window, cx);
             })),
         };
         button.into_any_element()
@@ -314,11 +328,13 @@ fn step(
     let mut text = v_flex()
         .flex_1()
         .min_w_0()
-        .child(div().child(title.to_owned()))
+        .items_start()
+        .child(div().w_full().child(title.to_owned()))
         .child(
             div()
                 .id(format!("setup-guide-step-{}-note", index + 1))
                 .ui_container()
+                .w_full()
                 .aria_label(note.to_owned())
                 .type_caption(cx)
                 .text_color(muted)
@@ -363,21 +379,30 @@ mod tests {
     }
 
     #[test]
-    fn the_guide_hides_itself_only_when_all_four_steps_are_done() {
-        let all = [true; 4];
+    fn the_guide_hides_itself_only_when_all_five_steps_are_done() {
+        let all = [true; 5];
         assert!(hides_itself(Some(true), false, all));
-        assert!(!hides_itself(Some(true), false, [true, true, true, false]));
+        assert!(!hides_itself(
+            Some(true),
+            false,
+            [true, true, true, false, true]
+        ));
+        assert!(!hides_itself(
+            Some(true),
+            false,
+            [true, true, true, true, false]
+        ));
     }
 
     #[test]
     fn a_replay_keeps_the_guide_open_even_when_it_is_all_done() {
-        assert!(!hides_itself(Some(true), true, [true; 4]));
+        assert!(!hides_itself(Some(true), true, [true; 5]));
     }
 
     #[test]
     fn a_hidden_or_unsettled_guide_is_not_hidden_again() {
-        assert!(!hides_itself(Some(false), false, [true; 4]));
-        assert!(!hides_itself(None, false, [true; 4]));
+        assert!(!hides_itself(Some(false), false, [true; 5]));
+        assert!(!hides_itself(None, false, [true; 5]));
     }
 
     #[test]

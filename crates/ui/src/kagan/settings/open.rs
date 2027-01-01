@@ -82,6 +82,15 @@ impl Kagan {
         self.select_section(Category::Installed, window, cx);
     }
 
+    pub(in crate::kagan) fn open_remote_settings(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_settings(window, cx);
+        self.select_section(Category::Remote, window, cx);
+    }
+
     // Tab or Shift+Tab inside Settings wraps within the page instead of reaching the window behind it.
     pub(in crate::kagan) fn step_settings(
         &mut self,
