@@ -274,12 +274,7 @@ impl Jobs {
         let waiting = self.page_waiting.clone();
         let (replies, failures) = (self.clone(), self.clone());
         HostModule::new("kagan/jobs")
-            .declarations(
-                "export interface Job { id: string; kind: string; [field: string]: unknown }\n\
-                 export function next(): Promise<Job>;\n\
-                 export function reply(id: string, value: unknown): void;\n\
-                 export function fail(id: string, message: string): void;",
-            )
+            .declarations(include_str!("jobs.d.ts"))
             .async_function("next", move |_| {
                 let receiver = receiver.clone();
                 let waiting = waiting.clone();
