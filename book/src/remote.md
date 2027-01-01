@@ -8,6 +8,8 @@ Do not expose the host port to the public internet. Use an SSH tunnel or Tailsca
 
 On the server, install and sign in to your agent CLI (for example `claude` or `codex`). Claude and Codex Chat also need Node and `npx` on the server's `PATH` ([Agents & usage](agents.md)).
 
+A newly connected client opens read-only as a **Viewer** until you confirm it on the host — `kg host confirm <device-id>` on a headless server, or **Approve** in **Settings → Remote → This host** on a desktop host — and then becomes an **Operator**.
+
 ### Option A — Headless Linux over SSH (zero extra software)
 
 The headless archive has no X11, GTK, or WebKitGTK dependencies. Download `kagan-headless_<ver>_linux_x86_64.tar.gz` or `kagan-headless_<ver>_linux_aarch64.tar.gz` from [Releases](https://github.com/kagan-sh/kagan/releases).
@@ -17,6 +19,7 @@ The headless archive has no X11, GTK, or WebKitGTK dependencies. Download `kagan
 tar -xzf kagan-headless_<ver>_linux_x86_64.tar.gz
 sudo install -m 0755 kg /usr/local/bin/kg
 kg host install --listen 127.0.0.1:8766   # run as yourself, not with sudo
+loginctl enable-linger "$USER"            # keep the service after logout
 kg host pair --label "my-macbook"          # copy the kagan://pair?... link
 
 # on your Mac: one terminal holds the tunnel, another pairs and opens the window
@@ -41,17 +44,27 @@ Tailscale gives the server, your Mac, and an iPhone a private address in your ta
 
    ```bash
    kg host install --listen 100.64.0.10:8766 --advertise build.tailnet-name.ts.net:8766
+   loginctl enable-linger "$USER"            # on Linux: keep the service after logout
    ```
 
    Replace the example values with the server's own. Tailnet ACLs decide which devices can reach the port.
 
-3. Pair from the server with `kg host pair --label "my-macbook"` (or **Settings → Remote → This host → Generate link**), then connect as in Option A or Option C below. The link carries the tailnet endpoint, so the desktop window and `kg-phone` connect directly over the tailnet.
+3. Pair and connect with no SSH tunnel. On the server, run `kg host pair --label "my-macbook"` (or **Settings → Remote → This host → Generate link**). On your Mac:
+
+   ```bash
+   kg connect 'kagan://pair?…' --alias build --app
+   ```
+
+   Back on the server, confirm the redeemed device: `kg host confirm <device-id>` (or use the 6-digit code from `kg host pair --code`). The link carries the tailnet endpoint, so the Mac and `kg-phone` connect directly over the tailnet. For the phone, see Option C below.
 
 ### Option C — Connect your iPhone (`kg-phone`)
 
+`kg-phone` is not on the App Store yet. Build it from source on a Mac with Xcode: add the simulator target (`rustup target add aarch64-apple-ios-sim` on Apple silicon), run `bash scripts/phone-ios.sh`, and install `target/phone-ios/KaganPhone.app` in the Simulator with `xcrun simctl install booted target/phone-ios/KaganPhone.app`. For a device, run `KAGAN_IOS_TARGET=aarch64-apple-ios KAGAN_IOS_PROFILE=release bash scripts/phone-ios.sh --locked` with signing configured, or take the `phone-ios-ipa` artifact from a **Phone iOS** workflow run. Check [Releases](https://github.com/kagan-sh/kagan/releases) for a published build.
+
 1. Keep the host on Tailscale (Option B); `kg-phone` needs a reachable tailnet endpoint, not an SSH tunnel.
 2. On the host, generate a link with `kg host pair --label "iphone" --code`, or **Settings → Remote → This host → Generate link**.
-3. Open `kg-phone`. On **Connect**, paste the link into **Pairing link**, enter a **Device name**, and tap **Pair & Connect**. The phone shows its device id while it waits; on the host run `kg host confirm <device-id>` (or use the 6-digit code) or click **Approve**. The screen connects automatically once approved; **Connect now** checks again.
+3. On the phone, open `kg-phone` and on **Connect** paste the link into **Pairing link**, enter a **Device name**, and tap **Pair & Connect**. `--label` sets the device label the host shows (`kg host devices`); the phone's **Device name** is the name used in its pairing handshake — use the same name for both. The phone shows its device id while it waits.
+4. Approve it from the host: on a desktop host click **Approve** in **Settings → Remote → This host**; on a headless server run `kg host confirm <device-id>` (or `kg host confirm <code>` with the 6-digit code). The screen connects automatically once approved; **Connect now** checks again.
 
 Live threads appear in **Threads**. Pending questions and approvals appear in **Approvals**; answer them with a signed approval receipt. File changes and diffs stay on the desktop.
 
