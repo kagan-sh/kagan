@@ -113,7 +113,7 @@ pub(in crate::kagan) fn default_right_tab(kagan: &Kagan, cx: &App) -> Option<Tab
     if kagan.pane_count(cx) > 0 {
         return Some(Tab::Questions);
     }
-    if kagan.thread_visible(cx) {
+    if kagan.shows_a_thread(cx) {
         // A thread with nothing to look at opens on Details: an empty or non-git Changes tab
         // is a dead end, and only a read with files in it earns the first tab.
         let nothing_to_show =
@@ -147,16 +147,13 @@ pub(in crate::kagan) fn select_right_tab(kagan: &mut Kagan, tab: Tab, cx: &mut C
 }
 
 pub(in crate::kagan) fn selected_tab(kagan: &Kagan, cx: &App) -> Option<Tab> {
-    let want = kagan
+    let available = |tab: Tab| tab.available(kagan, cx).then_some(tab);
+    kagan
         .right
         .tab
         .clone()
-        .or_else(|| default_right_tab(kagan, cx))?;
-    if want.available(kagan, cx) {
-        Some(want)
-    } else {
-        default_right_tab(kagan, cx)
-    }
+        .and_then(available)
+        .or_else(|| default_right_tab(kagan, cx).and_then(available))
 }
 
 pub(super) fn right_tab(
