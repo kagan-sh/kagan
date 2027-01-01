@@ -36,14 +36,20 @@ fn expand_tilde(raw: &str, home: Option<&OsStr>) -> OsString {
     OsString::from(raw)
 }
 
+fn active_wrapper(wrapper: Option<&OsStr>) -> Option<&OsStr> {
+    wrapper.filter(|value| !value.is_empty() && value.to_str().is_none_or(|s| !s.trim().is_empty()))
+}
+
+pub(crate) fn wrapper_active(wrapper: Option<&OsStr>) -> bool {
+    active_wrapper(wrapper).is_some()
+}
+
 pub(crate) fn cargo_command(
     wrapper: Option<&OsStr>,
     home: Option<&OsStr>,
     cargo_args: &[&str],
 ) -> CommandSpec {
-    let active = wrapper
-        .filter(|value| !value.is_empty() && value.to_str().is_none_or(|s| !s.trim().is_empty()));
-    if let Some(wrapper) = active {
+    if let Some(wrapper) = active_wrapper(wrapper) {
         let program = match wrapper.to_str() {
             Some(text) => expand_tilde(text.trim(), home),
             None => wrapper.to_os_string(),
@@ -428,16 +434,10 @@ mod tests {
         let blank = cargo_command(Some(OsStr::new("   ")), Some(home), &["t"]);
         assert_eq!(blank.program, OsString::from("cargo"));
 
-        let wrapped = cargo_command(
-            Some(OsStr::new("~/.bb/ms-build-slot.sh")),
-            Some(home),
-            &["t"],
-        );
+        let wrapped = cargo_command(Some(OsStr::new("~/bin/cargo-wrapper")), Some(home), &["t"]);
         assert_eq!(
             wrapped.program,
-            Path::new(home)
-                .join(".bb/ms-build-slot.sh")
-                .into_os_string()
+            Path::new(home).join("bin/cargo-wrapper").into_os_string()
         );
         assert_eq!(
             wrapped.args,
@@ -695,9 +695,58 @@ mod tests {
     #[test]
     fn leaves_tilde_unexpanded_when_home_is_empty() {
         assert_eq!(
-            expand_tilde("~/.bb/x", Some(OsStr::new(""))),
-            OsString::from("~/.bb/x")
+            expand_tilde("~/bin/tool", Some(OsStr::new(""))),
+            OsString::from("~/bin/tool")
         );
-        assert_eq!(expand_tilde("~/.bb/x", None), OsString::from("~/.bb/x"));
+        assert_eq!(
+            expand_tilde("~/bin/tool", None),
+            OsString::from("~/bin/tool")
+        );
+    }
+
+    #[test]
+    fn detects_active_wrapper_values() {
+        assert!(!wrapper_active(None));
+        assert!(!wrapper_active(Some(OsStr::new(""))));
+        assert!(!wrapper_active(Some(OsStr::new("   "))));
+        assert!(wrapper_active(Some(OsStr::new("~/bin/cargo-wrapper"))));
+    }
+
+    #[test]
+    fn cargo_slot_alias_runs_xtask_slot() {
+        let config = include_str!("../../.cargo/config.toml");
+        let alias = config
+            .lines()
+            .find_map(|line| line.trim().strip_prefix("slot = "))
+            .expect("cargo config must define the slot alias");
+        assert_eq!(alias, "\"run --package xtask --locked -- slot\"");
+    }
+
+    #[test]
+    fn nextest_config_caps_local_threads_and_uses_all_cores_in_ci() {
+        let config = include_str!("../../.config/nextest.toml");
+        assert!(section_contains(
+            config,
+            "[profile.default]",
+            "test-threads = 8"
+        ));
+        assert!(section_contains(
+            config,
+            "[profile.ci]",
+            r#"test-threads = "num-cpus""#
+        ));
+    }
+
+    fn section_contains(config: &str, header: &str, wanted: &str) -> bool {
+        let mut inside = false;
+        for raw in config.lines() {
+            let line = raw.trim();
+            if line.starts_with('[') {
+                inside = line == header;
+            } else if inside && line == wanted {
+                return true;
+            }
+        }
+        false
     }
 }

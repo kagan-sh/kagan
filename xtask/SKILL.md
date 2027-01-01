@@ -5,9 +5,10 @@ Single verification entry point for kagan (humans, agents, and CI), built on Rus
 ## Synopsis
 
 ```sh
-cargo verify [hook|fast|review|ci] [--base <ref>] [--keep-going] [--verbose] [--measure] [--fix]
+cargo verify [hook|fast|review|ci] [--base <ref>] [--keep-going] [--verbose] [--measure] [--fix] [--no-slot]
 cargo verify [review|ci] --check-receipt [--base <ref>]
 cargo verify skill
+cargo slot <cargo-args...>
 ```
 
 ## Modes
@@ -17,6 +18,17 @@ cargo verify skill
 - `review`: `fast` plus reverse-dependent clippy, optional `KAGAN_VERIFY_EXTRA` (run without a shell), and writes `verify-receipt.json` in `git rev-parse --git-dir` when the tree is clean (overwriting stale `PASSED` receipts on `FAILED` or `INCOMPLETE`).
 - `ci`: runs `scripts/check.py all --base <merge-base>`, triggered script/hook selftests, plus full workspace clippy (`--all-targets` and default targets) and `cargo t --workspace --locked --no-fail-fast`, writing `verify-receipt.json` when clean (overwriting stale `PASSED` receipts on `FAILED` or `INCOMPLETE`).
 - `skill`: prints this guide and exits `0`.
+- `slot <cargo-args...>`: runs `cargo <cargo-args...>` under the same native cross-worktree build-slot pool as `cargo verify`.
+
+## Build slots
+
+`cargo verify` and `cargo slot` coordinate concurrent builds across every worktree of the repository with OS file locks under `<git-common-dir>/kagan-build-slots/`. Kernel locks release automatically on exit, panic, or a killed process.
+
+- `heavy` (1 slot): `--workspace`, `llvm-cov`, or `test`/`nextest`/`t`/`clippy` without `-p`/`--package`.
+- `light` (3 slots): `-p`/`--package` checks, clippy, tests, and other non-heavy invocations.
+- `mutants` (1 slot): `mutants`.
+
+Native slot locking is skipped when `--no-slot` is passed, `CI` is non-empty, or `KAGAN_CARGO_WRAPPER` is set.
 
 ## Flags
 
@@ -25,7 +37,8 @@ cargo verify skill
 - `--verbose`: stream all step output live instead of quiet-on-green buffering.
 - `--measure`: print a per-step status and duration table with total time.
 - `--fix`: run `cargo fmt` before checks; strictly `fast`-only locally and refused in `hook`/`review`/`ci` or whenever `CI` is set.
-- `--check-receipt`: require a clean tree and a `PASSED` `verify-receipt.json` matching current 40-hex `HEAD`, `merge-base(<ref>, HEAD)`, and optional `review`/`ci` mode. Cannot be combined with `--keep-going`, `--verbose`, `--fix`, `--measure`, `hook`, or `fast`.
+- `--no-slot`: skip native build-slot locking for this run.
+- `--check-receipt`: require a clean tree and a `PASSED` `verify-receipt.json` matching current 40-hex `HEAD`, `merge-base(<ref>, HEAD)`, and optional `review`/`ci` mode. Cannot be combined with `--keep-going`, `--verbose`, `--fix`, `--measure`, `--no-slot`, `hook`, or `fast`.
 - `-h`, `--help`: print short usage help.
 
 ## Output and exit codes
@@ -39,5 +52,6 @@ cargo verify skill
 
 ## Environment variables
 
-- `KAGAN_CARGO_WRAPPER`: optional wrapper prefixed to compiling `cargo` invocations run by `cargo verify` (supports `~/`). NEVER wrap both outer `cargo verify` and inner `KAGAN_CARGO_WRAPPER` with a non-reentrant lock: invoke `KAGAN_CARGO_WRAPPER=<wrapper> cargo verify ...` or run the compiled `target/debug/xtask verify ...` binary directly.
+- `CI`: non-empty skips native build-slot locking.
+- `KAGAN_CARGO_WRAPPER`: optional wrapper prefixed to compiling `cargo` invocations run by `cargo verify` (supports `~/`); setting it skips native build-slot locking to avoid nested locks. NEVER wrap both outer `cargo verify` and inner `KAGAN_CARGO_WRAPPER` with a non-reentrant lock: invoke `KAGAN_CARGO_WRAPPER=<wrapper> cargo verify ...` or run the compiled `target/debug/xtask verify ...` binary directly.
 - `KAGAN_VERIFY_EXTRA`: optional extra command run in `review` mode without a shell (quote-aware word splitting, `~/` program expansion, no shell expansion).
