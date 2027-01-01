@@ -10,6 +10,8 @@ use crate::runtime::dispatch::dispatch_plugin;
 use crate::runtime::tasks::awaited;
 
 mod calls;
+#[cfg(test)]
+mod calls_test;
 mod view;
 
 use calls::CALLS;

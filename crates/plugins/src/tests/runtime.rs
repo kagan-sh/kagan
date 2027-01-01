@@ -1071,7 +1071,7 @@ const exported = [
   ["process", hostProcess, ["run"]],
   ["downloads", downloads, ["download"]],
   ["sidecar", sidecar, ["status", "start", "stop", "changed"]],
-  ["threads", threads, ["sidebar", "output", "get", "list", "stop", "startAgain", "send", "sendIfIdle", "archive", "unarchive", "remove", "setPinned", "setOption", "rename", "reparent", "markRead", "pendingInteractions", "metadata", "setMetadata", "events", "waitEvent", "wait", "ask", "projects", "project", "environment", "restoreEnvironment", "spawn", "changes", "diff"]],
+  ["threads", threads, ["sidebar", "output", "get", "list", "stop", "startAgain", "send", "sendIfIdle", "queue", "unqueue", "archive", "unarchive", "remove", "setPinned", "setOption", "rename", "reparent", "markRead", "pendingInteractions", "metadata", "setMetadata", "events", "waitEvent", "wait", "ask", "projects", "project", "environment", "restoreEnvironment", "spawn", "changes", "diff"]],
   ["database", database, ["migrate", "query", "run", "transaction"]],
   ["browser", browser, ["open", "status", "snapshot", "goto", "back", "forward", "reload", "click", "fill", "type", "press", "select", "scroll", "close"]],
   ["programs", programs, ["list", "save", "remove"]],

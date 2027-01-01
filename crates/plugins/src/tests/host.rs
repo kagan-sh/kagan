@@ -1063,6 +1063,56 @@ fn threads_send_if_idle_sends_to_an_idle_terminal_and_refuses_elsewhere() {
 }
 
 #[test]
+fn threads_queue_lists_and_unqueue_removes_waiting_messages() {
+    TestAppContext::run(|cx| {
+        let plugin = forward_plugin(&threads_forward(), json!({ "areas": ["threads"] }));
+        let data = tempfile::tempdir().unwrap();
+        let path = data.path().to_path_buf();
+        let mut store = kg_store::Store::open(path.join("kagan.sqlite3")).unwrap();
+        let project: kg_domain::Project = serde_json::from_value(json!({
+            "id": "prj_test", "kind": "standard", "name": "Project",
+            "path": path.to_string_lossy(), "gitRemoteUrl": null, "sort": 0,
+        }))
+        .unwrap();
+        store.put_project(&project).unwrap();
+        let chat = super::stored_thread(
+            "thr_chat",
+            "Chat",
+            kg_domain::Link::Acp,
+            "claude-code",
+            kg_domain::Visibility::Visible,
+        );
+        store.put_thread(&chat).unwrap();
+        let rows: Vec<kg_domain::QueuedMessage> = serde_json::from_value(json!([
+            { "id": 1, "text": "first" },
+            { "id": 2, "text": "second" },
+        ]))
+        .unwrap();
+        store.save_queued(&chat.id, &rows).unwrap();
+        drop(store);
+        let plugin = installed(plugin.path());
+        super::open_kept(cx, &path, data, &[plugin]);
+        let listed = forward(cx, "threads", "queue", &json!(["thr_chat"])).unwrap();
+        assert_eq!(
+            listed,
+            json!([{ "id": 1, "text": "first" }, { "id": 2, "text": "second" }])
+        );
+        assert_eq!(
+            forward(cx, "threads", "unqueue", &json!(["thr_chat", "1"])).unwrap(),
+            Value::Null
+        );
+        let left = forward(cx, "threads", "queue", &json!(["thr_chat"])).unwrap();
+        assert_eq!(left, json!([{ "id": 2, "text": "second" }]));
+        let missing = forward(cx, "threads", "unqueue", &json!(["thr_chat", "9"])).unwrap_err();
+        assert!(missing.contains("not found"), "{missing}");
+        let invalid = forward(cx, "threads", "unqueue", &json!(["thr_chat", "x"])).unwrap_err();
+        assert!(invalid.contains("messageId"), "{invalid}");
+        let terminal = forward(cx, "threads", "queue", &json!([THREAD])).unwrap_err();
+        assert!(terminal.contains("terminal thread"), "{terminal}");
+    });
+}
+
+#[test]
 fn threads_send_stamps_its_plugin_id_and_ignores_forged_arguments() {
     TestAppContext::run(|cx| {
         cx.executor().allow_parking();
