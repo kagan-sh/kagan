@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fmt::Write as _;
+use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -404,7 +405,58 @@ fn run_script_tests(
                 };
                 state.run(|| runner::run_command("commit-msg-test", &spec, opts, out, err));
             }
+            ScriptTest::SmokeScripts => run_smoke_scripts(opts, state, out, err),
         }
+    }
+}
+
+fn smoke_scene_files(root: &Path, extension: &str) -> Vec<String> {
+    let Ok(entries) = fs::read_dir(root.join("scripts/smoke-scenes")) else {
+        return Vec::new();
+    };
+    let mut files: Vec<String> = entries
+        .filter_map(Result::ok)
+        .filter(|entry| entry.path().is_file())
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| {
+            Path::new(name)
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case(extension))
+        })
+        .map(|name| format!("scripts/smoke-scenes/{name}"))
+        .filter(|path| scope::is_smoke_script(path))
+        .collect();
+    files.sort();
+    files
+}
+
+fn run_smoke_scripts(
+    opts: &RunOptions<'_>,
+    state: &mut RunState,
+    out: &mut impl Write,
+    err: &mut impl Write,
+) {
+    let mut shell_files = Vec::new();
+    if opts.cwd.join("scripts/smoke.sh").is_file() {
+        shell_files.push("scripts/smoke.sh".to_string());
+    }
+    shell_files.extend(smoke_scene_files(opts.cwd, "sh"));
+    for file in shell_files {
+        let spec = runner::CommandSpec {
+            program: "sh".into(),
+            args: vec![OsString::from("-n"), OsString::from(&file)],
+        };
+        let label = format!("sh -n {file}");
+        state.run(|| runner::run_command(&label, &spec, opts, out, err));
+    }
+    let python_files = smoke_scene_files(opts.cwd, "py");
+    if !python_files.is_empty() {
+        state.run(|| {
+            let mut args: Vec<String> = vec!["-m".to_string(), "py_compile".to_string()];
+            args.extend(python_files);
+            let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+            runner::run_python("smoke scripts py_compile", &refs, opts, out, err)
+        });
     }
 }
 
@@ -727,6 +779,42 @@ mod tests {
             panic!("recheck must not run in fast mode");
         });
         assert_eq!(fast, Ok(WorktreeState::Clean));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn smoke_script_syntax_error_in_scene_fails() {
+        use crate::cli::OutputMode;
+        use tempfile::TempDir;
+
+        let dir = TempDir::new().unwrap();
+        fs::create_dir_all(dir.path().join("scripts/smoke-scenes")).unwrap();
+        fs::write(dir.path().join("scripts/smoke.sh"), "#!/bin/sh\necho ok\n").unwrap();
+        fs::write(
+            dir.path().join("scripts/smoke-scenes/bad.sh"),
+            "#!/bin/sh\nif true; then\n",
+        )
+        .unwrap();
+        let opts = RunOptions {
+            cwd: dir.path(),
+            output: OutputMode::Quiet,
+        };
+        let mut state = RunState::new(false);
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        run_smoke_scripts(&opts, &mut state, &mut out, &mut err);
+        assert!(state.any_failed);
+        assert!(
+            state
+                .steps
+                .iter()
+                .any(|step| !step.passed && step.label.contains("bad.sh"))
+        );
+        assert!(
+            state
+                .steps
+                .iter()
+                .any(|step| step.passed && step.label.contains("smoke.sh"))
+        );
     }
 
     #[test]

@@ -74,6 +74,7 @@ pub(crate) enum ScriptTest {
     ReleaseNotesTest,
     PrePushTest,
     CommitMsgTest,
+    SmokeScripts,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -268,7 +269,23 @@ fn record_selftest_triggers(path: &str, hooks: HookPlatform, scope: &mut Scope) 
         if COMMIT_MSG_HOOK_FILES.contains(&path) {
             scope.script_tests.insert(ScriptTest::CommitMsgTest);
         }
+        if is_smoke_script(path) {
+            scope.script_tests.insert(ScriptTest::SmokeScripts);
+        }
     }
+}
+
+pub(crate) fn is_smoke_script(path: &str) -> bool {
+    if path == "scripts/smoke.sh" {
+        return true;
+    }
+    let Some(name) = path.strip_prefix("scripts/smoke-scenes/") else {
+        return false;
+    };
+    !name.contains('/')
+        && Path::new(name)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("sh") || ext.eq_ignore_ascii_case("py"))
 }
 
 fn is_build_wide(path: &str) -> bool {
@@ -286,7 +303,9 @@ fn is_covered_by_checks(path: &str, hooks: HookPlatform) -> bool {
         || path.starts_with(".config/ast-grep/")
         || path.starts_with("scripts/wincheck-cases/")
         || (hooks == HookPlatform::Unix
-            && (PRE_PUSH_HOOK_FILES.contains(&path) || COMMIT_MSG_HOOK_FILES.contains(&path)))
+            && (PRE_PUSH_HOOK_FILES.contains(&path)
+                || COMMIT_MSG_HOOK_FILES.contains(&path)
+                || is_smoke_script(path)))
 }
 
 fn is_doc_file(path: &str) -> bool {
@@ -630,6 +649,37 @@ mod tests {
         );
         assert!(!ci_other.script_tests.contains(&ScriptTest::PrePushTest));
         assert_eq!(ci_other.uncovered_non_doc, set(&["scripts/ci-changes.sh"]));
+    }
+
+    #[test]
+    fn covers_smoke_scripts_on_unix_only() {
+        let dir = TempDir::new().unwrap();
+        let graph = parse_metadata(&sample_metadata()).unwrap();
+
+        for path in [
+            "scripts/smoke.sh",
+            "scripts/smoke-scenes/new-scene.sh",
+            "scripts/smoke-scenes/look-pixel.py",
+        ] {
+            let unix = resolve_scope(dir.path(), &graph, &set(&[path]), HookPlatform::Unix);
+            assert!(unix.script_tests.contains(&ScriptTest::SmokeScripts));
+            assert!(unix.uncovered_non_doc.is_empty());
+
+            let other = resolve_scope(dir.path(), &graph, &set(&[path]), HookPlatform::Other);
+            assert!(!other.script_tests.contains(&ScriptTest::SmokeScripts));
+            assert_eq!(other.uncovered_non_doc, set(&[path]));
+        }
+
+        for path in [
+            "scripts/smoke-scenes/nested/scene.sh",
+            "scripts/smoke-scenes/nested/look.py",
+            "scripts/smoke-scenes/notes.txt",
+            "scripts/smoke-scenes/look.png",
+        ] {
+            let unix = resolve_scope(dir.path(), &graph, &set(&[path]), HookPlatform::Unix);
+            assert!(!unix.script_tests.contains(&ScriptTest::SmokeScripts));
+            assert_eq!(unix.uncovered_non_doc, set(&[path]));
+        }
     }
 
     #[test]
