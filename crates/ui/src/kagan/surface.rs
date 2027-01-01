@@ -12,7 +12,7 @@ use kg_core::RuntimeTask;
 use kg_domain::SurfaceOp;
 use kg_domain::{OpError, OpResult, PluginId, SurfacePlacement};
 #[cfg(feature = "desktop")]
-use kg_plugins::{Follows, Placement, PluginHost};
+use kg_plugins::{Placement, PluginHost};
 
 #[cfg(feature = "desktop")]
 pub(crate) fn warm_surface(
@@ -35,7 +35,6 @@ impl Clone for Slot {
             contribution: self.contribution.clone(),
             title: self.title.clone(),
             details: self.details,
-            follows_thread: self.follows_thread,
             web: self.web.clone(),
             error: self.error.clone(),
             generation: self.generation,
@@ -57,7 +56,6 @@ impl Slot {
             contribution: declared.id.clone(),
             title: declared.title.clone(),
             details,
-            follows_thread: declared.follows_thread,
             _mount: None,
             web: None,
             error: None,
@@ -186,7 +184,6 @@ impl Declared {
             id: panel.id.clone(),
             title: panel.title.clone(),
             placement: drawn(panel.placement),
-            follows_thread: matches!(panel.follows, Some(Follows::Thread)),
         }
     }
 

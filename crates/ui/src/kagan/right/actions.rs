@@ -11,22 +11,15 @@ use crate::kagan::controls::menu_item;
 use crate::kagan::right::state::{BUILT_IN, Fill, ToggleDetails};
 impl Kagan {
     pub(in crate::kagan) fn thread_visible(&self, cx: &App) -> bool {
-        self.shown_thread(cx).is_some()
-            && !self.shows_archived()
-            && (self.screen.page().is_none() || self.page_follows_thread(cx))
+        self.shown_thread(cx).is_some() && !self.shows_archived()
     }
 
-    pub(in crate::kagan) fn page_follows_thread(&self, cx: &App) -> bool {
-        self.screen.page().is_some_and(|page| page.follows_thread)
-            && self.shown_thread(cx).is_some()
-    }
-
-    // The page is the thread's own, so the drawer and its tabs have something to say. A review is
-    // its thread's page too: its file list and preview share the drawer.
     pub(in crate::kagan) fn shows_a_thread(&self, cx: &App) -> bool {
         self.shown_thread(cx).is_some()
-            && (matches!(self.screen.current(), Center::Work(_) | Center::Review(_))
-                || self.page_follows_thread(cx))
+            && matches!(
+                self.screen.current(),
+                Center::Work(_) | Center::Review(_) | Center::Page(_)
+            )
     }
 
     // The drawer belongs to a thread: it is drawn beside that thread's page and leaves every page

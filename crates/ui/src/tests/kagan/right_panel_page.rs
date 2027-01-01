@@ -1,5 +1,5 @@
-//! A center plugin page declaring `"follows": "thread"` is the shown thread's page, so the right
-//! panel keeps its thread tabs beside it; a center page without it leaves them hidden.
+//! A center plugin page keeps the shown thread's right panel tabs beside it, whether or not the
+//! manifest declares `"follows": "thread"`.
 
 use std::path::Path;
 
@@ -8,8 +8,8 @@ use kg_domain::{PluginId, ThreadId, ThreadStatus};
 use serde_json::json;
 
 use super::{
-    acp_thread, chord, click, draw_frame, open_panel_menu, open_surface, open_with_plugins_then,
-    present, set_preference, show_panels, shows, wait_until,
+    acp_thread, click, draw_frame, open_panel_menu, open_surface, open_with_plugins_then, present,
+    set_preference, show_panels, shows, wait_until,
 };
 #[cfg(unix)]
 use super::{run_shell, with_sh};
@@ -19,7 +19,7 @@ use crate::tests::plugin::{insert_plugin, plugin};
 const PAGES: &str = "dev.test.pages";
 const THREAD: &str = "thr_pages";
 
-fn install_pages(data: &Path) {
+fn write_pages_plugin(data: &Path) {
     let root = data.join("pages");
     std::fs::create_dir_all(root.join("ui")).unwrap();
     let manifest = json!({
@@ -49,6 +49,10 @@ fn install_pages(data: &Path) {
             json!({"powers": {}, "downloads": {}, "folders": {}}),
         ),
     );
+}
+
+fn install_pages(data: &Path) {
+    write_pages_plugin(data);
     let store = kg_store::Store::open(data.join("kagan.sqlite3")).unwrap();
     store
         .put_thread(&acp_thread(
@@ -110,7 +114,7 @@ fn a_centre_page_that_follows_the_thread_keeps_its_right_panel_tabs(cx: &mut Tes
 }
 
 #[gpui::test]
-fn a_centre_page_without_follows_hides_the_threads_right_panel_tabs(cx: &mut TestAppContext) {
+fn a_centre_page_without_follows_keeps_the_threads_right_panel_tabs(cx: &mut TestAppContext) {
     let (kagan, window, _data) = thread_with_browser(cx);
     open_surface(cx, &PluginId(PAGES.into()), "plain");
     wait_until(cx, |cx| shows(cx, window, "surface-page"));
@@ -122,26 +126,130 @@ fn a_centre_page_without_follows_hides_the_threads_right_panel_tabs(cx: &mut Tes
 
     for id in ["changes", "details", "right-tab-browser"] {
         assert!(
-            !shows(cx, window, id),
-            "{id} stays hidden beside a page without follows"
+            shows(cx, window, id),
+            "{id} is drawn beside a page without follows"
         );
     }
-    assert!(!shows(cx, window, "browser"));
+    click(cx, window, "details-header");
+    wait_until(cx, |cx| shows(cx, window, "details-body"));
+    click(cx, window, "changes-header");
+    wait_until(cx, |cx| shows(cx, window, "changes-body"));
+    click(cx, window, "right-tab-browser");
+    draw_frame(cx, window);
+    assert!(shows(cx, window, "browser"), "the Browser view is drawn");
     assert!(
-        !cx.update(|cx| kagan.read(cx).browser_shown_for_test()),
-        "the Browser page is hidden"
+        cx.update(|cx| kagan.read(cx).browser_shown_for_test()),
+        "the Browser page is told to show"
     );
-    cx.simulate_keystrokes(window, &chord("ToggleRightSidebar"));
+
+    click(cx, window, "right-sidebar-toggle");
+    wait_until(cx, |cx| !shows(cx, window, "right-sidebar"));
+    click(cx, window, "right-sidebar-toggle");
+    wait_until(cx, |cx| shows(cx, window, "right-sidebar"));
+    for id in ["changes-header", "details-header", "right-tab-browser"] {
+        assert!(shows(cx, window, id), "{id} comes back on the open drawer");
+    }
+}
+
+#[gpui::test]
+fn opening_the_panels_on_a_centre_page_shows_the_threads_tabs(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_with_plugins_then(cx, install_pages);
+    cx.simulate_window_resize(window, size(px(1400.), px(900.)));
     cx.run_until_parked();
+    set_preference(cx, "main.right-width", json!(470.));
+    wait_until(cx, |cx| shows(cx, window, &format!("thread-{THREAD}")));
+    click(cx, window, &format!("thread-{THREAD}"));
+    assert!(!shows(cx, window, "right-sidebar"));
+
+    open_surface(cx, &PluginId(PAGES.into()), "plain");
+    wait_until(cx, |cx| shows(cx, window, "surface-page"));
+    draw_frame(cx, window);
+    assert!(!shows(cx, window, "right-sidebar"));
+    assert_eq!(
+        crate::tests::plugin::panels::disabled_of(cx, window, "right-sidebar-toggle"),
+        Some(false),
+        "the door opens the thread's panels beside a center page"
+    );
+
+    click(cx, window, "right-sidebar-toggle");
+    wait_until(cx, |cx| shows(cx, window, "right-sidebar"));
+    for id in ["changes-header", "details-header", "right-tab-add"] {
+        assert!(shows(cx, window, id), "{id} is drawn beside the page");
+    }
     assert!(
-        !shows(cx, window, "right-tab-browser"),
-        "toggling the drawer still shows no thread tab"
+        !shows(cx, window, "right-empty"),
+        "the selected thread has tabs, not the empty state"
+    );
+    click(cx, window, "changes-header");
+    wait_until(cx, |cx| shows(cx, window, "changes-body"));
+}
+
+#[gpui::test]
+fn a_centre_page_keeps_waiting_questions_and_plugin_right_tabs(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_with_plugins_then(cx, install_pages);
+    cx.simulate_window_resize(window, size(px(1400.), px(900.)));
+    cx.run_until_parked();
+    set_preference(cx, "main.right-width", json!(470.));
+    wait_until(cx, |cx| shows(cx, window, &format!("thread-{THREAD}")));
+    click(cx, window, &format!("thread-{THREAD}"));
+    show_panels(cx, window);
+    add_tab(cx, window, "right-add-dev.test.pages-side");
+    wait_until(cx, |cx| {
+        shows(cx, window, "right-tab-panel-dev.test.pages-side")
+    });
+    let _asked = cx
+        .update(|cx| kg_core::Workspace::ask_for_person(None, None, "Waiting?".into(), vec![], cx));
+    wait_until(cx, |cx| shows(cx, window, "needs-you-header"));
+
+    open_surface(cx, &PluginId(PAGES.into()), "plain");
+    wait_until(cx, |cx| shows(cx, window, "surface-page"));
+    draw_frame(cx, window);
+    let tabs = [
+        "needs-you-header",
+        "changes-header",
+        "details-header",
+        "right-tab-panel-dev.test.pages-side",
+    ];
+    for id in tabs {
+        assert!(shows(cx, window, id), "{id} is drawn beside the page");
+    }
+
+    click(cx, window, "right-sidebar-toggle");
+    wait_until(cx, |cx| !shows(cx, window, "right-sidebar"));
+    click(cx, window, "right-sidebar-toggle");
+    wait_until(cx, |cx| shows(cx, window, "right-sidebar"));
+    for id in tabs {
+        assert!(shows(cx, window, id), "{id} comes back on the open drawer");
+    }
+}
+
+#[gpui::test]
+fn a_centre_page_without_a_thread_shows_a_quiet_empty_panel(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_with_plugins_then(cx, write_pages_plugin);
+    cx.simulate_window_resize(window, size(px(1400.), px(900.)));
+    cx.run_until_parked();
+    open_surface(cx, &PluginId(PAGES.into()), "plain");
+    wait_until(cx, |cx| shows(cx, window, "surface-page"));
+    draw_frame(cx, window);
+
+    click(cx, window, "right-sidebar-toggle");
+    wait_until(cx, |cx| shows(cx, window, "right-sidebar"));
+    for id in ["needs-you-header", "changes-header", "details-header"] {
+        assert!(!shows(cx, window, id), "{id} has no thread to show");
+    }
+    assert!(
+        shows(cx, window, "right-empty"),
+        "the empty panel is an intentional state, not a blank box"
+    );
+    assert!(
+        shows(cx, window, "right-tab-add"),
+        "the declared right panel can still be added"
     );
 }
 
 #[cfg(unix)]
 #[gpui::test]
-fn a_terminal_tab_follows_the_thread_panel_rule(cx: &mut TestAppContext) {
+fn a_terminal_tab_stays_beside_every_centre_page(cx: &mut TestAppContext) {
     let (_kagan, window, _data) = open_with_plugins_then(cx, install_pages);
     cx.simulate_window_resize(window, size(px(1400.), px(900.)));
     cx.run_until_parked();
@@ -163,8 +271,8 @@ fn a_terminal_tab_follows_the_thread_panel_rule(cx: &mut TestAppContext) {
     open_surface(cx, &PluginId(PAGES.into()), "plain");
     draw_frame(cx, window);
     assert!(
-        !shows(cx, window, "right-tab-terminal-1"),
-        "the terminal stays hidden beside a page without follows"
+        shows(cx, window, "right-tab-terminal-1"),
+        "the terminal stays beside a page without follows"
     );
 
     open_surface(cx, &PluginId(PAGES.into()), "following");

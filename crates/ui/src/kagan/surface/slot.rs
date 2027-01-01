@@ -8,7 +8,6 @@ pub(in crate::kagan) struct Slot {
     pub(in crate::kagan) contribution: String,
     pub(in crate::kagan) title: String,
     pub(in crate::kagan) details: bool,
-    pub(in crate::kagan) follows_thread: bool,
     pub(in crate::kagan) web: Option<String>,
     pub(in crate::kagan) error: Option<String>,
     pub(in crate::kagan) generation: u64,
@@ -21,7 +20,6 @@ pub(in crate::kagan) struct Declared {
     pub(in crate::kagan) id: String,
     pub(in crate::kagan) title: String,
     pub(super) placement: SurfacePlacement,
-    pub(super) follows_thread: bool,
 }
 
 // A web page fills its panel: no padding and no scroll of its own.
