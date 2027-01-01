@@ -1,26 +1,45 @@
 use std::fmt;
+use std::time::Duration;
 
 use kg_client::{NoiseConfig, PairOutcome};
 use kg_protocol::{CryptoError, PairingUri, SigningKeypair, VerifyingPubkey};
 use thiserror::Error;
 use zeroize::Zeroizing;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PairingField {
+    Uri,
+    Label,
+}
+
 #[derive(Debug, Error)]
 pub enum PairingError {
-    #[error("pairing URI is empty")]
+    #[error("Paste a pairing link from Kagan Desktop or kg host pair.")]
     EmptyUri,
-    #[error("invalid pairing URI: {0}")]
+    #[error("That doesn't look like a valid kagan://pair link.")]
     InvalidUri(#[from] CryptoError),
-    #[error("pairing URI has no reachable endpoints")]
+    #[error("This pairing link has no host address.")]
     NoEndpoints,
-    #[error("device label cannot be empty")]
+    #[error("Enter a name for this device (for example, iPhone).")]
     EmptyLabel,
+}
+
+impl PairingError {
+    #[must_use]
+    pub const fn field(&self) -> PairingField {
+        match self {
+            Self::EmptyUri | Self::InvalidUri(_) | Self::NoEndpoints => PairingField::Uri,
+            Self::EmptyLabel => PairingField::Label,
+        }
+    }
 }
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct DeviceCredentials {
     pub endpoint: String,
     pub host_id: String,
+    pub host_alias: Option<String>,
+    pub device_label: String,
     pub host_pubkey: [u8; 32],
     pub device_id: String,
     device_seed: Zeroizing<[u8; 32]>,
@@ -32,6 +51,8 @@ impl fmt::Debug for DeviceCredentials {
             .debug_struct("DeviceCredentials")
             .field("endpoint", &self.endpoint)
             .field("host_id", &self.host_id)
+            .field("host_alias", &self.host_alias)
+            .field("device_label", &self.device_label)
             .field("device_id", &self.device_id)
             .field("device_seed", &"<redacted>")
             .finish_non_exhaustive()
@@ -40,10 +61,27 @@ impl fmt::Debug for DeviceCredentials {
 
 impl DeviceCredentials {
     #[must_use]
-    pub fn from_pairing(uri: &PairingUri, outcome: &PairOutcome, device: &SigningKeypair) -> Self {
+    pub fn from_pairing(
+        uri: &PairingUri,
+        outcome: &PairOutcome,
+        device: &SigningKeypair,
+        device_label: impl Into<String>,
+        host_alias: Option<String>,
+    ) -> Self {
+        let alias = host_alias
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty());
+        let label = device_label.into();
+        let device_label = if label.trim().is_empty() {
+            "iPhone".to_owned()
+        } else {
+            label.trim().to_owned()
+        };
         Self {
             endpoint: outcome.endpoint.clone(),
             host_id: outcome.host_id.clone(),
+            host_alias: alias,
+            device_label,
             host_pubkey: *uri.host_id.as_pubkey_bytes(),
             device_id: outcome.device_id.clone(),
             device_seed: Zeroizing::new(*device.seed()),
@@ -53,6 +91,19 @@ impl DeviceCredentials {
     #[must_use]
     pub fn short_device_id(&self) -> String {
         short_device_id(&self.device_id)
+    }
+
+    #[must_use]
+    pub fn verification_code(&self) -> String {
+        verification_code(&self.device_id)
+    }
+
+    #[must_use]
+    pub fn host_display_name(&self) -> String {
+        self.host_alias
+            .clone()
+            .filter(|alias| !alias.is_empty())
+            .unwrap_or_else(|| short_host_id(&self.host_id))
     }
 
     #[must_use]
@@ -67,20 +118,57 @@ impl DeviceCredentials {
 
 #[must_use]
 pub fn short_device_id(device_id: &str) -> String {
-    const PREFIX: &str = "kgd1_";
-    match device_id.strip_prefix(PREFIX) {
+    short_prefixed_id(device_id, "kgd1_")
+}
+
+#[must_use]
+pub fn short_host_id(host_id: &str) -> String {
+    short_prefixed_id(host_id, "kg1_")
+}
+
+fn short_prefixed_id(raw: &str, prefix: &str) -> String {
+    match raw.strip_prefix(prefix) {
         Some(rest) if rest.chars().count() > 8 => {
             let head: String = rest.chars().take(8).collect();
-            format!("{PREFIX}{head}…")
+            format!("{prefix}{head}…")
         }
-        _ => device_id.to_owned(),
+        _ => raw.to_owned(),
     }
+}
+
+#[must_use]
+pub fn verification_code(device_id: &str) -> String {
+    let body = device_id.strip_prefix("kgd1_").unwrap_or(device_id);
+    let chars: Vec<char> = body
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .take(8)
+        .map(|ch| ch.to_ascii_uppercase())
+        .collect();
+    if chars.len() <= 4 {
+        return chars.into_iter().collect();
+    }
+    let left: String = chars[..4].iter().collect();
+    let right: String = chars[4..].iter().collect();
+    format!("{left} · {right}")
+}
+
+#[must_use]
+pub const fn approval_poll_delay(attempt: u32) -> Duration {
+    let secs = match attempt {
+        0 => 2,
+        1 => 4,
+        2 => 8,
+        _ => 15,
+    };
+    Duration::from_secs(secs)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PairingRequest {
     pub uri: PairingUri,
     pub label: String,
+    pub host_alias: Option<String>,
 }
 
 impl PairingRequest {
@@ -105,7 +193,15 @@ impl PairingRequest {
         Ok(Self {
             uri,
             label: label.to_owned(),
+            host_alias: None,
         })
+    }
+
+    #[must_use]
+    pub fn with_alias(mut self, raw_alias: &str) -> Self {
+        let trimmed = raw_alias.trim();
+        self.host_alias = (!trimmed.is_empty()).then(|| trimmed.to_owned());
+        self
     }
 }
 
@@ -118,6 +214,9 @@ pub enum PairingStatus {
     AwaitingApproval {
         device_id: String,
         host_id: String,
+        device_name: String,
+        host_name: String,
+        unreachable: Option<String>,
     },
     Failed(String),
 }
@@ -128,12 +227,21 @@ impl PairingStatus {
         Self::AwaitingApproval {
             device_id: credentials.device_id.clone(),
             host_id: credentials.host_id.clone(),
+            device_name: credentials.device_label.clone(),
+            host_name: credentials.host_display_name(),
+            unreachable: None,
         }
     }
 
     #[must_use]
     pub fn is_awaiting_approval(&self) -> bool {
         matches!(self, Self::AwaitingApproval { .. })
+    }
+
+    pub fn set_unreachable(&mut self, message: Option<String>) {
+        if let Self::AwaitingApproval { unreachable, .. } = self {
+            *unreachable = message;
+        }
     }
 
     pub fn cancel(&mut self) {

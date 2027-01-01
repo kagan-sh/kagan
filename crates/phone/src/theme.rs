@@ -111,9 +111,9 @@ impl PhoneThemeSource {
 fn mobile_look() -> Look {
     let mut look = Look::default();
     look.radius.radius = 12;
-    look.type_sizes.caption = 12;
+    look.type_sizes.caption = 13;
     look.type_sizes.body = 15;
-    look.type_sizes.title = 17;
+    look.type_sizes.title = 18;
     look.type_sizes.display = 28;
     look.type_sizes.mono = 13;
     look.row = 56;
