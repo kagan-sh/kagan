@@ -118,7 +118,9 @@ pub(super) trait PhoneHost: Sized + 'static {
     fn answered_approvals(&self) -> &BTreeMap<PendingInteractionId, String>;
     fn prompt_empty(&self) -> bool;
     fn sending_prompt(&self) -> bool;
-    fn page_scroll(&self) -> &ScrollHandle;
+    fn pair_scroll(&self) -> &ScrollHandle;
+    fn new_thread_scroll(&self) -> &ScrollHandle;
+    fn settings_scroll(&self) -> &ScrollHandle;
     fn list_scroll(&self) -> &ScrollHandle;
     fn chat_scroller(&self) -> &Entity<MessageScrollerState>;
     fn swipe_state(&self) -> &SwipeActions;

@@ -90,7 +90,7 @@ pub(super) fn clear_button(
 ) -> Observed<Stateful<Div>> {
     h_flex()
         .id(id)
-        .size(px(34.0))
+        .size(px(TAP))
         .items_center()
         .justify_center()
         .rounded_full()
@@ -110,10 +110,10 @@ pub(super) fn clear_button(
 pub(super) fn soft_search_field(input: Input, clear: Option<AnyElement>, cx: &App) -> AnyElement {
     h_flex()
         .w_full()
-        .h(px(40.0))
+        .min_h(px(TAP))
         .pl(px(12.0))
-        .pr(px(4.0))
-        .gap(px(8.0))
+        .pr(px(2.0))
+        .gap(px(6.0))
         .items_center()
         .rounded(px(12.0))
         .bg(cx.theme().muted)

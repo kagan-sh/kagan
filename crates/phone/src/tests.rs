@@ -235,8 +235,14 @@ fn phone_model_tracks_indicators_dedupes_events_and_searches_chat() {
             msg(2, Role::Agent, "Deployed ALPHA to staging"),
         ],
     );
-    assert!(!model.absorb_event(&chat_id, &msg(2, Role::Agent, "duplicate")));
-    assert!(model.absorb_event(&chat_id, &msg(3, Role::User, "Check beta")));
+    assert_eq!(
+        model.absorb_event(&chat_id, &msg(2, Role::Agent, "duplicate")),
+        crate::state::AbsorbResult::Duplicate
+    );
+    assert_eq!(
+        model.absorb_event(&chat_id, &msg(3, Role::User, "Check beta")),
+        crate::state::AbsorbResult::Applied { dirty: Some(2..3) }
+    );
 
     model.open_search();
     let first = model.set_search_query("alpha".into()).unwrap();
@@ -1068,17 +1074,22 @@ fn swipe_actions_and_back_swipe_gestures_enforce_axis_lock_and_thresholds() {
 
     let mut swipe = SwipeActions::new();
     let row = ThreadId("thr_1".into());
-    assert!(!swipe.handle_horizontal_scroll(&row, 2.0, 24.0, TouchPhase::Moved));
+    assert!(!swipe.handle_horizontal_scroll(&row, 2.0, 24.0, TouchPhase::Started));
+    assert!(!swipe.handle_horizontal_scroll(&row, -80.0, 1.0, TouchPhase::Moved));
     assert_eq!(swipe.offset_for(&row), 0.0);
+    assert!(!swipe.handle_horizontal_scroll(&row, 0.0, 0.0, TouchPhase::Ended));
 
-    assert!(swipe.handle_horizontal_scroll(&row, -64.0, 2.0, TouchPhase::Moved));
+    assert!(swipe.handle_horizontal_scroll(&row, -64.0, 2.0, TouchPhase::Started));
     assert_eq!(swipe.offset_for(&row), 64.0);
+    assert!(swipe.handle_horizontal_scroll(&row, -4.0, 28.0, TouchPhase::Moved));
+    assert_eq!(swipe.offset_for(&row), 68.0);
     assert!(swipe.handle_horizontal_scroll(&row, 0.0, 0.0, TouchPhase::Ended));
     assert_eq!(swipe.offset_for(&row), SWIPE_ACTION_WIDTH);
     assert_eq!(swipe.open_row(), Some(&row));
 
-    assert!(swipe.handle_horizontal_scroll(&row, 160.0, 0.0, TouchPhase::Moved));
+    assert!(swipe.handle_horizontal_scroll(&row, 160.0, 0.0, TouchPhase::Started));
     assert_eq!(swipe.open_row(), None);
+    assert!(swipe.handle_horizontal_scroll(&row, 0.0, 0.0, TouchPhase::Ended));
 
     let mut back = BackSwipe::new();
     let started = BackGestureEvent {
@@ -1235,4 +1246,44 @@ fn disabled_send_contrast_meets_wcag_aa_and_status_icons_are_distinct() {
         6,
         "each ThreadIndicator must have a distinct icon"
     );
+}
+
+#[test]
+fn absorb_event_propagates_dirty_range_for_in_place_streaming_mutation() {
+    use crate::state::AbsorbResult;
+
+    let mut model = PhoneModel::new();
+    let id = ThreadId("thr_chat".into());
+    let first = msg(1, Role::Agent, "Hello");
+    let second = msg(2, Role::Agent, " world");
+    assert_eq!(
+        model.absorb_event(&id, &first),
+        AbsorbResult::Applied { dirty: Some(0..1) }
+    );
+    assert_eq!(model.transcript(&id).unwrap().rows.len(), 1);
+    assert_eq!(
+        model.absorb_event(&id, &second),
+        AbsorbResult::Applied { dirty: Some(0..1) }
+    );
+    assert_eq!(model.transcript(&id).unwrap().rows.len(), 1);
+    assert_eq!(model.absorb_event(&id, &second), AbsorbResult::Duplicate);
+}
+
+#[test]
+fn global_search_bypasses_closed_parent_threads_to_match_children() {
+    let mut projection = (*sample_projection()).clone();
+    let mut child = projection.threads[0].clone();
+    child.id = ThreadId("thr_child".into());
+    child.title = "Hidden child needle".into();
+    child.parent_thread_id = Some(ThreadId("thr_chat".into()));
+    projection.threads.push(child.clone());
+
+    let mut model = PhoneModel::new();
+    model.apply_snapshot(Arc::new(projection));
+    model.closed_threads.insert(ThreadId("thr_chat".into()));
+
+    assert!(!visible_thread_ids(&model).contains(&child.id));
+
+    model.set_threads_search_query("needle".into());
+    assert_eq!(visible_thread_ids(&model), vec![child.id]);
 }

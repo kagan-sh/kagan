@@ -185,24 +185,31 @@ fn render_queued_tray<H: PhoneHost>(
                         .id(ElementId::Name(
                             format!("phone-queued-steer-{msg_id}").into(),
                         ))
-                        .h(px(32.0))
-                        .px(px(12.0))
-                        .gap(px(4.0))
+                        .min_h(px(TAP))
+                        .min_w(px(TAP))
                         .items_center()
-                        .rounded_full()
-                        .bg(cx.theme().action.opacity(0.14))
+                        .justify_center()
                         .cursor_pointer()
                         .ui_observe_as(Facts::button("Steer now"))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.steer_queued_message(steer_thread.clone(), msg_id, cx);
                         }))
-                        .child(icon(IconName::ArrowUp, 13.0, cx.theme().action))
                         .child(
-                            div()
-                                .type_caption(cx)
-                                .strong()
-                                .text_color(cx.theme().action)
-                                .child("Steer"),
+                            h_flex()
+                                .h(px(32.0))
+                                .px(px(12.0))
+                                .gap(px(4.0))
+                                .items_center()
+                                .rounded_full()
+                                .bg(cx.theme().action.opacity(0.14))
+                                .child(icon(IconName::ArrowUp, 13.0, cx.theme().action))
+                                .child(
+                                    div()
+                                        .type_caption(cx)
+                                        .strong()
+                                        .text_color(cx.theme().action)
+                                        .child("Steer"),
+                                ),
                         ),
                 )
                 .child(
@@ -210,7 +217,7 @@ fn render_queued_tray<H: PhoneHost>(
                         .id(ElementId::Name(
                             format!("phone-queued-remove-{msg_id}").into(),
                         ))
-                        .size(px(34.0))
+                        .size(px(TAP))
                         .items_center()
                         .justify_center()
                         .rounded_full()
@@ -306,18 +313,18 @@ fn chat_composer<H: PhoneHost>(
         .child(
             h_flex()
                 .w_full()
-                .min_h(px(46.0))
+                .min_h(px(48.0))
                 .pl(px(8.0))
-                .pr(px(5.0))
-                .py(px(4.0))
-                .gap(px(6.0))
+                .pr(px(3.0))
+                .py(px(2.0))
+                .gap(px(4.0))
                 .items_end()
-                .rounded(px(23.0))
+                .rounded(px(24.0))
                 .bg(cx.theme().muted)
                 .border_1()
                 .border_color(cx.theme().border)
                 .child(
-                    div().grow().child(
+                    div().grow().py(px(2.0)).child(
                         Textarea::new(host.prompt_input())
                             .appearance(false)
                             .bordered(false)
@@ -351,9 +358,11 @@ fn render_working_bar<H: PhoneHost>(id: &ThreadId, cx: &mut Context<H>) -> AnyEl
         .child(
             h_flex()
                 .id("phone-thread-stop")
-                .min_h(px(36.0))
-                .py(px(3.0))
+                .min_h(px(TAP))
+                .min_w(px(TAP))
+                .py(px(7.0))
                 .items_center()
+                .justify_end()
                 .cursor_pointer()
                 .ui_observe_as(Facts::button("Stop working thread"))
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -414,9 +423,7 @@ fn render_send_button<H: PhoneHost>(
     } else {
         IconName::ArrowUp
     };
-    let mut button = h_flex()
-        .id("phone-chat-send")
-        .flex_none()
+    let pill = h_flex()
         .h(px(38.0))
         .when(working, |el| el.px(px(14.0)).gap(px(5.0)))
         .when(!working, |el| el.w(px(38.0)))
@@ -426,10 +433,6 @@ fn render_send_button<H: PhoneHost>(
         .border_1()
         .border_color(edge)
         .bg(fill)
-        .ui_observe_as(Facts {
-            disabled,
-            ..Facts::button(accessible)
-        })
         .child(icon(glyph, if working { 15.0 } else { 18.0 }, ink))
         .when(working, |el| {
             el.child(
@@ -440,6 +443,18 @@ fn render_send_button<H: PhoneHost>(
                     .child(if sending { "…" } else { "Queue" }),
             )
         });
+    let mut button = h_flex()
+        .id("phone-chat-send")
+        .flex_none()
+        .min_h(px(TAP))
+        .min_w(px(TAP))
+        .items_center()
+        .justify_center()
+        .ui_observe_as(Facts {
+            disabled,
+            ..Facts::button(accessible)
+        })
+        .child(pill);
     if !disabled {
         button = button
             .cursor_pointer()

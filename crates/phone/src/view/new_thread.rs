@@ -54,7 +54,7 @@ pub(super) fn render_new_thread<H: PhoneHost>(
                 .min_h_0()
                 .overflow_y_scroll()
                 .restrict_scroll_to_axis()
-                .track_scroll(host.page_scroll())
+                .track_scroll(host.new_thread_scroll())
                 .child(
                     v_flex()
                         .p(px(16.0))

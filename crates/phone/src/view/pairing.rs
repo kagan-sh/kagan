@@ -76,7 +76,7 @@ pub(super) fn render_pair<H: PhoneHost>(host: &H, cx: &mut Context<H>) -> AnyEle
                 .min_h_0()
                 .overflow_y_scroll()
                 .restrict_scroll_to_axis()
-                .track_scroll(host.page_scroll())
+                .track_scroll(host.pair_scroll())
                 .child(body),
         )
         .into_any_element()

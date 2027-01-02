@@ -61,7 +61,7 @@ pub(super) fn render_settings_tab<H: PhoneHost>(
                 .min_h_0()
                 .overflow_y_scroll()
                 .restrict_scroll_to_axis()
-                .track_scroll(host.page_scroll())
+                .track_scroll(host.settings_scroll())
                 .child(
                     v_flex()
                         .p(px(16.0))

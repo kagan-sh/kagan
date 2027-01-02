@@ -1,5 +1,6 @@
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::ops::Range;
 use std::sync::Arc;
 
 use kg_domain::{
@@ -7,7 +8,7 @@ use kg_domain::{
     ThreadId, ThreadIndicator, ThreadStatus, Visibility,
 };
 use kg_ui_shared::chat::part::Transcript;
-use kg_ui_shared::chat::part::model::{Row as ChatRow, RowKind};
+use kg_ui_shared::chat::part::model::{Fold, Row as ChatRow, RowKind};
 use kg_ui_shared::chat::rail::Step;
 use kg_ui_shared::chat::search::{ChatMatch, find_matches, fold_query, narrow_matches};
 use kg_ui_shared::terminal::soft_keys::SoftKey;
@@ -20,6 +21,12 @@ use kg_ui_shared::thread_list::{
 use crate::client::ConnectionState;
 use crate::navigation::{Navigation, RootTab, Route, ThreadTab};
 use crate::theme::{PhoneThemeId, ThemeChoice};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AbsorbResult {
+    Duplicate,
+    Applied { dirty: Option<Range<usize>> },
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ThreadFilter {
@@ -383,21 +390,24 @@ impl PhoneModel {
         }
     }
 
-    pub fn absorb_event(&mut self, id: &ThreadId, event: &Event) -> bool {
+    pub fn absorb_event(&mut self, id: &ThreadId, event: &Event) -> AbsorbResult {
         if self
             .last_seqs
             .get(id)
             .is_some_and(|seen| event.seq <= *seen)
         {
-            return false;
+            return AbsorbResult::Duplicate;
         }
         self.last_seqs.insert(id.clone(), event.seq);
         let transcript = self.transcripts.entry(id.clone()).or_default();
-        let _ = transcript.absorb(event);
+        let dirty = match transcript.absorb(event) {
+            Fold::Dirty(range) => Some(range),
+            Fold::Ignored => None,
+        };
         if self.active_thread_id() == Some(id) && self.search_open {
             self.recompute_search();
         }
-        true
+        AbsorbResult::Applied { dirty }
     }
 
     #[must_use]
@@ -415,10 +425,11 @@ impl PhoneModel {
             .projects
             .sort_by(|left, right| compare_projects(left, right, &stats));
         let empty_closed = BTreeSet::new();
-        let closed = if needle.is_empty() {
-            &self.closed_projects
+        let empty_closed_threads = BTreeSet::new();
+        let (closed, closed_threads) = if needle.is_empty() {
+            (&self.closed_projects, &self.closed_threads)
         } else {
-            &empty_closed
+            (&empty_closed, &empty_closed_threads)
         };
         let no_icon = |_: &str| None;
         let rows = sidebar_rows(
@@ -426,7 +437,7 @@ impl PhoneModel {
             &RowSource {
                 chosen: None,
                 closed,
-                closed_threads: &self.closed_threads,
+                closed_threads,
                 options: self.list_options,
                 shown_thread,
                 shown_project: None,

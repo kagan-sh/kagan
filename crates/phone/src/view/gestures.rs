@@ -7,10 +7,18 @@ pub const BACK_EDGE_WIDTH: f32 = 36.0;
 const BACK_SCROLL_COMMIT_PX: f32 = 72.0;
 const BACK_SCROLL_AUTO_COMMIT_PX: f32 = 128.0;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum GestureAxis {
+    Horizontal,
+    Vertical,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SwipeActions {
     active_row: Option<ThreadId>,
     offset: f32,
+    gesture_axis: Option<GestureAxis>,
+    gesture_row: Option<ThreadId>,
 }
 
 impl SwipeActions {
@@ -39,12 +47,16 @@ impl SwipeActions {
         let had = self.active_row.is_some() || self.offset > 0.0;
         self.active_row = None;
         self.offset = 0.0;
+        self.gesture_axis = None;
+        self.gesture_row = None;
         had
     }
 
     pub fn open(&mut self, id: ThreadId) {
         self.active_row = Some(id);
         self.offset = SWIPE_ACTION_WIDTH;
+        self.gesture_axis = None;
+        self.gesture_row = None;
     }
 
     pub fn handle_horizontal_scroll(
@@ -54,11 +66,18 @@ impl SwipeActions {
         dy: f32,
         phase: TouchPhase,
     ) -> bool {
-        let horizontal = dx.abs() > 0.0 && dx.abs() >= dy.abs() * 1.15;
         match phase {
             TouchPhase::Ended | TouchPhase::Cancelled => {
-                if self.active_row.as_ref() != Some(id) {
+                let was_horizontal = self.gesture_axis == Some(GestureAxis::Horizontal)
+                    && self.gesture_row.as_ref() == Some(id);
+                let was_vertical = self.gesture_axis == Some(GestureAxis::Vertical);
+                self.gesture_axis = None;
+                self.gesture_row = None;
+                if was_vertical || (!was_horizontal && self.active_row.as_ref() != Some(id)) {
                     return false;
+                }
+                if self.active_row.as_ref() != Some(id) {
+                    return was_horizontal;
                 }
                 if self.offset >= SWIPE_SNAP_THRESHOLD {
                     self.offset = SWIPE_ACTION_WIDTH;
@@ -69,13 +88,29 @@ impl SwipeActions {
                 true
             }
             TouchPhase::Started | TouchPhase::Moved => {
-                if !horizontal {
+                if phase == TouchPhase::Started || self.gesture_row.as_ref() != Some(id) {
+                    self.gesture_axis = None;
+                    self.gesture_row = Some(id.clone());
+                }
+                if self.gesture_axis.is_none() {
+                    let abs_x = dx.abs();
+                    let abs_y = dy.abs();
+                    if abs_x == 0.0 && abs_y == 0.0 {
+                        return false;
+                    }
+                    if abs_x >= abs_y * 1.15 {
+                        if self.active_row.as_ref() != Some(id) && dx >= 0.0 {
+                            return false;
+                        }
+                        self.gesture_axis = Some(GestureAxis::Horizontal);
+                    } else {
+                        self.gesture_axis = Some(GestureAxis::Vertical);
+                    }
+                }
+                if self.gesture_axis != Some(GestureAxis::Horizontal) {
                     return false;
                 }
                 if self.active_row.as_ref() != Some(id) {
-                    if dx >= 0.0 {
-                        return false;
-                    }
                     self.active_row = Some(id.clone());
                     self.offset = 0.0;
                 }
