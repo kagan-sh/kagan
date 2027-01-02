@@ -700,3 +700,176 @@ fn fjord_theme_label_and_per_thread_drafts_are_isolated() {
     model.clear_drafts();
     assert_eq!(model.draft(&second), "");
 }
+
+#[test]
+fn thread_filter_and_tab_labels_cover_every_variant() {
+    use crate::navigation::{RootTab, ThreadTab};
+    use crate::state::ThreadFilter;
+
+    assert_eq!(
+        ThreadFilter::ALL.map(ThreadFilter::label),
+        ["All", "Needs you", "Working", "Archived"]
+    );
+    assert_eq!(RootTab::Threads.label(), "Threads");
+    assert_eq!(RootTab::Approvals.label(), "Approvals");
+    assert_eq!(RootTab::Settings.label(), "Settings");
+    assert_eq!(ThreadTab::Chat.label(), "Chat");
+    assert_eq!(ThreadTab::Terminal.label(), "Terminal");
+    assert_eq!(ThreadTab::Approvals.label(), "Approvals");
+}
+
+#[test]
+fn needs_you_count_tracks_zero_one_and_many_pending_threads() {
+    let empty = PhoneModel::new();
+    assert_eq!(empty.needs_you_count(), 0);
+
+    let mut model = PhoneModel::new();
+    model.apply_snapshot(sample_projection());
+    assert_eq!(model.needs_you_count(), 1);
+
+    let mut projection = (*sample_projection()).clone();
+    let mut second = projection.threads[0].clone();
+    second.id = ThreadId("thr_second".into());
+    second.title = "Second chat".into();
+    let mut pending = projection.pending_interactions[0].clone();
+    pending.id = PendingInteractionId("ask_2".into());
+    pending.thread_id = second.id.clone();
+    projection.threads.push(second);
+    projection.pending_interactions.push(pending);
+    model.apply_snapshot(Arc::new(projection));
+    assert_eq!(model.needs_you_count(), 2);
+}
+
+#[test]
+fn archived_rows_keep_muted_and_selected_flags_for_each_thread() {
+    use crate::state::ThreadFilter;
+    use kg_ui_shared::thread_list::Kind as ListKind;
+
+    let mut projection = (*sample_projection()).clone();
+    let mut muted = projection.threads[0].clone();
+    muted.id = ThreadId("thr_arch_muted".into());
+    muted.title = "Archived muted".into();
+    muted.archived_at = Some(Timestamp(20));
+    muted.notify = ThreadNotify::Muted;
+    let mut normal = projection.threads[1].clone();
+    normal.id = ThreadId("thr_arch_normal".into());
+    normal.title = "Archived normal".into();
+    normal.archived_at = Some(Timestamp(20));
+    normal.notify = ThreadNotify::Default;
+    projection.threads.push(muted.clone());
+    projection.threads.push(normal.clone());
+
+    let mut model = PhoneModel::new();
+    model.apply_snapshot(Arc::new(projection));
+    model.set_thread_filter(ThreadFilter::Archived);
+    let flags = |model: &PhoneModel| -> Vec<(ThreadId, bool, bool)> {
+        model
+            .visible_rows()
+            .into_iter()
+            .filter_map(|row| match row.kind {
+                ListKind::Thread { id, muted, .. } => Some((id, row.selected, muted)),
+                ListKind::Project { .. } => None,
+            })
+            .collect()
+    };
+    let before = flags(&model);
+    let muted_row = before
+        .iter()
+        .find(|(id, _, _)| id == &muted.id)
+        .expect("muted archived row");
+    let normal_row = before
+        .iter()
+        .find(|(id, _, _)| id == &normal.id)
+        .expect("normal archived row");
+    assert!(muted_row.2);
+    assert!(!normal_row.2);
+    assert!(!muted_row.1);
+    assert!(!normal_row.1);
+
+    model.open_thread(muted.id.clone());
+    let after = flags(&model);
+    let muted_row = after
+        .iter()
+        .find(|(id, _, _)| id == &muted.id)
+        .expect("muted archived row");
+    let normal_row = after
+        .iter()
+        .find(|(id, _, _)| id == &normal.id)
+        .expect("normal archived row");
+    assert!(muted_row.1);
+    assert!(!normal_row.1);
+}
+
+#[test]
+fn device_credentials_debug_redacts_the_seed() {
+    let host = SigningKeypair::from_seed([1; 32]);
+    let device = SigningKeypair::from_seed([2; 32]);
+    let uri = PairingUri {
+        host_id: host.verifying_key().host_id(),
+        endpoints: vec!["127.0.0.1:4242".into()],
+        ticket: "0123456789abcdef0123456789abcdef".into(),
+    };
+    let outcome = kg_client::PairOutcome {
+        host_id: uri.host_id.to_string(),
+        device_id: device.verifying_key().device_id().to_string(),
+        scope: DeviceScope::Owner,
+        endpoint: "127.0.0.1:4242".into(),
+    };
+    let credentials =
+        DeviceCredentials::from_pairing(&uri, &outcome, &device, "iPhone", Some("Studio".into()));
+    let text = format!("{credentials:?}");
+    assert!(text.starts_with("DeviceCredentials {"), "{text}");
+    assert!(text.contains("endpoint: \"127.0.0.1:4242\""), "{text}");
+    assert!(text.contains("host_alias: Some(\"Studio\")"), "{text}");
+    assert!(text.contains("device_label: \"iPhone\""), "{text}");
+    assert!(text.contains("device_seed: \"<redacted>\""), "{text}");
+    assert!(!text.contains("2, 2, 2"), "{text}");
+}
+
+#[test]
+fn mobile_look_sets_touch_sized_typography_and_controls() {
+    let look = crate::theme::mobile_look();
+    assert_eq!(look.radius.radius, 12);
+    assert_eq!(look.type_sizes.caption, 13);
+    assert_eq!(look.type_sizes.body, 15);
+    assert_eq!(look.type_sizes.title, 18);
+    assert_eq!(look.type_sizes.display, 28);
+    assert_eq!(look.type_sizes.mono, 13);
+    assert_eq!(look.row, 56);
+    assert_eq!(look.control, 44);
+}
+
+#[test]
+fn phone_view_text_helpers_format_counts_previews_blocks_and_recency() {
+    use crate::view::{one_line_preview, recency, status_word, step_count_label, truncate_block};
+
+    assert_eq!(step_count_label(0), "0 steps");
+    assert_eq!(step_count_label(1), "1 step");
+    assert_eq!(step_count_label(2), "2 steps");
+    assert_eq!(step_count_label(11), "11 steps");
+
+    assert_eq!(
+        one_line_preview("  hello   world\n next  ", 20),
+        "hello world next"
+    );
+    assert_eq!(one_line_preview("hello world", 5), "hello…");
+    assert_eq!(one_line_preview("hello", 5), "hello");
+
+    assert_eq!(truncate_block("  hello\nworld  ", 5), "hello…");
+    assert_eq!(truncate_block("  hi  ", 5), "hi");
+
+    assert_eq!(status_word(ThreadIndicator::Needs), "Needs you");
+    assert_eq!(status_word(ThreadIndicator::Working), "Working");
+    assert_eq!(status_word(ThreadIndicator::Failed), "Failed");
+    assert_eq!(status_word(ThreadIndicator::Unread), "Unread");
+    assert_eq!(status_word(ThreadIndicator::Idle), "Idle");
+    assert_eq!(status_word(ThreadIndicator::Ended), "Ended");
+
+    let now = 100_000_000;
+    assert_eq!(recency(Timestamp(0), now), "");
+    assert_eq!(recency(Timestamp(now - 59_999), now), "now");
+    assert_eq!(recency(Timestamp(now - 60_000), now), "1m ago");
+    assert_eq!(recency(Timestamp(now - 3_599_999), now), "59m ago");
+    assert_eq!(recency(Timestamp(now - 3_600_000), now), "1h ago");
+    assert_eq!(recency(Timestamp(now - 86_400_000), now), "1d ago");
+}

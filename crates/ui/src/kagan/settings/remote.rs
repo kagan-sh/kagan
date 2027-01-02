@@ -600,3 +600,7 @@ fn scope_label(scope: &str) -> String {
         other => other.to_owned(),
     }
 }
+
+#[cfg(test)]
+#[path = "remote_test.rs"]
+mod tests;

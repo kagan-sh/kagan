@@ -108,7 +108,7 @@ impl PhoneThemeSource {
     }
 }
 
-fn mobile_look() -> Look {
+pub(crate) fn mobile_look() -> Look {
     let mut look = Look::default();
     look.radius.radius = 12;
     look.type_sizes.caption = 13;
