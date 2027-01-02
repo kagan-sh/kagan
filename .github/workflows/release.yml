@@ -447,7 +447,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: write
+      id-token: write
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -533,9 +534,13 @@ jobs:
           set -eu
           "$RUNNER_TEMP/cargo-packager/bin/cargo-packager" signer sign dist/update.json > /dev/null
           test -s dist/update.json.sig
+      - id: kagan-bot
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.KAGAN_BOT_CLIENT_ID }}
       - name: Publish GitHub release
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.kagan-bot.outputs.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.tag.outputs.tag }}
           SHA: ${{ needs.tag.outputs.sha }}
@@ -566,11 +571,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
+      id-token: write
       contents: read
     steps:
+      - id: kagan-bot
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.KAGAN_BOT_CLIENT_ID }}
+          owner: kagan-sh
+          repositories: homebrew-tap
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: kagan-sh/homebrew-tap
+          token: ${{ steps.kagan-bot.outputs.token }}
           persist-credentials: false
       - name: Update the cask
         id: cask
@@ -622,24 +635,7 @@ jobs:
       - name: Push the cask
         if: steps.cask.outputs.changed == 'true'
         env:
-          DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+          GH_TOKEN: ${{ steps.kagan-bot.outputs.token }}
         run: |
           set -eu
-          if [ -z "$DEPLOY_KEY" ]; then
-            echo "::error::HOMEBREW_TAP_DEPLOY_KEY is unset" >&2
-            exit 1
-          fi
-          known="$RUNNER_TEMP/github_known_hosts"
-          key="$RUNNER_TEMP/homebrew_deploy_key"
-          # GitHub's SSH host keys from api.github.com/meta. A mismatch fails the push.
-          sed 's/^[[:space:]]*//' > "$known" <<'EOF'
-          github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
-          github.com ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBEmKSENjQEezOmxkZMy7opKgwFB9nkt5YRrYMjNuG5N87uRgg6CLrbo5wAdT/y6v0mKV0U2w0WZ2YB/++Tpockg=
-          github.com ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCj7ndNxQowgcQnjshcLrqPEiiphnt+VTTvDP6mHBL9j1aNUkY4Ue1gvwnGLVlOhGeYrnZaMgRK6+PKCUXaDbC7qtbW8gIkhL7aGCsOr/C56SJMy/BCZfxd1nWzAOxSDPgVsmerOBYfNqltV9/hWCqBywINIR+5dIg6JTJ72pcEpEjcYgXkE2YEFXV1JHnsKgbLWNlhScqb2UmyRkQyytRLtL+38TGxkxCflmO+5Z8CSSNY7GidjMIZ7Q4zMjA2n1nGrlTDkzwDCsw+wqFPGQA179cnfGWOWRVruj16z6XyvxvjJwbz0wQZ75XK5tKSb7FNyeIEs4TT4jk+S4dhPeAUC5y+bDYirYgM4GC7uEnztnZyaVWQ7B381AK4Qdrwt51ZqExKbQpTUNn+EjqoTwvqNj4kqx5QUCI0ThS/YkOxJCXmPUWZbhjpCg56i+2aB6CmK2JGhn57K5mj0MNdBXA4/WnwH6XoPWJzK5Nyu2zB3nAZp+S5hpQs+p1vN1/wsjk=
-          EOF
-          umask 077
-          trap 'rm -f "$key"' EXIT
-          printf '%s\n' "$DEPLOY_KEY" > "$key"
-          chmod 600 "$key"
-          GIT_SSH_COMMAND="ssh -i $(printf '%q' "$key") -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$(printf '%q' "$known")" \
-            git push git@github.com:kagan-sh/homebrew-tap.git HEAD:main
+          git push "https://x-access-token:${GH_TOKEN}@github.com/kagan-sh/homebrew-tap.git" HEAD:main
