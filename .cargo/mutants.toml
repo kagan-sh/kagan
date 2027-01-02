@@ -47,4 +47,26 @@ exclude_re = [
     'process/src/tree\.rs:\d+:\d+: replace > with >= in sid_of',
     # str::is_char_boundary(len) is always true, so `start <= len` stops where `start < len` does.
     'terminal/src/terminal/view\.rs:\d+:\d+: replace < with <= in newest',
+    # The QR plate canvas paints modules and snaps the element size to pixels; tests cover the
+    # matrix bit-for-bit, and the painted geometry is not observable without a window.
+    'qr\.rs:\d+:\d+: .*qr_code.*',
+    # Byte mode always leaves room for the four-bit terminator, and if the computed rem is 0 the
+    # byte-padding loop adds the same four zero bits to reach the codeword boundary.
+    'qr\.rs:179:24: replace \* with (/|\+) in build_codewords',
+    # Reaching data_cw and pushing one extra pad byte leaves the sliced block data unchanged.
+    'qr\.rs:193:24: replace < with <= in build_codewords',
+    # total_cw only sizes Vec::with_capacity; every output byte is pushed below.
+    'qr\.rs:211:\d+: .* in build_codewords',
+    # On the first module the run length starts at 0, so incrementing it to 1 equals resetting to 1.
+    'qr\.rs:487:18: replace > with >= in line_penalty',
+    # run_len == 5 is handled by the branch above, so >= 5 only ever runs for run_len > 5.
+    'qr\.rs:491:31: replace > with >= in line_penalty',
+    # The kg-phone GPUI view methods and rendering need a window and app driver; CI's mutants run headless.
+    # Pure formatting helpers (step_count_label, one_line_preview, truncate_block) are covered in
+    # crates/phone/src/tests.rs.
+    'phone/src/view\.rs:\d+:\d+: .*(PhoneApp|render_thought_row|work_row_details|icon|pair_status_row).*',
+    # The iOS camera scanner is UIKit/AVFoundation code that needs a main-thread UIApplication.
+    'phone/src/scanner\.rs:\d+:\d+: .*ios::',
+    # The phone binary boots the GPUI application and window; tests cannot open an app shell.
+    'phone/src/bin/kagan-phone\.rs:\d+:\d+: replace main with \(\)',
 ]

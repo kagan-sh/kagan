@@ -3381,7 +3381,7 @@ fn tool_status_glyph(status: Option<ToolStatus>, cx: &App) -> AnyElement {
     }
 }
 
-fn step_count_label(count: usize) -> String {
+pub(crate) fn step_count_label(count: usize) -> String {
     if count == 1 {
         "1 step".to_owned()
     } else {
@@ -3389,7 +3389,7 @@ fn step_count_label(count: usize) -> String {
     }
 }
 
-fn one_line_preview(text: &str, max_chars: usize) -> String {
+pub(crate) fn one_line_preview(text: &str, max_chars: usize) -> String {
     let single = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut chars = single.chars();
     let head: String = chars.by_ref().take(max_chars).collect();
@@ -3400,7 +3400,7 @@ fn one_line_preview(text: &str, max_chars: usize) -> String {
     }
 }
 
-fn truncate_block(text: &str, max_chars: usize) -> String {
+pub(crate) fn truncate_block(text: &str, max_chars: usize) -> String {
     let trimmed = text.trim();
     let mut chars = trimmed.chars();
     let head: String = chars.by_ref().take(max_chars).collect();
@@ -3411,7 +3411,7 @@ fn truncate_block(text: &str, max_chars: usize) -> String {
     }
 }
 
-fn status_word(indicator: ThreadIndicator) -> &'static str {
+pub(crate) fn status_word(indicator: ThreadIndicator) -> &'static str {
     match indicator {
         ThreadIndicator::Needs => "Needs you",
         ThreadIndicator::Working => "Working",
@@ -3430,7 +3430,7 @@ fn now_ms() -> i64 {
         })
 }
 
-fn recency(at: Timestamp, now: i64) -> String {
+pub(crate) fn recency(at: Timestamp, now: i64) -> String {
     if at.0 <= 0 {
         return String::new();
     }

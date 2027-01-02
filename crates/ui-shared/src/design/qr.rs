@@ -505,29 +505,5 @@ fn line_penalty(iter: impl Iterator<Item = bool>) -> usize {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::QrMatrix;
-
-    #[test]
-    fn encodes_short_and_pairing_uri_payloads() {
-        let small = QrMatrix::encode(b"hello").expect("fits version 1");
-        assert_eq!(small.size(), 21);
-        assert!(small.is_dark(0, 0));
-        assert!(small.is_dark(6, 6));
-        assert!(!small.is_dark(1, 1));
-        assert!(small.is_dark(8, 21 - 8));
-
-        let uri = "kagan://pair?h=kg1_6efmivbq6ju7rsehkbbrd5vanx7c65mlee246up6mchm2zptkcowvzk3gy&t=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&e=192.168.0.183:8766,127.0.0.1:8766";
-        let pairing = QrMatrix::encode(uri.as_bytes()).expect("fits version 8");
-        assert_eq!(pairing.size(), 49);
-        assert!(pairing.is_dark(0, 0));
-        assert!(pairing.is_dark(pairing.size() - 1, 0));
-        assert!(pairing.is_dark(0, pairing.size() - 1));
-        assert!(pairing.is_dark(8, pairing.size() - 8));
-    }
-
-    #[test]
-    fn returns_none_above_version_14_capacity() {
-        assert!(QrMatrix::encode(&vec![b'a'; 500]).is_none());
-    }
-}
+#[path = "qr_test.rs"]
+mod tests;

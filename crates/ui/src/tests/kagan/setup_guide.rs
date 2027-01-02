@@ -6,7 +6,10 @@ use kg_domain::{Op, OpResult, PreferenceOp};
 use serde_json::Value;
 
 use crate::kagan::Kagan;
-use crate::remote::{RemoteControl, RemoteStatus, install_remote_control};
+use crate::kagan::screen_read;
+use crate::remote::{
+    RemoteControl, RemoteDevice, RemoteHostEntry, RemoteStatus, install_remote_control,
+};
 use crate::tests::kagan::{
     add_project, bounds_of, click, label, open, open_empty, open_settings, open_with_plugins_then,
     run_shell, selected_of, setup_with, shell, shows, value_of, wait_until,
@@ -276,21 +279,84 @@ impl RemoteControl for StubRemote {
     }
 }
 
-#[gpui::test]
-fn enabled_remote_host_marks_step_five_done(cx: &mut TestAppContext) {
+fn check_remote_completes_step_five(cx: &mut TestAppContext, status: RemoteStatus) {
     let (_kagan, window, _data) = open_empty(cx);
     assert!(shows(cx, window, "setup-guide-step-5"));
     cx.update(|cx| {
-        install_remote_control(
-            cx,
-            Arc::new(StubRemote(RemoteStatus {
-                enabled: true,
-                ..RemoteStatus::default()
-            })),
-        );
+        install_remote_control(cx, Arc::new(StubRemote(status)));
         cx.refresh_windows();
     });
     cx.run_until_parked();
     assert!(shows(cx, window, "setup-guide-done-5"));
     assert!(!shows(cx, window, "setup-guide-step-5"));
+}
+
+#[gpui::test]
+fn enabled_remote_host_marks_step_five_done(cx: &mut TestAppContext) {
+    check_remote_completes_step_five(
+        cx,
+        RemoteStatus {
+            enabled: true,
+            ..RemoteStatus::default()
+        },
+    );
+}
+
+#[gpui::test]
+fn disabled_remote_with_a_paired_device_marks_step_five_done(cx: &mut TestAppContext) {
+    check_remote_completes_step_five(
+        cx,
+        RemoteStatus {
+            enabled: false,
+            devices: vec![RemoteDevice {
+                id: "kgd1_device".into(),
+                label: "iPhone".into(),
+                scope: "owner".into(),
+                fingerprint: "1234567890abcdef".into(),
+            }],
+            ..RemoteStatus::default()
+        },
+    );
+}
+
+#[gpui::test]
+fn disabled_remote_with_a_saved_host_marks_step_five_done(cx: &mut TestAppContext) {
+    check_remote_completes_step_five(
+        cx,
+        RemoteStatus {
+            enabled: false,
+            remote_hosts: vec![RemoteHostEntry {
+                alias: "Build box".into(),
+                host_id: "kg1_host".into(),
+                endpoint: "192.0.2.10:8766".into(),
+            }],
+            ..RemoteStatus::default()
+        },
+    );
+}
+
+#[gpui::test]
+fn start_thread_step_opens_the_standard_project(cx: &mut TestAppContext) {
+    let (kagan, window, data) = open_empty(cx);
+    let folder = data.path().join("project");
+    std::fs::create_dir_all(&folder).unwrap();
+    let project = add_project(cx, &folder);
+    wait_until(cx, |cx| shows(cx, window, "setup-guide-step-3"));
+    click(cx, window, "setup-guide-step-3");
+    assert!(shows(cx, window, "start-title"));
+    assert_eq!(
+        cx.update(|cx| screen_read::start_project(kagan.read(cx))),
+        Some(project.id)
+    );
+}
+
+#[gpui::test]
+fn plugins_step_opens_plugin_settings(cx: &mut TestAppContext) {
+    let (_kagan, window, _data) = open_empty(cx);
+    wait_until(cx, |cx| shows(cx, window, "setup-guide-step-4"));
+    click(cx, window, "setup-guide-step-4");
+    assert_eq!(
+        selected_of(cx, window, "settings-section-installed"),
+        Some(true)
+    );
 }
