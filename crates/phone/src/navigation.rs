@@ -23,6 +23,7 @@ impl RootTab {
 pub enum ThreadTab {
     Chat,
     Terminal,
+    Changes,
     Approvals,
 }
 
@@ -38,8 +39,8 @@ impl ThreadTab {
     #[must_use]
     pub const fn tabs_for(link: Link) -> &'static [Self] {
         match link {
-            Link::Acp => &[Self::Chat, Self::Approvals],
-            Link::Terminal => &[Self::Terminal, Self::Chat, Self::Approvals],
+            Link::Acp => &[Self::Chat, Self::Changes, Self::Approvals],
+            Link::Terminal => &[Self::Terminal, Self::Chat, Self::Changes, Self::Approvals],
         }
     }
 
@@ -48,6 +49,7 @@ impl ThreadTab {
         match self {
             Self::Chat => "Chat",
             Self::Terminal => "Terminal",
+            Self::Changes => "Changes",
             Self::Approvals => "Approvals",
         }
     }
