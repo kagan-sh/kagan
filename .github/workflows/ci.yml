@@ -23,8 +23,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
+  group: ci-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && inputs.mutants && '-mutants' || '' }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
@@ -110,6 +110,16 @@ jobs:
         run: sh .githooks/commit-msg-test
       - name: Test pre-push hook
         run: sh .githooks/pre-push-test
+      - name: Workflow lint
+        run: |
+          set -euo pipefail
+          v=$(tr -d '[:space:]' < scripts/actionlint-version)
+          tmp=$(mktemp -d)
+          trap 'rm -rf -- "${tmp:?}"' EXIT
+          curl -fsSL "https://github.com/rhysd/actionlint/releases/download/v${v}/actionlint_${v}_linux_amd64.tar.gz" -o "$tmp/actionlint.tar.gz"
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $tmp/actionlint.tar.gz" | sha256sum -c -
+          tar -xzf "$tmp/actionlint.tar.gz" -C "$tmp" actionlint
+          "$tmp/actionlint" .github/workflows/*.yml
       - id: typos
         run: echo "version=$(tr -d '[:space:]' < scripts/typos-version)" >> "$GITHUB_OUTPUT"
       - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
@@ -256,16 +266,6 @@ jobs:
         run: python3 -I scripts/check.py crate-boundaries
       - name: Clippy config sync
         run: python3 -I scripts/check.py clippy-sync
-      - name: Workflow lint
-        run: |
-          set -euo pipefail
-          v=$(tr -d '[:space:]' < scripts/actionlint-version)
-          tmp=$(mktemp -d)
-          trap 'rm -rf -- "${tmp:?}"' EXIT
-          curl -fsSL "https://github.com/rhysd/actionlint/releases/download/v${v}/actionlint_${v}_linux_amd64.tar.gz" -o "$tmp/actionlint.tar.gz"
-          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $tmp/actionlint.tar.gz" | sha256sum -c -
-          tar -xzf "$tmp/actionlint.tar.gz" -C "$tmp" actionlint
-          "$tmp/actionlint" .github/workflows/*.yml
       - name: Module cycles
         env:
           BASE_REF: ${{ github.base_ref }}
