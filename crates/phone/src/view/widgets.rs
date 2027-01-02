@@ -387,6 +387,7 @@ pub(super) fn section_label(label: &'static str, cx: &App) -> AnyElement {
 pub(super) fn grouped(id: &'static str, children: Vec<AnyElement>, cx: &App) -> AnyElement {
     v_flex()
         .id(id)
+        .flex_none()
         .w_full()
         .panel(cx)
         .overflow_hidden()
@@ -400,6 +401,7 @@ pub(super) fn stacked(items: Vec<AnyElement>, cx: &App) -> Vec<AnyElement> {
         if index > 0 {
             out.push(
                 div()
+                    .flex_none()
                     .w_full()
                     .h(px(1.0))
                     .bg(cx.theme().border)

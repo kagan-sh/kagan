@@ -1,14 +1,18 @@
+use std::sync::Arc;
+
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Bounds, Context, Div, ElementId, Font, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Pixels, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled, Window, canvas, div, px, relative,
+    IntoElement, ObjectFit, ParentElement as _, Pixels, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled, StyledImage as _, Window, canvas, div, img, px,
+    relative,
 };
-use kg_domain::{Link, QueuedMessage, Role, ThreadId};
-use kg_kit::component::input::{Input, Textarea};
+use kg_domain::{Attachment, Link, PendingInteraction, QueuedMessage, Role, ThreadId};
+use kg_kit::component::input::Input;
 use kg_kit::component::message_scroller::MessageScroller;
 use kg_kit::component::{ActiveTheme as _, IconName, h_flex, v_flex};
-use kg_ui_shared::chat::part::model::{Row as ChatRow, RowKind, ToolRow};
+use kg_ui_shared::approval::answers;
+use kg_ui_shared::chat::part::model::{Row as ChatRow, RowKind, Staged, ToolRow};
 use kg_ui_shared::chat::rail::Step;
 use kg_ui_shared::chat::search::status_text;
 use kg_ui_shared::client::UiClient as _;
@@ -22,12 +26,12 @@ use kg_ui_shared::ui_registry::{Facts, Observed};
 
 use crate::navigation::ThreadTab;
 
-use super::approvals::render_approvals;
+use super::approvals::{approval_fill_button, render_approvals};
 use super::changes::render_changes;
 use super::host::PhoneHost;
-use super::markdown::render_markdown;
+use super::markdown::{CopyHandler, format_tool_input_cached, render_markdown};
 use super::widgets::{
-    PhoneExt, TAP, badge_mark, clear_button, empty_state, icon, icon_action, loading_state,
+    CTA, PhoneExt, TAP, badge_mark, clear_button, empty_state, icon, icon_action, loading_state,
     one_line_preview, soft_search_field, step_count_label, tab_facts, tool_status_glyph,
     truncate_block,
 };
@@ -68,7 +72,7 @@ pub(super) fn render_thread<H: PhoneHost>(
             )
         }));
     let body = match active_tab {
-        ThreadTab::Chat => render_chat(host, id, dock_bottom, cx),
+        ThreadTab::Chat => render_chat(host, id, &pending, dock_bottom, cx),
         ThreadTab::Terminal => render_terminal(host, id, dock_bottom, cx),
         ThreadTab::Changes => render_changes(host, id, cx),
         ThreadTab::Approvals => render_approvals(host, &pending, false, cx),
@@ -132,6 +136,94 @@ fn chat_search_bar<H: PhoneHost>(host: &H, cx: &mut Context<H>) -> AnyElement {
         .child(prev)
         .child(next)
         .into_any_element()
+}
+
+fn render_inline_approval<H: PhoneHost>(
+    host: &H,
+    pending: &[PendingInteraction],
+    cx: &mut Context<H>,
+) -> Option<AnyElement> {
+    let asked = pending.first()?;
+    let busy = host.answering().is_some_and(|(id, _)| id == &asked.id);
+    let answered = host.answered_approvals().get(&asked.id);
+    let warn = cx.theme().warning;
+    let extra = pending.len().saturating_sub(1);
+    let options: Vec<AnyElement> = answers(&asked.options, asked.is_permission())
+        .into_iter()
+        .take(3)
+        .map(|(option, fill)| {
+            let btn_id = format!("phone-inline-answer-{}-{}", asked.id.0, option.id);
+            approval_fill_button(btn_id, asked, false, &option, fill, 40.0, cx)
+                .when(busy || answered.is_some(), |btn| btn.disabled("Sending…"))
+                .into_any_element()
+        })
+        .collect();
+    Some(
+        v_flex()
+            .id("phone-chat-inline-approval")
+            .flex_none()
+            .w_full()
+            .px(px(16.0))
+            .py(px(10.0))
+            .gap(px(8.0))
+            .hair_t(cx)
+            .bg(warn.opacity(0.1))
+            .child(
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(icon(IconName::TriangleAlert, 15.0, warn))
+                    .child(
+                        div()
+                            .grow()
+                            .type_caption(cx)
+                            .strong()
+                            .ink(cx)
+                            .line()
+                            .child(asked.title.clone()),
+                    )
+                    .when(extra > 0, |row| {
+                        row.child(
+                            div()
+                                .id("phone-inline-approval-more")
+                                .px(px(8.0))
+                                .py(px(4.0))
+                                .rounded_full()
+                                .bg(warn.opacity(0.2))
+                                .type_caption(cx)
+                                .strong()
+                                .text_color(warn)
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.set_thread_tab(ThreadTab::Approvals, cx);
+                                }))
+                                .child(format!("+{extra} more")),
+                        )
+                    }),
+            )
+            .when_some(
+                asked
+                    .detail
+                    .as_ref()
+                    .and_then(|detail| detail.command.as_deref()),
+                |col, cmd| {
+                    col.child(
+                        div()
+                            .px(px(8.0))
+                            .py(px(6.0))
+                            .rounded(px(8.0))
+                            .bg(cx.theme().background)
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .cap_dim(cx)
+                            .ellipsis()
+                            .child(one_line_preview(cmd, 88)),
+                    )
+                },
+            )
+            .child(h_flex().w_full().gap(px(8.0)).children(options))
+            .into_any_element(),
+    )
 }
 
 fn render_queued_tray<H: PhoneHost>(
@@ -267,7 +359,7 @@ fn archived_banner<H: PhoneHost>(
         .child(
             Button::primary("phone-archived-unarchive", "Unarchive thread")
                 .fill()
-                .h(px(48.0))
+                .h(px(CTA))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.unarchive_thread(target.clone(), cx);
                 })),
@@ -275,194 +367,143 @@ fn archived_banner<H: PhoneHost>(
         .into_any_element()
 }
 
-fn chat_composer<H: PhoneHost>(
-    host: &H,
+fn ended_banner<H: PhoneHost>(
     id: &ThreadId,
+    connected: bool,
     dock_bottom: Pixels,
     cx: &mut Context<H>,
 ) -> AnyElement {
-    let connected = host.model().connection.is_connected();
-    let working = host.model().is_thread_working(id);
-    let send_button = render_send_button(host, id, connected, working, cx);
-    let working_bar = (working && connected).then(|| render_working_bar(id, cx));
+    let target = id.clone();
     v_flex()
-        .id("phone-chat-composer")
+        .id("phone-ended-banner")
         .flex_none()
         .w_full()
-        .gap(px(8.0))
+        .gap(px(10.0))
         .px(px(16.0))
-        .pt(px(10.0))
+        .pt(px(12.0))
         .pb(dock_bottom)
         .hair_t(cx)
-        .bg(cx.theme().background)
-        .when_some(working_bar, gpui::ParentElement::child)
-        .when(!connected, |col| {
-            col.child(
-                h_flex()
-                    .px(px(6.0))
-                    .gap(px(6.0))
-                    .items_center()
-                    .child(icon(
-                        IconName::CircleAlert,
-                        14.0,
-                        cx.theme().muted_foreground,
-                    ))
-                    .child(div().cap_dim(cx).child("Reconnect to send messages")),
-            )
-        })
+        .bg(cx.theme().muted)
         .child(
             h_flex()
-                .w_full()
-                .min_h(px(48.0))
-                .pl(px(8.0))
-                .pr(px(3.0))
-                .py(px(2.0))
-                .gap(px(4.0))
-                .items_end()
-                .rounded(px(24.0))
-                .bg(cx.theme().muted)
-                .border_1()
-                .border_color(cx.theme().border)
-                .child(
-                    div().grow().py(px(2.0)).child(
-                        Textarea::new(host.prompt_input())
-                            .appearance(false)
-                            .bordered(false)
-                            .body_ink(cx)
-                            .aria_label("Message"),
-                    ),
-                )
-                .child(send_button),
-        )
-        .into_any_element()
-}
-
-fn render_working_bar<H: PhoneHost>(id: &ThreadId, cx: &mut Context<H>) -> AnyElement {
-    let stop_id = id.clone();
-    let danger = cx.theme().danger;
-    h_flex()
-        .id("phone-working-bar")
-        .w_full()
-        .pl(px(6.0))
-        .pr(px(2.0))
-        .items_center()
-        .justify_between()
-        .gap(px(8.0))
-        .child(
-            h_flex()
-                .gap(px(7.0))
+                .px(px(2.0))
+                .gap(px(8.0))
                 .items_center()
-                .child(icon(IconName::Loader, 14.0, cx.theme().action))
-                .child(div().cap_dim(cx).strong().child("Working…")),
-        )
-        .child(
-            h_flex()
-                .id("phone-thread-stop")
-                .min_h(px(TAP))
-                .min_w(px(TAP))
-                .py(px(7.0))
-                .items_center()
-                .justify_end()
-                .cursor_pointer()
-                .ui_observe_as(Facts::button("Stop working thread"))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.stop_or_cancel_thread(stop_id.clone(), cx);
-                }))
+                .child(icon(
+                    IconName::CircleStop,
+                    15.0,
+                    cx.theme().muted_foreground,
+                ))
                 .child(
-                    h_flex()
-                        .h(px(30.0))
-                        .px(px(12.0))
-                        .gap(px(5.0))
-                        .items_center()
-                        .justify_center()
-                        .rounded_full()
-                        .border_1()
-                        .border_color(danger.opacity(0.32))
-                        .bg(danger.opacity(0.12))
-                        .child(icon(IconName::CircleStop, 14.0, danger))
-                        .child(
-                            div()
-                                .type_caption(cx)
-                                .strong()
-                                .text_color(danger)
-                                .child("Stop"),
-                        ),
+                    div()
+                        .grow()
+                        .type_caption(cx)
+                        .ink(cx)
+                        .line()
+                        .child("This session has ended. Start it again to continue."),
                 ),
         )
+        .child(
+            Button::primary("phone-thread-start-again", "Start again")
+                .icon(IconName::Play)
+                .fill()
+                .h(px(CTA))
+                .when(!connected, |btn| btn.disabled("Reconnect to start again"))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.start_thread_again(target.clone(), cx);
+                })),
+        )
         .into_any_element()
 }
 
-fn render_send_button<H: PhoneHost>(
-    host: &H,
-    id: &ThreadId,
-    connected: bool,
-    working: bool,
-    cx: &mut Context<H>,
-) -> AnyElement {
-    let send_id = id.clone();
-    let disabled = host.prompt_empty() || !connected || host.sending_prompt();
-    let sending = host.sending_prompt();
-    let accessible = if sending {
-        "Sending message"
-    } else if working {
-        "Queue message"
-    } else {
-        "Send message"
-    };
-    let (fill, ink, edge) = if disabled {
-        host.disabled_send_palette(cx)
-    } else {
-        (
-            cx.theme().action,
-            cx.theme().primary_foreground,
-            cx.theme().action,
-        )
-    };
-    let glyph = if sending {
-        IconName::Loader
-    } else {
-        IconName::ArrowUp
-    };
-    let pill = h_flex()
-        .h(px(38.0))
-        .when(working, |el| el.px(px(14.0)).gap(px(5.0)))
-        .when(!working, |el| el.w(px(38.0)))
-        .items_center()
-        .justify_center()
-        .rounded_full()
-        .border_1()
-        .border_color(edge)
-        .bg(fill)
-        .child(icon(glyph, if working { 15.0 } else { 18.0 }, ink))
-        .when(working, |el| {
-            el.child(
-                div()
-                    .type_caption(cx)
-                    .strong()
-                    .text_color(ink)
-                    .child(if sending { "…" } else { "Queue" }),
-            )
-        });
-    let mut button = h_flex()
-        .id("phone-chat-send")
-        .flex_none()
-        .min_h(px(TAP))
-        .min_w(px(TAP))
-        .items_center()
-        .justify_center()
-        .ui_observe_as(Facts {
-            disabled,
-            ..Facts::button(accessible)
-        })
-        .child(pill);
-    if !disabled {
-        button = button
-            .cursor_pointer()
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.send_prompt(send_id.clone(), window, cx);
-            }));
+fn render_staged_chips(staged: &[Staged], cx: &App) -> Option<AnyElement> {
+    if staged.is_empty() {
+        return None;
     }
-    button.into_any_element()
+    let chips = staged.iter().enumerate().map(|(index, item)| {
+        let glyph = match &item.attachment {
+            Attachment::Image { .. } => IconName::Frame,
+            Attachment::File { .. } => IconName::FileText,
+            Attachment::Mention { .. } => IconName::Folder,
+        };
+        let thumb = item.image.clone().map(|source| {
+            img(source)
+                .size(px(24.0))
+                .rounded(px(4.0))
+                .object_fit(ObjectFit::Cover)
+                .into_any_element()
+        });
+        h_flex()
+            .id(ElementId::Name(format!("phone-msg-staged-{index}").into()))
+            .flex_none()
+            .max_w(px(200.0))
+            .px(px(8.0))
+            .py(px(4.0))
+            .gap(px(6.0))
+            .items_center()
+            .rounded(px(8.0))
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().background)
+            .when_some(thumb, gpui::ParentElement::child)
+            .when(item.image.is_none(), |row| {
+                row.child(icon(glyph, 13.0, cx.theme().muted_foreground))
+            })
+            .child(div().cap_dim(cx).strong().ellipsis().child(item.name()))
+            .into_any_element()
+    });
+    Some(
+        h_flex()
+            .flex_wrap()
+            .gap(px(6.0))
+            .children(chips)
+            .into_any_element(),
+    )
+}
+
+fn render_message_row(
+    row_id: u64,
+    role: Role,
+    text: &SharedString,
+    staged: &[Staged],
+    copied: Option<&str>,
+    on_copy: &CopyHandler,
+    cx: &App,
+) -> AnyElement {
+    let chips = render_staged_chips(staged, cx);
+    match role {
+        Role::User => v_flex()
+            .w_full()
+            .items_end()
+            .child(
+                v_flex()
+                    .max_w(relative(0.86))
+                    .px(px(14.0))
+                    .py(px(10.0))
+                    .gap(px(8.0))
+                    .rounded(px(16.0))
+                    .bg(cx.theme().action.opacity(0.14))
+                    .when_some(chips, gpui::ParentElement::child)
+                    .when(!text.trim().is_empty(), |col| {
+                        col.child(div().body_ink(cx).line().child(text.clone()))
+                    }),
+            )
+            .into_any_element(),
+        Role::Agent => v_flex()
+            .w_full()
+            .gap(px(8.0))
+            .when_some(chips, gpui::ParentElement::child)
+            .child(render_markdown(
+                row_id,
+                &format!("phone-md-{row_id}"),
+                text,
+                false,
+                copied,
+                on_copy,
+                cx,
+            ))
+            .into_any_element(),
+    }
 }
 
 fn render_chat_row<H: PhoneHost>(
@@ -474,37 +515,17 @@ fn render_chat_row<H: PhoneHost>(
 ) -> AnyElement {
     let row_id = row.id;
     let expanded = host.model().is_row_expanded(row_id);
+    let copied = host.copied_code_block();
+    let weak = cx.entity().downgrade();
+    let on_copy: CopyHandler = Arc::new(move |key, cx| {
+        if let Some(entity) = weak.upgrade() {
+            entity.update(cx, |this, cx| this.mark_code_copied(key, cx));
+        }
+    });
     let inner: AnyElement = match &row.kind {
         RowKind::Message {
-            role: Role::User,
-            text,
-            ..
-        } => v_flex()
-            .w_full()
-            .items_end()
-            .child(
-                div()
-                    .max_w(relative(0.86))
-                    .px(px(14.0))
-                    .py(px(10.0))
-                    .rounded(px(16.0))
-                    .bg(cx.theme().action.opacity(0.14))
-                    .child(div().body_ink(cx).line().child(text.clone())),
-            )
-            .into_any_element(),
-        RowKind::Message {
-            role: Role::Agent,
-            text,
-            ..
-        } => div()
-            .w_full()
-            .child(render_markdown(
-                &format!("phone-md-{row_id}"),
-                text,
-                false,
-                cx,
-            ))
-            .into_any_element(),
+            role, text, staged, ..
+        } => render_message_row(row_id, *role, text, staged, copied, &on_copy, cx),
         RowKind::Notice(text) => v_flex()
             .w_full()
             .items_center()
@@ -517,9 +538,15 @@ fn render_chat_row<H: PhoneHost>(
                     .child(text.clone()),
             )
             .into_any_element(),
-        RowKind::Thought(thought) => {
-            render_thought_row(row_id, row_index, &thought.text, expanded, cx)
-        }
+        RowKind::Thought(thought) => render_thought_row(
+            row_id,
+            row_index,
+            &thought.text,
+            expanded,
+            copied,
+            &on_copy,
+            cx,
+        ),
         RowKind::Work(tool) => render_work_row(row_id, row_index, tool, expanded, cx),
         RowKind::Bundle(members) => render_group_row(
             host,
@@ -632,6 +659,8 @@ fn render_thought_row<H: PhoneHost>(
     row_index: usize,
     text: &str,
     expanded: bool,
+    copied: Option<&str>,
+    on_copy: &CopyHandler,
     cx: &mut Context<H>,
 ) -> AnyElement {
     let preview = one_line_preview(text, 64);
@@ -679,14 +708,58 @@ fn render_thought_row<H: PhoneHost>(
                     .pt(px(8.0))
                     .hair_t(cx)
                     .child(render_markdown(
+                        row_id,
                         &format!("phone-thought-md-{row_id}"),
                         text,
                         true,
+                        copied,
+                        on_copy,
                         cx,
                     )),
             )
         })
         .into_any_element()
+}
+
+fn render_tool_input_box(row_id: u64, input: &serde_json::Value, cx: &App) -> Option<AnyElement> {
+    let entries = format_tool_input_cached(row_id, input);
+    if entries.is_empty() {
+        return None;
+    }
+    let lines = entries.iter().map(|(label, val)| {
+        h_flex()
+            .w_full()
+            .items_start()
+            .gap(px(6.0))
+            .child(
+                div()
+                    .flex_none()
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .type_caption(cx)
+                    .strong()
+                    .text_color(cx.theme().action)
+                    .child(label.clone()),
+            )
+            .child(
+                div()
+                    .grow()
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .type_caption(cx)
+                    .ink(cx)
+                    .line()
+                    .child(val.clone()),
+            )
+            .into_any_element()
+    });
+    Some(
+        v_flex()
+            .p(px(8.0))
+            .gap(px(4.0))
+            .rounded(px(8.0))
+            .bg(cx.theme().background)
+            .children(lines)
+            .into_any_element(),
+    )
 }
 
 fn work_row_details<H: PhoneHost>(
@@ -715,18 +788,10 @@ fn work_row_details<H: PhoneHost>(
             .join(", ");
         details.push(div().cap_dim(cx).line().child(paths).into_any_element());
     }
-    if let Some(input) = &tool.call.input {
-        details.push(
-            div()
-                .p(px(8.0))
-                .rounded(px(8.0))
-                .bg(cx.theme().background)
-                .font_family(cx.theme().mono_font_family.clone())
-                .cap_dim(cx)
-                .line()
-                .child(truncate_block(&input.to_string(), 320))
-                .into_any_element(),
-        );
+    if let Some(input) = &tool.call.input
+        && let Some(box_el) = render_tool_input_box(row_id, input, cx)
+    {
+        details.push(box_el);
     }
     if let Some(output) = tool.call.output.as_deref().filter(|s| !s.trim().is_empty()) {
         details.push(
@@ -801,6 +866,11 @@ fn render_work_row<H: PhoneHost>(
     };
     let status_mark = tool_status_glyph(tool.call.status, cx);
     let details = expanded.then(|| work_row_details(row_id, tool, &title, cx));
+    let label = if expanded {
+        title.clone()
+    } else {
+        one_line_preview(&title, 96)
+    };
     v_flex()
         .w_full()
         .rounded(px(12.0))
@@ -816,12 +886,20 @@ fn render_work_row<H: PhoneHost>(
                 .py(px(8.0))
                 .gap(px(8.0))
                 .items_center()
-                .ui_observe_as(Facts::button(title.clone()))
+                .ui_observe_as(Facts::button(title))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.toggle_chat_row(row_id, row_index, cx);
                 }))
                 .child(status_mark)
-                .child(div().grow().type_caption(cx).ink(cx).line().child(title))
+                .child(
+                    div()
+                        .grow()
+                        .type_caption(cx)
+                        .ink(cx)
+                        .when(expanded, PhoneExt::line)
+                        .when(!expanded, PhoneExt::ellipsis)
+                        .child(label),
+                )
                 .child(icon(chevron, 14.0, cx.theme().muted_foreground)),
         )
         .when_some(details, |card, items| {
@@ -841,27 +919,37 @@ fn render_work_row<H: PhoneHost>(
 fn render_chat<H: PhoneHost>(
     host: &H,
     id: &ThreadId,
+    pending: &[PendingInteraction],
     dock_bottom: Pixels,
     cx: &mut Context<H>,
 ) -> AnyElement {
     let search = host.model().search_open.then(|| chat_search_bar(host, cx));
     let archived = host.model().is_thread_archived(id);
+    let ended = host.model().is_thread_ended(id);
+    let connected = host.model().connection.is_connected();
     let queued = host.model().queued_for(id);
+    let inline_approval = (!archived)
+        .then(|| render_inline_approval(host, pending, cx))
+        .flatten();
     let body = render_chat_body(host, id, archived, cx);
+    let footer = if archived {
+        archived_banner(id, dock_bottom, cx)
+    } else if ended {
+        ended_banner(id, connected, dock_bottom, cx)
+    } else {
+        host.composer().clone().into_any_element()
+    };
     v_flex()
         .id("phone-chat")
         .flex_1()
         .min_h_0()
         .when_some(search, gpui::ParentElement::child)
         .child(body)
+        .when_some(inline_approval, gpui::ParentElement::child)
         .when(!archived && !queued.is_empty(), |col| {
             col.child(render_queued_tray(id, queued, cx))
         })
-        .child(if archived {
-            archived_banner(id, dock_bottom, cx)
-        } else {
-            chat_composer(host, id, dock_bottom, cx)
-        })
+        .child(footer)
         .into_any_element()
 }
 
@@ -872,7 +960,7 @@ fn render_chat_body<H: PhoneHost>(
     cx: &mut Context<H>,
 ) -> AnyElement {
     let matched = host.model().current_match().map(|item| item.row_id);
-    let scrolled_up = host.chat_scroller().read(cx).is_scrolled_up();
+    let scrolled_up = host.chat_scrolled_up();
     match host.model().transcript(id) {
         None if host.model().connection.is_connected() => loading_state(
             "phone-chat-loading",
@@ -935,7 +1023,7 @@ fn render_chat_scroller<H: PhoneHost>(
     .with_list_style(gpui::StyleRefinement {
         padding: gpui::EdgesRefinement {
             top: Some(px(12.0).into()),
-            bottom: Some(px(12.0).into()),
+            bottom: Some(px(64.0).into()),
             left: Some(px(16.0).into()),
             right: Some(px(16.0).into()),
         },
@@ -960,14 +1048,15 @@ fn render_chat_scroller<H: PhoneHost>(
                     .id("phone-chat-jump-bottom")
                     .absolute()
                     .right(px(16.0))
-                    .bottom(px(14.0))
-                    .size(px(40.0))
+                    .bottom(px(12.0))
+                    .size(px(TAP))
                     .items_center()
                     .justify_center()
                     .rounded_full()
                     .border_1()
                     .border_color(cx.theme().border)
                     .bg(cx.theme().background)
+                    .shadow_md()
                     .cursor_pointer()
                     .ui_observe_as(Facts::button("Jump to latest message"))
                     .on_click(cx.listener(|this, _, _, cx| {

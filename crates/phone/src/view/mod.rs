@@ -1,31 +1,34 @@
 mod approvals;
 mod changes;
 mod chat;
+pub mod composer;
 pub mod gestures;
 mod host;
 pub mod markdown;
 mod new_thread;
 mod pairing;
 mod settings;
+mod sheets;
 mod threads;
 mod widgets;
 
 use std::collections::BTreeMap;
 use std::ops::Range;
+use std::time::Duration;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, BackGestureEvent, Context, ElementId, Entity, Focusable as _,
-    Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point, Render,
-    ScrollEvent, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement as _, Styled,
-    Subscription, Task, TouchPhase, Window, div, px,
+    InteractiveElement as _, IntoElement, ListAlignment, ListState, ParentElement as _, Pixels,
+    Point, Render, ScrollEvent, ScrollHandle, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled, Subscription, Task, TouchPhase, Window, div, px,
 };
 use kg_client::ClientEvent;
 use kg_domain::prefs::SIDEBAR_HIDE_EMPTY_PROJECTS;
 use kg_domain::{
-    DiffOp, DiffQuery, DiffScope, EnvironmentSpec, Link, Op, OpResult, Order, PendingInteraction,
-    PendingInteractionId, PreferenceOp, ProgramOp, ProjectId, Run, ThreadId, ThreadOp,
-    chat_command,
+    Attachment, DiffOp, DiffQuery, DiffScope, EnvironmentSpec, Event, EventKind, Link, Op,
+    OpResult, Order, PendingInteraction, PendingInteractionId, PreferenceOp, ProgramOp, ProjectId,
+    Run, ThreadCommand, ThreadId, ThreadOp, ThreadOption, chat_command,
 };
 use kg_kit::component::input::{Input, InputEvent, InputState, TextareaState};
 use kg_kit::component::message_scroller::MessageScrollerState;
@@ -34,7 +37,7 @@ use kg_ui_shared::chat::rail::Step;
 use kg_ui_shared::client::UiClient as _;
 use kg_ui_shared::design::{Button, radius};
 use kg_ui_shared::terminal::soft_keys::SoftKey;
-use kg_ui_shared::theme::{Tone, TypeScale as _, token_color};
+use kg_ui_shared::theme::{Tone, TypeScale as _};
 use kg_ui_shared::ui_observe::UiObserveExt as _;
 use kg_ui_shared::ui_registry::{Facts, Observed};
 
@@ -42,18 +45,23 @@ use crate::client::{
     ConnectionState, RemoteSession, friendly_error, is_awaiting_approval_error,
     scope_awaits_approval, unreachable_host_message,
 };
+use crate::media_picker::{MediaPickResult, present_photo_picker};
 use crate::navigation::{RootTab, Route, ThreadTab};
 use crate::pairing::{
-    DeviceCredentials, PairingField, PairingLinkOutcome, PairingRequest, PairingStatus, ReadyPair,
-    approval_poll_delay, evaluate_pairing_link, extract_pairing_url, ios_clipboard_has_content,
-    read_ios_clipboard_text, short_host_id,
+    DeviceCredentials, KEYCHAIN_URL, PairingField, PairingLinkOutcome, PairingRequest,
+    PairingStatus, ReadyPair, approval_poll_delay, evaluate_pairing_link, extract_pairing_url,
+    ios_clipboard_has_content, read_ios_clipboard_text, short_host_id,
 };
 use crate::scanner::{QrScanResult, present_qr_scanner};
 use crate::state::{AbsorbResult, PhoneModel, ThreadFilter};
-use crate::theme::{PhoneThemeId, PhoneThemeSource, ThemeChoice, disabled_send_colors};
+use crate::theme::{PhoneThemeId, PhoneThemeSource, ThemeChoice};
 
+use composer::{ChatComposerView, ComposerEvent, ComposerSync, QueuedModeSwitch};
 use gestures::{BackSwipe, BackSwipeOutcome, SwipeActions};
-use host::{ConfirmDialog, DiffViewState, NewThreadDraft, PhoneHost, ThreadActionSheet};
+use host::{
+    ComposerSheet, ConfirmDialog, DiffViewState, NewThreadDraft, NewThreadPickerSheet,
+    PendingModeConfirm, PhoneHost, ThreadActionSheet,
+};
 use widgets::{
     CTA, HEADER, PhoneExt, TAP, badge_mark, connection_status_badge, icon, icon_action, tab_facts,
 };
@@ -66,23 +74,55 @@ pub(crate) use widgets::{
     truncate_block,
 };
 
+const EVENTS_TAIL_LIMIT: u32 = 200;
+const CHAT_ROW_HEIGHT_HINT: f32 = 72.0;
+
+#[derive(Default)]
+struct WorkspaceFilesState {
+    files: Vec<String>,
+    thread: Option<ThreadId>,
+    loading: bool,
+}
+
+#[derive(Default)]
+struct ChatScrollerTrack {
+    thread: Option<ThreadId>,
+    count: usize,
+    scrolled_up: bool,
+}
+
+struct AppInputs {
+    uri: Entity<InputState>,
+    alias: Entity<InputState>,
+    label: Entity<InputState>,
+    search: Entity<InputState>,
+    threads_search: Entity<InputState>,
+    rename: Entity<InputState>,
+    new_title: Entity<InputState>,
+    new_prompt: Entity<TextareaState>,
+    file_filter: Entity<InputState>,
+}
+
 pub struct PhoneApp {
     model: PhoneModel,
     theme_source: Option<PhoneThemeSource>,
     session: Option<RemoteSession>,
     credentials: Option<DeviceCredentials>,
+    persist_credentials: bool,
     pairing_status: PairingStatus,
     approval_task: Option<Task<()>>,
     approval_checking: bool,
     uri_input: Entity<InputState>,
     alias_input: Entity<InputState>,
     label_input: Entity<InputState>,
-    prompt_input: Entity<TextareaState>,
     search_input: Entity<InputState>,
     threads_search_input: Entity<InputState>,
     rename_input: Entity<InputState>,
     new_title_input: Entity<InputState>,
     new_prompt_input: Entity<TextareaState>,
+    file_filter_input: Entity<InputState>,
+    file_filter_query: String,
+    workspace_files: WorkspaceFilesState,
     uri_error: Option<String>,
     label_error: Option<String>,
     pair_hint: Option<String>,
@@ -91,28 +131,36 @@ pub struct PhoneApp {
     answering: Option<(PendingInteractionId, String)>,
     approval_errors: BTreeMap<PendingInteractionId, String>,
     answered_approvals: BTreeMap<PendingInteractionId, String>,
-    prompt_empty: bool,
+    copied_code_block: Option<String>,
+    copied_code_task: Option<Task<()>>,
     sending_prompt: bool,
+    queued_mode: Option<QueuedModeSwitch>,
     watched_thread: Option<(ThreadId, bool)>,
+    loading_older_for: Option<ThreadId>,
     swipe_state: SwipeActions,
     back_swipe: BackSwipe,
     thread_sheet: Option<ThreadActionSheet>,
+    new_thread_picker: Option<NewThreadPickerSheet>,
+    composer_sheet: Option<ComposerSheet>,
     confirm_dialog: Option<ConfirmDialog>,
     diff_state: DiffViewState,
     new_thread_draft: NewThreadDraft,
     events_task: Option<Task<()>>,
     open_urls_task: Option<Task<()>>,
     qr_scan_task: Option<Task<()>>,
+    media_pick_task: Option<Task<()>>,
     pair_scroll: ScrollHandle,
     new_thread_scroll: ScrollHandle,
     settings_scroll: ScrollHandle,
-    list_scroll: ScrollHandle,
+    threads_list_state: ListState,
+    threads_list_count: usize,
     chat_scroller: Entity<MessageScrollerState>,
-    chat_scroller_thread: Option<ThreadId>,
-    chat_scroller_count: usize,
+    chat_track: ChatScrollerTrack,
+    composer: Entity<ChatComposerView>,
     last_ime_bottom: Pixels,
     _input_subs: Vec<Subscription>,
     _chat_scroller_sub: Subscription,
+    _composer_sub: Subscription,
 }
 
 impl std::fmt::Debug for PhoneApp {
@@ -135,6 +183,25 @@ impl PhoneApp {
         Self::with_theme(initial, None, window, cx)
     }
 
+    fn make_inputs(window: &mut Window, cx: &mut Context<Self>) -> AppInputs {
+        let label = cx.new(|cx| {
+            let mut input = InputState::new(window, cx).placeholder("iPhone");
+            input.set_value("iPhone", window, cx);
+            input
+        });
+        AppInputs {
+            uri: Self::make_input("kagan://pair?...", window, cx),
+            alias: Self::make_input("Optional, e.g. Work Mac", window, cx),
+            label,
+            search: Self::make_search_input("Find in thread", window, cx),
+            threads_search: Self::make_search_input("Search projects & threads", window, cx),
+            rename: Self::make_input("Thread title", window, cx),
+            new_title: Self::make_input("Optional title", window, cx),
+            new_prompt: Self::make_textarea(2, "What should this thread work on?", window, cx),
+            file_filter: Self::make_search_input("Filter files", window, cx),
+        }
+    }
+
     #[must_use]
     pub fn with_theme(
         initial: Option<DeviceCredentials>,
@@ -142,58 +209,39 @@ impl PhoneApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let uri_input = Self::make_input("kagan://pair?...", window, cx);
-        let alias_input = Self::make_input("Optional, e.g. Work Mac", window, cx);
-        let label_input = cx.new(|cx| {
-            let mut input = InputState::new(window, cx).placeholder("iPhone");
-            input.set_value("iPhone", window, cx);
-            input
+        let inputs = Self::make_inputs(window, cx);
+        let chat_scroller = cx.new(|cx| {
+            MessageScrollerState::new(0, cx).with_uniform_item_height(px(CHAT_ROW_HEIGHT_HINT))
         });
-        let prompt_input = Self::make_textarea(1, "Message…", window, cx);
-        let search_input = Self::make_search_input("Find in thread", window, cx);
-        let threads_search_input = Self::make_search_input("Search projects & threads", window, cx);
-        let rename_input = Self::make_input("Thread title", window, cx);
-        let new_title_input = Self::make_input("Optional title", window, cx);
-        let new_prompt_input =
-            Self::make_textarea(2, "What should this thread work on?", window, cx);
-        let chat_scroller = cx.new(|cx| MessageScrollerState::new(0, cx));
-        let mut input_subs = Self::bind_input_subscriptions(
-            &uri_input,
-            &label_input,
-            &threads_search_input,
-            &rename_input,
-            window,
-            cx,
-        );
-        input_subs.push(Self::subscribe_search(&search_input, window, cx));
-        input_subs.push(Self::subscribe_prompt(&prompt_input, window, cx));
-        input_subs.extend(Self::subscribe_keyboard_focus(
-            &alias_input,
-            &label_input,
-            &new_title_input,
-            &new_prompt_input,
-            window,
-            cx,
-        ));
-        let chat_scroller_sub = cx.observe(&chat_scroller, |_, _, cx| cx.notify());
+        let composer = cx.new(|cx| ChatComposerView::new(window, cx));
+        let mut input_subs = Self::bind_input_subscriptions(&inputs, window, cx);
+        input_subs.push(Self::subscribe_search(&inputs.search, window, cx));
+        input_subs.extend(Self::subscribe_keyboard_focus(&inputs, window, cx));
+        let chat_scroller_sub = Self::observe_chat_scroller(&chat_scroller, cx);
+        let composer_sub = cx.subscribe_in(&composer, window, |this, _, event, window, cx| {
+            this.handle_composer_event(event, window, cx);
+        });
 
         let mut app = Self {
             model: PhoneModel::new(),
             theme_source,
             session: None,
             credentials: None,
+            persist_credentials: false,
             pairing_status: PairingStatus::Idle,
             approval_task: None,
             approval_checking: false,
-            uri_input,
-            alias_input,
-            label_input,
-            prompt_input,
-            search_input,
-            threads_search_input,
-            rename_input,
-            new_title_input,
-            new_prompt_input,
+            uri_input: inputs.uri,
+            alias_input: inputs.alias,
+            label_input: inputs.label,
+            search_input: inputs.search,
+            threads_search_input: inputs.threads_search,
+            rename_input: inputs.rename,
+            new_title_input: inputs.new_title,
+            new_prompt_input: inputs.new_prompt,
+            file_filter_input: inputs.file_filter,
+            file_filter_query: String::new(),
+            workspace_files: WorkspaceFilesState::default(),
             uri_error: None,
             label_error: None,
             pair_hint: None,
@@ -202,28 +250,36 @@ impl PhoneApp {
             answering: None,
             approval_errors: BTreeMap::new(),
             answered_approvals: BTreeMap::new(),
-            prompt_empty: true,
+            copied_code_block: None,
+            copied_code_task: None,
             sending_prompt: false,
+            queued_mode: None,
             watched_thread: None,
+            loading_older_for: None,
             swipe_state: SwipeActions::new(),
             back_swipe: BackSwipe::new(),
             thread_sheet: None,
+            new_thread_picker: None,
+            composer_sheet: None,
             confirm_dialog: None,
             diff_state: DiffViewState::default(),
             new_thread_draft: NewThreadDraft::default(),
             events_task: None,
             open_urls_task: None,
             qr_scan_task: None,
+            media_pick_task: None,
             pair_scroll: ScrollHandle::new(),
             new_thread_scroll: ScrollHandle::new(),
             settings_scroll: ScrollHandle::new(),
-            list_scroll: ScrollHandle::new(),
+            threads_list_state: ListState::new(0, ListAlignment::Top, px(320.0)),
+            threads_list_count: 0,
             chat_scroller,
-            chat_scroller_thread: None,
-            chat_scroller_count: 0,
+            chat_track: ChatScrollerTrack::default(),
+            composer,
             last_ime_bottom: px(0.0),
             _input_subs: input_subs,
             _chat_scroller_sub: chat_scroller_sub,
+            _composer_sub: composer_sub,
         };
         if let Some(credentials) = initial {
             app.model
@@ -232,6 +288,70 @@ impl PhoneApp {
             app.connect_credentials(credentials, cx);
         }
         app
+    }
+
+    fn observe_chat_scroller(
+        chat_scroller: &Entity<MessageScrollerState>,
+        cx: &mut Context<Self>,
+    ) -> Subscription {
+        cx.observe(chat_scroller, |this, scroller, cx| {
+            let state = scroller.read(cx);
+            let scrolled_up = state.is_scrolled_up();
+            let near_top = state.item_count() > 0 && state.logical_scroll_top().item_ix <= 2;
+            let flipped = this.chat_track.scrolled_up != scrolled_up;
+            this.chat_track.scrolled_up = scrolled_up;
+            if near_top {
+                this.maybe_load_older_events(cx);
+            }
+            if flipped {
+                cx.notify();
+            }
+        })
+    }
+
+    pub fn enable_keychain_persistence(&mut self, cx: &mut Context<Self>) {
+        self.persist_credentials = true;
+        if self.credentials.is_some() || self.session.is_some() {
+            return;
+        }
+        let read = cx.read_credentials(KEYCHAIN_URL);
+        cx.spawn(async move |this, cx| {
+            let Ok(Some((_user, bytes))) = read.await else {
+                return;
+            };
+            let Some(credentials) = DeviceCredentials::from_keychain_bytes(&bytes) else {
+                return;
+            };
+            _ = this.update(cx, |this, cx| {
+                if this.credentials.is_none()
+                    && this.session.is_none()
+                    && matches!(this.pairing_status, PairingStatus::Idle)
+                {
+                    this.model
+                        .navigation
+                        .replace_root(Route::Root(RootTab::Threads));
+                    this.connect_credentials(credentials, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn save_credentials_to_keychain(&self, creds: &DeviceCredentials, cx: &mut Context<Self>) {
+        if !self.persist_credentials {
+            return;
+        }
+        if let Ok(bytes) = creds.to_keychain_bytes() {
+            cx.write_credentials(KEYCHAIN_URL, &creds.device_id, &bytes)
+                .detach();
+        }
+    }
+
+    fn clear_credentials_from_keychain(&self, cx: &mut Context<Self>) {
+        if !self.persist_credentials {
+            return;
+        }
+        cx.delete_credentials(KEYCHAIN_URL).detach();
     }
 
     fn make_input(
@@ -268,14 +388,11 @@ impl PhoneApp {
     }
 
     fn bind_input_subscriptions(
-        uri_input: &Entity<InputState>,
-        label_input: &Entity<InputState>,
-        threads_search_input: &Entity<InputState>,
-        rename_input: &Entity<InputState>,
+        inputs: &AppInputs,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<Subscription> {
-        let uri_sub = cx.subscribe_in(uri_input, window, |this, _, event, _, cx| {
+        let uri_sub = cx.subscribe_in(&inputs.uri, window, |this, _, event, _, cx| {
             if matches!(event, InputEvent::Change) {
                 this.uri_error = None;
                 this.pair_hint = None;
@@ -286,58 +403,69 @@ impl PhoneApp {
                 cx.notify();
             }
         });
-        let label_sub = cx.subscribe_in(label_input, window, |this, _, event, _, cx| {
+        let label_sub = cx.subscribe_in(&inputs.label, window, |this, _, event, _, cx| {
             if matches!(event, InputEvent::Change) {
                 this.label_error = None;
                 cx.notify();
             }
         });
         let threads_search_sub =
-            cx.subscribe_in(threads_search_input, window, |this, _, event, _, cx| {
+            cx.subscribe_in(&inputs.threads_search, window, |this, _, event, _, cx| {
                 if matches!(event, InputEvent::Change) {
                     let query = this.threads_search_input.read(cx).value().to_string();
                     this.model.set_threads_search_query(query);
                     this.swipe_state.close();
+                    this.sync_threads_list(true);
                     cx.notify();
                 }
             });
-        let rename_sub = cx.subscribe_in(rename_input, window, |this, _, event, _, cx| {
+        let rename_sub = cx.subscribe_in(&inputs.rename, window, |this, _, event, _, cx| {
             if matches!(event, InputEvent::PressEnter { .. })
                 && let Some(ThreadActionSheet::Rename { id }) = this.thread_sheet.clone()
             {
                 this.submit_rename(id, cx);
             }
         });
-        vec![uri_sub, label_sub, threads_search_sub, rename_sub]
+        let file_filter_sub =
+            cx.subscribe_in(&inputs.file_filter, window, |this, _, event, _, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.file_filter_query = this.file_filter_input.read(cx).value().to_string();
+                    cx.notify();
+                }
+            });
+        vec![
+            uri_sub,
+            label_sub,
+            threads_search_sub,
+            rename_sub,
+            file_filter_sub,
+        ]
     }
 
     fn subscribe_keyboard_focus(
-        alias_input: &Entity<InputState>,
-        label_input: &Entity<InputState>,
-        new_title_input: &Entity<InputState>,
-        new_prompt_input: &Entity<TextareaState>,
+        inputs: &AppInputs,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<Subscription> {
-        let alias_sub = cx.subscribe_in(alias_input, window, |this, _, event, _, cx| {
+        let alias_sub = cx.subscribe_in(&inputs.alias, window, |this, _, event, _, cx| {
             if matches!(event, InputEvent::Focus) {
                 this.pair_scroll.scroll_to_bottom();
                 cx.notify();
             }
         });
-        let label_sub = cx.subscribe_in(label_input, window, |this, _, event, _, cx| {
+        let label_sub = cx.subscribe_in(&inputs.label, window, |this, _, event, _, cx| {
             if matches!(event, InputEvent::Focus) {
                 this.pair_scroll.scroll_to_bottom();
                 cx.notify();
             }
         });
-        let title_sub = cx.subscribe_in(new_title_input, window, |this, _, event, _, cx| {
+        let title_sub = cx.subscribe_in(&inputs.new_title, window, |this, _, event, _, cx| {
             if matches!(event, InputEvent::Focus) {
                 this.new_thread_scroll.scroll_to_bottom();
                 cx.notify();
             }
         });
-        let prompt_sub = cx.subscribe_in(new_prompt_input, window, |this, _, event, _, cx| {
+        let prompt_sub = cx.subscribe_in(&inputs.new_prompt, window, |this, _, event, _, cx| {
             if matches!(event, InputEvent::Focus) {
                 this.new_thread_scroll.scroll_to_bottom();
                 cx.notify();
@@ -368,31 +496,119 @@ impl PhoneApp {
         })
     }
 
-    fn subscribe_prompt(
-        prompt_input: &Entity<TextareaState>,
+    fn handle_composer_event(
+        &mut self,
+        event: &ComposerEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Subscription {
-        cx.subscribe_in(
-            prompt_input,
-            window,
-            |this, _, event, window, cx| match event {
-                InputEvent::Change => {
-                    let value = this.prompt_input.read(cx).value().to_string();
-                    this.prompt_empty = value.trim().is_empty();
-                    if let Some(id) = this.model.active_thread_id().cloned() {
-                        this.model.set_draft(&id, value);
-                    }
-                    cx.notify();
-                }
-                InputEvent::PressEnter { secondary, .. } if *secondary => {
-                    if let Some(id) = this.model.active_thread_id().cloned() {
-                        this.send_prompt(id, window, cx);
-                    }
-                }
-                _ => {}
-            },
-        )
+    ) {
+        match event {
+            ComposerEvent::DraftChanged { thread_id, text } => {
+                self.model.set_draft(thread_id, text.clone());
+            }
+            ComposerEvent::SendPrompt {
+                thread_id,
+                text,
+                attachments,
+            } => {
+                self.send_prompt_payload(
+                    thread_id.clone(),
+                    text.clone(),
+                    attachments.clone(),
+                    window,
+                    cx,
+                );
+            }
+            ComposerEvent::StopThread { thread_id } => {
+                self.stop_or_cancel_thread(thread_id.clone(), cx);
+            }
+            ComposerEvent::OpenModeSheet => {
+                self.composer_sheet = Some(ComposerSheet::Mode { pending: None });
+                cx.notify();
+            }
+            ComposerEvent::OpenModelEffortSheet => {
+                self.composer_sheet = Some(ComposerSheet::ModelEffort);
+                cx.notify();
+            }
+            ComposerEvent::OpenAttachSheet => {
+                self.composer_sheet = Some(ComposerSheet::Attach);
+                cx.notify();
+            }
+            ComposerEvent::RequestWorkspaceFiles { thread_id } => {
+                self.fetch_workspace_files(thread_id.clone(), cx);
+            }
+        }
+    }
+
+    fn sync_threads_list(&mut self, reset_scroll: bool) {
+        let next_count = threads::threads_list_item_count(&self.model);
+        if reset_scroll || next_count == 0 {
+            self.threads_list_state.reset(next_count);
+        } else if next_count != self.threads_list_count {
+            self.threads_list_state
+                .splice(0..self.threads_list_count, next_count);
+        } else {
+            self.threads_list_state.remeasure();
+        }
+        self.threads_list_count = next_count;
+    }
+
+    fn sync_composer(&self, dock_bottom: Pixels, cx: &mut Context<Self>) {
+        let active_id = self.model.active_thread_id().cloned();
+        let (options, commands) = active_id
+            .as_ref()
+            .and_then(|id| self.model.transcript(id))
+            .map_or_else(
+                || (Vec::new(), Vec::new()),
+                |t| (t.options.clone(), t.commands.clone()),
+            );
+        let working = active_id
+            .as_ref()
+            .is_some_and(|id| self.model.is_thread_working(id));
+        let projects: Vec<(ProjectId, String)> = self
+            .model
+            .snapshot
+            .projects
+            .iter()
+            .map(|p| (p.id.clone(), p.name.clone()))
+            .collect();
+        let threads: Vec<(ThreadId, String, Option<String>)> = self
+            .model
+            .snapshot
+            .threads
+            .iter()
+            .filter(|t| {
+                t.archived_at.is_none()
+                    && Some(&t.id) != active_id.as_ref()
+                    && t.visibility == kg_domain::Visibility::Visible
+            })
+            .map(|t| {
+                let project = self
+                    .model
+                    .snapshot
+                    .projects
+                    .iter()
+                    .find(|p| p.id == t.project_id)
+                    .map(|p| p.name.clone());
+                (t.id.clone(), t.title.clone(), project)
+            })
+            .collect();
+        let sync = ComposerSync {
+            thread_id: active_id,
+            connected: self.model.connection.is_connected(),
+            working,
+            sending: self.sending_prompt,
+            dock_bottom,
+            theme_id: self.model.theme_id,
+            options,
+            commands,
+            queued_mode: self.queued_mode.clone(),
+            threads,
+            projects,
+        };
+        self.composer.update(cx, |composer, cx| {
+            composer.sync_state(sync, cx);
+        });
     }
 
     #[must_use]
@@ -526,16 +742,17 @@ impl PhoneApp {
             .model
             .transcript(id)
             .map_or(0, |transcript| transcript.rows.len());
-        let same_thread = self.chat_scroller_thread.as_ref() == Some(id);
-        let did_reset = !same_thread || count < self.chat_scroller_count;
+        let same_thread = self.chat_track.thread.as_ref() == Some(id);
+        let did_reset = !same_thread || count < self.chat_track.count;
         if did_reset {
-            self.chat_scroller_thread = Some(id.clone());
-            self.chat_scroller_count = count;
+            self.chat_track.thread = Some(id.clone());
+            self.chat_track.count = count;
+            self.chat_track.scrolled_up = false;
             self.chat_scroller
                 .update(cx, |scroller, cx| scroller.reset(count, cx));
-        } else if count > self.chat_scroller_count {
-            let delta = count - self.chat_scroller_count;
-            self.chat_scroller_count = count;
+        } else if count > self.chat_track.count {
+            let delta = count - self.chat_track.count;
+            self.chat_track.count = count;
             self.chat_scroller.update(cx, |scroller, cx| {
                 let _ = scroller.append(delta, cx);
             });
@@ -549,6 +766,130 @@ impl PhoneApp {
                 });
             }
         }
+    }
+
+    fn fetch_thread_tail(session: &RemoteSession, id: ThreadId, cx: &mut Context<Self>) {
+        let load_tail = session.dispatch(
+            Op::Thread(ThreadOp::Events {
+                id: id.clone(),
+                after_seq: None,
+                before_seq: None,
+                limit: Some(EVENTS_TAIL_LIMIT),
+                order: Some(Order::Desc),
+                kind: None,
+                all: false,
+            }),
+            cx,
+        );
+        let load_options = session.dispatch(
+            Op::Thread(ThreadOp::Events {
+                id: id.clone(),
+                after_seq: None,
+                before_seq: None,
+                limit: Some(1),
+                order: Some(Order::Desc),
+                kind: Some("options".into()),
+                all: false,
+            }),
+            cx,
+        );
+        let load_commands = session.dispatch(
+            Op::Thread(ThreadOp::Events {
+                id: id.clone(),
+                after_seq: None,
+                before_seq: None,
+                limit: Some(1),
+                order: Some(Order::Desc),
+                kind: Some("commands".into()),
+                all: false,
+            }),
+            cx,
+        );
+        cx.spawn(async move |this, cx| {
+            let tail_res = load_tail.await;
+            let opt_res = load_options.await;
+            let cmd_res = load_commands.await;
+            match tail_res {
+                Ok(OpResult::Events(mut events)) => {
+                    let has_older = events.len() >= EVENTS_TAIL_LIMIT as usize;
+                    events.reverse();
+                    let offered_options = extract_latest_options(opt_res.ok());
+                    let offered_commands = extract_latest_commands(cmd_res.ok());
+                    _ = this.update(cx, |this, cx| {
+                        this.model.seed_events_page(
+                            &id,
+                            &events,
+                            offered_options,
+                            offered_commands,
+                            has_older,
+                        );
+                        if this.model.active_thread_id() == Some(&id) {
+                            this.sync_chat_scroller(&id, None, cx);
+                            this.chat_scroller
+                                .update(cx, MessageScrollerState::scroll_to_end);
+                        }
+                        cx.notify();
+                    });
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    _ = this.update(cx, |this, cx| {
+                        this.notice = Some(error.to_string());
+                        cx.notify();
+                    });
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn maybe_load_older_events(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.model.active_thread_id().cloned() else {
+            return;
+        };
+        if !self.model.has_older_events(&id) || self.loading_older_for.as_ref() == Some(&id) {
+            return;
+        }
+        let Some(oldest_seq) = self.model.oldest_seq(&id) else {
+            return;
+        };
+        let Some(session) = self.session.clone() else {
+            return;
+        };
+        self.loading_older_for = Some(id.clone());
+        let task = session.dispatch(
+            Op::Thread(ThreadOp::Events {
+                id: id.clone(),
+                after_seq: None,
+                before_seq: Some(oldest_seq),
+                limit: Some(EVENTS_TAIL_LIMIT),
+                order: Some(Order::Desc),
+                kind: None,
+                all: false,
+            }),
+            cx,
+        );
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            _ = this.update(cx, |this, cx| {
+                if this.loading_older_for.as_ref() == Some(&id) {
+                    this.loading_older_for = None;
+                }
+                if let Ok(OpResult::Events(mut events)) = result {
+                    let has_older = events.len() >= EVENTS_TAIL_LIMIT as usize;
+                    events.reverse();
+                    let added = this.model.prepend_older_events(&id, &events, has_older);
+                    if added > 0 && this.model.active_thread_id() == Some(&id) {
+                        this.chat_track.count += added;
+                        this.chat_scroller.update(cx, |scroller, cx| {
+                            let _ = scroller.splice(0..0, added, cx);
+                        });
+                        cx.notify();
+                    }
+                }
+            });
+        })
+        .detach();
     }
 
     fn scroll_to_active_match(&mut self, cx: &mut Context<Self>) {
@@ -581,6 +922,7 @@ impl PhoneApp {
             if let Ok(OpResult::Setting(serde_json::Value::Bool(hide))) = task.await {
                 _ = this.update(cx, |this, cx| {
                     this.model.set_hide_empty_projects(hide);
+                    this.sync_threads_list(false);
                     cx.notify();
                 });
             }
@@ -662,14 +1004,18 @@ impl PhoneApp {
         if let Some(previous) = self.session.take() {
             previous.close();
         }
-        let host_id = session.credentials().host_id.clone();
-        self.credentials = Some(session.credentials().clone());
+        let creds = session.credentials().clone();
+        let host_id = creds.host_id.clone();
+        self.save_credentials_to_keychain(&creds, cx);
+        self.credentials = Some(creds);
         self.model.apply_snapshot(session.snapshot());
         self.model.connection = ConnectionState::Connected { host_id };
         self.notice = None;
         self.pair_ready = None;
         self.answering = None;
         self.thread_sheet = None;
+        self.new_thread_picker = None;
+        self.composer_sheet = None;
         self.confirm_dialog = None;
         self.approval_errors.clear();
         self.answered_approvals.clear();
@@ -677,6 +1023,7 @@ impl PhoneApp {
             .navigation
             .replace_root(Route::Root(RootTab::Threads));
         self.settings_scroll.set_offset(Point::default());
+        self.sync_threads_list(true);
         Self::load_hide_empty_preference(&session, cx);
         let mut stream = session.events();
         self.session = Some(session);
@@ -698,6 +1045,7 @@ impl PhoneApp {
         if let Some(session) = self.session.take() {
             session.close();
         }
+        self.clear_credentials_from_keychain(cx);
         self.events_task = None;
         self.approval_task = None;
         self.approval_checking = false;
@@ -711,12 +1059,14 @@ impl PhoneApp {
         self.notice = None;
         self.answering = None;
         self.thread_sheet = None;
+        self.new_thread_picker = None;
+        self.composer_sheet = None;
         self.confirm_dialog = None;
+        self.queued_mode = None;
         self.swipe_state.close();
         self.back_swipe.reset();
         self.approval_errors.clear();
         self.answered_approvals.clear();
-        self.prompt_empty = true;
         self.sending_prompt = false;
         self.model.clear_drafts();
         self.model.close_search();
@@ -724,14 +1074,15 @@ impl PhoneApp {
         self.model.ctrl_active = false;
         self.pair_scroll.set_offset(Point::default());
         self.model.navigation.replace_root(Route::Pair);
+        self.sync_threads_list(true);
         self.uri_input
             .update(cx, |i, cx| i.set_value("", window, cx));
         self.alias_input
             .update(cx, |i, cx| i.set_value("", window, cx));
         self.label_input
             .update(cx, |i, cx| i.set_value("iPhone", window, cx));
-        self.prompt_input
-            .update(cx, |i, cx| i.set_value("", window, cx));
+        self.composer
+            .update(cx, |c, cx| c.clear_after_send(window, cx));
         self.threads_search_input
             .update(cx, |i, cx| i.set_value("", window, cx));
         cx.notify();
@@ -757,6 +1108,7 @@ impl PhoneApp {
                 if let Some(session) = &self.session {
                     self.model.apply_snapshot(session.snapshot());
                     self.prune_approval_state();
+                    self.sync_threads_list(false);
                 }
             }
             ClientEvent::Disconnected { reason } => {
@@ -769,6 +1121,7 @@ impl PhoneApp {
                 if let Some(session) = &self.session {
                     self.model.apply_snapshot(session.snapshot());
                     self.prune_approval_state();
+                    self.sync_threads_list(false);
                 }
             }
             ClientEvent::ThreadEvent { thread_id, event } => {
@@ -822,6 +1175,42 @@ impl PhoneApp {
                     Err(error) => {
                         this.diff_state.list_error = Some(error.to_string());
                     }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn fetch_workspace_files(&mut self, id: ThreadId, cx: &mut Context<Self>) {
+        if self.workspace_files.thread.as_ref() == Some(&id)
+            && (!self.workspace_files.files.is_empty() || self.workspace_files.loading)
+        {
+            return;
+        }
+        let Some(session) = self.session.clone() else {
+            return;
+        };
+        self.workspace_files.thread = Some(id.clone());
+        self.workspace_files.loading = true;
+        let task = session.dispatch(Op::Thread(ThreadOp::Files { id: id.clone() }), cx);
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            _ = this.update(cx, |this, cx| {
+                if this.workspace_files.thread.as_ref() != Some(&id) {
+                    return;
+                }
+                this.workspace_files.loading = false;
+                if let Ok(OpResult::Files(paths)) = result {
+                    let files: Vec<String> = paths
+                        .into_iter()
+                        .map(|p| p.to_string_lossy().into_owned())
+                        .collect();
+                    this.workspace_files.files.clone_from(&files);
+                    this.composer.update(cx, |composer, cx| {
+                        composer.set_workspace_files(&id, files, cx);
+                    });
                 }
                 cx.notify();
             });
@@ -890,6 +1279,90 @@ impl PhoneApp {
             }
         })
         .detach();
+    }
+
+    fn stop_or_cancel_thread(&mut self, id: ThreadId, cx: &mut Context<Self>) {
+        let link = self
+            .model
+            .thread(&id)
+            .map_or(Link::Acp, |thread| thread.link);
+        let op = match link {
+            Link::Acp => ThreadOp::Cancel { id },
+            Link::Terminal => ThreadOp::Stop { id },
+        };
+        self.dispatch_with_notice(Op::Thread(op), "Couldn't stop thread", cx);
+    }
+
+    fn send_prompt_payload(
+        &mut self,
+        id: ThreadId,
+        text: String,
+        attachments: Vec<Attachment>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.sending_prompt || self.model.is_thread_archived(&id) {
+            return;
+        }
+        if text.is_empty() && attachments.is_empty() {
+            return;
+        }
+        let Some(session) = self.session.clone() else {
+            self.notice = Some("Not connected to host".into());
+            cx.notify();
+            return;
+        };
+        if let Some(queued) = self.queued_mode.take() {
+            session
+                .dispatch(
+                    Op::Thread(ThreadOp::Option {
+                        id: id.clone(),
+                        option: queued.option,
+                        value: queued.value,
+                    }),
+                    cx,
+                )
+                .detach();
+        }
+        self.sending_prompt = true;
+        self.notice = None;
+        let sent_id = id.clone();
+        self.model.set_draft(&sent_id, text.clone());
+        let task = session.dispatch(
+            Op::Thread(ThreadOp::Input {
+                id,
+                terminal: None,
+                text,
+                attachments,
+            }),
+            cx,
+        );
+        let window_handle = window.window_handle();
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            _ = this.update(cx, |this, cx| {
+                this.sending_prompt = false;
+                match result {
+                    Ok(_) => {
+                        this.model.clear_draft(&sent_id);
+                        if this.model.active_thread_id() == Some(&sent_id) {
+                            _ = window_handle.update(cx, |_, window, cx| {
+                                this.composer
+                                    .update(cx, |c, cx| c.clear_after_send(window, cx));
+                            });
+                            this.chat_scroller
+                                .update(cx, MessageScrollerState::scroll_to_end);
+                        }
+                    }
+                    Err(error) => {
+                        this.notice = Some(format!("Couldn't send message: {error}"));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
     }
 
     fn submit_rename(&mut self, id: ThreadId, cx: &mut Context<Self>) {
@@ -1215,7 +1688,7 @@ impl PhoneApp {
         match route {
             Route::Pair => pairing::render_pair(self, cx),
             Route::Threads | Route::Root(RootTab::Threads) => threads::render_threads(self, cx),
-            Route::NewThread => new_thread::render_new_thread(self, window, cx),
+            Route::NewThread => new_thread::render_new_thread(self, dock_bottom, window, cx),
             Route::Root(RootTab::Approvals) => {
                 let all: Vec<PendingInteraction> = self
                     .model
@@ -1232,12 +1705,58 @@ impl PhoneApp {
         }
     }
 
-    fn render_overlay(&self, bottom: Pixels, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn has_overlay(&self) -> bool {
+        self.confirm_dialog.is_some()
+            || self.thread_sheet.is_some()
+            || self.new_thread_picker.is_some()
+            || self.composer_sheet.is_some()
+    }
+
+    fn render_overlay(
+        &self,
+        safe_bottom: Pixels,
+        ime_bottom: Pixels,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         if let Some(confirm) = &self.confirm_dialog {
-            return Some(Self::render_confirm_overlay(confirm, bottom, cx));
+            return Some(Self::render_confirm_overlay(
+                confirm,
+                safe_bottom,
+                ime_bottom,
+                cx,
+            ));
         }
         if let Some(sheet) = &self.thread_sheet {
-            return Some(self.render_thread_sheet_overlay(sheet, bottom, cx));
+            return Some(self.render_thread_sheet_overlay(sheet, safe_bottom, ime_bottom, cx));
+        }
+        if let Some(picker) = self.new_thread_picker {
+            let content = new_thread::render_new_thread_picker_sheet(self, picker, cx);
+            return Some(
+                sheet_backdrop(
+                    "phone-new-picker-sheet",
+                    safe_bottom,
+                    ime_bottom,
+                    content,
+                    cx,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.new_thread_picker = None;
+                    cx.notify();
+                }))
+                .into_any_element(),
+            );
+        }
+        if let Some(sheet) = &self.composer_sheet {
+            let content = sheets::render_composer_sheet(self, sheet, window, cx);
+            return Some(
+                sheet_backdrop("phone-composer-sheet", safe_bottom, ime_bottom, content, cx)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.composer_sheet = None;
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
         }
         None
     }
@@ -1245,14 +1764,15 @@ impl PhoneApp {
     fn render_thread_sheet_overlay(
         &self,
         sheet: &ThreadActionSheet,
-        bottom: Pixels,
+        safe_bottom: Pixels,
+        ime_bottom: Pixels,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let content = match sheet {
             ThreadActionSheet::Menu { id } => self.render_thread_menu_sheet(id, cx),
             ThreadActionSheet::Rename { id } => self.render_rename_sheet(id, cx),
         };
-        sheet_backdrop("phone-thread-sheet", bottom, content, cx)
+        sheet_backdrop("phone-thread-sheet", safe_bottom, ime_bottom, content, cx)
             .on_click(cx.listener(|this, _, _, cx| {
                 this.thread_sheet = None;
                 cx.notify();
@@ -1365,7 +1885,8 @@ impl PhoneApp {
 
     fn render_confirm_overlay(
         confirm: &ConfirmDialog,
-        bottom: Pixels,
+        safe_bottom: Pixels,
+        ime_bottom: Pixels,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let (heading, detail, action) = match confirm {
@@ -1420,12 +1941,66 @@ impl PhoneApp {
                     })),
             )
             .into_any_element();
-        sheet_backdrop("phone-confirm-sheet", bottom, content, cx)
+        sheet_backdrop("phone-confirm-sheet", safe_bottom, ime_bottom, content, cx)
             .on_click(cx.listener(|this, _, _, cx| {
                 this.confirm_dialog = None;
                 cx.notify();
             }))
             .into_any_element()
+    }
+
+    fn sync_keyboard_scroll(
+        &mut self,
+        route: &Route,
+        ime_bottom: Pixels,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let grew = ime_bottom > self.last_ime_bottom;
+        self.last_ime_bottom = ime_bottom;
+        if !grew {
+            return;
+        }
+        match route {
+            Route::NewThread => {
+                let title_focused = self
+                    .new_title_input
+                    .read(cx)
+                    .focus_handle(cx)
+                    .is_focused(window);
+                let prompt_focused = self
+                    .new_prompt_input
+                    .read(cx)
+                    .focus_handle(cx)
+                    .is_focused(window);
+                if title_focused || prompt_focused {
+                    self.new_thread_scroll.scroll_to_bottom();
+                }
+            }
+            Route::Pair => {
+                let alias_focused = self
+                    .alias_input
+                    .read(cx)
+                    .focus_handle(cx)
+                    .is_focused(window);
+                let label_focused = self
+                    .label_input
+                    .read(cx)
+                    .focus_handle(cx)
+                    .is_focused(window);
+                if alias_focused || label_focused {
+                    self.pair_scroll.scroll_to_bottom();
+                }
+            }
+            Route::Thread {
+                tab: ThreadTab::Chat,
+                ..
+            } if !self.chat_track.scrolled_up => {
+                self.chat_scroller
+                    .update(cx, MessageScrollerState::scroll_to_end);
+            }
+            _ => {}
+        }
     }
 }
 
@@ -1454,9 +2029,6 @@ impl PhoneHost for PhoneApp {
     fn label_input(&self) -> &Entity<InputState> {
         &self.label_input
     }
-    fn prompt_input(&self) -> &Entity<TextareaState> {
-        &self.prompt_input
-    }
     fn search_input(&self) -> &Entity<InputState> {
         &self.search_input
     }
@@ -1468,6 +2040,18 @@ impl PhoneHost for PhoneApp {
     }
     fn new_prompt_input(&self) -> &Entity<TextareaState> {
         &self.new_prompt_input
+    }
+    fn file_filter_input(&self) -> &Entity<InputState> {
+        &self.file_filter_input
+    }
+    fn file_filter_query(&self) -> &str {
+        &self.file_filter_query
+    }
+    fn workspace_files(&self) -> &[String] {
+        &self.workspace_files.files
+    }
+    fn loading_workspace_files(&self) -> bool {
+        self.workspace_files.loading
     }
     fn uri_error(&self) -> Option<&str> {
         self.uri_error.as_deref()
@@ -1490,11 +2074,11 @@ impl PhoneHost for PhoneApp {
     fn answered_approvals(&self) -> &BTreeMap<PendingInteractionId, String> {
         &self.answered_approvals
     }
-    fn prompt_empty(&self) -> bool {
-        self.prompt_empty
+    fn copied_code_block(&self) -> Option<&str> {
+        self.copied_code_block.as_deref()
     }
-    fn sending_prompt(&self) -> bool {
-        self.sending_prompt
+    fn chat_scrolled_up(&self) -> bool {
+        self.chat_track.scrolled_up
     }
     fn pair_scroll(&self) -> &ScrollHandle {
         &self.pair_scroll
@@ -1505,11 +2089,14 @@ impl PhoneHost for PhoneApp {
     fn settings_scroll(&self) -> &ScrollHandle {
         &self.settings_scroll
     }
-    fn list_scroll(&self) -> &ScrollHandle {
-        &self.list_scroll
+    fn threads_list_state(&self) -> &ListState {
+        &self.threads_list_state
     }
     fn chat_scroller(&self) -> &Entity<MessageScrollerState> {
         &self.chat_scroller
+    }
+    fn composer(&self) -> &Entity<ChatComposerView> {
+        &self.composer
     }
     fn swipe_state(&self) -> &SwipeActions {
         &self.swipe_state
@@ -1533,26 +2120,23 @@ impl PhoneHost for PhoneApp {
             _ => "Not connected".into(),
         }
     }
-    fn disabled_send_palette(&self, cx: &App) -> (Hsla, Hsla, Hsla) {
-        let mode = cx.theme().mode;
-        let palette = self.model.theme_id.palette(mode);
-        let (bg, fg, border) = disabled_send_colors(&palette);
-        (token_color(bg), token_color(fg), token_color(border))
-    }
 
     fn open_thread(&mut self, id: ThreadId, window: &mut Window, cx: &mut Context<Self>) {
         self.unwatch_active();
         self.swipe_state.close();
         self.thread_sheet = None;
+        self.composer_sheet = None;
         self.confirm_dialog = None;
+        self.queued_mode = None;
+        self.loading_older_for = None;
+        self.workspace_files = WorkspaceFilesState::default();
         self.notice = None;
         self.answering = None;
         self.diff_state.reset_for_thread(id.clone());
         self.model.open_thread(id.clone());
         let draft = self.model.draft(&id).to_owned();
-        self.prompt_empty = draft.trim().is_empty();
-        self.prompt_input
-            .update(cx, |state, cx| state.set_value(draft, window, cx));
+        self.composer
+            .update(cx, |composer, cx| composer.set_draft(draft, window, cx));
         self.sync_chat_scroller(&id, None, cx);
         self.chat_scroller
             .update(cx, MessageScrollerState::scroll_to_end);
@@ -1569,44 +2153,16 @@ impl PhoneHost for PhoneApp {
             session.watch_terminal(&id, None, cx);
         }
         self.watched_thread = Some((id.clone(), is_terminal));
-        let load = session.dispatch(
-            Op::Thread(ThreadOp::Events {
-                id: id.clone(),
-                after_seq: None,
-                before_seq: None,
-                limit: None,
-                order: Some(Order::Asc),
-                kind: None,
-                all: true,
-            }),
-            cx,
-        );
-        cx.spawn(async move |this, cx| match load.await {
-            Ok(OpResult::Events(events)) => {
-                _ = this.update(cx, |this, cx| {
-                    this.model.seed_events(&id, &events);
-                    if this.model.active_thread_id() == Some(&id) {
-                        this.sync_chat_scroller(&id, None, cx);
-                        this.chat_scroller
-                            .update(cx, MessageScrollerState::scroll_to_end);
-                    }
-                    cx.notify();
-                });
-            }
-            Ok(_) => {}
-            Err(error) => {
-                _ = this.update(cx, |this, cx| {
-                    this.notice = Some(error.to_string());
-                    cx.notify();
-                });
-            }
-        })
-        .detach();
+        Self::fetch_thread_tail(&session, id, cx);
         cx.notify();
     }
 
     fn go_back(&mut self, cx: &mut Context<Self>) {
-        if self.confirm_dialog.take().is_some() || self.thread_sheet.take().is_some() {
+        if self.confirm_dialog.take().is_some()
+            || self.thread_sheet.take().is_some()
+            || self.new_thread_picker.take().is_some()
+            || self.composer_sheet.take().is_some()
+        {
             cx.notify();
             return;
         }
@@ -1616,12 +2172,14 @@ impl PhoneHost for PhoneApp {
                 self.unwatch_active();
             }
             self.back_swipe.reset();
+            self.sync_threads_list(false);
             cx.notify();
         }
     }
 
     fn open_new_thread(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.swipe_state.close();
+        self.new_thread_picker = None;
         let default_project = self
             .model
             .sorted_projects()
@@ -1691,6 +2249,7 @@ impl PhoneHost for PhoneApp {
                     Ok(OpResult::Thread(thread)) => {
                         if let Some(session) = &this.session {
                             this.model.apply_snapshot(session.snapshot());
+                            this.sync_threads_list(false);
                         }
                         if matches!(this.model.navigation.current(), Route::NewThread) {
                             this.model.navigation.pop();
@@ -1711,19 +2270,21 @@ impl PhoneHost for PhoneApp {
         cx.notify();
     }
 
-    fn select_new_thread_project(&mut self, id: ProjectId, cx: &mut Context<Self>) {
-        self.new_thread_draft.project_id = Some(id.clone());
-        self.load_programs_for_new_thread(Some(id), cx);
+    fn open_new_thread_picker(&mut self, picker: NewThreadPickerSheet, cx: &mut Context<Self>) {
+        self.new_thread_picker = Some(picker);
+        cx.notify();
     }
 
-    fn toggle_new_thread_all_projects(&mut self, cx: &mut Context<Self>) {
-        self.new_thread_draft.show_all_projects = !self.new_thread_draft.show_all_projects;
-        cx.notify();
+    fn select_new_thread_project(&mut self, id: ProjectId, cx: &mut Context<Self>) {
+        self.new_thread_draft.project_id = Some(id.clone());
+        self.new_thread_picker = None;
+        self.load_programs_for_new_thread(Some(id), cx);
     }
 
     fn select_new_thread_program(&mut self, command: String, acp: bool, cx: &mut Context<Self>) {
         self.new_thread_draft.program = command;
         self.new_thread_draft.link = if acp { Link::Acp } else { Link::Terminal };
+        self.new_thread_picker = None;
         cx.notify();
     }
 
@@ -1827,6 +2388,7 @@ impl PhoneHost for PhoneApp {
                     } else {
                         PairingStatus::Paired(outcome)
                     };
+                    this.save_credentials_to_keychain(&credentials, cx);
                     this.credentials = Some(credentials);
                     this.pairing_status = status;
                     this.drive_pairing_connect(cx);
@@ -1854,6 +2416,7 @@ impl PhoneHost for PhoneApp {
     fn cancel_awaiting_approval(&mut self, cx: &mut Context<Self>) {
         self.approval_task = None;
         self.approval_checking = false;
+        self.clear_credentials_from_keychain(cx);
         self.credentials = None;
         self.model.connection = ConnectionState::Disconnected;
         self.pairing_status.cancel();
@@ -1892,6 +2455,7 @@ impl PhoneHost for PhoneApp {
 
     fn toggle_hide_empty_projects(&mut self, cx: &mut Context<Self>) {
         let next = self.model.toggle_hide_empty_projects();
+        self.sync_threads_list(false);
         if let Some(session) = self.session.clone() {
             session
                 .dispatch(
@@ -1908,12 +2472,14 @@ impl PhoneHost for PhoneApp {
 
     fn toggle_internal_archived(&mut self, cx: &mut Context<Self>) {
         let _ = self.model.toggle_internal_archived();
+        self.sync_threads_list(false);
         cx.notify();
     }
 
     fn set_thread_filter(&mut self, filter: ThreadFilter, cx: &mut Context<Self>) {
         self.swipe_state.close();
         self.model.set_thread_filter(filter);
+        self.sync_threads_list(true);
         cx.notify();
     }
 
@@ -1921,12 +2487,14 @@ impl PhoneHost for PhoneApp {
         self.threads_search_input
             .update(cx, |input, cx| input.set_value("", window, cx));
         self.model.set_threads_search_query(String::new());
+        self.sync_threads_list(true);
         cx.notify();
     }
 
     fn toggle_project(&mut self, id: ProjectId, cx: &mut Context<Self>) {
         self.swipe_state.close();
         self.model.toggle_project(id);
+        self.sync_threads_list(false);
         cx.notify();
     }
 
@@ -1969,6 +2537,14 @@ impl PhoneHost for PhoneApp {
         );
     }
 
+    fn start_thread_again(&mut self, id: ThreadId, cx: &mut Context<Self>) {
+        self.dispatch_with_notice(
+            Op::Thread(ThreadOp::StartAgain { id }),
+            "Couldn't start thread again",
+            cx,
+        );
+    }
+
     fn request_delete_thread(&mut self, id: ThreadId, cx: &mut Context<Self>) {
         let title = self
             .model
@@ -1976,18 +2552,6 @@ impl PhoneHost for PhoneApp {
             .map_or_else(|| "this thread".to_owned(), |thread| thread.title.clone());
         self.confirm_dialog = Some(ConfirmDialog::DeleteThread { id, title });
         cx.notify();
-    }
-
-    fn stop_or_cancel_thread(&mut self, id: ThreadId, cx: &mut Context<Self>) {
-        let link = self
-            .model
-            .thread(&id)
-            .map_or(Link::Acp, |thread| thread.link);
-        let op = match link {
-            Link::Acp => ThreadOp::Cancel { id },
-            Link::Terminal => ThreadOp::Stop { id },
-        };
-        self.dispatch_with_notice(Op::Thread(op), "Couldn't stop thread", cx);
     }
 
     fn set_thread_tab(&mut self, tab: ThreadTab, cx: &mut Context<Self>) {
@@ -2006,6 +2570,11 @@ impl PhoneHost for PhoneApp {
         if let Some(id) = self.model.active_thread_id().cloned() {
             self.load_diffs(id, scope, cx);
         }
+    }
+
+    fn toggle_diff_wrap(&mut self, cx: &mut Context<Self>) {
+        self.diff_state.wrap_lines = !self.diff_state.wrap_lines;
+        cx.notify();
     }
 
     fn select_diff_file(&mut self, path: String, cx: &mut Context<Self>) {
@@ -2087,6 +2656,7 @@ impl PhoneHost for PhoneApp {
     }
 
     fn scroll_chat_to_bottom(&mut self, cx: &mut Context<Self>) {
+        self.chat_track.scrolled_up = false;
         self.chat_scroller
             .update(cx, MessageScrollerState::scroll_to_end);
         cx.notify();
@@ -2100,58 +2670,19 @@ impl PhoneHost for PhoneApp {
         cx.notify();
     }
 
-    fn send_prompt(&mut self, id: ThreadId, window: &mut Window, cx: &mut Context<Self>) {
-        if self.sending_prompt || self.model.is_thread_archived(&id) {
-            return;
-        }
-        let text = self.prompt_input.read(cx).value().trim().to_owned();
-        if text.is_empty() {
-            return;
-        }
-        let Some(session) = self.session.clone() else {
-            self.notice = Some("Not connected to host".into());
-            cx.notify();
-            return;
-        };
-        self.sending_prompt = true;
-        self.notice = None;
-        let sent_id = id.clone();
-        self.model.set_draft(&sent_id, text.clone());
-        let task = session.dispatch(
-            Op::Thread(ThreadOp::Input {
-                id,
-                terminal: None,
-                text,
-                attachments: Vec::new(),
-            }),
-            cx,
-        );
-        let window_handle = window.window_handle();
-        cx.spawn(async move |this, cx| {
-            let result = task.await;
+    fn mark_code_copied(&mut self, key: String, cx: &mut Context<Self>) {
+        self.copied_code_block = Some(key.clone());
+        self.copied_code_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(1600))
+                .await;
             _ = this.update(cx, |this, cx| {
-                this.sending_prompt = false;
-                match result {
-                    Ok(_) => {
-                        this.model.clear_draft(&sent_id);
-                        if this.model.active_thread_id() == Some(&sent_id) {
-                            _ = window_handle.update(cx, |_, window, cx| {
-                                this.prompt_input
-                                    .update(cx, |i, cx| i.set_value("", window, cx));
-                            });
-                            this.prompt_empty = true;
-                            this.chat_scroller
-                                .update(cx, MessageScrollerState::scroll_to_end);
-                        }
-                    }
-                    Err(error) => {
-                        this.notice = Some(format!("Couldn't send message: {error}"));
-                    }
+                if this.copied_code_block.as_deref() == Some(key.as_str()) {
+                    this.copied_code_block = None;
+                    cx.notify();
                 }
-                cx.notify();
             });
-        })
-        .detach();
+        }));
         cx.notify();
     }
 
@@ -2234,72 +2765,124 @@ impl PhoneHost for PhoneApp {
         cx.notify();
     }
 
+    fn pick_mode_option(
+        &mut self,
+        option: String,
+        value: String,
+        name: String,
+        risky: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let working = self
+            .model
+            .active_thread_id()
+            .is_some_and(|id| self.model.is_thread_working(id));
+        if risky || working {
+            self.composer_sheet = Some(ComposerSheet::Mode {
+                pending: Some(PendingModeConfirm {
+                    option,
+                    value,
+                    name,
+                    risky,
+                }),
+            });
+            cx.notify();
+        } else {
+            self.apply_thread_option(option, value, cx);
+        }
+    }
+
+    fn apply_thread_option(&mut self, option: String, value: String, cx: &mut Context<Self>) {
+        self.composer_sheet = None;
+        self.queued_mode = None;
+        let Some(id) = self.model.active_thread_id().cloned() else {
+            cx.notify();
+            return;
+        };
+        self.dispatch_with_notice(
+            Op::Thread(ThreadOp::Option { id, option, value }),
+            "Couldn't update option",
+            cx,
+        );
+        cx.notify();
+    }
+
+    fn queue_mode_switch(
+        &mut self,
+        option: String,
+        value: String,
+        name: String,
+        risky: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.composer_sheet = None;
+        self.queued_mode = Some(QueuedModeSwitch {
+            option,
+            value,
+            name,
+            risky,
+        });
+        cx.notify();
+    }
+
+    fn open_workspace_files_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.file_filter_query.clear();
+        self.file_filter_input
+            .update(cx, |input, cx| input.set_value("", window, cx));
+        self.composer_sheet = Some(ComposerSheet::WorkspaceFiles);
+        if let Some(id) = self.model.active_thread_id().cloned() {
+            self.fetch_workspace_files(id, cx);
+        }
+        cx.notify();
+    }
+
+    fn pick_photo_attachment(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.composer_sheet = None;
+        let (tx, rx) = async_channel::bounded::<MediaPickResult>(1);
+        present_photo_picker(move |result| {
+            let _ = tx.try_send(result);
+        });
+        self.media_pick_task = Some(cx.spawn_in(window, async move |this, cx| {
+            if let Ok(result) = rx.recv().await {
+                _ = this.update(cx, |this, cx| match result {
+                    MediaPickResult::Picked(attachment) => {
+                        this.stage_attachment(attachment, cx);
+                    }
+                    MediaPickResult::Cancelled => {}
+                    MediaPickResult::Unavailable(msg) => {
+                        this.notice = Some(msg);
+                        cx.notify();
+                    }
+                });
+            }
+        }));
+        cx.notify();
+    }
+
+    fn stage_attachment(&mut self, attachment: Attachment, cx: &mut Context<Self>) {
+        self.composer.update(cx, |composer, cx| {
+            composer.stage_attachment(attachment, cx);
+        });
+    }
+
+    fn close_composer_sheet(&mut self, cx: &mut Context<Self>) {
+        self.composer_sheet = None;
+        cx.notify();
+    }
+
     fn set_root_tab(&mut self, tab: RootTab, cx: &mut Context<Self>) {
         self.unwatch_active();
         self.swipe_state.close();
         self.thread_sheet = None;
+        self.new_thread_picker = None;
+        self.composer_sheet = None;
         self.confirm_dialog = None;
         if tab == RootTab::Settings {
             self.settings_scroll.set_offset(Point::default());
         }
         self.model.navigation.replace_root(Route::Root(tab));
+        self.sync_threads_list(false);
         cx.notify();
-    }
-}
-
-impl PhoneApp {
-    fn sync_keyboard_scroll(
-        &mut self,
-        route: &Route,
-        ime_bottom: Pixels,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) {
-        let grew = ime_bottom > self.last_ime_bottom;
-        self.last_ime_bottom = ime_bottom;
-        if !grew {
-            return;
-        }
-        match route {
-            Route::NewThread => {
-                let title_focused = self
-                    .new_title_input
-                    .read(cx)
-                    .focus_handle(cx)
-                    .is_focused(window);
-                let prompt_focused = self
-                    .new_prompt_input
-                    .read(cx)
-                    .focus_handle(cx)
-                    .is_focused(window);
-                if title_focused || prompt_focused {
-                    self.new_thread_scroll.scroll_to_bottom();
-                }
-            }
-            Route::Pair => {
-                let alias_focused = self
-                    .alias_input
-                    .read(cx)
-                    .focus_handle(cx)
-                    .is_focused(window);
-                let label_focused = self
-                    .label_input
-                    .read(cx)
-                    .focus_handle(cx)
-                    .is_focused(window);
-                if alias_focused || label_focused {
-                    self.pair_scroll.scroll_to_bottom();
-                }
-            }
-            Route::Thread {
-                tab: ThreadTab::Chat,
-                ..
-            } if !self.chat_scroller.read(cx).is_scrolled_up() => {
-                self.chat_scroller
-                    .update(cx, MessageScrollerState::scroll_to_end);
-            }
-            _ => {}
-        }
     }
 }
 
@@ -2310,7 +2893,6 @@ impl Render for PhoneApp {
         let ime_bottom = insets.ime.bottom;
         let safe_bottom = insets.safe_area.bottom;
         let ime_open = ime_bottom > px(0.0);
-        let bottom = safe_bottom.max(ime_bottom);
         let dock_bottom = if ime_open {
             ime_bottom + px(10.0)
         } else {
@@ -2318,11 +2900,20 @@ impl Render for PhoneApp {
         };
         let current_route = self.model.navigation.current().clone();
         self.sync_keyboard_scroll(&current_route, ime_bottom, window, cx);
+        if matches!(
+            current_route,
+            Route::Thread {
+                tab: ThreadTab::Chat,
+                ..
+            }
+        ) {
+            self.sync_composer(dock_bottom, cx);
+        }
         let show_tabs = self.model.active_root_tab().is_some() && !ime_open;
         let banner = self.render_banner(cx);
-        let owns_bottom = matches!(current_route, Route::Thread { .. });
+        let owns_bottom = matches!(current_route, Route::Thread { .. } | Route::NewThread);
         let body = self.render_current_body(current_route, dock_bottom, window, cx);
-        let overlay = self.render_overlay(bottom, cx);
+        let overlay = self.render_overlay(safe_bottom, ime_bottom, window, cx);
         let back_offset = self.back_swipe.progress().unwrap_or(0.0) * 96.0;
 
         div()
@@ -2332,9 +2923,7 @@ impl Render for PhoneApp {
             .bg(cx.theme().background)
             .ink(cx)
             .on_back_gesture(cx.listener(|this, event: &BackGestureEvent, window, cx| {
-                let can_back = this.model.navigation.can_go_back()
-                    && this.confirm_dialog.is_none()
-                    && this.thread_sheet.is_none();
+                let can_back = this.model.navigation.can_go_back() && !this.has_overlay();
                 match this.back_swipe.handle_back_gesture(event, can_back) {
                     BackSwipeOutcome::Claimed => {
                         window.prevent_default();
@@ -2350,9 +2939,7 @@ impl Render for PhoneApp {
                 }
             }))
             .on_scroll(cx.listener(|this, event: &ScrollEvent, window, cx| {
-                let can_back = this.model.navigation.can_go_back()
-                    && this.confirm_dialog.is_none()
-                    && this.thread_sheet.is_none();
+                let can_back = this.model.navigation.can_go_back() && !this.has_overlay();
                 let delta = event.delta.pixel_delta(window.line_height());
                 let outcome = this.back_swipe.handle_edge_scroll(
                     f32::from(event.position.x),
@@ -2402,6 +2989,30 @@ impl Render for PhoneApp {
             )
             .when_some(overlay, gpui::ParentElement::child)
     }
+}
+
+fn extract_latest_options(result: Option<OpResult>) -> Option<(u64, Vec<ThreadOption>)> {
+    let Some(OpResult::Events(events)) = result else {
+        return None;
+    };
+    events
+        .into_iter()
+        .find_map(|event: Event| match event.kind {
+            EventKind::Options { options } => Some((event.seq, options)),
+            _ => None,
+        })
+}
+
+fn extract_latest_commands(result: Option<OpResult>) -> Option<(u64, Vec<ThreadCommand>)> {
+    let Some(OpResult::Events(events)) = result else {
+        return None;
+    };
+    events
+        .into_iter()
+        .find_map(|event: Event| match event.kind {
+            EventKind::Commands { commands } => Some((event.seq, commands)),
+            _ => None,
+        })
 }
 
 fn root_tab(
@@ -2483,30 +3094,41 @@ fn destructive_sheet_button(
 
 fn sheet_backdrop(
     id: &'static str,
-    bottom: Pixels,
+    safe_bottom: Pixels,
+    ime_bottom: Pixels,
     content: AnyElement,
     cx: &App,
 ) -> Stateful<gpui::Div> {
+    let sheet_bottom_pad = if ime_bottom > px(0.0) {
+        ime_bottom + px(12.0)
+    } else {
+        safe_bottom.max(px(24.0)) + px(12.0)
+    };
     v_flex()
         .id(id)
         .absolute()
-        .inset_0()
+        .top_0()
+        .left_0()
+        .size_full()
         .justify_end()
         .bg(cx.theme().overlay)
+        .on_scroll(|_, _, cx| cx.stop_propagation())
         .child(
             v_flex()
                 .id(ElementId::Name(format!("{id}-card").into()))
+                .flex_none()
                 .w_full()
                 .px(px(20.0))
                 .pt(px(10.0))
-                .pb(bottom.max(px(24.0)) + px(12.0))
-                .rounded_t(px(28.0))
+                .pb(sheet_bottom_pad)
+                .rounded_t(px(24.0))
                 .border_t_1()
                 .border_color(cx.theme().border)
                 .bg(cx.theme().background)
                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
                     cx.stop_propagation();
                 })
+                .on_scroll(|_, _, cx| cx.stop_propagation())
                 .child(
                     h_flex().w_full().pb(px(14.0)).justify_center().child(
                         div()

@@ -22,6 +22,14 @@ pub fn present_qr_scanner(on_result: impl FnOnce(QrScanResult) + Send + 'static)
 }
 
 #[cfg(target_os = "ios")]
+pub(crate) use ios::{CgPoint, CgRect, CgSize};
+
+#[cfg(target_os = "ios")]
+pub(crate) fn top_view_controller() -> Option<*mut objc2::runtime::AnyObject> {
+    ios::top_view_controller()
+}
+
+#[cfg(target_os = "ios")]
 mod ios {
     use std::cell::{Cell, RefCell};
     use std::ffi::c_void;
@@ -47,23 +55,23 @@ mod ios {
 
     #[repr(C)]
     #[derive(Clone, Copy, Debug)]
-    struct CgPoint {
-        x: f64,
-        y: f64,
+    pub(crate) struct CgPoint {
+        pub(crate) x: f64,
+        pub(crate) y: f64,
     }
 
     #[repr(C)]
     #[derive(Clone, Copy, Debug)]
-    struct CgSize {
-        width: f64,
-        height: f64,
+    pub(crate) struct CgSize {
+        pub(crate) width: f64,
+        pub(crate) height: f64,
     }
 
     #[repr(C)]
     #[derive(Clone, Copy, Debug)]
-    struct CgRect {
-        origin: CgPoint,
-        size: CgSize,
+    pub(crate) struct CgRect {
+        pub(crate) origin: CgPoint,
+        pub(crate) size: CgSize,
     }
 
     #[repr(C)]
@@ -581,7 +589,7 @@ mod ios {
         }
     }
 
-    fn top_view_controller() -> Option<*mut AnyObject> {
+    pub(super) fn top_view_controller() -> Option<*mut AnyObject> {
         // SAFETY: Traversing UIApplication scenes and windows on the main thread.
         unsafe {
             let app: *mut AnyObject = msg_send![class!(UIApplication), sharedApplication];

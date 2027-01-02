@@ -43,6 +43,11 @@ impl SwipeActions {
         }
     }
 
+    #[must_use]
+    pub fn is_dragging(&self, id: &ThreadId) -> bool {
+        self.gesture_axis == Some(GestureAxis::Horizontal) && self.gesture_row.as_ref() == Some(id)
+    }
+
     pub fn close(&mut self) -> bool {
         let had = self.active_row.is_some() || self.offset > 0.0;
         self.active_row = None;
