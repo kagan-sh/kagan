@@ -92,6 +92,18 @@ fn sample_projection() -> Arc<HostProjection> {
     })
 }
 
+fn visible_thread_ids(model: &PhoneModel) -> Vec<ThreadId> {
+    use kg_ui_shared::thread_list::Kind as ListKind;
+    model
+        .visible_rows()
+        .into_iter()
+        .filter_map(|row| match row.kind {
+            ListKind::Thread { id, .. } => Some(id),
+            ListKind::Project { .. } => None,
+        })
+        .collect()
+}
+
 fn msg(seq: u64, role: Role, text: &str) -> Event {
     Event {
         seq,
@@ -537,18 +549,22 @@ fn thread_tabs_and_root_tabs_match_mobile_information_architecture() {
     assert_eq!(RootTab::Settings.label(), "Settings");
     assert_eq!(
         ThreadTab::tabs_for(Link::Acp),
-        &[ThreadTab::Chat, ThreadTab::Approvals]
+        &[ThreadTab::Chat, ThreadTab::Changes, ThreadTab::Approvals]
     );
     assert_eq!(
         ThreadTab::tabs_for(Link::Terminal),
-        &[ThreadTab::Terminal, ThreadTab::Chat, ThreadTab::Approvals]
+        &[
+            ThreadTab::Terminal,
+            ThreadTab::Chat,
+            ThreadTab::Changes,
+            ThreadTab::Approvals,
+        ]
     );
 }
 
 #[test]
 fn thread_filters_and_expandable_rows_work_cleanly() {
     use crate::state::ThreadFilter;
-    use kg_ui_shared::thread_list::Kind as ListKind;
 
     let mut projection = (*sample_projection()).clone();
     let mut working = projection.threads[0].clone();
@@ -566,26 +582,25 @@ fn thread_filters_and_expandable_rows_work_cleanly() {
     model.apply_snapshot(Arc::new(projection));
     assert_eq!(model.needs_you_count(), 1);
 
-    let thread_ids = |m: &PhoneModel| -> Vec<ThreadId> {
-        m.visible_rows()
-            .into_iter()
-            .filter_map(|row| match row.kind {
-                ListKind::Thread { id, .. } => Some(id),
-                ListKind::Project { .. } => None,
-            })
-            .collect()
-    };
-
-    assert_eq!(thread_ids(&model).len(), 3);
+    assert_eq!(visible_thread_ids(&model).len(), 3);
 
     model.set_thread_filter(ThreadFilter::NeedsYou);
-    assert_eq!(thread_ids(&model), vec![ThreadId("thr_chat".into())]);
+    assert_eq!(
+        visible_thread_ids(&model),
+        vec![ThreadId("thr_chat".into())]
+    );
 
     model.set_thread_filter(ThreadFilter::Working);
-    assert_eq!(thread_ids(&model), vec![ThreadId("thr_work".into())]);
+    assert_eq!(
+        visible_thread_ids(&model),
+        vec![ThreadId("thr_work".into())]
+    );
 
     model.set_thread_filter(ThreadFilter::Archived);
-    assert_eq!(thread_ids(&model), vec![ThreadId("thr_arch".into())]);
+    assert_eq!(
+        visible_thread_ids(&model),
+        vec![ThreadId("thr_arch".into())]
+    );
 
     assert!(!model.is_row_expanded(7));
     model.toggle_row(7);
@@ -715,6 +730,7 @@ fn thread_filter_and_tab_labels_cover_every_variant() {
     assert_eq!(RootTab::Settings.label(), "Settings");
     assert_eq!(ThreadTab::Chat.label(), "Chat");
     assert_eq!(ThreadTab::Terminal.label(), "Terminal");
+    assert_eq!(ThreadTab::Changes.label(), "Changes");
     assert_eq!(ThreadTab::Approvals.label(), "Approvals");
 }
 
@@ -872,4 +888,351 @@ fn phone_view_text_helpers_format_counts_previews_blocks_and_recency() {
     assert_eq!(recency(Timestamp(now - 3_599_999), now), "59m ago");
     assert_eq!(recency(Timestamp(now - 3_600_000), now), "1h ago");
     assert_eq!(recency(Timestamp(now - 86_400_000), now), "1d ago");
+}
+
+#[test]
+fn empty_projects_hidden_by_default_and_active_projects_sort_first() {
+    use kg_ui_shared::thread_list::Kind as ListKind;
+
+    let mut projection = (*sample_projection()).clone();
+    let empty_project = Project {
+        id: ProjectId("prj_empty".into()),
+        name: "aaa-empty".into(),
+        path: PathBuf::from("/tmp/empty"),
+        kind: ProjectKind::Standard,
+        git_remote_url: None,
+        sort: -10,
+        program: None,
+    };
+    let active_project = Project {
+        id: ProjectId("prj_active".into()),
+        name: "zzz-active".into(),
+        path: PathBuf::from("/tmp/active"),
+        kind: ProjectKind::Standard,
+        git_remote_url: None,
+        sort: 100,
+        program: None,
+    };
+    let mut urgent = projection.threads[0].clone();
+    urgent.id = ThreadId("thr_urgent".into());
+    urgent.project_id = active_project.id.clone();
+    urgent.title = "Urgent fix".into();
+    urgent.latest_attention_at = Timestamp(500);
+    let mut ask = projection.pending_interactions[0].clone();
+    ask.id = PendingInteractionId("ask_urgent".into());
+    ask.thread_id = urgent.id.clone();
+    projection.projects.insert(0, empty_project);
+    projection.projects.push(active_project);
+    projection.threads.push(urgent);
+    projection.pending_interactions.push(ask);
+
+    let mut model = PhoneModel::new();
+    model.apply_snapshot(Arc::new(projection));
+
+    assert!(model.list_options.hide_empty_projects);
+    assert_eq!(model.empty_project_count(), 1);
+    let project_ids = |m: &PhoneModel| -> Vec<ProjectId> {
+        m.visible_rows()
+            .into_iter()
+            .filter_map(|row| match row.kind {
+                ListKind::Project { id, .. } => Some(id),
+                ListKind::Thread { .. } => None,
+            })
+            .collect()
+    };
+    assert_eq!(
+        project_ids(&model),
+        vec![ProjectId("prj_active".into()), ProjectId("prj_1".into())]
+    );
+
+    assert!(!model.toggle_hide_empty_projects());
+    assert_eq!(
+        project_ids(&model),
+        vec![
+            ProjectId("prj_active".into()),
+            ProjectId("prj_1".into()),
+            ProjectId("prj_empty".into()),
+        ]
+    );
+}
+
+#[test]
+fn global_threads_search_matches_projects_and_thread_titles_and_expands_collapsed() {
+    use kg_ui_shared::thread_list::Kind as ListKind;
+
+    let mut model = PhoneModel::new();
+    model.apply_snapshot(sample_projection());
+    model.toggle_project(ProjectId("prj_1".into()));
+    assert_eq!(model.visible_rows().len(), 1);
+
+    model.set_threads_search_query("shell".into());
+    let rows = model.visible_rows();
+    assert_eq!(rows.len(), 2);
+    assert!(
+        matches!(&rows[1].kind, ListKind::Thread { id, .. } if id == &ThreadId("thr_term".into()))
+    );
+
+    model.set_threads_search_query("kagan".into());
+    assert_eq!(model.visible_rows().len(), 3);
+
+    model.set_threads_search_query("nonexistent".into());
+    assert!(model.visible_rows().is_empty());
+}
+
+#[test]
+fn archived_filter_hides_internal_workers_by_default_with_toggle() {
+    use crate::state::ThreadFilter;
+
+    let mut projection = (*sample_projection()).clone();
+    let mut user_archived = projection.threads[0].clone();
+    user_archived.id = ThreadId("thr_user_arch".into());
+    user_archived.title = "Release checklist".into();
+    user_archived.archived_at = Some(Timestamp(30));
+
+    let mut auto_name = projection.threads[0].clone();
+    auto_name.id = ThreadId("thr_auto_name".into());
+    auto_name.title = "Auto Name worker".into();
+    auto_name.archived_at = Some(Timestamp(31));
+
+    let mut hidden_worker = projection.threads[0].clone();
+    hidden_worker.id = ThreadId("thr_hidden".into());
+    hidden_worker.title = "Background task".into();
+    hidden_worker.visibility = Visibility::Hidden;
+    hidden_worker.archived_at = Some(Timestamp(32));
+
+    projection
+        .threads
+        .extend([user_archived, auto_name, hidden_worker]);
+
+    let mut model = PhoneModel::new();
+    model.apply_snapshot(Arc::new(projection));
+    model.set_thread_filter(ThreadFilter::Archived);
+
+    assert_eq!(model.hidden_archived_count(), 2);
+    assert_eq!(
+        visible_thread_ids(&model),
+        vec![ThreadId("thr_user_arch".into())]
+    );
+
+    assert!(model.toggle_internal_archived());
+    assert_eq!(visible_thread_ids(&model).len(), 3);
+}
+
+#[test]
+fn queued_messages_working_status_and_search_match_index_resolve_cleanly() {
+    use kg_domain::QueuedMessage;
+
+    let mut projection = (*sample_projection()).clone();
+    let chat_id = ThreadId("thr_chat".into());
+    projection.queued.insert(
+        chat_id.clone(),
+        vec![QueuedMessage {
+            id: 9,
+            text: "Follow up on tests".into(),
+            attachments: Vec::new(),
+            origin: None,
+        }],
+    );
+    projection.thread_runtimes.insert(
+        chat_id.clone(),
+        kg_domain::ThreadRuntime {
+            busy: true,
+            ..Default::default()
+        },
+    );
+
+    let mut model = PhoneModel::new();
+    model.apply_snapshot(Arc::new(projection));
+    assert_eq!(model.queued_for(&chat_id).len(), 1);
+    assert_eq!(model.queued_for(&chat_id)[0].id, 9);
+    assert!(model.is_thread_working(&chat_id));
+    assert!(!model.is_thread_archived(&chat_id));
+
+    model.open_thread(chat_id.clone());
+    model.seed_events(
+        &chat_id,
+        &[
+            msg(1, Role::User, "First message"),
+            msg(2, Role::Agent, "Second response with needle"),
+        ],
+    );
+    model.open_search();
+    let _ = model.set_search_query("needle".into());
+    assert_eq!(model.current_match_row_index(&chat_id), Some((1, None)));
+}
+
+#[test]
+fn swipe_actions_and_back_swipe_gestures_enforce_axis_lock_and_thresholds() {
+    use crate::view::gestures::{BackSwipe, BackSwipeOutcome, SWIPE_ACTION_WIDTH, SwipeActions};
+    use gpui::{BackGestureEvent, BackGesturePhase, TouchPhase};
+
+    let mut swipe = SwipeActions::new();
+    let row = ThreadId("thr_1".into());
+    assert!(!swipe.handle_horizontal_scroll(&row, 2.0, 24.0, TouchPhase::Moved));
+    assert_eq!(swipe.offset_for(&row), 0.0);
+
+    assert!(swipe.handle_horizontal_scroll(&row, -64.0, 2.0, TouchPhase::Moved));
+    assert_eq!(swipe.offset_for(&row), 64.0);
+    assert!(swipe.handle_horizontal_scroll(&row, 0.0, 0.0, TouchPhase::Ended));
+    assert_eq!(swipe.offset_for(&row), SWIPE_ACTION_WIDTH);
+    assert_eq!(swipe.open_row(), Some(&row));
+
+    assert!(swipe.handle_horizontal_scroll(&row, 160.0, 0.0, TouchPhase::Moved));
+    assert_eq!(swipe.open_row(), None);
+
+    let mut back = BackSwipe::new();
+    let started = BackGestureEvent {
+        phase: BackGesturePhase::Started,
+        progress: 0.0,
+        ..Default::default()
+    };
+    assert_eq!(
+        back.handle_back_gesture(&started, false),
+        BackSwipeOutcome::Ignored
+    );
+    assert_eq!(
+        back.handle_back_gesture(&started, true),
+        BackSwipeOutcome::Claimed
+    );
+    let progressed = BackGestureEvent {
+        phase: BackGesturePhase::Progressed,
+        progress: 0.4,
+        ..Default::default()
+    };
+    assert_eq!(
+        back.handle_back_gesture(&progressed, true),
+        BackSwipeOutcome::Updated
+    );
+    assert_eq!(back.progress(), Some(0.4));
+    let committed = BackGestureEvent {
+        phase: BackGesturePhase::Committed,
+        progress: 0.6,
+        ..Default::default()
+    };
+    assert_eq!(
+        back.handle_back_gesture(&committed, true),
+        BackSwipeOutcome::Committed
+    );
+    assert_eq!(back.progress(), None);
+
+    assert_eq!(
+        back.handle_edge_scroll(120.0, 80.0, 0.0, TouchPhase::Started, true),
+        BackSwipeOutcome::Ignored
+    );
+    assert_eq!(
+        back.handle_edge_scroll(12.0, 40.0, 2.0, TouchPhase::Started, true),
+        BackSwipeOutcome::Claimed
+    );
+    assert_eq!(
+        back.handle_edge_scroll(12.0, 45.0, 1.0, TouchPhase::Moved, true),
+        BackSwipeOutcome::Updated
+    );
+    assert_eq!(
+        back.handle_edge_scroll(12.0, 0.0, 0.0, TouchPhase::Ended, true),
+        BackSwipeOutcome::Committed
+    );
+}
+
+#[test]
+fn markdown_parser_extracts_headings_code_lists_and_inline_styles() {
+    use crate::view::markdown::{InlineStyle, MdBlock, parse_blocks, parse_inline};
+
+    let sample = "# Title\n\n- First item\n1. Step one\n\n```rust\nlet x = 1;\n```\n\nUse **bold** and `code` with *emphasis*.";
+    let blocks = parse_blocks(sample);
+    assert_eq!(
+        blocks,
+        vec![
+            MdBlock::Heading {
+                level: 1,
+                text: "Title".into(),
+            },
+            MdBlock::Bullet("First item".into()),
+            MdBlock::Numbered {
+                marker: "1.".into(),
+                text: "Step one".into(),
+            },
+            MdBlock::CodeBlock {
+                lang: Some("rust".into()),
+                code: "let x = 1;".into(),
+            },
+            MdBlock::Paragraph("Use **bold** and `code` with *emphasis*.".into()),
+        ]
+    );
+
+    let (plain, spans) = parse_inline("Use **bold** and `code` with *emphasis*.");
+    assert_eq!(plain, "Use bold and code with emphasis.");
+    assert_eq!(spans.len(), 3);
+    assert_eq!(
+        (&plain[spans[0].0.clone()], spans[0].1),
+        ("bold", InlineStyle::Bold)
+    );
+    assert_eq!(
+        (&plain[spans[1].0.clone()], spans[1].1),
+        ("code", InlineStyle::Code)
+    );
+    assert_eq!(
+        (&plain[spans[2].0.clone()], spans[2].1),
+        ("emphasis", InlineStyle::Italic)
+    );
+}
+
+#[test]
+fn disabled_send_contrast_meets_wcag_aa_and_status_icons_are_distinct() {
+    use std::collections::BTreeSet;
+
+    use crate::theme::{PhoneThemeId, disabled_send_colors};
+    use crate::view::status_icon_name;
+    use kg_domain::Color;
+    use kg_kit::component::ThemeMode;
+
+    fn linear(channel: u32) -> f64 {
+        let s = f64::from(channel) / 255.0;
+        if s <= 0.03928 {
+            s / 12.92
+        } else {
+            ((s + 0.055) / 1.055).powf(2.4)
+        }
+    }
+
+    fn luminance(color: Color) -> f64 {
+        let rgb = color.rgb();
+        0.2126 * linear((rgb >> 16) & 0xff)
+            + 0.7152 * linear((rgb >> 8) & 0xff)
+            + 0.0722 * linear(rgb & 0xff)
+    }
+
+    fn contrast(a: Color, b: Color) -> f64 {
+        let l1 = luminance(a).max(luminance(b));
+        let l2 = luminance(a).min(luminance(b));
+        (l1 + 0.05) / (l2 + 0.05)
+    }
+
+    for id in PhoneThemeId::ALL {
+        for mode in [ThemeMode::Dark, ThemeMode::Light] {
+            let palette = id.palette(mode);
+            let (bg, fg, _) = disabled_send_colors(&palette);
+            let ratio = contrast(bg, fg);
+            assert!(
+                ratio >= 4.5,
+                "{id:?} {mode:?} disabled send contrast {ratio:.2} < 4.5",
+            );
+        }
+    }
+
+    let icons: BTreeSet<_> = [
+        ThreadIndicator::Needs,
+        ThreadIndicator::Working,
+        ThreadIndicator::Failed,
+        ThreadIndicator::Unread,
+        ThreadIndicator::Idle,
+        ThreadIndicator::Ended,
+    ]
+    .into_iter()
+    .map(|indicator| format!("{:?}", status_icon_name(indicator)))
+    .collect();
+    assert_eq!(
+        icons.len(),
+        6,
+        "each ThreadIndicator must have a distinct icon"
+    );
 }

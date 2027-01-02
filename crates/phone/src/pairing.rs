@@ -107,6 +107,13 @@ impl DeviceCredentials {
     }
 
     #[must_use]
+    pub fn has_custom_alias(&self) -> bool {
+        self.host_alias
+            .as_deref()
+            .is_some_and(|alias| !alias.trim().is_empty())
+    }
+
+    #[must_use]
     pub fn noise_config(&self, client_name: impl Into<String>) -> NoiseConfig {
         let device = SigningKeypair::from_seed(*self.device_seed);
         let host_key = VerifyingPubkey::from_bytes(self.host_pubkey);
@@ -301,5 +308,73 @@ pub fn evaluate_pairing_link(raw: &str) -> PairingLinkOutcome {
             uri: trimmed.to_owned(),
             error: PairingError::InvalidUri(error).to_string(),
         },
+    }
+}
+
+/// Reads plain text or a URL string directly from `UIPasteboard` on iOS when GPUI's clipboard returns empty.
+#[must_use]
+pub fn read_ios_clipboard_text() -> Option<String> {
+    #[cfg(target_os = "ios")]
+    {
+        use objc2::rc::Retained;
+        use objc2::runtime::AnyObject;
+        use objc2::{class, msg_send};
+        use objc2_foundation::NSString;
+
+        // SAFETY: UIPasteboard.generalPasteboard, string, URL, and absoluteString are standard UIKit/Foundation selectors called on the main thread.
+        unsafe {
+            let pasteboard: Option<Retained<AnyObject>> =
+                msg_send![class!(UIPasteboard), generalPasteboard];
+            let pasteboard = pasteboard?;
+            let string: Option<Retained<NSString>> = msg_send![&pasteboard, string];
+            if let Some(text) = string {
+                let value = text.to_string();
+                if !value.trim().is_empty() {
+                    return Some(value);
+                }
+            }
+            let url: Option<Retained<AnyObject>> = msg_send![&pasteboard, URL];
+            if let Some(url) = url {
+                let abs: Option<Retained<NSString>> = msg_send![&url, absoluteString];
+                if let Some(text) = abs {
+                    let value = text.to_string();
+                    if !value.trim().is_empty() {
+                        return Some(value);
+                    }
+                }
+            }
+            None
+        }
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        None
+    }
+}
+
+/// Checks whether the iOS pasteboard contains text or a URL without triggering a paste prompt.
+#[must_use]
+pub fn ios_clipboard_has_content() -> bool {
+    #[cfg(target_os = "ios")]
+    {
+        use objc2::rc::Retained;
+        use objc2::runtime::AnyObject;
+        use objc2::{class, msg_send};
+
+        // SAFETY: UIPasteboard.generalPasteboard, hasStrings, and hasURLs are standard UIKit queries called on the main thread.
+        unsafe {
+            let pasteboard: Option<Retained<AnyObject>> =
+                msg_send![class!(UIPasteboard), generalPasteboard];
+            let Some(pasteboard) = pasteboard else {
+                return false;
+            };
+            let has_strings: bool = msg_send![&pasteboard, hasStrings];
+            let has_urls: bool = msg_send![&pasteboard, hasURLs];
+            has_strings || has_urls
+        }
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        false
     }
 }

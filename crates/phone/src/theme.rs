@@ -122,7 +122,8 @@ pub(crate) fn mobile_look() -> Look {
 }
 
 fn build_kit_theme(id: PhoneThemeId, mode: ThemeMode) -> Theme {
-    let mut theme = kg_ui_shared::theme::colors::kit_theme(&id.palette(mode), mode);
+    let palette = id.palette(mode);
+    let mut theme = kg_ui_shared::theme::colors::kit_theme(&palette, mode);
     let look = mobile_look();
     theme.font_family = SharedString::from("Inter");
     theme.mono_font_family = SharedString::from("JetBrains Mono");
@@ -130,7 +131,14 @@ fn build_kit_theme(id: PhoneThemeId, mode: ThemeMode) -> Theme {
     theme.mono_font_size = px(f32::from(look.type_sizes.mono));
     theme.radius = px(f32::from(look.radius.radius));
     theme.radius_lg = px(16.0);
+    theme.input = kg_ui_shared::theme::token_color(palette.line);
     theme
+}
+
+/// Returns `(background, foreground, border)` colors for a disabled Send button with >=4.5:1 contrast.
+#[must_use]
+pub fn disabled_send_colors(palette: &Palette) -> (Color, Color, Color) {
+    (palette.raised, palette.muted, palette.line)
 }
 
 impl ThemeSource for PhoneThemeSource {
@@ -182,7 +190,7 @@ fn swatch(base: [u32; 5], text: [u32; 4], states: [u32; 4], dark: bool) -> Palet
 fn night_dark() -> Palette {
     swatch(
         [0x18_1b22, 0x12_151b, 0x1f_232c, 0x2a_2f39, 0x24_2932],
-        [0xf0_ede5, 0xa5_adb8, 0x2e_333e, 0xe0_7a4c],
+        [0xf0_ede5, 0xa5_adb8, 0x46_4d5c, 0xe0_7a4c],
         [0x8f_c7d6, 0xec_c46e, 0xec_959c, 0xa8_c98e],
         true,
     )
@@ -200,7 +208,7 @@ fn night_light() -> Palette {
 fn fjord_dark() -> Palette {
     swatch(
         [0x22_262f, 0x1a_1d24, 0x1c_1f27, 0x2f_3440, 0x27_2c36],
-        [0xe5_e9f0, 0xa7_afbf, 0x35_3b48, 0xf0_905f],
+        [0xe5_e9f0, 0xa7_afbf, 0x4c_5466, 0xf0_905f],
         [0x8f_c7d6, 0xeb_c874, 0xec_959c, 0xa8_c98e],
         true,
     )
@@ -218,7 +226,7 @@ fn fjord_light() -> Palette {
 fn ember_dark() -> Palette {
     swatch(
         [0x17_1614, 0x0f_0e0d, 0x12_1110, 0x24_221f, 0x1c_1b18],
-        [0xec_e8e0, 0x95_8f84, 0x2a_2825, 0xff_8a4c],
+        [0xec_e8e0, 0x95_8f84, 0x45_413c, 0xff_8a4c],
         [0xec_e8e0, 0xff_8a4c, 0xff_9aa6, 0x8b_c58e],
         true,
     )
@@ -236,7 +244,7 @@ fn ember_light() -> Palette {
 fn grey_dark() -> Palette {
     swatch(
         [0x1e_1f24, 0x16_171a, 0x19_1a1e, 0x2b_2c32, 0x25_262c],
-        [0xe4_e5e9, 0x9b_9da7, 0x33_343b, 0x8f_a8ff],
+        [0xe4_e5e9, 0x9b_9da7, 0x4a_4c56, 0x8f_a8ff],
         [0x8f_a8ff, 0xe3_c878, 0xff_9aa6, 0x5f_bf7a],
         true,
     )
