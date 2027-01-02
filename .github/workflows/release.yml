@@ -538,6 +538,7 @@ jobs:
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.KAGAN_BOT_CLIENT_ID }}
+          permission-contents: write
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ steps.kagan-bot.outputs.token }}
@@ -578,6 +579,7 @@ jobs:
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.KAGAN_BOT_CLIENT_ID }}
+          permission-contents: write
           owner: kagan-sh
           repositories: homebrew-tap
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -638,4 +640,6 @@ jobs:
           GH_TOKEN: ${{ steps.kagan-bot.outputs.token }}
         run: |
           set -eu
-          git push "https://x-access-token:${GH_TOKEN}@github.com/kagan-sh/homebrew-tap.git" HEAD:main
+          # shellcheck disable=SC2016 # The helper runs in a subshell and expands GH_TOKEN there.
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper='!f() { printf "username=x-access-token\npassword=%s\n" "$GH_TOKEN"; }; f' \
+            push https://github.com/kagan-sh/homebrew-tap.git HEAD:main
