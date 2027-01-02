@@ -53,6 +53,29 @@ exclude_re = [
     # Byte mode always leaves room for the four-bit terminator, and if the computed rem is 0 the
     # byte-padding loop adds the same four zero bits to reach the codeword boundary.
     'qr\.rs:179:24: replace \* with (/|\+) in build_codewords',
+    # When bits.len() is already a multiple of eight the extra false bit never completes a byte;
+    # when it is not, bits already spans data_cw full bytes, so the sliced stream is unchanged.
+    'qr\.rs:181:11: delete ! in build_codewords',
+    # `byte << 1` has a zero low bit, so OR and XOR with the next bit agree.
+    'qr\.rs:188:32: replace \| with \^ in build_codewords',
+    # Only pad_ix parity is read; increment and decrement both flip it, and the mutants profile
+    # wraps rather than trapping the underflow, so the pad sequence is identical.
+    'qr\.rs:195:16: replace \+= with -= in build_codewords',
+    # The alignment pattern's dx and dy span -2..=2 and darkness uses their absolute values, so
+    # reflecting around the centre visits the same cells with the same values.
+    'qr\.rs:338:47: replace \+ with - in place_functions',
+    'qr\.rs:339:47: replace \+ with - in place_functions',
+    # `ver << 12` occupies bits 12..15 and the computed remainder stays below 2^12.
+    'qr\.rs:365:32: replace \| with \^ in place_functions',
+    # `% 2` and `+ 2` have the same parity, and the sum is only tested for evenness.
+    'qr\.rs:421:31: replace % with \+ in apply_mask',
+    'qr\.rs:422:31: replace % with \+ in apply_mask',
+    # The mask is 0..=7, so its bits are disjoint from bit 3 of `0b01 << 3`.
+    'qr\.rs:432:31: replace \| with \^ in write_format',
+    # The ten-bit BCH remainder occupies bits 0..9, disjoint from `data << 10`.
+    'qr\.rs:437:30: replace \| with \^ in write_format',
+    # `window << 1` has a zero low bit, so OR and XOR with the next dark bit agree.
+    'qr\.rs:498:33: replace \| with \^ in line_penalty',
     # Reaching data_cw and pushing one extra pad byte leaves the sliced block data unchanged.
     'qr\.rs:193:24: replace < with <= in build_codewords',
     # total_cw only sizes Vec::with_capacity; every output byte is pushed below.

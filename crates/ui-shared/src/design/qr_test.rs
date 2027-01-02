@@ -80,6 +80,12 @@ fn builds_codewords_for_single_and_multi_block_versions() {
 }
 
 #[test]
+fn build_codewords_multiplies_the_second_block_group() {
+    let words = codewords_for(&[b'b'; 231], 10);
+    assert_eq!(words.len(), 346);
+}
+
+#[test]
 fn pick_version_uses_capacity_boundaries_and_count_width() {
     let capacities = [
         17usize, 32, 53, 78, 106, 134, 154, 192, 230, 271, 321, 367, 425, 458,
@@ -227,6 +233,12 @@ fn penalty_scores_line_block_and_dark_balance() {
     assert_eq!(penalty(&light, 6), 223);
     let dark = vec![true; 36];
     assert_eq!(penalty(&dark, 6), 223);
+}
+
+#[test]
+fn penalty_reads_columns_and_bottom_right_neighbours() {
+    let grid = grid_from(&["##....", "#.....", "..#...", "....#.", "......", "......"]);
+    assert_eq!(penalty(&grid, 6), 134);
 }
 
 #[test]
