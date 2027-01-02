@@ -141,6 +141,16 @@ pub fn disabled_send_colors(palette: &Palette) -> (Color, Color, Color) {
     (palette.raised, palette.muted, palette.line)
 }
 
+/// Returns `(fill, ink)` colors for destructive swipe action buttons (refined crimson + white ink).
+#[must_use]
+pub fn swipe_destructive_colors(mode: ThemeMode) -> (Color, Color) {
+    let fill = match mode {
+        ThemeMode::Dark => Color::new(0xc8_2333),
+        ThemeMode::Light => Color::new(0xc4_2030),
+    };
+    (fill, Color::new(0xff_ffff))
+}
+
 impl ThemeSource for PhoneThemeSource {
     fn palette(&self, _cx: &App) -> Palette {
         let (id, mode) = self.state.get();

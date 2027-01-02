@@ -1,14 +1,15 @@
+use std::cell::OnceCell;
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
 use kg_domain::{
     Event, HostProjection, Link, PendingInteraction, Project, ProjectId, QueuedMessage, Thread,
-    ThreadId, ThreadIndicator, ThreadStatus, Visibility,
+    ThreadCommand, ThreadId, ThreadIndicator, ThreadOption, ThreadStatus, Visibility,
 };
 use kg_ui_shared::chat::part::Transcript;
-use kg_ui_shared::chat::part::model::{Fold, Row as ChatRow, RowKind};
+use kg_ui_shared::chat::part::model::{Boundary, Fold, Row as ChatRow, RowKind};
 use kg_ui_shared::chat::rail::Step;
 use kg_ui_shared::chat::search::{ChatMatch, find_matches, fold_query, narrow_matches};
 use kg_ui_shared::terminal::soft_keys::SoftKey;
@@ -51,6 +52,29 @@ impl ThreadFilter {
     }
 }
 
+#[derive(Clone)]
+pub struct ThreadsCache {
+    pub indicators: HashMap<ThreadId, ThreadIndicator>,
+    pub thread_index: HashMap<ThreadId, usize>,
+    pub rows: Vec<Row>,
+    pub project_counts: BTreeMap<ProjectId, usize>,
+    pub needs_you_count: usize,
+    pub empty_project_count: usize,
+    pub hidden_archived_count: usize,
+}
+
+impl std::fmt::Debug for ThreadsCache {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ThreadsCache")
+            .field("rows", &self.rows.len())
+            .field("needs_you_count", &self.needs_you_count)
+            .field("empty_project_count", &self.empty_project_count)
+            .field("hidden_archived_count", &self.hidden_archived_count)
+            .finish_non_exhaustive()
+    }
+}
+
 pub struct PhoneModel {
     pub connection: ConnectionState,
     pub navigation: Navigation,
@@ -64,8 +88,12 @@ pub struct PhoneModel {
     pub show_internal_archived: bool,
     pub theme_id: PhoneThemeId,
     pub theme_choice: ThemeChoice,
+    threads_cache: OnceCell<ThreadsCache>,
     transcripts: BTreeMap<ThreadId, Transcript>,
     last_seqs: BTreeMap<ThreadId, u64>,
+    oldest_seqs: BTreeMap<ThreadId, u64>,
+    oldest_boundaries: BTreeMap<ThreadId, Boundary>,
+    has_older: BTreeSet<ThreadId>,
     drafts: BTreeMap<ThreadId, String>,
     pub search_open: bool,
     pub search_query: String,
@@ -109,8 +137,12 @@ impl Default for PhoneModel {
             show_internal_archived: false,
             theme_id: PhoneThemeId::default(),
             theme_choice: ThemeChoice::default(),
+            threads_cache: OnceCell::new(),
             transcripts: BTreeMap::new(),
             last_seqs: BTreeMap::new(),
+            oldest_seqs: BTreeMap::new(),
+            oldest_boundaries: BTreeMap::new(),
+            has_older: BTreeSet::new(),
             drafts: BTreeMap::new(),
             search_open: false,
             search_query: String::new(),
@@ -130,13 +162,31 @@ impl PhoneModel {
         Self::default()
     }
 
+    pub fn invalidate_threads_cache(&mut self) {
+        self.threads_cache.take();
+    }
+
     pub fn apply_snapshot(&mut self, snapshot: Arc<HostProjection>) {
         self.snapshot = snapshot;
+        self.invalidate_threads_cache();
+    }
+
+    #[must_use]
+    pub fn threads_cache(&self) -> &ThreadsCache {
+        self.threads_cache
+            .get_or_init(|| self.build_threads_cache())
     }
 
     #[must_use]
     pub fn thread(&self, id: &ThreadId) -> Option<&Thread> {
-        self.snapshot.threads.iter().find(|thread| &thread.id == id)
+        let index = *self.threads_cache().thread_index.get(id)?;
+        self.snapshot.threads.get(index)
+    }
+
+    #[must_use]
+    pub fn is_thread_ended(&self, id: &ThreadId) -> bool {
+        self.thread(id)
+            .is_some_and(|thread| thread.archived_at.is_none() && !thread.status.running())
     }
 
     #[must_use]
@@ -229,6 +279,7 @@ impl PhoneModel {
             id,
             tab: ThreadTab::default_for(link),
         });
+        self.invalidate_threads_cache();
     }
 
     pub fn toggle_row(&mut self, id: u64) {
@@ -248,29 +299,216 @@ impl PhoneModel {
 
     pub fn set_thread_filter(&mut self, filter: ThreadFilter) {
         self.thread_filter = filter;
+        self.invalidate_threads_cache();
     }
 
     pub fn set_threads_search_query(&mut self, query: String) {
         self.threads_search_query = query;
+        self.invalidate_threads_cache();
     }
 
     pub fn toggle_hide_empty_projects(&mut self) -> bool {
         self.list_options.hide_empty_projects = !self.list_options.hide_empty_projects;
+        self.invalidate_threads_cache();
         self.list_options.hide_empty_projects
     }
 
     pub fn set_hide_empty_projects(&mut self, hide: bool) {
         self.list_options.hide_empty_projects = hide;
+        self.invalidate_threads_cache();
     }
 
     pub fn toggle_internal_archived(&mut self) -> bool {
         self.show_internal_archived = !self.show_internal_archived;
+        self.invalidate_threads_cache();
         self.show_internal_archived
     }
 
     #[must_use]
     pub fn empty_project_count(&self) -> usize {
-        let active_projects: BTreeSet<&ProjectId> = self
+        self.threads_cache().empty_project_count
+    }
+
+    #[must_use]
+    pub fn hidden_archived_count(&self) -> usize {
+        self.threads_cache().hidden_archived_count
+    }
+
+    #[must_use]
+    pub fn project_thread_counts(&self) -> BTreeMap<ProjectId, usize> {
+        self.threads_cache().project_counts.clone()
+    }
+
+    #[must_use]
+    pub fn sorted_projects(&self) -> Vec<&Project> {
+        let indicators = &self.threads_cache().indicators;
+        let mut projects: Vec<&Project> = self.snapshot.projects.iter().collect();
+        let stats = project_activity_stats(&self.snapshot.threads, indicators);
+        projects.sort_by(|left, right| compare_projects(left, right, &stats));
+        projects
+    }
+
+    #[must_use]
+    pub fn needs_you_count(&self) -> usize {
+        self.threads_cache().needs_you_count
+    }
+
+    pub fn go_back(&mut self) -> bool {
+        if self.search_open {
+            self.close_search();
+            return true;
+        }
+        self.ctrl_active = false;
+        let popped = self.navigation.pop();
+        if popped {
+            self.invalidate_threads_cache();
+        }
+        popped
+    }
+
+    pub fn toggle_project(&mut self, id: ProjectId) {
+        if !self.closed_projects.remove(&id) {
+            self.closed_projects.insert(id);
+        }
+        self.invalidate_threads_cache();
+    }
+
+    pub fn seed_events(&mut self, id: &ThreadId, events: &[Event]) {
+        self.seed_events_page(id, events, None, None, false);
+    }
+
+    pub fn seed_events_page(
+        &mut self,
+        id: &ThreadId,
+        events: &[Event],
+        offered_options: Option<(u64, Vec<ThreadOption>)>,
+        offered_commands: Option<(u64, Vec<ThreadCommand>)>,
+        has_older: bool,
+    ) {
+        let transcript = self.transcripts.entry(id.clone()).or_default();
+        transcript.fold_from(events);
+        if let Some((seq, options)) = offered_options
+            && transcript.options_seq.is_none_or(|seen| seq >= seen)
+        {
+            transcript.options = options;
+            transcript.options_seq = Some(seq);
+        }
+        if let Some((seq, commands)) = offered_commands
+            && transcript.commands_seq.is_none_or(|seen| seq >= seen)
+        {
+            transcript.commands = commands;
+            transcript.commands_seq = Some(seq);
+        }
+        if let Some(first) = events.first() {
+            self.oldest_seqs.insert(id.clone(), first.seq);
+            if let Some(boundary) = Boundary::of(first) {
+                self.oldest_boundaries.insert(id.clone(), boundary);
+            } else {
+                self.oldest_boundaries.remove(id);
+            }
+        } else {
+            self.oldest_seqs.remove(id);
+            self.oldest_boundaries.remove(id);
+        }
+        if let Some(last) = events.last() {
+            self.last_seqs.insert(id.clone(), last.seq);
+        }
+        if has_older {
+            self.has_older.insert(id.clone());
+        } else {
+            self.has_older.remove(id);
+        }
+        if self.active_thread_id() == Some(id) && self.search_open {
+            self.recompute_search();
+        }
+    }
+
+    pub fn prepend_older_events(
+        &mut self,
+        id: &ThreadId,
+        events: &[Event],
+        has_older: bool,
+    ) -> usize {
+        if has_older {
+            self.has_older.insert(id.clone());
+        } else {
+            self.has_older.remove(id);
+        }
+        let Some(first) = events.first() else {
+            return 0;
+        };
+        let boundary = self.oldest_boundaries.get(id).copied();
+        let transcript = self.transcripts.entry(id.clone()).or_default();
+        let added = transcript.prepend_older(events, boundary);
+        self.oldest_seqs.insert(id.clone(), first.seq);
+        if let Some(next_boundary) = Boundary::of(first) {
+            self.oldest_boundaries.insert(id.clone(), next_boundary);
+        } else {
+            self.oldest_boundaries.remove(id);
+        }
+        if self.active_thread_id() == Some(id) && self.search_open {
+            self.recompute_search();
+        }
+        added
+    }
+
+    #[must_use]
+    pub fn oldest_seq(&self, id: &ThreadId) -> Option<u64> {
+        self.oldest_seqs.get(id).copied()
+    }
+
+    #[must_use]
+    pub fn has_older_events(&self, id: &ThreadId) -> bool {
+        self.has_older.contains(id)
+    }
+
+    pub fn absorb_event(&mut self, id: &ThreadId, event: &Event) -> AbsorbResult {
+        if self
+            .last_seqs
+            .get(id)
+            .is_some_and(|seen| event.seq <= *seen)
+        {
+            return AbsorbResult::Duplicate;
+        }
+        self.last_seqs.insert(id.clone(), event.seq);
+        let transcript = self.transcripts.entry(id.clone()).or_default();
+        let dirty = match transcript.absorb(event) {
+            Fold::Dirty(range) => Some(range),
+            Fold::Ignored => None,
+        };
+        if self.active_thread_id() == Some(id) && self.search_open {
+            self.recompute_search();
+        }
+        AbsorbResult::Applied { dirty }
+    }
+
+    #[must_use]
+    pub fn visible_rows(&self) -> Vec<Row> {
+        self.threads_cache().rows.clone()
+    }
+
+    fn build_threads_cache(&self) -> ThreadsCache {
+        let indicators = self.compute_indicators();
+        let thread_index: HashMap<ThreadId, usize> = self
+            .snapshot
+            .threads
+            .iter()
+            .enumerate()
+            .map(|(index, thread)| (thread.id.clone(), index))
+            .collect();
+        let needle = fold_query(&self.threads_search_query);
+        let project_counts = self.compute_project_counts(&indicators, &needle);
+        let needs_you_count = self
+            .snapshot
+            .threads
+            .iter()
+            .filter(|thread| {
+                thread.archived_at.is_none()
+                    && thread.visibility == Visibility::Visible
+                    && indicators.get(&thread.id) == Some(&ThreadIndicator::Needs)
+            })
+            .count();
+        let active_projects: HashSet<&ProjectId> = self
             .snapshot
             .threads
             .iter()
@@ -279,31 +517,40 @@ impl PhoneModel {
             })
             .map(|thread| &thread.project_id)
             .collect();
-        self.snapshot
-            .projects
-            .iter()
-            .filter(|project| !active_projects.contains(&project.id))
-            .count()
-    }
-
-    #[must_use]
-    pub fn hidden_archived_count(&self) -> usize {
-        self.snapshot
-            .threads
-            .iter()
-            .filter(|thread| thread.archived_at.is_some() && is_internal_worker(thread))
-            .count()
-    }
-
-    #[must_use]
-    pub fn project_thread_counts(&self) -> BTreeMap<ProjectId, usize> {
-        let indicators = self.indicators();
-        let needle = fold_query(&self.threads_search_query);
-        let project_matches: BTreeSet<&ProjectId> = self
+        let empty_project_count = self
             .snapshot
             .projects
             .iter()
-            .filter(|project| !needle.is_empty() && matches_query(&project.name, &needle))
+            .filter(|project| !active_projects.contains(&project.id))
+            .count();
+        let hidden_archived_count = self
+            .snapshot
+            .threads
+            .iter()
+            .filter(|thread| thread.archived_at.is_some() && is_internal_worker(thread))
+            .count();
+        let rows = self.compute_visible_rows(&indicators, &needle);
+        ThreadsCache {
+            indicators,
+            thread_index,
+            rows,
+            project_counts,
+            needs_you_count,
+            empty_project_count,
+            hidden_archived_count,
+        }
+    }
+
+    fn compute_project_counts(
+        &self,
+        indicators: &HashMap<ThreadId, ThreadIndicator>,
+        needle: &str,
+    ) -> BTreeMap<ProjectId, usize> {
+        let project_matches: HashSet<&ProjectId> = self
+            .snapshot
+            .projects
+            .iter()
+            .filter(|project| !needle.is_empty() && matches_query(&project.name, needle))
             .map(|project| &project.id)
             .collect();
         let mut counts: BTreeMap<ProjectId, usize> = BTreeMap::new();
@@ -332,7 +579,7 @@ impl PhoneModel {
             }
             if !needle.is_empty()
                 && !project_matches.contains(&thread.project_id)
-                && !matches_query(&thread.title, &needle)
+                && !matches_query(&thread.title, needle)
             {
                 continue;
             }
@@ -341,86 +588,18 @@ impl PhoneModel {
         counts
     }
 
-    #[must_use]
-    pub fn sorted_projects(&self) -> Vec<&Project> {
-        let indicators = self.indicators();
-        let mut projects: Vec<&Project> = self.snapshot.projects.iter().collect();
-        let stats = project_activity_stats(&self.snapshot.threads, &indicators);
-        projects.sort_by(|left, right| compare_projects(left, right, &stats));
-        projects
-    }
-
-    #[must_use]
-    pub fn needs_you_count(&self) -> usize {
-        let indicators = self.indicators();
-        self.snapshot
-            .threads
-            .iter()
-            .filter(|thread| {
-                thread.archived_at.is_none()
-                    && thread.visibility == Visibility::Visible
-                    && indicators.get(&thread.id) == Some(&ThreadIndicator::Needs)
-            })
-            .count()
-    }
-
-    pub fn go_back(&mut self) -> bool {
-        if self.search_open {
-            self.close_search();
-            return true;
-        }
-        self.ctrl_active = false;
-        self.navigation.pop()
-    }
-
-    pub fn toggle_project(&mut self, id: ProjectId) {
-        if !self.closed_projects.remove(&id) {
-            self.closed_projects.insert(id);
-        }
-    }
-
-    pub fn seed_events(&mut self, id: &ThreadId, events: &[Event]) {
-        let transcript = self.transcripts.entry(id.clone()).or_default();
-        transcript.fold_from(events);
-        if let Some(last) = events.last() {
-            self.last_seqs.insert(id.clone(), last.seq);
-        }
-        if self.active_thread_id() == Some(id) && self.search_open {
-            self.recompute_search();
-        }
-    }
-
-    pub fn absorb_event(&mut self, id: &ThreadId, event: &Event) -> AbsorbResult {
-        if self
-            .last_seqs
-            .get(id)
-            .is_some_and(|seen| event.seq <= *seen)
-        {
-            return AbsorbResult::Duplicate;
-        }
-        self.last_seqs.insert(id.clone(), event.seq);
-        let transcript = self.transcripts.entry(id.clone()).or_default();
-        let dirty = match transcript.absorb(event) {
-            Fold::Dirty(range) => Some(range),
-            Fold::Ignored => None,
-        };
-        if self.active_thread_id() == Some(id) && self.search_open {
-            self.recompute_search();
-        }
-        AbsorbResult::Applied { dirty }
-    }
-
-    #[must_use]
-    pub fn visible_rows(&self) -> Vec<Row> {
-        let indicators = self.indicators();
+    fn compute_visible_rows(
+        &self,
+        indicators: &HashMap<ThreadId, ThreadIndicator>,
+        needle: &str,
+    ) -> Vec<Row> {
         let shown_thread = self.active_thread_id();
-        let needle = fold_query(&self.threads_search_query);
         if self.thread_filter == ThreadFilter::Archived {
-            let rows = self.archived_rows(&indicators, shown_thread, !needle.is_empty());
-            return filter_search_rows(rows, &needle);
+            let rows = self.archived_rows(indicators, shown_thread, !needle.is_empty());
+            return filter_search_rows(rows, needle);
         }
         let mut listing = self.snapshot.sidebar();
-        let stats = project_activity_stats(&listing.threads, &indicators);
+        let stats = project_activity_stats(&listing.threads, indicators);
         listing
             .projects
             .sort_by(|left, right| compare_projects(left, right, &stats));
@@ -441,7 +620,7 @@ impl PhoneModel {
                 options: self.list_options,
                 shown_thread,
                 shown_project: None,
-                indicator_source: &indicators,
+                indicator_source: indicators,
                 custom_icon: &no_icon,
                 suppress_selection: false,
             },
@@ -451,7 +630,7 @@ impl PhoneModel {
             ThreadFilter::Working => filter_rows(rows, ThreadIndicator::Working),
             ThreadFilter::All | ThreadFilter::Archived => rows,
         };
-        filter_search_rows(filtered, &needle)
+        filter_search_rows(filtered, needle)
     }
 
     fn archived_rows(
@@ -542,10 +721,15 @@ impl PhoneModel {
 
     #[must_use]
     pub fn indicators(&self) -> HashMap<ThreadId, ThreadIndicator> {
+        self.threads_cache().indicators.clone()
+    }
+
+    fn compute_indicators(&self) -> HashMap<ThreadId, ThreadIndicator> {
         let pending = self.snapshot.pending();
+        let pending_ids: HashSet<&ThreadId> = pending.iter().map(|item| &item.thread_id).collect();
         let mut map = HashMap::with_capacity(self.snapshot.threads.len());
         for thread in &self.snapshot.threads {
-            let needs = pending.iter().any(|item| item.thread_id == thread.id);
+            let needs = pending_ids.contains(&thread.id);
             let runtime = self.snapshot.thread_runtimes.get(&thread.id);
             let busy = runtime.is_some_and(|state| state.busy);
             let indicator = if needs {

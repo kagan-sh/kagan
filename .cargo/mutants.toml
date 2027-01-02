@@ -84,12 +84,14 @@ exclude_re = [
     'qr\.rs:487:18: replace > with >= in line_penalty',
     # run_len == 5 is handled by the branch above, so >= 5 only ever runs for run_len > 5.
     'qr\.rs:491:31: replace > with >= in line_penalty',
-    # The kg-phone GPUI view methods and rendering need a window and app driver; CI's mutants run headless.
-    # Pure formatting helpers (step_count_label, one_line_preview, truncate_block) are covered in
-    # crates/phone/src/tests.rs.
-    'phone/src/view\.rs:\d+:\d+: .*(PhoneApp|render_thought_row|work_row_details|icon|pair_status_row).*',
-    # The iOS camera scanner is UIKit/AVFoundation code that needs a main-thread UIApplication.
+    # The kg-phone GPUI view builders need a live window and app driver; CI's mutants run headless.
+    # Pure formatting, parsing, gesture, and composer filter helpers live in tests.rs.
+    'phone/src/view/(mod|approvals|changes|chat|new_thread|pairing|settings|sheets|threads|widgets)\.rs:\d+:\d+: .*(PhoneApp|render_|approval_|work_row_|icon|pair_status_row|project_row|settings_|theme_row|underline_tab|touch_key|root_tab|destructive_sheet_button|sheet_backdrop|compact_selector_row|selectable_picker_row|mode_option_row|sheet_choice_row|clear_button|soft_search_field|status_glyph|connection_status_badge|badge_mark|count_pill|filter_chip|circle_mark|center_panel|empty_state|loading_state|field_error|meta_pair|section_label|grouped|stacked|tool_status_glyph|archived_banner|ended_banner|chat_search_bar|PhoneExt).*',
+    'phone/src/view/composer\.rs:\d+:\d+: .*ChatComposerView::.*',
+    'phone/src/view/markdown\.rs:\d+:\d+: .*(render_markdown|render_block|render_code_block|render_inline).*',
+    # The iOS camera scanner and photo picker are UIKit/AVFoundation/PhotosUI code needing UIApplication.
     'phone/src/scanner\.rs:\d+:\d+: .*ios::',
+    'phone/src/media_picker\.rs:\d+:\d+: .*ios::',
     # The phone binary boots the GPUI application and window; tests cannot open an app shell.
     'phone/src/bin/kagan-phone\.rs:\d+:\d+: replace main with \(\)',
 ]

@@ -126,6 +126,45 @@ fn approval_header<H: PhoneHost>(
     Some(header.into_any_element())
 }
 
+fn answer_click<H: PhoneHost>(
+    asked: &PendingInteraction,
+    standalone: bool,
+    option: &InteractionOption,
+    cx: &mut Context<H>,
+) -> impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut App) + 'static {
+    let thread_id = (!standalone).then(|| asked.thread_id.clone());
+    let interaction_id = asked.id.clone();
+    let option_id = option.id.clone();
+    let option_label = option.label.clone();
+    cx.listener(move |this, _, _, cx| {
+        this.answer_approval(
+            thread_id.clone(),
+            interaction_id.clone(),
+            option_id.clone(),
+            option_label.clone(),
+            cx,
+        );
+    })
+}
+
+pub(super) fn approval_fill_button<H: PhoneHost>(
+    id: String,
+    asked: &PendingInteraction,
+    standalone: bool,
+    option: &InteractionOption,
+    fill: Fill,
+    height: f32,
+    cx: &mut Context<H>,
+) -> Button {
+    let button = match fill {
+        Fill::Action => Button::primary(id, option.label.clone()),
+        Fill::Quiet => Button::secondary(id, option.label.clone()),
+    };
+    button
+        .h(px(height))
+        .on_click(answer_click(asked, standalone, option, cx))
+}
+
 fn approval_option_button<H: PhoneHost>(
     host: &H,
     asked: &PendingInteraction,
@@ -135,10 +174,6 @@ fn approval_option_button<H: PhoneHost>(
     answered: bool,
     cx: &mut Context<H>,
 ) -> AnyElement {
-    let thread_id = (!standalone).then(|| asked.thread_id.clone());
-    let interaction_id = asked.id.clone();
-    let option_id = option.id.clone();
-    let option_label = option.label.clone();
     let busy = host.answering().is_some_and(|(id, _)| id == &asked.id);
     let current = host
         .answering()
@@ -163,15 +198,7 @@ fn approval_option_button<H: PhoneHost>(
             .when(!disabled, gpui::Styled::cursor_pointer)
             .ui_observe_as(Facts::button(label.clone()))
             .when(!disabled, |el| {
-                el.on_click(cx.listener(move |this, _, _, cx| {
-                    this.answer_approval(
-                        thread_id.clone(),
-                        interaction_id.clone(),
-                        option_id.clone(),
-                        option_label.clone(),
-                        cx,
-                    );
-                }))
+                el.on_click(answer_click(asked, standalone, option, cx))
             })
             .child(icon(IconName::TriangleAlert, 16.0, danger))
             .child(
@@ -187,13 +214,8 @@ fn approval_option_button<H: PhoneHost>(
             )
             .into_any_element();
     }
-    let button = match fill {
-        Fill::Action => Button::primary(id, option.label.clone()),
-        Fill::Quiet => Button::secondary(id, option.label.clone()),
-    };
-    button
+    approval_fill_button(id, asked, standalone, option, fill, TAP, cx)
         .fill()
-        .h(px(TAP))
         .when(current, Button::loading)
         .when(disabled, |button| {
             button.disabled(if answered {
@@ -202,15 +224,6 @@ fn approval_option_button<H: PhoneHost>(
                 "Sending answer…"
             })
         })
-        .on_click(cx.listener(move |this, _, _, cx| {
-            this.answer_approval(
-                thread_id.clone(),
-                interaction_id.clone(),
-                option_id.clone(),
-                option_label.clone(),
-                cx,
-            );
-        }))
         .into_any_element()
 }
 

@@ -1287,3 +1287,349 @@ fn global_search_bypasses_closed_parent_threads_to_match_children() {
     model.set_threads_search_query("needle".into());
     assert_eq!(visible_thread_ids(&model), vec![child.id]);
 }
+
+#[test]
+fn credentials_keychain_roundtrip_and_validation() {
+    let host = SigningKeypair::generate();
+    let device = SigningKeypair::generate();
+    let uri = PairingUri {
+        host_id: host.verifying_key().host_id(),
+        endpoints: vec!["10.0.0.2:4242".into()],
+        ticket: "fedcba9876543210fedcba9876543210".into(),
+    };
+    let outcome = kg_client::PairOutcome {
+        host_id: uri.host_id.to_string(),
+        device_id: device.verifying_key().device_id().to_string(),
+        scope: DeviceScope::Owner,
+        endpoint: "10.0.0.2:4242".into(),
+    };
+    let creds = DeviceCredentials::from_pairing(
+        &uri,
+        &outcome,
+        &device,
+        "iPhone 18 Pro",
+        Some("Studio Mac".into()),
+    );
+    let bytes = creds.to_keychain_bytes().unwrap();
+    let restored = DeviceCredentials::from_keychain_bytes(&bytes).unwrap();
+    assert_eq!(restored, creds);
+    assert_eq!(restored.host_display_name(), "Studio Mac");
+    let debug = format!("{restored:?}");
+    assert!(debug.contains("<redacted>"));
+
+    assert!(DeviceCredentials::from_keychain_bytes(b"not-json").is_none());
+    assert!(DeviceCredentials::from_keychain_bytes(b"{}").is_none());
+    let empty_endpoint = serde_json::json!({
+        "endpoint": " ",
+        "host_id": creds.host_id,
+        "device_label": "iPhone",
+        "device_id": creds.device_id,
+        "host_pubkey": kg_domain::base64::encode(&creds.host_pubkey),
+        "device_seed": kg_domain::base64::encode(&[7u8; 32]),
+    });
+    assert!(
+        DeviceCredentials::from_keychain_bytes(&serde_json::to_vec(&empty_endpoint).unwrap())
+            .is_none()
+    );
+}
+
+#[test]
+fn threads_cache_tracks_index_counts_and_invalidates_on_mutations() {
+    use crate::state::ThreadFilter;
+
+    let mut model = PhoneModel::new();
+    model.apply_snapshot(sample_projection());
+
+    let chat_id = ThreadId("thr_chat".into());
+    let term_id = ThreadId("thr_term".into());
+    assert_eq!(model.thread(&chat_id).unwrap().title, "Chat thread");
+    assert_eq!(model.thread(&term_id).unwrap().title, "Shell");
+    assert_eq!(model.needs_you_count(), 1);
+    assert!(!model.is_thread_ended(&chat_id));
+    assert!(model.is_thread_ended(&term_id));
+    assert_eq!(model.threads_cache().rows.len(), 3);
+
+    model.set_thread_filter(ThreadFilter::NeedsYou);
+    assert_eq!(visible_thread_ids(&model), vec![chat_id.clone()]);
+    assert_eq!(
+        model
+            .project_thread_counts()
+            .get(&ProjectId("prj_1".into())),
+        Some(&1)
+    );
+
+    model.set_thread_filter(ThreadFilter::All);
+    model.toggle_project(ProjectId("prj_1".into()));
+    assert_eq!(model.threads_cache().rows.len(), 1);
+    model.toggle_project(ProjectId("prj_1".into()));
+    assert_eq!(model.threads_cache().rows.len(), 3);
+}
+
+#[test]
+fn paginated_events_seed_options_commands_and_prepend_older_pages() {
+    use kg_domain::{ThreadCommand, ThreadOption, ThreadOptionValue};
+
+    let mut model = PhoneModel::new();
+    let id = ThreadId("thr_chat".into());
+    let options = vec![ThreadOption {
+        id: "model".into(),
+        name: "Model".into(),
+        category: Some("model".into()),
+        description: None,
+        value: "opus".into(),
+        values: vec![ThreadOptionValue {
+            value: "opus".into(),
+            name: "Opus 4".into(),
+            description: None,
+        }],
+    }];
+    let commands = vec![ThreadCommand {
+        name: "review".into(),
+        description: "Review diff".into(),
+        hint: None,
+    }];
+
+    model.seed_events_page(
+        &id,
+        &[
+            msg(10, Role::User, "Recent question"),
+            msg(11, Role::Agent, "Recent answer"),
+        ],
+        Some((1, options.clone())),
+        Some((2, commands.clone())),
+        true,
+    );
+    assert_eq!(model.oldest_seq(&id), Some(10));
+    assert!(model.has_older_events(&id));
+    assert_eq!(model.transcript(&id).unwrap().rows.len(), 2);
+    assert_eq!(model.transcript(&id).unwrap().options, options);
+    assert_eq!(model.transcript(&id).unwrap().commands, commands);
+
+    let added = model.prepend_older_events(
+        &id,
+        &[
+            msg(1, Role::User, "Older question"),
+            msg(2, Role::Agent, "Older answer"),
+        ],
+        false,
+    );
+    assert_eq!(added, 2);
+    assert_eq!(model.oldest_seq(&id), Some(1));
+    assert!(!model.has_older_events(&id));
+    assert_eq!(model.transcript(&id).unwrap().rows.len(), 4);
+}
+
+#[test]
+fn markdown_links_cache_and_tool_input_formatting() {
+    use crate::view::markdown::{
+        InlineStyle, cached_markdown, format_tool_input, format_tool_input_cached,
+        parse_inline_links,
+    };
+
+    let parsed = parse_inline_links(
+        "Check [Kagan docs](https://kagan.sh/docs) and https://example.com/a(b). Done!",
+    );
+    assert_eq!(
+        parsed.plain,
+        "Check Kagan docs and https://example.com/a(b). Done!"
+    );
+    assert_eq!(parsed.links.len(), 2);
+    assert_eq!(
+        (
+            &parsed.plain[parsed.links[0].0.clone()],
+            parsed.links[0].1.as_str()
+        ),
+        ("Kagan docs", "https://kagan.sh/docs")
+    );
+    assert_eq!(
+        (
+            &parsed.plain[parsed.links[1].0.clone()],
+            parsed.links[1].1.as_str()
+        ),
+        ("https://example.com/a(b)", "https://example.com/a(b)")
+    );
+    assert!(parsed.spans.iter().all(|(_, s)| *s == InlineStyle::Link));
+
+    let first = cached_markdown(42, "Hello **world**");
+    let second = cached_markdown(42, "Hello **world**");
+    assert!(Arc::ptr_eq(&first, &second));
+    let changed = cached_markdown(42, "Hello **earth**");
+    assert!(!Arc::ptr_eq(&first, &changed));
+
+    let cmd_input = serde_json::json!({
+        "CommandLine": "cargo test -p kg-phone",
+        "Cwd": "/repo",
+        "TargetFile": "crates/phone/src/state.rs"
+    });
+    let entries = format_tool_input(&cmd_input);
+    assert_eq!(
+        entries,
+        vec![
+            ("$".to_owned(), "cargo test -p kg-phone".to_owned()),
+            ("cwd".to_owned(), "/repo".to_owned()),
+            ("path".to_owned(), "crates/phone/src/state.rs".to_owned()),
+        ]
+    );
+    let cached_a = format_tool_input_cached(99, &cmd_input);
+    let cached_b = format_tool_input_cached(99, &cmd_input);
+    assert!(Arc::ptr_eq(&cached_a, &cached_b));
+}
+
+#[test]
+fn composer_helpers_parse_tokens_and_filter_items() {
+    use crate::view::composer::{
+        PickerItemKind, PickerTrigger, attachment_from_workspace_file, detect_picker_token,
+        filter_command_items, filter_mention_items, replace_token_range,
+    };
+    use kg_domain::{Attachment, ThreadCommand};
+
+    let (trigger, range, query) = detect_picker_token("/rev", 4).unwrap();
+    assert_eq!(trigger, PickerTrigger::Command);
+    assert_eq!(range, 0..4);
+    assert_eq!(query, "rev");
+    assert!(detect_picker_token("hello /rev", 10).is_none());
+
+    let (trigger, range, query) = detect_picker_token("fix @src/st", 11).unwrap();
+    assert_eq!(trigger, PickerTrigger::Mention);
+    assert_eq!(range, 4..11);
+    assert_eq!(query, "src/st");
+    assert_eq!(replace_token_range("fix @src/st now", 4..11, ""), "fix now");
+    assert_eq!(replace_token_range("/rev", 0..4, "/review "), "/review ");
+
+    let cmds = vec![
+        ThreadCommand {
+            name: "review".into(),
+            description: "Review changes".into(),
+            hint: None,
+        },
+        ThreadCommand {
+            name: "compact".into(),
+            description: "Compact context".into(),
+            hint: None,
+        },
+    ];
+    let matched_cmds = filter_command_items(&cmds, "rev");
+    assert_eq!(matched_cmds.len(), 1);
+    assert_eq!(matched_cmds[0].label, "/review");
+
+    let files = vec!["crates/phone/src/state.rs".into(), "README.md".into()];
+    let threads = vec![(
+        ThreadId("thr_1".into()),
+        "Perf overhaul".into(),
+        Some("kagan".into()),
+    )];
+    let projects = vec![(ProjectId("prj_1".into()), "kagan".into())];
+    let mentions = filter_mention_items(&files, &threads, &projects, "state");
+    assert_eq!(mentions.len(), 1);
+    assert_eq!(mentions[0].kind, PickerItemKind::File);
+    assert_eq!(
+        mentions[0].attachment,
+        Some(attachment_from_workspace_file("crates/phone/src/state.rs"))
+    );
+    assert_eq!(
+        attachment_from_workspace_file("crates/phone/src/state.rs"),
+        Attachment::File {
+            name: "state.rs".into(),
+            uri: "crates/phone/src/state.rs".into(),
+            mime_type: None,
+            size: 0,
+        }
+    );
+}
+
+#[test]
+fn composer_helpers_select_and_format_option_pills() {
+    use crate::view::composer::{
+        effort_option, mode_option, model_effort_pill_label, model_option, toggle_options,
+    };
+    use kg_domain::{ThreadOption, ThreadOptionValue};
+
+    let options = vec![
+        ThreadOption {
+            id: "mode".into(),
+            name: "Mode".into(),
+            category: Some("mode".into()),
+            description: None,
+            value: "ask".into(),
+            values: vec![ThreadOptionValue {
+                value: "ask".into(),
+                name: "Ask".into(),
+                description: None,
+            }],
+        },
+        ThreadOption {
+            id: "model".into(),
+            name: "Model".into(),
+            category: Some("model".into()),
+            description: None,
+            value: "opus-4".into(),
+            values: vec![ThreadOptionValue {
+                value: "opus-4".into(),
+                name: "Opus 4".into(),
+                description: None,
+            }],
+        },
+        ThreadOption {
+            id: "thought_level".into(),
+            name: "Effort".into(),
+            category: Some("thought_level".into()),
+            description: None,
+            value: "high".into(),
+            values: vec![ThreadOptionValue {
+                value: "high".into(),
+                name: "High".into(),
+                description: None,
+            }],
+        },
+        ThreadOption {
+            id: "web_search".into(),
+            name: "Web search".into(),
+            category: None,
+            description: None,
+            value: "on".into(),
+            values: vec![
+                ThreadOptionValue {
+                    value: "on".into(),
+                    name: "On".into(),
+                    description: None,
+                },
+                ThreadOptionValue {
+                    value: "off".into(),
+                    name: "Off".into(),
+                    description: None,
+                },
+            ],
+        },
+    ];
+    assert!(mode_option(&options).is_some());
+    assert!(model_option(&options).is_some());
+    assert!(effort_option(&options).is_some());
+    assert_eq!(toggle_options(&options).len(), 1);
+    assert_eq!(
+        model_effort_pill_label(&options).as_deref(),
+        Some("Opus 4 · High")
+    );
+}
+
+#[test]
+fn swipe_is_dragging_and_destructive_fill_contrast() {
+    use crate::theme::swipe_destructive_colors;
+    use crate::view::gestures::SwipeActions;
+    use gpui::TouchPhase;
+    use kg_kit::component::ThemeMode;
+
+    let mut swipe = SwipeActions::new();
+    let id = ThreadId("thr_drag".into());
+    assert!(!swipe.is_dragging(&id));
+    assert!(swipe.handle_horizontal_scroll(&id, -30.0, 1.0, TouchPhase::Started));
+    assert!(swipe.is_dragging(&id));
+    assert!(swipe.handle_horizontal_scroll(&id, 0.0, 0.0, TouchPhase::Ended));
+    assert!(!swipe.is_dragging(&id));
+    assert_eq!(swipe.offset_for(&id), 0.0);
+
+    for mode in [ThemeMode::Dark, ThemeMode::Light] {
+        let (fill, ink) = swipe_destructive_colors(mode);
+        assert_eq!(ink.rgb(), 0xff_ffff);
+        assert_ne!(fill.rgb(), ink.rgb());
+    }
+}

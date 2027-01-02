@@ -1,7 +1,7 @@
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled, Window, div, px,
+    AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
+    Pixels, StatefulInteractiveElement as _, Styled, Window, div, px,
 };
 use kg_domain::{Link, ProgramSource, chat_command, program_label};
 use kg_kit::component::input::{Input, Textarea};
@@ -11,13 +11,14 @@ use kg_ui_shared::theme::TypeScale as _;
 use kg_ui_shared::ui_observe::UiObserveExt as _;
 use kg_ui_shared::ui_registry::Facts;
 
-use super::host::PhoneHost;
+use super::host::{NewThreadPickerSheet, PhoneHost};
 use super::widgets::{
     CTA, PhoneExt as _, TAP, empty_state, field_error, grouped, icon, section_label, stacked,
 };
 
 pub(super) fn render_new_thread<H: PhoneHost>(
     host: &H,
+    dock_bottom: Pixels,
     window: &mut Window,
     cx: &mut Context<H>,
 ) -> AnyElement {
@@ -35,10 +36,9 @@ pub(super) fn render_new_thread<H: PhoneHost>(
     let selected_project = draft
         .project_id
         .as_ref()
-        .or_else(|| projects.first().map(|project| &project.id));
-    let project_section =
-        render_project_picker(&projects, selected_project, draft.show_all_projects, cx);
-    let program_section = render_program_picker(host, cx);
+        .and_then(|id| projects.iter().find(|project| &project.id == id).copied())
+        .or_else(|| projects.first().copied());
+    let selectors = render_new_thread_selectors(host, selected_project, cx);
     let mode_section = render_mode_picker(draft.link, window, cx);
     let submit_disabled =
         draft.submitting || !host.model().connection.is_connected() || selected_project.is_none();
@@ -58,14 +58,13 @@ pub(super) fn render_new_thread<H: PhoneHost>(
                 .child(
                     v_flex()
                         .p(px(16.0))
-                        .pb(px(28.0))
-                        .gap(px(20.0))
-                        .child(project_section)
-                        .child(program_section)
+                        .pb(px(20.0))
+                        .gap(px(16.0))
+                        .child(selectors)
                         .child(mode_section)
                         .child(
                             v_flex()
-                                .gap(px(8.0))
+                                .gap(px(6.0))
                                 .child(section_label("Title (optional)", cx))
                                 .child(
                                     Input::new(host.new_title_input())
@@ -77,7 +76,7 @@ pub(super) fn render_new_thread<H: PhoneHost>(
                         .when(draft.link == Link::Acp, |col| {
                             col.child(
                                 v_flex()
-                                    .gap(px(8.0))
+                                    .gap(px(6.0))
                                     .child(section_label("Initial message (optional)", cx))
                                     .child(
                                         Textarea::new(host.new_prompt_input())
@@ -89,31 +88,157 @@ pub(super) fn render_new_thread<H: PhoneHost>(
                         })
                         .when_some(draft.error.as_deref(), |col, error| {
                             col.child(field_error("phone-new-thread-error", error, cx))
-                        })
-                        .child(
-                            Button::primary(
-                                "phone-new-thread-start",
-                                if draft.submitting {
-                                    "Starting…"
-                                } else {
-                                    "Start thread"
-                                },
-                            )
-                            .fill()
-                            .h(px(CTA))
-                            .when(draft.submitting, Button::loading)
-                            .when(submit_disabled, |button| {
-                                button.disabled("Select a project and connect to start")
-                            })
-                            .on_click(cx.listener(
-                                |this, _, window, cx| {
-                                    this.start_new_thread(window, cx);
-                                },
-                            )),
-                        ),
+                        }),
                 ),
         )
+        .child(render_new_thread_cta(
+            draft.submitting,
+            submit_disabled,
+            dock_bottom,
+            cx,
+        ))
         .into_any_element()
+}
+
+fn render_new_thread_selectors<H: PhoneHost>(
+    host: &H,
+    selected_project: Option<&kg_domain::Project>,
+    cx: &mut Context<H>,
+) -> AnyElement {
+    let draft = host.new_thread_draft();
+    let project_name =
+        selected_project.map_or_else(|| "Select project".to_owned(), |p| p.name.clone());
+    let candidates = program_candidates(host);
+    let selected_program = candidates
+        .iter()
+        .find(|(cmd, _, _, _)| cmd == &draft.program);
+    let program_name = selected_program.map_or_else(
+        || program_label(&draft.program),
+        |(_, label, _, _)| label.clone(),
+    );
+    let program_glyph = if draft.link == Link::Acp {
+        IconName::Bot
+    } else {
+        IconName::Terminal
+    };
+    let project_row = compact_selector_row(
+        "phone-new-project-trigger",
+        IconName::Folder,
+        "Project",
+        project_name,
+        false,
+        cx,
+    )
+    .on_click(cx.listener(|this, _, _, cx| {
+        this.open_new_thread_picker(NewThreadPickerSheet::Project, cx);
+    }))
+    .into_any_element();
+    let program_row = compact_selector_row(
+        "phone-new-program-trigger",
+        program_glyph,
+        "Program",
+        program_name,
+        draft.loading_programs,
+        cx,
+    )
+    .on_click(cx.listener(|this, _, _, cx| {
+        this.open_new_thread_picker(NewThreadPickerSheet::Program, cx);
+    }))
+    .into_any_element();
+    grouped(
+        "phone-new-selectors",
+        stacked(vec![project_row, program_row], cx),
+        cx,
+    )
+}
+
+fn render_new_thread_cta<H: PhoneHost>(
+    submitting: bool,
+    submit_disabled: bool,
+    dock_bottom: Pixels,
+    cx: &mut Context<H>,
+) -> AnyElement {
+    v_flex()
+        .id("phone-new-thread-sticky-cta")
+        .flex_none()
+        .w_full()
+        .px(px(16.0))
+        .pt(px(10.0))
+        .pb(dock_bottom)
+        .hair_t(cx)
+        .bg(cx.theme().background)
+        .child(
+            Button::primary(
+                "phone-new-thread-start",
+                if submitting {
+                    "Starting…"
+                } else {
+                    "Start thread"
+                },
+            )
+            .fill()
+            .h(px(CTA))
+            .when(submitting, Button::loading)
+            .when(submit_disabled, |button| {
+                button.disabled("Select a project and connect to start")
+            })
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.start_new_thread(window, cx);
+            })),
+        )
+        .into_any_element()
+}
+
+pub(super) fn render_new_thread_picker_sheet<H: PhoneHost>(
+    host: &H,
+    picker: NewThreadPickerSheet,
+    cx: &mut Context<H>,
+) -> AnyElement {
+    match picker {
+        NewThreadPickerSheet::Project => render_project_sheet(host, cx),
+        NewThreadPickerSheet::Program => render_program_sheet(host, cx),
+    }
+}
+
+fn compact_selector_row(
+    id: &'static str,
+    glyph: IconName,
+    label: &'static str,
+    value: String,
+    loading: bool,
+    cx: &App,
+) -> kg_ui_shared::ui_registry::Observed<gpui::Stateful<gpui::Div>> {
+    let accessible = format!("{label}: {value}");
+    h_flex()
+        .id(id)
+        .w_full()
+        .min_h(px(52.0))
+        .px(px(14.0))
+        .py(px(10.0))
+        .gap(px(10.0))
+        .items_center()
+        .cursor_pointer()
+        .ui_observe_as(Facts::button(accessible))
+        .child(icon(glyph, 16.0, cx.theme().muted_foreground))
+        .child(div().type_body(cx).dim(cx).child(label))
+        .child(
+            div()
+                .grow()
+                .text_right()
+                .body_ink(cx)
+                .strong()
+                .ellipsis()
+                .child(if loading {
+                    format!("{value} · …")
+                } else {
+                    value
+                }),
+        )
+        .child(icon(
+            IconName::ChevronRight,
+            15.0,
+            cx.theme().muted_foreground,
+        ))
 }
 
 fn selectable_picker_row(
@@ -122,13 +247,14 @@ fn selectable_picker_row(
     title: String,
     subtitle: Option<String>,
     selected: bool,
-    cx: &gpui::App,
+    cx: &App,
 ) -> kg_ui_shared::ui_registry::Observed<gpui::Stateful<gpui::Div>> {
     h_flex()
         .id(ElementId::Name(id.into()))
+        .flex_none()
         .w_full()
         .min_h(px(TAP))
-        .px(px(16.0))
+        .px(px(14.0))
         .py(px(10.0))
         .gap(px(10.0))
         .items_center()
@@ -152,29 +278,14 @@ fn selectable_picker_row(
         })
 }
 
-fn render_project_picker<H: PhoneHost>(
-    projects: &[&kg_domain::Project],
-    selected_project: Option<&kg_domain::ProjectId>,
-    show_all: bool,
-    cx: &mut Context<H>,
-) -> AnyElement {
-    const COMPACT_LIMIT: usize = 5;
-    let total = projects.len();
-    let visible: Vec<&kg_domain::Project> = if show_all || total <= COMPACT_LIMIT {
-        projects.to_vec()
-    } else {
-        let mut slice: Vec<&kg_domain::Project> =
-            projects.iter().take(COMPACT_LIMIT).copied().collect();
-        if let Some(sel) = selected_project
-            && !slice.iter().any(|project| &project.id == sel)
-            && let Some(found) = projects.iter().find(|project| &project.id == sel)
-        {
-            slice.pop();
-            slice.push(found);
-        }
-        slice
-    };
-    let mut rows: Vec<AnyElement> = visible
+fn render_project_sheet<H: PhoneHost>(host: &H, cx: &mut Context<H>) -> AnyElement {
+    let projects = host.model().sorted_projects();
+    let selected_project = host
+        .new_thread_draft()
+        .project_id
+        .as_ref()
+        .or_else(|| projects.first().map(|project| &project.id));
+    let rows: Vec<AnyElement> = projects
         .into_iter()
         .map(|project| {
             let selected = selected_project == Some(&project.id);
@@ -183,7 +294,7 @@ fn render_project_picker<H: PhoneHost>(
                 format!("phone-new-project-{}", project.id.0),
                 IconName::Folder,
                 project.name.clone(),
-                None,
+                Some(project.path.to_string_lossy().into_owned()),
                 selected,
                 cx,
             )
@@ -193,43 +304,22 @@ fn render_project_picker<H: PhoneHost>(
             .into_any_element()
         })
         .collect();
-    if total > COMPACT_LIMIT {
-        let label = if show_all {
-            "Show fewer projects".to_owned()
-        } else {
-            format!("Show all {total} projects")
-        };
-        rows.push(
-            h_flex()
-                .id("phone-new-projects-toggle")
-                .w_full()
-                .min_h(px(TAP))
-                .px(px(16.0))
-                .items_center()
-                .justify_center()
-                .cursor_pointer()
-                .ui_observe_as(Facts::button(label.clone()))
-                .on_click(cx.listener(|this, _, _, cx| this.toggle_new_thread_all_projects(cx)))
-                .child(
-                    div()
-                        .type_caption(cx)
-                        .strong()
-                        .text_color(cx.theme().action)
-                        .child(label),
-                )
-                .into_any_element(),
-        );
-    }
     v_flex()
-        .gap(px(8.0))
-        .child(section_label("Project", cx))
-        .child(grouped("phone-new-projects", stacked(rows, cx), cx))
+        .gap(px(12.0))
+        .child(div().title_ink(cx).child("Select project"))
+        .child(
+            v_flex()
+                .id("phone-new-project-sheet-list")
+                .max_h(px(340.0))
+                .overflow_y_scroll()
+                .restrict_scroll_to_axis()
+                .child(grouped("phone-new-projects", stacked(rows, cx), cx)),
+        )
         .into_any_element()
 }
 
-fn render_program_picker<H: PhoneHost>(host: &H, cx: &mut Context<H>) -> AnyElement {
+fn render_program_sheet<H: PhoneHost>(host: &H, cx: &mut Context<H>) -> AnyElement {
     let draft = host.new_thread_draft();
-    let loading = draft.loading_programs;
     let selected_cmd = draft.program.clone();
     let rows: Vec<AnyElement> = program_candidates(host)
         .into_iter()
@@ -256,17 +346,24 @@ fn render_program_picker<H: PhoneHost>(host: &H, cx: &mut Context<H>) -> AnyElem
         })
         .collect();
     v_flex()
-        .gap(px(8.0))
+        .gap(px(12.0))
         .child(
             h_flex()
                 .items_center()
                 .justify_between()
-                .child(section_label("Program", cx))
-                .when(loading, |row| {
+                .child(div().title_ink(cx).child("Select program"))
+                .when(draft.loading_programs, |row| {
                     row.child(div().cap_dim(cx).child("Loading…"))
                 }),
         )
-        .child(grouped("phone-new-programs", stacked(rows, cx), cx))
+        .child(
+            v_flex()
+                .id("phone-new-program-sheet-list")
+                .max_h(px(340.0))
+                .overflow_y_scroll()
+                .restrict_scroll_to_axis()
+                .child(grouped("phone-new-programs", stacked(rows, cx), cx)),
+        )
         .into_any_element()
 }
 
@@ -291,7 +388,7 @@ fn render_mode_picker<H: PhoneHost>(
             cx.listener(|this, _, _, cx| this.select_new_thread_link(Link::Terminal, cx)),
         ));
     v_flex()
-        .gap(px(8.0))
+        .gap(px(6.0))
         .child(section_label("Mode", cx))
         .child(mode_segmented.render(window, cx))
         .into_any_element()

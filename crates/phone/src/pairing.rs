@@ -2,9 +2,12 @@ use std::fmt;
 use std::time::Duration;
 
 use kg_client::{NoiseConfig, PairOutcome};
+use kg_domain::base64;
 use kg_protocol::{CryptoError, PairingUri, SigningKeypair, VerifyingPubkey};
 use thiserror::Error;
 use zeroize::Zeroizing;
+
+pub const KEYCHAIN_URL: &str = "https://kagan.phone/device-credentials";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PairingField {
@@ -121,6 +124,56 @@ impl DeviceCredentials {
         config.client_name = client_name.into();
         config
     }
+
+    /// Serializes device credentials to JSON bytes for Keychain storage.
+    ///
+    /// # Errors
+    /// Returns [`serde_json::Error`] if serialization fails.
+    pub fn to_keychain_bytes(&self) -> Result<Vec<u8>, serde_json::Error> {
+        serde_json::to_vec(&serde_json::json!({
+            "endpoint": self.endpoint,
+            "host_id": self.host_id,
+            "host_alias": self.host_alias,
+            "device_label": self.device_label,
+            "host_pubkey": base64::encode(&self.host_pubkey),
+            "device_id": self.device_id,
+            "device_seed": base64::encode(&*self.device_seed),
+        }))
+    }
+
+    /// Deserializes device credentials from Keychain JSON bytes.
+    #[must_use]
+    pub fn from_keychain_bytes(bytes: &[u8]) -> Option<Self> {
+        let value: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+        let endpoint = value.get("endpoint")?.as_str()?.to_owned();
+        let host_id = value.get("host_id")?.as_str()?.to_owned();
+        let host_alias = value
+            .get("host_alias")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned)
+            .filter(|alias| !alias.trim().is_empty());
+        let device_label = value.get("device_label")?.as_str()?.to_owned();
+        let device_id = value.get("device_id")?.as_str()?.to_owned();
+        let host_pubkey = decode_key32(value.get("host_pubkey")?.as_str()?)?;
+        let device_seed = Zeroizing::new(decode_key32(value.get("device_seed")?.as_str()?)?);
+        if endpoint.trim().is_empty() || host_id.trim().is_empty() || device_id.trim().is_empty() {
+            return None;
+        }
+        Some(Self {
+            endpoint,
+            host_id,
+            host_alias,
+            device_label,
+            host_pubkey,
+            device_id,
+            device_seed,
+        })
+    }
+}
+
+fn decode_key32(encoded: &str) -> Option<[u8; 32]> {
+    let raw = base64::decode(encoded).ok()?;
+    raw.try_into().ok()
 }
 
 #[must_use]
